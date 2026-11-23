@@ -525,13 +525,13 @@ export default function Home() {
                 BOTÓN DIRECTO DE CONTACTO PARA RESERVAS (RESTAURANTE)
                 ======================================================== */}
             {activeWorld === "restaurante" ? (
-              <div className="hero-booking-form flex flex-col sm:flex-row items-center justify-center gap-4 w-full max-w-xl mx-auto">
+              <div className="hero-booking-form flex flex-col sm:flex-row items-center justify-center gap-4 w-full max-w-xl mx-auto px-2">
                 <button
                   type="button"
                   onClick={() => handleHeroBooking()}
-                  className="w-full sm:w-auto py-4 px-8 rounded-2xl text-sm sm:text-base font-semibold tracking-[0.18em] uppercase bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] transition-all duration-300 shadow-2xl flex items-center justify-center gap-3 cursor-pointer hover:scale-105 active:scale-95"
+                  className="w-full sm:w-auto py-3.5 px-5 sm:py-4 sm:px-8 rounded-2xl text-xs sm:text-base font-semibold tracking-[0.12em] sm:tracking-[0.18em] uppercase bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] transition-all duration-300 shadow-2xl flex items-center justify-center gap-2.5 sm:gap-3 cursor-pointer hover:scale-105 active:scale-95 text-center"
                 >
-                  <MessageCircle className="w-5 h-5 text-[#F5F2ED]" />
+                  <MessageCircle className="w-4 h-4 sm:w-5 sm:h-5 text-[#F5F2ED] shrink-0" />
                   <span>Contactar al Restaurante para Reservas</span>
                 </button>
               </div>
@@ -1133,7 +1133,7 @@ export default function Home() {
                     href={
                       isRestaurante
                         ? "https://wa.me/573505791093?text=Hola%20Pazionart,%20deseo%20reservar%20una%20mesa%20en%20el%20Restaurante%20y%20conocer%20los%20servicios."
-                        : "https://wa.me/?text=Hola%20Pazionart,%20deseo%20m%C3%A1s%20informaci%C3%B3n%20sobre%20los%20chalets%20y%20reservas."
+                        : "https://wa.me/573505791093?text=Hola%20Pazionart,%20deseo%20m%C3%A1s%20informaci%C3%B3n%20sobre%20los%20chalets%20y%20reservas."
                     }
                     target="_blank"
                     rel="noopener noreferrer"

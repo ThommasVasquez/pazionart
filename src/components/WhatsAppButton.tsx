@@ -15,7 +15,7 @@ export default function WhatsAppButton({ activeWorld = "chalets" }: WhatsAppButt
         ? "Hola Pazionart, me gustaría consultar disponibilidad para una reserva en el Restaurante."
         : "Hola Pazionart, me gustaría consultar disponibilidad para una estadía en los chalets."
     );
-    const phone = isRestaurante ? "573505791093" : "";
+    const phone = "573505791093";
     window.open(`https://wa.me/${phone}?text=${msg}`, "_blank");
   };
 

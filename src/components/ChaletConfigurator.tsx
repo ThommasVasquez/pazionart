@@ -360,27 +360,27 @@ export default function ChaletConfigurator({
             <div className="absolute inset-0 bg-gradient-to-t from-[#212B20]/90 via-[#212B20]/25 to-transparent pointer-events-none" />
 
             {/* Badges superiores sobre la imagen */}
-            <div className="absolute top-4 left-4 right-4 flex items-center justify-between z-10">
-              <span className="glass-pill px-3.5 py-1.5 rounded-full text-xs font-mono tracking-wider text-[#F5F2ED] uppercase flex items-center gap-2 shadow-md">
-                <Camera className="w-4 h-4 text-[#D48B6A]" />
-                <span>Foto {photoIndex + 1} de {currentPhotos.length} · {currentChalet.name}</span>
+            <div className="absolute top-3 sm:top-4 left-3 sm:left-4 right-3 sm:right-4 flex items-center justify-between gap-2 z-10">
+              <span className="glass-pill px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-full text-[10px] sm:text-xs font-mono tracking-wider text-[#F5F2ED] uppercase flex items-center gap-1.5 sm:gap-2 shadow-md shrink min-w-0 truncate">
+                <Camera className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#D48B6A] shrink-0" />
+                <span className="truncate">Foto {photoIndex + 1}/{currentPhotos.length}<span className="hidden md:inline"> · {currentChalet.name}</span></span>
               </span>
 
               {/* Botones de acción */}
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                 <button
                   onClick={() => setIsLightboxOpen(true)}
-                  className="px-3.5 py-1.5 rounded-full glass-panel-dark text-xs font-mono text-[#F5F2ED] hover:bg-[#A45D41] hover:text-white transition-all flex items-center gap-1.5 cursor-pointer shadow-md"
+                  className="px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-full glass-panel-dark text-[10px] sm:text-xs font-mono text-[#F5F2ED] hover:bg-[#A45D41] hover:text-white transition-all flex items-center gap-1 sm:gap-1.5 cursor-pointer shadow-md"
                   title="Ver todas las fotos en tamaño completo"
                 >
-                  <Maximize2 className="w-3.5 h-3.5" />
+                  <Maximize2 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                   <span className="hidden sm:inline">Ver las {currentPhotos.length} fotos</span>
                 </button>
 
                 {onViewInGallery && (
                   <button
                     onClick={() => onViewInGallery(currentChalet.slug)}
-                    className="px-3.5 py-1.5 rounded-full glass-panel-dark text-xs font-mono text-[#8D996E] hover:text-white hover:bg-[#8D996E]/40 transition-all flex items-center gap-1.5 cursor-pointer shadow-md"
+                    className="px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-full glass-panel-dark text-[10px] sm:text-xs font-mono text-[#8D996E] hover:text-white hover:bg-[#8D996E]/40 transition-all flex items-center gap-1 sm:gap-1.5 cursor-pointer shadow-md"
                     title="Ver álbum completo en la Galería"
                   >
                     <span>Galería ↓</span>

@@ -90,7 +90,7 @@ export default function DualThreshold({ isOpen, onSelectWorld }: DualThresholdPr
         onMouseEnter={() => setHoveredSide("chalets")}
         onMouseLeave={() => setHoveredSide(null)}
         onClick={() => handleChoice("chalets")}
-        className={`relative h-1/2 md:h-full transition-all duration-700 ease-out cursor-pointer overflow-hidden group flex flex-col justify-start pt-8 sm:pt-12 md:justify-end md:pb-16 p-6 sm:p-10 md:p-16 border-b border-[#8D996E]/20 md:border-b-0 md:border-r border-[#8D996E]/30 ${
+        className={`relative h-1/2 md:h-full transition-all duration-700 ease-out cursor-pointer overflow-hidden group flex flex-col justify-start md:justify-end p-5 sm:p-8 md:p-16 pt-5 sm:pt-8 md:pt-0 md:pb-16 border-b border-[#8D996E]/20 md:border-b-0 md:border-r border-[#8D996E]/30 ${
           hoveredSide === "chalets"
             ? "md:w-[58%]"
             : hoveredSide === "restaurante"
@@ -114,22 +114,22 @@ export default function DualThreshold({ isOpen, onSelectWorld }: DualThresholdPr
 
         {/* Contenido Editorial Chalets - Alineado a la Izquierda */}
         <div className="relative z-10 max-w-lg transition-transform duration-500 group-hover:translate-y-[-6px] flex flex-col items-start text-left">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full glass-panel-dark text-xs md:text-sm font-mono tracking-[0.25em] text-[#8D996E] uppercase mb-2 md:mb-3 border border-[#8D996E]/25">
-            <Compass className="w-3.5 h-3.5 text-[#8D996E]" />
+          <div className="inline-flex items-center gap-1.5 sm:gap-2 px-3 py-1 sm:px-3.5 sm:py-1.5 rounded-full glass-panel-dark text-[10px] sm:text-xs md:text-sm font-mono tracking-[0.2em] md:tracking-[0.25em] text-[#8D996E] uppercase mb-1.5 sm:mb-2 md:mb-3 border border-[#8D996E]/25">
+            <Compass className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#8D996E]" />
             <span>{t.threshold.chaletsBadge}</span>
           </div>
 
-          <h2 className="text-2xl sm:text-4xl md:text-5xl font-light tracking-[0.08em] text-[#F5F2ED] uppercase font-sans mb-1.5 md:mb-3 drop-shadow-lg text-left">
+          <h2 className="text-xl sm:text-3xl md:text-5xl font-light tracking-[0.08em] text-[#F5F2ED] uppercase font-sans mb-1 sm:mb-2 md:mb-3 drop-shadow-lg text-left">
             {t.threshold.chaletsTitle}
           </h2>
 
-          <p className="text-sm sm:text-base md:text-lg text-[#F5F2ED]/85 font-light leading-relaxed mb-4 md:mb-6 max-w-md drop-shadow text-left line-clamp-2 md:line-clamp-none">
+          <p className="text-xs sm:text-base md:text-lg text-[#F5F2ED]/85 font-light leading-relaxed mb-3 sm:mb-4 md:mb-6 max-w-md drop-shadow text-left line-clamp-2 md:line-clamp-none">
             {t.threshold.chaletsDesc}
           </p>
 
-          <div className="inline-flex items-center gap-2.5 md:gap-3 px-6 py-2.5 md:px-7 md:py-3 rounded-full text-xs md:text-sm font-semibold tracking-[0.18em] uppercase bg-[#8D996E] hover:bg-[#a2af7e] text-[#151D14] transition-all duration-300 shadow-xl group-hover:shadow-[0_0_25px_rgba(141,153,110,0.4)]">
+          <div className="inline-flex items-center gap-2 sm:gap-2.5 md:gap-3 px-4 py-2 sm:px-6 sm:py-2.5 md:px-7 md:py-3 rounded-full text-[11px] sm:text-xs md:text-sm font-semibold tracking-[0.16em] md:tracking-[0.18em] uppercase bg-[#8D996E] hover:bg-[#a2af7e] text-[#151D14] transition-all duration-300 shadow-xl group-hover:shadow-[0_0_25px_rgba(141,153,110,0.4)]">
             <span>{t.threshold.chaletsBtn}</span>
-            <ArrowRight className="w-4 h-4 transition-transform duration-300 group-hover:translate-x-1" />
+            <ArrowRight className="w-3.5 h-3.5 transition-transform duration-300 group-hover:translate-x-1" />
           </div>
         </div>
 
@@ -146,7 +146,7 @@ export default function DualThreshold({ isOpen, onSelectWorld }: DualThresholdPr
         onMouseEnter={() => setHoveredSide("restaurante")}
         onMouseLeave={() => setHoveredSide(null)}
         onClick={() => handleChoice("restaurante")}
-        className={`relative h-1/2 md:h-full transition-all duration-700 ease-out cursor-pointer overflow-hidden group flex flex-col justify-end pb-16 sm:pb-20 md:pb-16 p-6 sm:p-10 md:p-16 items-end text-right ${
+        className={`relative h-1/2 md:h-full transition-all duration-700 ease-out cursor-pointer overflow-hidden group flex flex-col justify-end p-5 sm:p-8 md:p-16 pb-6 sm:pb-10 md:pb-16 items-end text-right ${
           hoveredSide === "restaurante"
             ? "md:w-[58%]"
             : hoveredSide === "chalets"
@@ -171,25 +171,25 @@ export default function DualThreshold({ isOpen, onSelectWorld }: DualThresholdPr
         {/* Contenido Editorial Restaurante - Alineado 100% a la Derecha */}
         <div className="relative z-10 max-w-lg transition-transform duration-500 group-hover:translate-y-[-6px] flex flex-col items-end text-right">
           {/* Badge con icono y texto alineados a la derecha */}
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full glass-panel-dark text-xs md:text-sm font-mono tracking-[0.25em] text-[#A45D41] uppercase mb-2 md:mb-3 border border-[#A45D41]/30 ml-auto">
+          <div className="inline-flex items-center gap-1.5 sm:gap-2 px-3 py-1 sm:px-3.5 sm:py-1.5 rounded-full glass-panel-dark text-[10px] sm:text-xs md:text-sm font-mono tracking-[0.2em] md:tracking-[0.25em] text-[#A45D41] uppercase mb-1.5 sm:mb-2 md:mb-3 border border-[#A45D41]/30 ml-auto">
             <span>{t.threshold.restaurantBadge}</span>
-            <UtensilsCrossed className="w-3.5 h-3.5 text-[#A45D41]" />
+            <UtensilsCrossed className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#A45D41]" />
           </div>
 
           {/* Título alineado a la derecha */}
-          <h2 className="text-2xl sm:text-4xl md:text-5xl font-light tracking-[0.08em] text-[#F5F2ED] uppercase font-sans mb-1.5 md:mb-3 drop-shadow-lg text-right">
+          <h2 className="text-xl sm:text-3xl md:text-5xl font-light tracking-[0.08em] text-[#F5F2ED] uppercase font-sans mb-1 sm:mb-2 md:mb-3 drop-shadow-lg text-right">
             {t.threshold.restaurantTitle}
           </h2>
 
           {/* Párrafo descriptivo alineado a la derecha */}
-          <p className="text-sm sm:text-base md:text-lg text-[#F5F2ED]/85 font-light leading-relaxed mb-4 md:mb-6 max-w-md drop-shadow text-right ml-auto line-clamp-2 md:line-clamp-none">
+          <p className="text-xs sm:text-base md:text-lg text-[#F5F2ED]/85 font-light leading-relaxed mb-3 sm:mb-4 md:mb-6 max-w-md drop-shadow text-right ml-auto line-clamp-2 md:line-clamp-none">
             {t.threshold.restaurantDesc}
           </p>
 
           {/* Botón CTA alineado a la derecha */}
-          <div className="inline-flex items-center gap-2.5 md:gap-3 px-6 py-2.5 md:px-7 md:py-3 rounded-full text-xs md:text-sm font-semibold tracking-[0.18em] uppercase bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] transition-all duration-300 shadow-xl group-hover:shadow-[0_0_25px_rgba(164,93,65,0.4)] ml-auto cursor-pointer">
+          <div className="inline-flex items-center gap-2 sm:gap-2.5 md:gap-3 px-4 py-2 sm:px-6 sm:py-2.5 md:px-7 md:py-3 rounded-full text-[11px] sm:text-xs md:text-sm font-semibold tracking-[0.16em] md:tracking-[0.18em] uppercase bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] transition-all duration-300 shadow-xl group-hover:shadow-[0_0_25px_rgba(164,93,65,0.4)] ml-auto cursor-pointer">
             <span>{t.threshold.restaurantBtn}</span>
-            <ArrowRight className="w-4 h-4 transition-transform duration-300 group-hover:translate-x-1" />
+            <ArrowRight className="w-3.5 h-3.5 transition-transform duration-300 group-hover:translate-x-1" />
           </div>
         </div>
 
@@ -205,10 +205,10 @@ export default function DualThreshold({ isOpen, onSelectWorld }: DualThresholdPr
         className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 pointer-events-none flex flex-col items-center"
       >
         <div
-          className={`relative w-14 h-14 sm:w-16 sm:h-16 md:w-28 md:h-28 rounded-full backdrop-blur-2xl border flex items-center justify-center shadow-[0_0_50px_rgba(0,0,0,0.8)] p-2.5 md:p-4 group-hover:scale-105 transition-transform duration-500 ${
+          className={`relative w-10 h-10 sm:w-12 sm:h-12 md:w-28 md:h-28 rounded-full backdrop-blur-2xl border flex items-center justify-center shadow-[0_0_50px_rgba(0,0,0,0.8)] p-2 sm:p-2.5 md:p-4 group-hover:scale-105 transition-transform duration-500 ${
             isLight
-              ? "bg-[#FFFFFF]/92 border-[#8D996E]/40"
-              : "bg-[#151D14]/92 border-[#8D996E]/40"
+              ? "bg-[#FFFFFF]/95 border-[#8D996E]/40"
+              : "bg-[#151D14]/95 border-[#8D996E]/40"
           }`}
         >
           <div className="absolute inset-0 rounded-full bg-radial from-[#8D996E]/15 to-transparent blur-xl" />
@@ -223,11 +223,11 @@ export default function DualThreshold({ isOpen, onSelectWorld }: DualThresholdPr
           </div>
         </div>
 
-        {/* Logo Texto bajo el medallón */}
-        <div className="medallion-logo-wrapper h-3.5 sm:h-4 md:h-6 mt-1.5 sm:mt-2 md:mt-2.5 drop-shadow-md">
+        {/* Logo Texto y Lema bajo el medallón (exclusivo para desktop donde hay espacio vertical) */}
+        <div className="medallion-logo-wrapper hidden md:flex h-5 lg:h-6 mt-2 drop-shadow-md">
           <LogoTexto className="h-full w-auto" fill={isLight ? "#1A2219" : "#F5F2ED"} />
         </div>
-        <span className="text-[9px] sm:text-[10px] md:text-xs font-mono tracking-[0.3em] uppercase text-[#8D996E] mt-1 font-semibold">
+        <span className="hidden md:block text-[9px] sm:text-[10px] md:text-xs font-mono tracking-[0.3em] uppercase text-[#8D996E] mt-1 font-semibold">
           {t.threshold.medallionTag}
         </span>
       </div>

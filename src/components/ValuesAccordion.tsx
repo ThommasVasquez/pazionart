@@ -144,7 +144,7 @@ export default function ValuesAccordion({ activeWorld = "chalets" }: ValuesAccor
       </div>
 
       {/* Horizontal Interactive Accordion con los 3 Pilares Reales */}
-      <div className="w-full h-[64vh] min-h-[480px] max-h-[640px] flex flex-col md:flex-row gap-4 rounded-3xl overflow-hidden">
+      <div className="w-full min-h-[520px] sm:min-h-[480px] h-auto md:h-[64vh] max-h-none md:max-h-[640px] flex flex-col md:flex-row gap-3.5 md:gap-4 rounded-3xl overflow-hidden">
         {values.map((val, idx) => {
           const isActive = activeIdx === idx;
           const IconComp = val.icon;
@@ -154,14 +154,14 @@ export default function ValuesAccordion({ activeWorld = "chalets" }: ValuesAccor
               key={val.num}
               onMouseEnter={() => handleSelectValue(idx)}
               onClick={() => handleSelectValue(idx)}
-              className={`values-card relative overflow-hidden rounded-2xl cursor-pointer transition-all duration-700 ease-out flex flex-col justify-between p-6 sm:p-8 md:p-10 border ${
+              className={`values-card relative overflow-hidden rounded-2xl cursor-pointer transition-all duration-700 ease-out flex flex-col justify-between p-5 sm:p-8 md:p-10 border ${
                 isActive
                   ? isCoffee
-                    ? "md:flex-[2.6] bg-[#241A17] shadow-2xl"
-                    : "md:flex-[2.6] bg-[#212B20] shadow-2xl"
+                    ? "flex-[2.8] md:flex-[2.6] bg-[#241A17] shadow-2xl"
+                    : "flex-[2.8] md:flex-[2.6] bg-[#212B20] shadow-2xl"
                   : isCoffee
-                  ? "md:flex-1 bg-[#17100D]/85 hover:bg-[#241A17]/90"
-                  : "md:flex-1 bg-[#182017]/80 hover:bg-[#212B20]/90"
+                  ? "flex-1 md:flex-1 bg-[#17100D]/85 hover:bg-[#241A17]/90"
+                  : "flex-1 md:flex-1 bg-[#182017]/80 hover:bg-[#212B20]/90"
               }`}
               style={{
                 borderColor: isActive ? val.color : `${val.color}35`,

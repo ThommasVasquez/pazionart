@@ -242,7 +242,7 @@ export default function RestaurantSection({ onOpenBooking }: RestaurantSectionPr
           {/* Lado Derecho: Navegación de los 4 Servicios & Tarjeta de Detalle */}
           <div className="lg:col-span-7 flex flex-col justify-center">
             {/* Selector de los 4 Servicios */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 mb-6">
               {services.map((s, idx) => {
                 const IconComponent = s.icon;
                 const isSelected = activeService === idx;
@@ -250,7 +250,7 @@ export default function RestaurantSection({ onOpenBooking }: RestaurantSectionPr
                   <button
                     key={s.id}
                     onClick={() => handleSelectService(idx)}
-                    className={`restaurant-service-tab p-3.5 sm:p-4 rounded-2xl transition-all duration-300 cursor-pointer text-left flex flex-col gap-2 border ${
+                    className={`restaurant-service-tab p-3 sm:p-4 rounded-2xl transition-all duration-300 cursor-pointer text-left flex flex-col gap-1.5 sm:gap-2 border ${
                       isSelected
                         ? "bg-[#A45D41] text-[#F5F2ED] border-[#A45D41] shadow-lg scale-[1.02]"
                         : "bg-[#18110F]/80 text-[#F5F2ED]/70 border-[#A45D41]/20 hover:border-[#A45D41]/50 hover:bg-[#A45D41]/15 hover:text-[#F5F2ED]"
@@ -262,10 +262,10 @@ export default function RestaurantSection({ onOpenBooking }: RestaurantSectionPr
                         0{idx + 1}
                       </span>
                     </div>
-                    <span className="text-xs sm:text-sm font-semibold leading-snug block">
+                    <span className="text-xs sm:text-sm font-semibold leading-tight block">
                       {s.shortLabel}
                     </span>
-                    <span className={`text-[10px] sm:text-xs font-mono tracking-wider uppercase block ${isSelected ? "text-[#F5F2ED]/85" : "text-[#D48B6A]/85"}`}>
+                    <span className={`text-[9px] sm:text-xs font-mono tracking-wider uppercase block ${isSelected ? "text-[#F5F2ED]/85" : "text-[#D48B6A]/85"}`}>
                       {s.tagline}
                     </span>
                   </button>
@@ -275,26 +275,26 @@ export default function RestaurantSection({ onOpenBooking }: RestaurantSectionPr
 
             {/* Tarjeta Detallada del Servicio Seleccionado */}
             <div
-              className="restaurant-service-card bg-[#18110F]/90 backdrop-blur-md p-6 sm:p-8 rounded-3xl border border-[#A45D41]/35 shadow-xl mb-6 relative overflow-hidden"
+              className="restaurant-service-card bg-[#18110F]/90 backdrop-blur-md p-5 sm:p-8 rounded-3xl border border-[#A45D41]/35 shadow-xl mb-6 relative overflow-hidden"
               style={{ viewTransitionName: "restaurant-active-service" }}
             >
               <div className="absolute top-0 right-0 w-44 h-44 bg-radial from-[#A45D41]/25 to-transparent blur-3xl pointer-events-none" />
 
-              <div className="flex items-center gap-2 mb-2.5">
-                <span className="text-xs font-mono text-[#D48B6A] uppercase tracking-widest font-semibold">
+              <div className="flex items-center gap-2 mb-2">
+                <span className="text-[11px] sm:text-xs font-mono text-[#D48B6A] uppercase tracking-widest font-semibold">
                   {current.badge}
                 </span>
                 <span className="text-[#A45D41]">·</span>
-                <span className="text-xs font-mono text-[#F5F2ED]/70 uppercase tracking-wider">
+                <span className="text-[11px] sm:text-xs font-mono text-[#F5F2ED]/70 uppercase tracking-wider">
                   Restaurante de Pazionart
                 </span>
               </div>
 
-              <h3 className="text-2xl sm:text-3xl md:text-4xl font-light text-[#F5F2ED] mb-3">
+              <h3 className="text-xl sm:text-3xl md:text-4xl font-light text-[#F5F2ED] mb-3 leading-tight">
                 {current.title}
               </h3>
 
-              <p className="text-base md:text-lg text-[#F5F2ED]/90 font-light leading-relaxed mb-6">
+              <p className="text-sm sm:text-base md:text-lg text-[#F5F2ED]/90 font-light leading-relaxed mb-6">
                 {current.desc}
               </p>
 

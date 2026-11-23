@@ -217,7 +217,7 @@ export default function KineticQuote({
 
         {/* Columna Derecha: Tarjeta Fotográfica Ampliada con Detalles */}
         <div
-          className={`kinetic-preview lg:col-span-7 relative rounded-3xl overflow-hidden border shadow-2xl flex flex-col justify-between p-6 sm:p-8 min-h-[320px] ${
+          className={`kinetic-preview lg:col-span-7 relative rounded-3xl overflow-hidden border shadow-2xl flex flex-col justify-between p-5 sm:p-8 min-h-[360px] sm:min-h-[320px] ${
             isCoffee ? "border-[#A45D41]/35" : "border-[#8D996E]/25"
           }`}
           style={{ viewTransitionName: "kinetic-active-preview" }}
@@ -253,24 +253,24 @@ export default function KineticQuote({
 
           {/* Bottom Info & Action */}
           <div className="relative z-10 mt-auto">
-            <span className="text-xs uppercase tracking-widest text-[#A45D41] font-semibold block mb-1">
+            <span className="text-[11px] sm:text-xs uppercase tracking-widest text-[#A45D41] font-semibold block mb-1">
               {current.category}
             </span>
-            <h3 className="text-xl sm:text-2xl font-light text-[#F5F2ED] mb-2 font-sans">
+            <h3 className="text-lg sm:text-2xl font-light text-[#F5F2ED] mb-2 font-sans">
               {current.title}
             </h3>
             <p className="text-xs sm:text-sm text-[#F5F2ED]/85 font-light leading-relaxed mb-4 max-w-xl">
               {current.desc}
             </p>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#F5F2ED]/15">
-              <span className="text-[11px] font-mono text-[#F5F2ED]/70">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#F5F2ED]/15">
+              <span className="text-[11px] font-mono text-[#F5F2ED]/70 leading-relaxed">
                 Incluye: <span className={isCoffee ? "text-[#D48B6A]" : "text-[#8D996E]"}>{current.materials}</span>
               </span>
 
               <button
                 onClick={() => onBookExperience(current.title)}
-                className="px-5 py-2 rounded-full text-[11px] font-semibold tracking-wider uppercase bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] transition-colors flex items-center gap-1.5 cursor-pointer shadow-lg hover:scale-[1.02]"
+                className="w-full sm:w-auto px-5 py-2.5 sm:py-2 rounded-full text-[11px] font-semibold tracking-wider uppercase bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] transition-colors flex items-center justify-center gap-1.5 cursor-pointer shadow-lg hover:scale-[1.02] shrink-0"
               >
                 <span>{isCoffee ? "Añadir a mi experiencia" : "Solicitar Servicio"}</span>
                 <ArrowUpRight className="w-3.5 h-3.5" />
