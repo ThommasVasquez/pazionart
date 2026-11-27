@@ -40,6 +40,7 @@ export default function Navbar({
           { name: t.nav.fogon, href: "#esencia" },
           { name: t.nav.origen, href: "#proposito" },
           { name: t.nav.menu, href: "#restaurante" },
+          { name: t.nav.empresas, href: "#empresas" },
           { name: t.nav.filosofia, href: "#valores" },
           { name: t.nav.contacto, href: "#contacto" },
         ]

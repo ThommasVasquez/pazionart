@@ -39,6 +39,7 @@ import SplashMask from "@/components/SplashMask";
 import LogoTexto from "@/components/LogoTexto";
 import DualThreshold from "@/components/DualThreshold";
 import RestaurantSection from "@/components/RestaurantSection";
+import CorporateEventsSection from "@/components/CorporateEventsSection";
 import VisualGallery from "@/components/VisualGallery";
 import EnergySoftSignature from "@/components/EnergySoftSignature";
 import { startSafeViewTransition } from "@/lib/viewTransition";
@@ -866,7 +867,10 @@ export default function Home() {
             SECCIÓN 03: RESTAURANTE O CHALETS (ESTRICTAMENTE SEPARADOS)
             ======================================================== */}
         {activeWorld === "restaurante" ? (
-          <RestaurantSection onOpenBooking={(details) => openBookingFor(details || "Restaurante de Pazionart")} />
+          <>
+            <RestaurantSection onOpenBooking={(details) => openBookingFor(details || "Restaurante de Pazionart")} />
+            <CorporateEventsSection onOpenBooking={(details) => openBookingFor(details || "Evento Empresarial")} />
+          </>
         ) : (
           <section
             id="chalets"

@@ -312,6 +312,16 @@ export default function RestaurantSection({ onOpenBooking }: RestaurantSectionPr
 
               {/* Botones de Llamado a la Acción: WhatsApp y Correo */}
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                {current.id === "empresariales" && (
+                  <a
+                    href="#empresas"
+                    className="py-3.5 px-6 rounded-2xl bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] text-xs sm:text-sm font-semibold uppercase tracking-[0.16em] transition-all duration-300 shadow-lg flex items-center justify-center gap-2.5 cursor-pointer hover:scale-[1.02]"
+                  >
+                    <Briefcase className="w-4 h-4 text-[#F5F2ED]" />
+                    <span>Ver Portafolio Empresarial ↓</span>
+                  </a>
+                )}
+
                 <button
                   type="button"
                   onClick={() => handleWhatsAppClick(current.waMessage)}
