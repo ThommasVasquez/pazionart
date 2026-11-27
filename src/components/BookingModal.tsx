@@ -1,9 +1,28 @@
 "use client";
 
-import { useState } from "react";
-import { X, Calendar, Users, Home, CheckCircle2, MessageSquare } from "lucide-react";
+import { useState, useEffect } from "react";
+import {
+  X,
+  Calendar,
+  Users,
+  Home,
+  CheckCircle2,
+  MessageSquare,
+  CreditCard,
+  ShieldCheck,
+  Sparkles,
+  Lock,
+} from "lucide-react";
 import { startSafeViewTransition } from "@/lib/viewTransition";
 import { usePreferences } from "@/context/PreferencesContext";
+import {
+  WOMPI_PUBLIC_KEY,
+  CHALET_PRICES,
+  RESTAURANT_DEPOSIT,
+  generateBookingReference,
+  generateWompiSignatureBrowser,
+  formatCOP,
+} from "@/lib/wompiConfig";
 
 interface BookingModalProps {
   isOpen: boolean;
@@ -37,8 +56,28 @@ export default function BookingModal({
   const [guests, setGuests] = useState(isRestaurant ? "2 Comensales" : "2 Huéspedes");
   const [dates, setDates] = useState("");
   const [name, setName] = useState("");
-  const [emailOrPhone, setEmailOrPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+
+  // Modo de pago: "deposit" (50% anticipo) o "full" (100% noche completa)
+  const [paymentMode, setPaymentMode] = useState<"deposit" | "full">("deposit");
+  const [isPayingWithWompi, setIsPayingWithWompi] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
+
+  // Cargar el script de Wompi Widget de manera asíncrona
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const existingScript = document.getElementById("wompi-widget-script");
+      if (!existingScript) {
+        const script = document.createElement("script");
+        script.id = "wompi-widget-script";
+        script.src = "https://checkout.wompi.co/widget.js";
+        script.async = true;
+        document.body.appendChild(script);
+      }
+    }
+  }, []);
 
   if (!isOpen) return null;
 
@@ -48,23 +87,122 @@ export default function BookingModal({
     });
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  // Calcular precio del producto seleccionado
+  const getAmountToPay = (): number => {
+    if (isRestaurant) {
+      return RESTAURANT_DEPOSIT; // $50.000 de abono para mesa
+    }
+
+    let chaletKey = "Chalet Susurros";
+    if (chalet.toLowerCase().includes("aroma")) chaletKey = "Chalet Aroma";
+    if (chalet.toLowerCase().includes("bruma")) chaletKey = "Chalet Bruma";
+
+    const prices = CHALET_PRICES[chaletKey] || CHALET_PRICES["Chalet Susurros"];
+    return paymentMode === "deposit" ? prices.deposit : prices.full;
+  };
+
+  const currentAmount = getAmountToPay();
+  const currentAmountInCents = currentAmount * 100;
+
+  // Manejo del pago seguro con Wompi
+  const handleWompiPayment = async () => {
+    setErrorMessage(null);
+
+    if (!name.trim()) {
+      setErrorMessage("Por favor ingresa tu nombre completo.");
+      return;
+    }
+    if (!email.trim() || !email.includes("@")) {
+      setErrorMessage("Por favor ingresa un correo electrónico válido para tu recibo.");
+      return;
+    }
+    if (!phone.trim()) {
+      setErrorMessage("Por favor ingresa tu número de WhatsApp / celular.");
+      return;
+    }
+
+    setIsPayingWithWompi(true);
+
+    try {
+      // 1. Generar referencia única
+      const cleanChalet = chalet.replace(/[^A-Za-z0-9]/g, "").slice(0, 6);
+      const reference = generateBookingReference(`PAZ-${cleanChalet}`);
+
+      // 2. Generar firma de integridad SHA-256 en navegador
+      const signature = await generateWompiSignatureBrowser(
+        reference,
+        currentAmountInCents,
+        "COP"
+      );
+
+      // 3. Abrir Widget Oficial de Wompi
+      const WidgetClass = (window as any).WidgetCheckout;
+
+      if (!WidgetClass) {
+        throw new Error(
+          "El módulo de Wompi aún está cargando. Intenta de nuevo en unos segundos."
+        );
+      }
+
+      const redirectUrl = `${window.location.origin}/reserva-confirmada`;
+
+      const checkout = new WidgetClass({
+        currency: "COP",
+        amountInCents: currentAmountInCents,
+        reference: reference,
+        publicKey: WOMPI_PUBLIC_KEY,
+        signature: {
+          integrity: signature,
+        },
+        redirectUrl: redirectUrl,
+        customerData: {
+          email: email.trim(),
+          fullName: name.trim(),
+          phoneNumber: phone.trim().replace(/\D/g, ""),
+          phoneNumberPrefix: "+57",
+        },
+      });
+
+      checkout.open((result: any) => {
+        const transaction = result?.transaction;
+        if (transaction?.id) {
+          window.location.href = `${redirectUrl}?id=${transaction.id}`;
+        }
+      });
+    } catch (err: any) {
+      console.error("Error al iniciar checkout Wompi:", err);
+      setErrorMessage(
+        err.message || "Ocurrió un error al conectar con Wompi. Puedes pagar vía WhatsApp."
+      );
+    } finally {
+      setIsPayingWithWompi(false);
+    }
+  };
+
+  // Alternativa WhatsApp
+  const handleWhatsAppSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     startSafeViewTransition(() => {
       setSubmitted(true);
     });
-    // WhatsApp direct fallback
+
+    const paymentDetail = isRestaurant
+      ? `Abono sugerido: ${formatCOP(RESTAURANT_DEPOSIT)}`
+      : paymentMode === "deposit"
+      ? `Anticipo 50%: ${formatCOP(currentAmount)}`
+      : `Pago Total: ${formatCOP(currentAmount)}`;
+
     const message = encodeURIComponent(
-      `Hola Pazionart, mi nombre es ${name}. Deseo consultar disponibilidad para ${chalet}, para ${guests}, en las fechas: ${dates || "Por definir"}. Mi contacto es ${emailOrPhone}. ¡Gracias!`
+      `Hola Pazionart, mi nombre es ${name || "Cliente"}. Deseo reservar ${chalet} para ${guests}, en las fechas: ${dates || "Por definir"}. Plan: ${paymentDetail}. Mi contacto es ${phone || email || "WhatsApp"}. ¡Gracias!`
     );
-    const phone = isRestaurant ? "573505791093" : "";
+    const hostPhone = "573505791093";
     setTimeout(() => {
-      window.open(`https://wa.me/${phone}?text=${message}`, "_blank");
-    }, 1200);
+      window.open(`https://wa.me/${hostPhone}?text=${message}`, "_blank");
+    }, 1000);
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 md:p-10">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 md:p-10 overflow-y-auto">
       {/* Backdrop */}
       <div
         onClick={handleSafeClose}
@@ -80,7 +218,7 @@ export default function BookingModal({
       {/* Modal Dialog */}
       <div
         style={{ viewTransitionName: "booking-modal-card" }}
-        className={`relative w-full max-w-xl rounded-3xl p-6 sm:p-8 md:p-10 shadow-2xl z-10 max-h-[90vh] overflow-y-auto backdrop-blur-xl transition-colors duration-500 ${
+        className={`relative w-full max-w-xl rounded-3xl p-5 sm:p-8 md:p-10 shadow-2xl z-10 max-h-[92vh] overflow-y-auto backdrop-blur-xl transition-colors duration-500 my-auto ${
           isLight
             ? isRestaurant
               ? "bg-[#FAF6F0] text-[#2A1B14] border border-[#A45D41]/30 shadow-2xl"
@@ -92,7 +230,7 @@ export default function BookingModal({
       >
         <button
           onClick={handleSafeClose}
-          className={`absolute top-6 right-6 p-2 rounded-full transition-all cursor-pointer ${
+          className={`absolute top-5 right-5 sm:top-6 sm:right-6 p-2 rounded-full transition-all cursor-pointer ${
             isLight
               ? isRestaurant
                 ? "text-[#2A1B14]/60 hover:text-[#2A1B14] hover:bg-[#A45D41]/10"
@@ -107,9 +245,9 @@ export default function BookingModal({
         </button>
 
         {submitted ? (
-          <div className="py-12 flex flex-col items-center text-center">
+          <div className="py-10 flex flex-col items-center text-center">
             <div
-              className={`w-16 h-16 rounded-full flex items-center justify-center mb-6 ${
+              className={`w-16 h-16 rounded-full flex items-center justify-center mb-5 ${
                 isRestaurant
                   ? "bg-[#A45D41]/20 text-[#D48B6A]"
                   : isLight
@@ -120,7 +258,7 @@ export default function BookingModal({
               <CheckCircle2 className="w-8 h-8" />
             </div>
             <h3
-              className={`text-2xl font-light tracking-wide mb-3 ${
+              className={`text-2xl font-light tracking-wide mb-2 ${
                 isLight
                   ? isRestaurant
                     ? "text-[#2A1B14]"
@@ -131,15 +269,11 @@ export default function BookingModal({
               {t.modal.successTitle}
             </h3>
             <p
-              className={`text-sm max-w-md mb-8 leading-relaxed ${
+              className={`text-sm max-w-md mb-6 leading-relaxed ${
                 isLight ? "text-[#1A2219]/70" : "text-[#F5F2ED]/70"
               }`}
             >
-              {t.modal.successDescP1}{" "}
-              <span className={`font-medium ${isRestaurant ? "text-[#D48B6A]" : isLight ? "text-[#5B6D49]" : "text-[#8D996E]"}`}>
-                {name}
-              </span>
-              {t.modal.successDescP2}
+              Te hemos redirigido a WhatsApp para confirmar los detalles de tu reserva con el anfitrión de Pazionart.
             </p>
             <button
               onClick={() => {
@@ -153,9 +287,10 @@ export default function BookingModal({
           </div>
         ) : (
           <div>
-            <div className="mb-6">
+            {/* Cabecera */}
+            <div className="mb-5">
               <span
-                className={`text-xs uppercase tracking-[0.25em] font-semibold ${
+                className={`text-[11px] sm:text-xs uppercase tracking-[0.25em] font-semibold ${
                   isRestaurant
                     ? "text-[#D48B6A]"
                     : isLight
@@ -163,10 +298,10 @@ export default function BookingModal({
                     : "text-[#8D996E]"
                 }`}
               >
-                {isRestaurant ? t.modal.restaurantTitle : t.modal.chaletTitle}
+                {isRestaurant ? "Reserva de Mesa · Restaurante" : "Reserva Oficial · Pazionart Chalets"}
               </span>
               <h2
-                className={`text-2xl md:text-3xl font-light tracking-wide mt-1 font-sans ${
+                className={`text-xl sm:text-2xl md:text-3xl font-light tracking-wide mt-1 font-sans ${
                   isLight
                     ? isRestaurant
                       ? "text-[#2A1B14]"
@@ -174,44 +309,37 @@ export default function BookingModal({
                     : "text-[#F5F2ED]"
                 }`}
               >
-                {isRestaurant ? t.restaurant.tableBookingTitle : t.configurator.bookBtn}
+                {isRestaurant ? "Garantizar tu Mesa" : "Asegura tu Estadía en el Bosque"}
               </h2>
               <p
-                className={`text-xs md:text-sm mt-2 leading-relaxed ${
+                className={`text-xs sm:text-sm mt-1.5 leading-relaxed ${
                   isLight ? "text-[#1A2219]/75" : "text-[#F5F2ED]/70"
                 }`}
               >
-                {t.modal.subtitle}
+                Paga de forma 100% segura con Nequi, PSE, Tarjetas o Bancolombia a través de Wompi.
               </p>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={handleWhatsAppSubmit} className="space-y-3.5">
+              {/* Selector de Unidad */}
               <div>
                 <label
-                  className={`block text-xs uppercase tracking-wider mb-1.5 ${
-                    isRestaurant
-                      ? "text-[#D48B6A]"
-                      : isLight
-                      ? "text-[#5B6D49]"
-                      : "text-[#8D996E]"
+                  className={`block text-[11px] uppercase tracking-wider mb-1 font-mono ${
+                    isRestaurant ? "text-[#D48B6A]" : isLight ? "text-[#5B6D49]" : "text-[#8D996E]"
                   }`}
                 >
-                  {t.modal.unitLabel}
+                  {isRestaurant ? "Espacio en Restaurante" : "Selecciona tu Chalet"}
                 </label>
                 <div className="relative">
                   <Home
                     className={`absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 ${
-                      isRestaurant
-                        ? "text-[#D48B6A]"
-                        : isLight
-                        ? "text-[#5B6D49]"
-                        : "text-[#8D996E]"
+                      isRestaurant ? "text-[#D48B6A]" : isLight ? "text-[#5B6D49]" : "text-[#8D996E]"
                     }`}
                   />
                   <select
                     value={chalet}
                     onChange={(e) => setChalet(e.target.value)}
-                    className={`w-full rounded-xl pl-10 pr-4 py-3 text-sm focus:outline-none transition-colors ${
+                    className={`w-full rounded-xl pl-10 pr-4 py-2.5 sm:py-3 text-xs sm:text-sm focus:outline-none transition-colors ${
                       isLight
                         ? isRestaurant
                           ? "bg-white text-[#2A1B14] border border-[#A45D41]/30 focus:border-[#D48B6A]"
@@ -227,22 +355,22 @@ export default function BookingModal({
                           Mesa Íntima en el Restaurante
                         </option>
                         <option value="Mesa Terraza Panorámica" className={isLight ? "bg-white" : "bg-[#1C1512]"}>
-                          Mesa Terraza Panorámica
+                          Mesa Terraza Panorámica (Pérgola)
                         </option>
-                        <option value="Menú Degustación 4 Tiempos" className={isLight ? "bg-white" : "bg-[#1C1512]"}>
+                        <option value="Menú Degustación Completo" className={isLight ? "bg-white" : "bg-[#1C1512]"}>
                           Menú Degustación Completo (4 Tiempos)
                         </option>
                       </>
                     ) : (
                       <>
-                        <option value="Chalet Susurros (con Jacuzzi Privado)" className={isLight ? "bg-white" : "bg-[#212B20]"}>
-                          Chalet Susurros (con Jacuzzi Privado)
+                        <option value="Chalet Susurros" className={isLight ? "bg-white" : "bg-[#212B20]"}>
+                          Chalet Susurros ($280.000 / noche · Jacuzzi Privado)
                         </option>
-                        <option value="Chalet Aroma (Cabaña A-Frame)" className={isLight ? "bg-white" : "bg-[#212B20]"}>
-                          Chalet Aroma (Cabaña A-Frame)
+                        <option value="Chalet Aroma" className={isLight ? "bg-white" : "bg-[#212B20]"}>
+                          Chalet Aroma ($200.000 / noche · A-Frame Alpino)
                         </option>
-                        <option value="Chalet Bruma (Cabaña Familiar)" className={isLight ? "bg-white" : "bg-[#212B20]"}>
-                          Chalet Bruma (Cabaña Familiar)
+                        <option value="Chalet Bruma" className={isLight ? "bg-white" : "bg-[#212B20]"}>
+                          Chalet Bruma ($200.000 / noche · Cabaña Familiar)
                         </option>
                       </>
                     )}
@@ -250,68 +378,95 @@ export default function BookingModal({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* Selector de Modo de Pago para Chalets (Anticipo 50% vs Pago Total 100%) */}
+              {!isRestaurant && (
+                <div className="p-3 rounded-2xl bg-[#140D0B]/60 border border-[#A45D41]/30">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-[11px] font-mono text-[#D48B6A] uppercase tracking-wider">
+                      Modalidad de Reserva Wompi
+                    </span>
+                    <span className="text-[10px] font-mono text-[#25D366] font-semibold">
+                      Garantía Inmediata
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPaymentMode("deposit")}
+                      className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                        paymentMode === "deposit"
+                          ? "bg-[#A45D41] text-[#F5F2ED] border-[#A45D41] shadow-md"
+                          : "bg-black/30 border-white/10 text-[#F5F2ED]/70 hover:border-white/30"
+                      }`}
+                    >
+                      <span className="text-[10px] font-mono uppercase block font-semibold">
+                        Anticipo 50%
+                      </span>
+                      <span className="text-sm sm:text-base font-bold block mt-0.5">
+                        {chalet.toLowerCase().includes("susurros") ? "$140.000" : "$100.000"}
+                      </span>
+                      <span className="text-[9px] opacity-80 block">Saldo al check-in</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setPaymentMode("full")}
+                      className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                        paymentMode === "full"
+                          ? "bg-[#A45D41] text-[#F5F2ED] border-[#A45D41] shadow-md"
+                          : "bg-black/30 border-white/10 text-[#F5F2ED]/70 hover:border-white/30"
+                      }`}
+                    >
+                      <span className="text-[10px] font-mono uppercase block font-semibold">
+                        Noche Total 100%
+                      </span>
+                      <span className="text-sm sm:text-base font-bold block mt-0.5">
+                        {chalet.toLowerCase().includes("susurros") ? "$280.000" : "$200.000"}
+                      </span>
+                      <span className="text-[9px] opacity-80 block">Totalmente paga</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Huéspedes y Fechas */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label
-                    className={`block text-xs uppercase tracking-wider mb-1.5 ${
-                      isRestaurant
-                        ? "text-[#D48B6A]"
-                        : isLight
-                        ? "text-[#5B6D49]"
-                        : "text-[#8D996E]"
+                    className={`block text-[11px] uppercase tracking-wider mb-1 font-mono ${
+                      isRestaurant ? "text-[#D48B6A]" : isLight ? "text-[#5B6D49]" : "text-[#8D996E]"
                     }`}
                   >
-                    {t.modal.guestsLabel}
+                    {isRestaurant ? "Comensales" : "Huéspedes"}
                   </label>
                   <div className="relative">
                     <Users
                       className={`absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 ${
-                        isRestaurant
-                          ? "text-[#D48B6A]"
-                          : isLight
-                          ? "text-[#5B6D49]"
-                          : "text-[#8D996E]"
+                        isRestaurant ? "text-[#D48B6A]" : isLight ? "text-[#5B6D49]" : "text-[#8D996E]"
                       }`}
                     />
                     <select
                       value={guests}
                       onChange={(e) => setGuests(e.target.value)}
-                      className={`w-full rounded-xl pl-10 pr-4 py-3 text-sm focus:outline-none transition-colors ${
+                      className={`w-full rounded-xl pl-10 pr-4 py-2.5 sm:py-3 text-xs sm:text-sm focus:outline-none transition-colors ${
                         isLight
-                          ? isRestaurant
-                            ? "bg-white text-[#2A1B14] border border-[#A45D41]/30 focus:border-[#D48B6A]"
-                            : "bg-white text-[#1A2219] border border-[#8D996E]/35 focus:border-[#5B6D49]"
-                          : isRestaurant
-                          ? "bg-[#140D0B]/85 text-[#F5F2ED] border border-[#A45D41]/30 focus:border-[#D48B6A]"
-                          : "bg-[#151D14]/80 text-[#F5F2ED] border border-[#8D996E]/30 focus:border-[#A45D41]"
+                          ? "bg-white text-[#2A1B14] border border-[#A45D41]/30"
+                          : "bg-[#140D0B]/85 text-[#F5F2ED] border border-[#A45D41]/30"
                       }`}
                     >
                       {isRestaurant ? (
                         <>
-                          <option value="2 Comensales" className={isLight ? "bg-white text-[#2A1B14]" : "bg-[#1C1512] text-[#F5F2ED]"}>
-                            2 Comensales (Mesa Íntima)
-                          </option>
-                          <option value="3 a 4 Comensales" className={isLight ? "bg-white text-[#2A1B14]" : "bg-[#1C1512] text-[#F5F2ED]"}>
-                            3 a 4 Comensales (Mesa Familiar)
-                          </option>
-                          <option value="5 a 8 Comensales" className={isLight ? "bg-white text-[#2A1B14]" : "bg-[#1C1512] text-[#F5F2ED]"}>
-                            5 a 8 Comensales (Celebración)
-                          </option>
+                          <option value="1 a 2 Comensales" className="bg-[#1C1512]">1 a 2 Comensales</option>
+                          <option value="3 a 4 Comensales" className="bg-[#1C1512]">3 a 4 Comensales</option>
+                          <option value="5 a 8 Comensales" className="bg-[#1C1512]">5 a 8 Comensales</option>
+                          <option value="Grupo empresarial (+8)" className="bg-[#1C1512]">Grupo (+8)</option>
                         </>
                       ) : (
                         <>
-                          <option value="1 Huésped" className={isLight ? "bg-white text-[#1A2219]" : "bg-[#212B20] text-[#F5F2ED]"}>
-                            1 Huésped (Retiro Personal)
-                          </option>
-                          <option value="2 Huéspedes" className={isLight ? "bg-white text-[#1A2219]" : "bg-[#212B20] text-[#F5F2ED]"}>
-                            2 Huéspedes (Pareja)
-                          </option>
-                          <option value="3 a 4 Huéspedes" className={isLight ? "bg-white text-[#1A2219]" : "bg-[#212B20] text-[#F5F2ED]"}>
-                            3 a 4 Huéspedes (Familiar)
-                          </option>
-                          <option value="5 a 6 Huéspedes" className={isLight ? "bg-white text-[#1A2219]" : "bg-[#212B20] text-[#F5F2ED]"}>
-                            5 a 6 Huéspedes (Cabaña Completa)
-                          </option>
+                          <option value="2 Huéspedes (Pareja)" className="bg-[#1C1512]">2 Huéspedes (Pareja)</option>
+                          <option value="3 a 4 Huéspedes" className="bg-[#1C1512]">3 a 4 Huéspedes</option>
+                          <option value="5 a 6 Huéspedes (Familiar)" className="bg-[#1C1512]">5 a 6 Huéspedes (Familiar)</option>
                         </>
                       )}
                     </select>
@@ -320,113 +475,145 @@ export default function BookingModal({
 
                 <div>
                   <label
-                    className={`block text-xs uppercase tracking-wider mb-1.5 ${
-                      isRestaurant
-                        ? "text-[#D48B6A]"
-                        : isLight
-                        ? "text-[#5B6D49]"
-                        : "text-[#8D996E]"
+                    className={`block text-[11px] uppercase tracking-wider mb-1 font-mono ${
+                      isRestaurant ? "text-[#D48B6A]" : isLight ? "text-[#5B6D49]" : "text-[#8D996E]"
                     }`}
                   >
-                    {t.modal.datesLabel}
+                    Fechas Tentativas
                   </label>
                   <div className="relative">
                     <Calendar
                       className={`absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 ${
-                        isRestaurant
-                          ? "text-[#D48B6A]"
-                          : isLight
-                          ? "text-[#5B6D49]"
-                          : "text-[#8D996E]"
+                        isRestaurant ? "text-[#D48B6A]" : isLight ? "text-[#5B6D49]" : "text-[#8D996E]"
                       }`}
                     />
                     <input
                       type="text"
-                      placeholder={t.modal.datesPlaceholder}
+                      placeholder="Ej: 14 al 16 de Diciembre"
                       value={dates}
                       onChange={(e) => setDates(e.target.value)}
-                      className={`w-full rounded-xl pl-10 pr-4 py-3 text-sm focus:outline-none transition-colors ${
+                      className={`w-full rounded-xl pl-10 pr-4 py-2.5 sm:py-3 text-xs sm:text-sm focus:outline-none transition-colors ${
                         isLight
-                          ? isRestaurant
-                            ? "bg-white text-[#2A1B14] placeholder-[#2A1B14]/40 border border-[#A45D41]/30 focus:border-[#D48B6A]"
-                            : "bg-white text-[#1A2219] placeholder-[#1A2219]/40 border border-[#8D996E]/35 focus:border-[#5B6D49]"
-                          : isRestaurant
-                          ? "bg-[#140D0B]/85 text-[#F5F2ED] placeholder-[#F5F2ED]/30 border border-[#A45D41]/30 focus:border-[#D48B6A]"
-                          : "bg-[#151D14]/80 text-[#F5F2ED] placeholder-[#F5F2ED]/30 border border-[#8D996E]/30 focus:border-[#A45D41]"
+                          ? "bg-white text-[#2A1B14] border border-[#A45D41]/30"
+                          : "bg-[#140D0B]/85 text-[#F5F2ED] border border-[#A45D41]/30"
                       }`}
                     />
                   </div>
                 </div>
               </div>
 
+              {/* Nombre Completo */}
               <div>
                 <label
-                  className={`block text-xs uppercase tracking-wider mb-1.5 ${
-                    isRestaurant
-                      ? "text-[#D48B6A]"
-                      : isLight
-                      ? "text-[#5B6D49]"
-                      : "text-[#8D996E]"
+                  className={`block text-[11px] uppercase tracking-wider mb-1 font-mono ${
+                    isRestaurant ? "text-[#D48B6A]" : isLight ? "text-[#5B6D49]" : "text-[#8D996E]"
                   }`}
                 >
-                  {t.modal.fullName}
+                  Nombre Completo
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder={t.modal.fullNamePlaceholder}
+                  placeholder="Ej: Valentina Morales"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className={`w-full rounded-xl px-4 py-3 text-sm focus:outline-none transition-colors ${
+                  className={`w-full rounded-xl px-4 py-2.5 sm:py-3 text-xs sm:text-sm focus:outline-none transition-colors ${
                     isLight
-                      ? isRestaurant
-                        ? "bg-white text-[#2A1B14] placeholder-[#2A1B14]/40 border border-[#A45D41]/30 focus:border-[#D48B6A]"
-                        : "bg-white text-[#1A2219] placeholder-[#1A2219]/40 border border-[#8D996E]/35 focus:border-[#5B6D49]"
-                      : isRestaurant
-                      ? "bg-[#140D0B]/85 text-[#F5F2ED] placeholder-[#F5F2ED]/30 border border-[#A45D41]/30 focus:border-[#D48B6A]"
-                      : "bg-[#151D14]/80 text-[#F5F2ED] placeholder-[#F5F2ED]/30 border border-[#8D996E]/30 focus:border-[#A45D41]"
+                      ? "bg-white text-[#2A1B14] border border-[#A45D41]/30"
+                      : "bg-[#140D0B]/85 text-[#F5F2ED] border border-[#A45D41]/30"
                   }`}
                 />
               </div>
 
-              <div>
-                <label
-                  className={`block text-xs uppercase tracking-wider mb-1.5 ${
-                    isRestaurant
-                      ? "text-[#D48B6A]"
-                      : isLight
-                      ? "text-[#5B6D49]"
-                      : "text-[#8D996E]"
-                  }`}
-                >
-                  {t.modal.contact}
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder={t.modal.contactPlaceholder}
-                  value={emailOrPhone}
-                  onChange={(e) => setEmailOrPhone(e.target.value)}
-                  className={`w-full rounded-xl px-4 py-3 text-sm focus:outline-none transition-colors ${
-                    isLight
-                      ? isRestaurant
-                        ? "bg-white text-[#2A1B14] placeholder-[#2A1B14]/40 border border-[#A45D41]/30 focus:border-[#D48B6A]"
-                        : "bg-white text-[#1A2219] placeholder-[#1A2219]/40 border border-[#8D996E]/35 focus:border-[#5B6D49]"
-                      : isRestaurant
-                      ? "bg-[#140D0B]/85 text-[#F5F2ED] placeholder-[#F5F2ED]/30 border border-[#A45D41]/30 focus:border-[#D48B6A]"
-                      : "bg-[#151D14]/80 text-[#F5F2ED] placeholder-[#F5F2ED]/30 border border-[#8D996E]/30 focus:border-[#A45D41]"
-                  }`}
-                />
+              {/* Email & Celular para Recibo Wompi */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label
+                    className={`block text-[11px] uppercase tracking-wider mb-1 font-mono ${
+                      isRestaurant ? "text-[#D48B6A]" : isLight ? "text-[#5B6D49]" : "text-[#8D996E]"
+                    }`}
+                  >
+                    Correo Electrónico (Recibo)
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    placeholder="tucorreo@ejemplo.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className={`w-full rounded-xl px-4 py-2.5 sm:py-3 text-xs sm:text-sm focus:outline-none transition-colors ${
+                      isLight
+                        ? "bg-white text-[#2A1B14] border border-[#A45D41]/30"
+                        : "bg-[#140D0B]/85 text-[#F5F2ED] border border-[#A45D41]/30"
+                    }`}
+                  />
+                </div>
+
+                <div>
+                  <label
+                    className={`block text-[11px] uppercase tracking-wider mb-1 font-mono ${
+                      isRestaurant ? "text-[#D48B6A]" : isLight ? "text-[#5B6D49]" : "text-[#8D996E]"
+                    }`}
+                  >
+                    WhatsApp / Celular
+                  </label>
+                  <input
+                    type="tel"
+                    required
+                    placeholder="Ej: 300 123 4567"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    className={`w-full rounded-xl px-4 py-2.5 sm:py-3 text-xs sm:text-sm focus:outline-none transition-colors ${
+                      isLight
+                        ? "bg-white text-[#2A1B14] border border-[#A45D41]/30"
+                        : "bg-[#140D0B]/85 text-[#F5F2ED] border border-[#A45D41]/30"
+                    }`}
+                  />
+                </div>
               </div>
 
-              <div className="pt-4">
+              {/* Mensaje de error si falta algún campo al pagar */}
+              {errorMessage && (
+                <div className="p-3 rounded-xl bg-red-500/20 border border-red-500/40 text-red-200 text-xs font-mono">
+                  {errorMessage}
+                </div>
+              )}
+
+              {/* Botón Principal Wompi */}
+              <div className="pt-2 space-y-2.5">
                 <button
-                  type="submit"
-                  className="w-full py-4 rounded-xl text-xs font-semibold tracking-[0.2em] uppercase bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] transition-all duration-300 shadow-xl flex items-center justify-center gap-2 cursor-pointer hover:scale-[1.02]"
+                  type="button"
+                  onClick={handleWompiPayment}
+                  disabled={isPayingWithWompi}
+                  className="w-full py-4 px-6 rounded-2xl text-xs sm:text-sm font-semibold tracking-[0.16em] uppercase bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] transition-all duration-300 shadow-xl flex items-center justify-center gap-3 cursor-pointer hover:scale-[1.02] disabled:opacity-50"
                 >
-                  <MessageSquare className="w-4 h-4" />
-                  <span>{t.modal.submitBtn}</span>
+                  <CreditCard className="w-5 h-5 text-[#F5F2ED]" />
+                  <span>
+                    {isPayingWithWompi
+                      ? "Conectando con Wompi..."
+                      : `Pagar ${formatCOP(currentAmount)} con Wompi`}
+                  </span>
                 </button>
+
+                {/* Sellos de Confianza Wompi */}
+                <div className="flex items-center justify-center gap-3 text-[10px] font-mono text-[#D48B6A] opacity-90 text-center">
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#25D366]" />
+                  <span>Nequi · PSE · Tarjetas · Botón Bancolombia · Daviplata</span>
+                </div>
+
+                {/* Opción Alternativa: Consultar por WhatsApp */}
+                <div className="pt-1 flex items-center justify-between border-t border-[#A45D41]/20">
+                  <span className="text-[11px] opacity-70 font-mono">
+                    ¿Prefieres hablar con un anfitrión?
+                  </span>
+                  <button
+                    type="submit"
+                    className="inline-flex items-center gap-1.5 text-xs font-mono text-[#25D366] hover:underline cursor-pointer"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5" />
+                    <span>WhatsApp directo</span>
+                  </button>
+                </div>
               </div>
             </form>
           </div>
