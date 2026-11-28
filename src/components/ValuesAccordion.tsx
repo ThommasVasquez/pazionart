@@ -116,7 +116,7 @@ export default function ValuesAccordion({ activeWorld = "chalets" }: ValuesAccor
       ];
 
   return (
-    <div ref={containerRef} className="w-full max-w-7xl mx-auto h-full flex flex-col justify-center py-8 md:py-12 my-auto">
+    <div ref={containerRef} className="w-full max-w-[1400px] mx-auto h-full flex flex-col justify-center py-8 md:py-12 my-auto">
       {/* Editorial Header */}
       <div className="values-header mb-8">
         <div className="flex items-center gap-2 mb-2.5">
@@ -144,7 +144,7 @@ export default function ValuesAccordion({ activeWorld = "chalets" }: ValuesAccor
       </div>
 
       {/* Horizontal Interactive Accordion con los 3 Pilares Reales */}
-      <div className="w-full min-h-[520px] sm:min-h-[480px] h-auto md:h-[64vh] max-h-none md:max-h-[640px] flex flex-col md:flex-row gap-3.5 md:gap-4 rounded-3xl overflow-hidden">
+      <div className="w-full min-h-[540px] sm:min-h-[520px] h-auto md:h-[70vh] max-h-none md:max-h-[720px] flex flex-col md:flex-row gap-3.5 md:gap-4 rounded-3xl overflow-hidden">
         {values.map((val, idx) => {
           const isActive = activeIdx === idx;
           const IconComp = val.icon;
@@ -154,11 +154,11 @@ export default function ValuesAccordion({ activeWorld = "chalets" }: ValuesAccor
               key={val.num}
               onMouseEnter={() => handleSelectValue(idx)}
               onClick={() => handleSelectValue(idx)}
-              className={`values-card relative overflow-hidden rounded-2xl cursor-pointer transition-all duration-700 ease-out flex flex-col justify-between p-5 sm:p-8 md:p-10 border ${
+              className={`values-card group relative overflow-hidden rounded-2xl cursor-pointer transition-all duration-700 ease-out flex flex-col justify-between p-5 sm:p-8 md:p-10 border ${
                 isActive
                   ? isCoffee
-                    ? "flex-[2.8] md:flex-[2.6] bg-[#241A17] shadow-2xl"
-                    : "flex-[2.8] md:flex-[2.6] bg-[#212B20] shadow-2xl"
+                    ? "flex-[2.8] md:flex-[2.8] bg-[#241A17] shadow-2xl"
+                    : "flex-[2.8] md:flex-[2.8] bg-[#212B20] shadow-2xl"
                   : isCoffee
                   ? "flex-1 md:flex-1 bg-[#17100D]/85 hover:bg-[#241A17]/90"
                   : "flex-1 md:flex-1 bg-[#182017]/80 hover:bg-[#212B20]/90"
@@ -168,10 +168,10 @@ export default function ValuesAccordion({ activeWorld = "chalets" }: ValuesAccor
               }}
               data-cursor="explore"
             >
-              {/* Background Image on Active */}
+              {/* Fotografía Protagonista con alta nitidez */}
               <div
-                className={`absolute inset-0 z-0 transition-opacity duration-700 ${
-                  isActive ? "opacity-35 scale-105" : "opacity-0"
+                className={`absolute inset-0 z-0 transition-all duration-700 ${
+                  isActive ? "opacity-90 scale-105" : "opacity-40 group-hover:opacity-60"
                 }`}
                 style={{
                   viewTransitionName: isActive ? "values-active-image" : "none",
@@ -181,12 +181,17 @@ export default function ValuesAccordion({ activeWorld = "chalets" }: ValuesAccor
                   src={val.image}
                   alt={val.title}
                   fill
+                  sizes="(max-width: 768px) 100vw, 60vw"
                   className="object-cover"
                 />
                 <div className={`absolute inset-0 bg-gradient-to-t ${
-                  isCoffee
-                    ? "from-[#241A17] via-[#241A17]/80 to-transparent"
-                    : "from-[#212B20] via-[#212B20]/80 to-transparent"
+                  isActive
+                    ? isCoffee
+                      ? "from-[#1A120F]/95 via-[#1A120F]/35 to-black/15"
+                      : "from-[#151D14]/95 via-[#151D14]/35 to-black/15"
+                    : isCoffee
+                    ? "from-[#1A120F]/85 via-[#1A120F]/55 to-[#1A120F]/45"
+                    : "from-[#151D14]/85 via-[#151D14]/55 to-[#151D14]/45"
                 }`} />
               </div>
 

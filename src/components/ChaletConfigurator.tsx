@@ -323,7 +323,7 @@ export default function ChaletConfigurator({
   const activePhoto = currentPhotos[photoIndex] || currentPhotos[0];
 
   return (
-    <div ref={chaletRef} className="w-full max-w-7xl mx-auto h-full flex flex-col justify-center py-8 md:py-14 my-auto">
+    <div ref={chaletRef} className="w-full max-w-[1400px] mx-auto h-full flex flex-col justify-center py-8 md:py-14 my-auto">
       {/* Top Bar Editorial */}
       <div className={`flex flex-col sm:flex-row sm:items-end justify-between mb-6 pb-4 border-b transition-colors ${
         isLight ? "border-[#8D996E]/20" : "border-[#8D996E]/20"
@@ -366,7 +366,7 @@ export default function ChaletConfigurator({
                   : "glass-panel-dark border-[#8D996E]/15 hover:border-[#8D996E]/40 hover:bg-[#151D14]/90"
               }`}
             >
-              <div className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden shrink-0 border border-white/10 shadow-md">
+              <div className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden shrink-0 border border-white/15 shadow-md">
                 <Image
                   src={ch.thumbnail}
                   alt={ch.name}
@@ -411,11 +411,11 @@ export default function ChaletConfigurator({
       </div>
 
       {/* Main Interactive Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        {/* Columna Izquierda: Visor Fotográfico con Galería Completa de Fotos del Chalet */}
-        <div className="lg:col-span-7 flex flex-col justify-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-stretch">
+        {/* Columna Izquierda: Visor Fotográfico Protagonista a Altura Completa */}
+        <div className="lg:col-span-8 flex flex-col justify-between">
           <div
-            className={`chalet-visor relative aspect-[16/11] lg:aspect-[16/10] w-full rounded-3xl overflow-hidden shadow-2xl group ${
+            className={`chalet-visor relative flex-1 aspect-[4/3] sm:aspect-[16/10] lg:aspect-auto lg:min-h-[540px] w-full rounded-3xl overflow-hidden shadow-2xl group ${
               isLight ? "border border-[#8D996E]/30" : "border border-[#8D996E]/25"
             }`}
             data-cursor="explore"
@@ -425,10 +425,11 @@ export default function ChaletConfigurator({
               src={activePhoto.src}
               alt={`${currentChalet.name} - ${activePhoto.title}`}
               fill
+              sizes="(max-width: 1024px) 100vw, 66vw"
               className="object-cover transition-all duration-700 group-hover:scale-105"
               priority
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#212B20]/90 via-[#212B20]/25 to-transparent pointer-events-none" />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-transparent pointer-events-none" />
 
             {/* Badges superiores sobre la imagen */}
             <div className="absolute top-3 sm:top-4 left-3 sm:left-4 right-3 sm:right-4 flex items-center justify-between gap-2 z-10">
@@ -512,17 +513,17 @@ export default function ChaletConfigurator({
               </button>
             </div>
 
-            <div className="flex items-center gap-2.5 overflow-x-auto pb-2 scrollbar-thin scrollbar-thumb-[#8D996E]/20">
+            <div className="flex items-center gap-3 overflow-x-auto pb-2 scrollbar-thin scrollbar-thumb-[#8D996E]/20">
               {currentPhotos.map((photo, idx) => {
                 const isActive = photoIndex === idx;
                 return (
                   <button
                     key={photo.id || idx}
                     onClick={() => setPhotoIndex(idx)}
-                    className={`relative w-18 h-14 sm:w-22 sm:h-16 rounded-xl overflow-hidden shrink-0 border transition-all duration-300 cursor-pointer ${
+                    className={`relative w-24 h-16 sm:w-28 sm:h-20 rounded-xl overflow-hidden shrink-0 border transition-all duration-300 cursor-pointer ${
                       isActive
-                        ? "border-[#A45D41] ring-2 ring-[#A45D41] scale-105 shadow-lg"
-                        : "border-white/15 opacity-60 hover:opacity-100 hover:border-white/40"
+                        ? "border-[#A45D41] ring-2 ring-[#A45D41] scale-105 shadow-lg opacity-100"
+                        : "border-white/20 opacity-75 hover:opacity-100 hover:border-white/50"
                     }`}
                     title={photo.title}
                   >
@@ -543,7 +544,7 @@ export default function ChaletConfigurator({
         </div>
 
         {/* Columna Derecha: Tarjeta de Cotización y Experiencias del Chalet */}
-        <div className={`chalet-right-panel lg:col-span-5 flex flex-col justify-between p-6 sm:p-8 rounded-3xl border transition-colors ${
+        <div className={`chalet-right-panel lg:col-span-4 flex flex-col justify-between p-6 sm:p-7 rounded-3xl border transition-colors ${
           isLight
             ? "bg-white/85 border-[#8D996E]/25 text-[#1A2219] shadow-xl"
             : "glass-panel-dark border-[#8D996E]/20 text-[#F5F2ED]"

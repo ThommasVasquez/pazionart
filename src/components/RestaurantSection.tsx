@@ -188,7 +188,7 @@ export default function RestaurantSection({ onOpenBooking }: RestaurantSectionPr
       <div className="absolute top-0 left-0 right-0 h-32 md:h-48 bg-gradient-to-b from-[#1E1613]/85 via-[#1F1714]/50 to-transparent pointer-events-none z-10" />
       <div className="absolute top-0 left-1/2 -translate-x-1/2 w-full max-w-6xl h-px bg-gradient-to-r from-transparent via-[#A45D41]/30 to-transparent blur-[1px] pointer-events-none z-20" />
 
-      <div className="max-w-7xl mx-auto w-full relative z-20 flex flex-col gap-12 lg:gap-16 my-auto">
+      <div className="max-w-[1400px] mx-auto w-full relative z-20 flex flex-col gap-12 lg:gap-16 my-auto">
         {/* Cabecera Editorial de la Sección */}
         <div className="text-center max-w-3xl mx-auto">
           <div className="restaurant-badge inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#16100E]/85 text-xs sm:text-sm font-mono tracking-[0.25em] text-[#D48B6A] uppercase mb-4 border border-[#A45D41]/30 shadow-md">
@@ -206,19 +206,20 @@ export default function RestaurantSection({ onOpenBooking }: RestaurantSectionPr
         </div>
 
         {/* Bloque Principal: Pestañas de Servicios y Contenido Interactivo */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center">
-          {/* Lado Izquierdo: Fotografía que conmuta con el servicio activo */}
-          <div className="lg:col-span-5 relative">
-            <div className="restaurant-photo-box relative aspect-[4/5] sm:aspect-[3/4] max-w-md mx-auto rounded-3xl overflow-hidden border border-[#A45D41]/35 shadow-2xl group">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
+          {/* Lado Izquierdo: Fotografía Protagonista a Altura Completa */}
+          <div className="lg:col-span-6 relative flex">
+            <div className="restaurant-photo-box relative w-full aspect-[4/3] lg:aspect-auto lg:h-full lg:min-h-[580px] rounded-3xl overflow-hidden border border-[#A45D41]/35 shadow-2xl group">
               <Image
                 key={current.image}
                 src={current.image}
                 alt={current.imageAlt}
                 fill
                 priority
+                sizes="(max-width: 1024px) 100vw, 50vw"
                 className="object-cover object-center group-hover:scale-105 transition-all duration-700 ease-out"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#16100E] via-[#16100E]/30 to-transparent opacity-80" />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#16100E]/85 via-transparent to-transparent pointer-events-none" />
 
               {/* Badge flotante en la foto con el servicio activo */}
               <div className="absolute bottom-5 left-5 right-5 p-4 rounded-2xl bg-[#18110F]/85 backdrop-blur-md border border-[#A45D41]/30 shadow-lg">
@@ -240,7 +241,7 @@ export default function RestaurantSection({ onOpenBooking }: RestaurantSectionPr
           </div>
 
           {/* Lado Derecho: Navegación de los 4 Servicios & Tarjeta de Detalle */}
-          <div className="lg:col-span-7 flex flex-col justify-center">
+          <div className="lg:col-span-6 flex flex-col justify-between">
             {/* Selector de los 4 Servicios */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 mb-6">
               {services.map((s, idx) => {

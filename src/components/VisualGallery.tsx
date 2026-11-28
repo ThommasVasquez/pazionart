@@ -133,7 +133,7 @@ export default function VisualGallery({
           : "bg-[#0E150D] border-[#8D996E]/20 text-[#F5F2ED]"
       }`}
     >
-      <div className="max-w-7xl mx-auto w-full my-auto">
+      <div className="max-w-[1400px] mx-auto w-full my-auto">
         {/* Editorial Header */}
         <div className="flex flex-col md:flex-row md:items-end justify-between mb-10 pb-6 border-b border-[#8D996E]/20 gap-6">
           <div>
@@ -201,30 +201,30 @@ export default function VisualGallery({
           })}
         </div>
 
-        {/* Masonry / Grid Display */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+        {/* Grid Fotográfico de Gran Formato */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
           {filteredItems.map((item, idx) => (
             <div
               key={item.id}
               onClick={() => setSelectedPhotoIndex(idx)}
-              className={`group relative rounded-2xl overflow-hidden border cursor-pointer transition-all duration-500 hover:-translate-y-1.5 hover:shadow-2xl ${
+              className={`group relative rounded-3xl overflow-hidden border cursor-pointer transition-all duration-500 hover:-translate-y-1.5 hover:shadow-2xl ${
                 isLight
                   ? "bg-white border-[#8D996E]/20"
                   : "bg-[#151D14] border-[#8D996E]/20"
               }`}
             >
-              {/* Aspect Ratio Box */}
-              <div className="relative aspect-[4/5] w-full overflow-hidden">
+              {/* Aspect Ratio Amplio para máximo protagonismo visual */}
+              <div className="relative aspect-[4/3] w-full overflow-hidden">
                 <Image
                   src={item.src}
                   alt={item.title}
                   fill
-                  sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+                  sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
                   className="object-cover transition-transform duration-700 group-hover:scale-108"
                 />
 
-                {/* Gradient Overlays */}
-                <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent opacity-60 group-hover:opacity-90 transition-opacity duration-300" />
+                {/* Velo inferior sutil para mantener la foto limpia y protagonista */}
+                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-transparent opacity-65 group-hover:opacity-85 transition-opacity duration-300" />
 
                 {/* Badge top */}
                 <div className="absolute top-3 left-3">

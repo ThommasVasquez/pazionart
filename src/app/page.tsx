@@ -443,13 +443,13 @@ export default function Home() {
               )
             ) : isRestaurante ? (
               <>
-                <div className="absolute inset-0 bg-gradient-to-t from-[#1C1512] via-[#1C1512]/70 to-[#1C1512]/45" />
-                <div className="absolute inset-0 bg-radial from-transparent via-[#1C1512]/40 to-[#1C1512]" />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#1C1512] via-[#1C1512]/50 to-[#1C1512]/25" />
+                <div className="absolute inset-0 bg-radial from-transparent via-[#1C1512]/25 to-[#1C1512]/90" />
               </>
             ) : (
               <>
-                <div className="absolute inset-0 bg-gradient-to-t from-[#212B20] via-[#212B20]/65 to-[#212B20]/45" />
-                <div className="absolute inset-0 bg-radial from-transparent via-[#212B20]/40 to-[#212B20]" />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#212B20] via-[#212B20]/45 to-[#212B20]/20" />
+                <div className="absolute inset-0 bg-radial from-transparent via-[#212B20]/25 to-[#212B20]/90" />
               </>
             )}
             <div className="absolute inset-0 bg-modulacion opacity-5 pointer-events-none mix-blend-screen" />
@@ -695,10 +695,10 @@ export default function Home() {
             isRestaurante ? "from-transparent via-[#A45D41]/30 to-transparent" : "from-transparent via-[#8D996E]/20 to-transparent"
           }`} />
 
-          <div className="max-w-7xl mx-auto w-full grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center relative z-20 my-auto">
-            {/* Foto de Artesano & Textura de Arcilla */}
-            <div className="lg:col-span-5 relative">
-              <div className={`proposito-photo relative aspect-[3/4] max-w-md mx-auto rounded-3xl overflow-hidden shadow-2xl ${
+          <div className="max-w-[1400px] mx-auto w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch relative z-20 my-auto">
+            {/* Fotografía Protagonista a Altura Completa */}
+            <div className="lg:col-span-6 relative flex">
+              <div className={`proposito-photo relative w-full aspect-[4/5] sm:aspect-[4/3] lg:aspect-auto lg:h-full lg:min-h-[640px] rounded-3xl overflow-hidden shadow-2xl ${
                 isRestaurante ? "border border-[#A45D41]/35" : "border border-[#8D996E]/25"
               }`}>
                 <Image
@@ -713,20 +713,21 @@ export default function Home() {
                       : "Arquitectura bioclimática en la naturaleza andina"
                   }
                   fill
-                  className="object-cover hover:scale-105 transition-transform duration-700"
+                  sizes="(max-width: 1024px) 100vw, 50vw"
+                  className="object-cover object-center hover:scale-105 transition-transform duration-700"
                 />
-                <div className={`absolute inset-0 bg-gradient-to-t ${
+                <div className={`absolute inset-0 bg-gradient-to-t pointer-events-none ${
                   isLight
-                    ? "from-black/40 via-transparent to-transparent"
+                    ? "from-black/25 via-transparent to-transparent"
                     : isRestaurante
-                    ? "from-[#16100E] via-transparent to-transparent"
-                    : "from-[#151D14] via-transparent to-transparent"
+                    ? "from-[#16100E]/65 via-transparent to-transparent"
+                    : "from-[#151D14]/60 via-transparent to-transparent"
                 }`} />
               </div>
             </div>
 
             {/* Narrativa Editorial & 4 Rasgos */}
-            <div className="lg:col-span-7 flex flex-col justify-center">
+            <div className="lg:col-span-6 flex flex-col justify-between py-1">
               <div className="proposito-tagline flex items-center gap-2 mb-3">
                 <span className={`text-sm font-mono font-semibold ${isRestaurante ? "text-[#D48B6A]" : isLight ? "text-[#5B6D49]" : "text-[#8D996E]"}`}>02</span>
                 <span className={`w-10 h-[1px] ${isRestaurante ? "bg-[#A45D41]/40" : "bg-[#8D996E]/40"}`} />

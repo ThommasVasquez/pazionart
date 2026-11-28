@@ -363,7 +363,7 @@ export default function CorporateEventsSection({
       <div className="absolute -top-20 -right-20 w-96 h-96 bg-radial from-[#A45D41]/15 to-transparent blur-3xl pointer-events-none" />
       <div className="absolute top-1/2 -left-20 w-96 h-96 bg-radial from-[#D48B6A]/10 to-transparent blur-3xl pointer-events-none" />
 
-      <div className="max-w-7xl mx-auto w-full relative z-20 flex flex-col gap-12 sm:gap-14 lg:gap-16 my-auto">
+      <div className="max-w-[1400px] mx-auto w-full relative z-20 flex flex-col gap-12 sm:gap-14 lg:gap-16 my-auto">
         {/* ========================================================
             CABECERA PRINCIPAL: IDENTIDAD & MANIFIESTO
             ======================================================== */}
@@ -391,18 +391,19 @@ export default function CorporateEventsSection({
         {/* ========================================================
             BLOQUE 1: QUIÉNES SOMOS & LA PROPUESTA DE VALOR
             ======================================================== */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-          {/* Fotografía de la Pérgola y Zonas Exteriores */}
-          <div className="lg:col-span-5 relative order-2 lg:order-1">
-            <div className="relative aspect-[16/11] sm:aspect-[4/3] rounded-3xl overflow-hidden border border-[#A45D41]/35 shadow-2xl group">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
+          {/* Fotografía Protagonista de la Pérgola y Zonas Exteriores */}
+          <div className="lg:col-span-6 relative flex order-2 lg:order-1">
+            <div className="relative w-full aspect-[16/11] sm:aspect-[4/3] lg:aspect-auto lg:h-full lg:min-h-[480px] rounded-3xl overflow-hidden border border-[#A45D41]/35 shadow-2xl group">
               <Image
                 src="/images/restaurant/restaurante-velada-nocturna.jpg"
                 alt="Espacios para eventos empresariales en Pazionart Santa Elena"
                 fill
                 priority
+                sizes="(max-width: 1024px) 100vw, 50vw"
                 className="object-cover group-hover:scale-105 transition-transform duration-700 ease-out"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#140D0B] via-[#140D0B]/35 to-transparent" />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#140D0B]/85 via-transparent to-transparent pointer-events-none" />
 
               {/* Insignia sobre la foto */}
               <div className="absolute bottom-4 left-4 right-4 p-3.5 sm:p-4 rounded-2xl bg-[#18110F]/90 backdrop-blur-md border border-[#A45D41]/30">
@@ -424,7 +425,7 @@ export default function CorporateEventsSection({
           </div>
 
           {/* Texto Editorial: 1. Quiénes somos */}
-          <div className="lg:col-span-7 flex flex-col justify-center order-1 lg:order-2">
+          <div className="lg:col-span-6 flex flex-col justify-between py-1 order-1 lg:order-2">
             <div className="flex items-center gap-2 mb-3">
               <span className="text-xs font-mono font-semibold text-[#D48B6A]">01</span>
               <span className="w-8 h-px bg-[#A45D41]/40" />
