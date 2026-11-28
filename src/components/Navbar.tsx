@@ -75,28 +75,28 @@ export default function Navbar({
           isScrolled
             ? isLight
               ? isRestaurante
-                ? "h-14 bg-[#F8F3ED]/92 backdrop-blur-xl border-b border-[#A45D41]/20 shadow-md text-[#2A1B14]"
-                : "h-14 bg-[#F5F2EA]/92 backdrop-blur-xl border-b border-[#8D996E]/20 shadow-md text-[#1C231A]"
+                ? "h-16 bg-[#F8F3ED]/92 backdrop-blur-xl border-b border-[#A45D41]/20 shadow-md text-[#2A1B14]"
+                : "h-16 bg-[#F5F2EA]/92 backdrop-blur-xl border-b border-[#8D996E]/20 shadow-md text-[#1C231A]"
               : isRestaurante
-              ? "h-14 bg-[#1C1512]/95 backdrop-blur-xl border-b border-[#A45D41]/30 shadow-lg text-[#F5F2ED]"
-              : "h-14 bg-[#151D14]/92 backdrop-blur-xl border-b border-[#8D996E]/20 shadow-lg text-[#F5F2ED]"
+              ? "h-16 bg-[#1C1512]/95 backdrop-blur-xl border-b border-[#A45D41]/30 shadow-lg text-[#F5F2ED]"
+              : "h-16 bg-[#151D14]/92 backdrop-blur-xl border-b border-[#8D996E]/20 shadow-lg text-[#F5F2ED]"
             : isLight
             ? isRestaurante
-              ? "h-16 bg-gradient-to-b from-[#F8F3ED]/90 to-transparent text-[#2A1B14]"
-              : "h-16 bg-gradient-to-b from-[#F5F2EA]/90 to-transparent text-[#1C231A]"
+              ? "h-[72px] bg-gradient-to-b from-[#F8F3ED]/90 to-transparent text-[#2A1B14]"
+              : "h-[72px] bg-gradient-to-b from-[#F5F2EA]/90 to-transparent text-[#1C231A]"
             : isRestaurante
-            ? "h-16 bg-gradient-to-b from-[#1C1512]/85 to-transparent text-[#F5F2ED]"
-            : "h-16 bg-gradient-to-b from-[#151D14]/80 to-transparent text-[#F5F2ED]"
+            ? "h-[72px] bg-gradient-to-b from-[#1C1512]/85 to-transparent text-[#F5F2ED]"
+            : "h-[72px] bg-gradient-to-b from-[#151D14]/80 to-transparent text-[#F5F2ED]"
         }`}
       >
-        <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 md:px-10 flex items-center justify-between">
-          {/* Logo Pazionart SVG Esbelto */}
+        <div className="max-w-[1400px] mx-auto h-full px-4 sm:px-6 md:px-10 flex items-center justify-between">
+          {/* Logo Pazionart Oficial — limpio y con mayor presencia */}
           <a
             href="#esencia"
             onClick={(e) => handleScrollTo(e, "#esencia")}
-            className="flex items-center gap-2 sm:gap-2.5 group cursor-pointer shrink-0"
+            className="flex items-center gap-2.5 sm:gap-3 group cursor-pointer shrink-0"
           >
-            <div className="relative w-7 h-7 md:w-8 md:h-8 transition-transform duration-300 group-hover:scale-105 shrink-0">
+            <div className="relative w-8 h-8 sm:w-9 sm:h-9 md:w-10 md:h-10 transition-transform duration-300 group-hover:scale-105 shrink-0">
               <Image
                 src="/brand/simbolo-pazionart.svg"
                 alt="Símbolo Pazionart"
@@ -105,21 +105,12 @@ export default function Navbar({
                 priority
               />
             </div>
-            <div className="flex flex-col shrink-0 justify-center">
-              <div className="h-[22px] md:h-[26px] flex items-center">
-                <LogoTexto
-                  className="h-full w-auto transition-transform duration-300 group-hover:scale-[1.02]"
-                  preserveAspectRatio="xMinYMid meet"
-                  fill={isLight ? (isRestaurante ? "#2A1B14" : "#1C231A") : "#F5F2ED"}
-                />
-              </div>
-              <span
-                className={`text-[9px] md:text-[10px] tracking-[0.22em] uppercase font-mono whitespace-nowrap mt-0.5 leading-none ${
-                  isRestaurante ? (isLight ? "text-[#A45D41]" : "text-[#D48B6A]") : "text-[#8D996E]"
-                }`}
-              >
-                {isRestaurante ? t.nav.taglineRestaurante : t.nav.taglineChalets}
-              </span>
+            <div className="h-[27px] sm:h-[32px] md:h-[36px] flex items-center shrink-0">
+              <LogoTexto
+                className="h-full w-auto transition-transform duration-300 group-hover:scale-[1.02]"
+                preserveAspectRatio="xMinYMid meet"
+                fill={isLight ? (isRestaurante ? "#2A1B14" : "#1C231A") : "#F5F2ED"}
+              />
             </div>
           </a>
 
