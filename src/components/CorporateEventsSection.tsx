@@ -609,7 +609,6 @@ export default function CorporateEventsSection({
           {/* Texto Editorial: 1. Quiénes somos */}
           <div className="lg:col-span-6 flex flex-col justify-between py-1 order-1 lg:order-2">
             <div className="flex items-center gap-2 mb-3">
-              <span className="text-xs font-mono font-semibold text-[#D48B6A]">01</span>
               <span className="w-8 h-px bg-[#A45D41]/40" />
               <span className="text-xs font-mono uppercase tracking-[0.25em] text-[#D48B6A]">
                 {isEn ? "Who We Are" : "Quiénes somos"}

@@ -140,7 +140,7 @@ export const translations = {
     },
     // Chalet Configurator
     configurator: {
-      sectionBadge: "03 · Refugios de Altura",
+      sectionBadge: "Refugios de Altura",
       collectionBadge: "Colección Exclusiva",
       tag: "Refugios Exclusivos",
       title: "Pazionart",
@@ -168,7 +168,7 @@ export const translations = {
     },
     // Values
     values: {
-      badge: "[ 04 · Amor · Naturaleza · Arte ]",
+      badge: "[ Amor · Naturaleza · Arte ]",
       headingRestPre: "Los Pilares de Nuestro",
       headingRestHighlight: "Restaurante",
       headingChaletsPre: "La Filosofía de Nuestros",
@@ -418,7 +418,7 @@ export const translations = {
     },
     // Chalet Configurator
     configurator: {
-      sectionBadge: "03 · Highland Refuges",
+      sectionBadge: "Highland Refuges",
       collectionBadge: "Exclusive Collection",
       tag: "Exclusive Refuges",
       title: "Pazionart",
@@ -446,7 +446,7 @@ export const translations = {
     },
     // Values
     values: {
-      badge: "[ 04 · Love · Nature · Art ]",
+      badge: "[ Love · Nature · Art ]",
       headingRestPre: "The Pillars of Our",
       headingRestHighlight: "Restaurant",
       headingChaletsPre: "The Philosophy of Our",

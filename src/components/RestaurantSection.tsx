@@ -239,7 +239,7 @@ export default function RestaurantSection({ onOpenBooking }: RestaurantSectionPr
           <div className="restaurant-badge inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#16100E]/85 text-xs sm:text-sm font-mono tracking-[0.25em] text-[#D48B6A] uppercase mb-4 border border-[#A45D41]/30 shadow-md">
             <Sparkles className="w-4 h-4 text-[#A45D41]" />
             <span>
-              {isEn ? "03 · Culinary Services & Events" : "03 · Servicios Gastronómicos & Eventos"}
+              {isEn ? "Culinary Services & Events" : "Servicios Gastronómicos & Eventos"}
             </span>
           </div>
 
