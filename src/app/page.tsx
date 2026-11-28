@@ -408,7 +408,7 @@ export default function Home() {
             ======================================================== */}
         <section
           id="esencia"
-          className="relative w-full min-h-[100dvh] flex flex-col justify-center items-center pt-24 pb-16 px-6 md:px-12 overflow-hidden"
+          className="relative w-full min-h-[100dvh] flex flex-col justify-center items-center pt-28 pb-16 px-6 md:px-12 overflow-hidden"
         >
           {/* Fondo fotográfico con velo cinemático adaptado al mundo y al tema */}
           <div className="absolute inset-0 z-0">
@@ -456,18 +456,20 @@ export default function Home() {
           </div>
 
           <div className="hero-content relative z-20 max-w-6xl mx-auto w-full flex flex-col items-center text-center my-auto">
-            {/* Símbolo Pazionart SVG con resplandor suave */}
+            {/* Símbolo Corazón Pazionart ~3x más grande con latido orgánico */}
             <div
-              className="hero-symbol w-20 h-20 md:w-24 md:h-24 relative mb-5 drop-shadow-[0_10px_25px_rgba(0,0,0,0.6)]"
+              className="hero-symbol w-52 h-52 sm:w-64 sm:h-64 md:w-72 md:h-72 relative mb-4"
               style={{ viewTransitionName: "hero-brand-symbol" }}
             >
-              <Image
-                src="/brand/simbolo-pazionart.svg"
-                alt="Símbolo Pazionart"
-                fill
-                priority
-                className="object-contain"
-              />
+              <div className="relative w-full h-full animate-pazionart-heartbeat">
+                <Image
+                  src="/brand/simbolo-pazionart.svg"
+                  alt="Símbolo Pazionart"
+                  fill
+                  priority
+                  className="object-contain"
+                />
+              </div>
             </div>
 
             {/* Título de la marca con Logo Texto Oficial SVG */}

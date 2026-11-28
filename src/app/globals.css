@@ -255,10 +255,41 @@ html.light-theme .glass-pill {
   }
 }
 
+/* Latido orgánico ("lub-dub" + pausa consciente) para el corazón de Pazionart */
+@keyframes pazionart-heartbeat {
+  0%, 100% {
+    transform: scale(1);
+    filter: drop-shadow(0 12px 28px rgba(0, 0, 0, 0.55)) drop-shadow(0 0 0px rgba(164, 93, 65, 0));
+  }
+  13% {
+    transform: scale(1.075);
+    filter: drop-shadow(0 16px 34px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 22px rgba(164, 93, 65, 0.35));
+  }
+  25% {
+    transform: scale(1.015);
+    filter: drop-shadow(0 12px 28px rgba(0, 0, 0, 0.55)) drop-shadow(0 0 8px rgba(164, 93, 65, 0.15));
+  }
+  38% {
+    transform: scale(1.115);
+    filter: drop-shadow(0 20px 42px rgba(0, 0, 0, 0.65)) drop-shadow(0 0 34px rgba(164, 93, 65, 0.5));
+  }
+  64% {
+    transform: scale(1);
+    filter: drop-shadow(0 12px 28px rgba(0, 0, 0, 0.55)) drop-shadow(0 0 0px rgba(164, 93, 65, 0));
+  }
+}
+
+.animate-pazionart-heartbeat {
+  animation: pazionart-heartbeat 2.6s cubic-bezier(0.25, 0.46, 0.45, 0.94) infinite;
+  transform-origin: center center;
+  will-change: transform, filter;
+}
+
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(*),
   ::view-transition-old(*),
-  ::view-transition-new(*) {
+  ::view-transition-new(*),
+  .animate-pazionart-heartbeat {
     animation: none !important;
   }
 }
