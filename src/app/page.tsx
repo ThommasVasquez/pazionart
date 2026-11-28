@@ -32,6 +32,8 @@ import SmoothScroll from "@/components/SmoothScroll";
 import Navbar from "@/components/Navbar";
 import AmbientAudio from "@/components/AmbientAudio";
 import WhatsAppButton from "@/components/WhatsAppButton";
+import WhatsAppIcon from "@/components/WhatsAppIcon";
+import WorldCrossPromo from "@/components/WorldCrossPromo";
 import BookingModal from "@/components/BookingModal";
 import ChaletConfigurator from "@/components/ChaletConfigurator";
 import ValuesAccordion from "@/components/ValuesAccordion";
@@ -383,6 +385,12 @@ export default function Home() {
         />
       )}
       {!showThreshold && <AmbientAudio />}
+      {!showThreshold && (
+        <WorldCrossPromo
+          activeWorld={activeWorld}
+          onSelectWorld={handleWorldSelection}
+        />
+      )}
       {!showThreshold && <WhatsAppButton activeWorld={activeWorld} />}
       <BookingModal
         isOpen={isBookingOpen}
@@ -534,7 +542,7 @@ export default function Home() {
                   onClick={() => handleHeroBooking()}
                   className="w-full sm:w-auto py-3.5 px-5 sm:py-4 sm:px-8 rounded-2xl text-xs sm:text-base font-semibold tracking-[0.12em] sm:tracking-[0.18em] uppercase bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] transition-all duration-300 shadow-2xl flex items-center justify-center gap-2.5 sm:gap-3 cursor-pointer hover:scale-105 active:scale-95 text-center"
                 >
-                  <MessageCircle className="w-4 h-4 sm:w-5 sm:h-5 text-[#F5F2ED] shrink-0" />
+                  <WhatsAppIcon className="w-4 h-4 sm:w-5 sm:h-5 text-[#F5F2ED] shrink-0" />
                   <span>Contactar al Restaurante para Reservas</span>
                 </button>
               </div>
@@ -1146,7 +1154,7 @@ export default function Home() {
                     rel="noopener noreferrer"
                     className="w-full py-4 rounded-2xl text-xs sm:text-sm font-semibold tracking-[0.18em] uppercase transition-all duration-300 flex items-center justify-center gap-2.5 cursor-pointer hover:scale-[1.02] bg-[#25D366] hover:bg-[#20ba5a] text-[#121B12] shadow-lg"
                   >
-                    <MessageCircle className="w-4 h-4 fill-current" />
+                    <WhatsAppIcon className="w-5 h-5 shrink-0" />
                     <span>Conectar por WhatsApp</span>
                     <ExternalLink className="w-3.5 h-3.5 opacity-70" />
                   </a>

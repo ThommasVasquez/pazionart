@@ -18,6 +18,7 @@ import {
   Flame,
 } from "lucide-react";
 import { startSafeViewTransition } from "@/lib/viewTransition";
+import WhatsAppIcon from "./WhatsAppIcon";
 
 if (typeof window !== "undefined") {
   gsap.registerPlugin(ScrollTrigger);
@@ -328,7 +329,7 @@ export default function RestaurantSection({ onOpenBooking }: RestaurantSectionPr
                   onClick={() => handleWhatsAppClick(current.waMessage)}
                   className="py-3.5 px-6 rounded-2xl bg-[#25D366] hover:bg-[#20ba5a] text-[#121B12] text-xs sm:text-sm font-semibold uppercase tracking-[0.16em] transition-all duration-300 shadow-lg flex items-center justify-center gap-2.5 cursor-pointer hover:scale-[1.02]"
                 >
-                  <MessageCircle className="w-4 h-4 fill-current" />
+                  <WhatsAppIcon className="w-4 h-4 shrink-0" />
                   <span>Contactar por WhatsApp</span>
                 </button>
 
@@ -367,7 +368,7 @@ export default function RestaurantSection({ onOpenBooking }: RestaurantSectionPr
                   onClick={() => handleWhatsAppClick("Hola Pazionart, me gustaría comunicarme con el Restaurante para reservas y eventos.")}
                   className="flex-1 sm:flex-initial py-3 px-5 rounded-xl bg-[#25D366] hover:bg-[#20ba5a] text-[#121B12] text-xs sm:text-sm font-semibold uppercase tracking-wider transition-all cursor-pointer flex items-center justify-center gap-2 shadow-md hover:scale-[1.02]"
                 >
-                  <MessageCircle className="w-4 h-4 fill-current" />
+                  <WhatsAppIcon className="w-4 h-4 shrink-0" />
                   <span>WhatsApp</span>
                 </button>
                 <a

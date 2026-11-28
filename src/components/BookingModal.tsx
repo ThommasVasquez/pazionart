@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { startSafeViewTransition } from "@/lib/viewTransition";
 import { usePreferences } from "@/context/PreferencesContext";
+import WhatsAppIcon from "./WhatsAppIcon";
 import {
   WOMPI_PUBLIC_KEY,
   CHALET_PRICES,
@@ -610,7 +611,7 @@ export default function BookingModal({
                     type="submit"
                     className="inline-flex items-center gap-1.5 text-xs font-mono text-[#25D366] hover:underline cursor-pointer"
                   >
-                    <MessageSquare className="w-3.5 h-3.5" />
+                    <WhatsAppIcon className="w-4 h-4 shrink-0" />
                     <span>WhatsApp directo</span>
                   </button>
                 </div>

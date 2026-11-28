@@ -32,6 +32,7 @@ import {
   Sparkle,
 } from "lucide-react";
 import { usePreferences } from "@/context/PreferencesContext";
+import WhatsAppIcon from "./WhatsAppIcon";
 
 interface CorporateEventsSectionProps {
   onOpenBooking?: (details?: string) => void;
@@ -976,7 +977,7 @@ export default function CorporateEventsSection({
               onClick={handleWhatsAppQuote}
               className="py-3.5 px-6 rounded-2xl bg-[#25D366] hover:bg-[#20ba5a] text-[#121B12] text-xs sm:text-sm font-semibold uppercase tracking-[0.16em] transition-all duration-300 shadow-xl flex items-center justify-center gap-2.5 cursor-pointer hover:scale-[1.02] active:scale-95"
             >
-              <MessageCircle className="w-4 h-4 fill-current" />
+              <WhatsAppIcon className="w-4 h-4 shrink-0" />
               <span>Cotizar por WhatsApp</span>
             </button>
 

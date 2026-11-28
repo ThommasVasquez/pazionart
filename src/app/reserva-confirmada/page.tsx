@@ -18,6 +18,7 @@ import {
   Check,
 } from "lucide-react";
 import LogoTexto from "@/components/LogoTexto";
+import WhatsAppIcon from "@/components/WhatsAppIcon";
 import { formatCOP } from "@/lib/wompiConfig";
 
 interface TransactionData {
@@ -199,7 +200,7 @@ function ConfirmationContent() {
               onClick={handleWhatsAppContact}
               className="w-full py-3.5 px-6 rounded-2xl bg-[#25D366] hover:bg-[#20ba5a] text-[#121B12] text-xs sm:text-sm font-semibold uppercase tracking-[0.16em] transition-all duration-300 shadow-xl flex items-center justify-center gap-2.5 cursor-pointer hover:scale-[1.02]"
             >
-              <MessageCircle className="w-4 h-4 fill-current" />
+              <WhatsAppIcon className="w-4 h-4 shrink-0" />
               <span>Notificar al Anfitrión por WhatsApp</span>
             </button>
 
@@ -241,7 +242,7 @@ function ConfirmationContent() {
             onClick={handleWhatsAppContact}
             className="w-full py-3.5 px-6 rounded-2xl bg-[#25D366] hover:bg-[#20ba5a] text-[#121B12] text-xs font-semibold uppercase tracking-wider transition-all flex items-center justify-center gap-2"
           >
-            <MessageCircle className="w-4 h-4 fill-current" />
+            <WhatsAppIcon className="w-4 h-4 shrink-0" />
             <span>Consultar Estado por WhatsApp</span>
           </button>
         </div>
@@ -264,7 +265,7 @@ function ConfirmationContent() {
               onClick={handleWhatsAppContact}
               className="w-full py-3.5 px-6 rounded-2xl bg-[#25D366] hover:bg-[#20ba5a] text-[#121B12] text-xs font-semibold uppercase tracking-wider transition-all flex items-center justify-center gap-2"
             >
-              <MessageCircle className="w-4 h-4 fill-current" />
+              <WhatsAppIcon className="w-4 h-4 shrink-0" />
               <span>Pagar por Transferencia Manual (WhatsApp)</span>
             </button>
             <Link
