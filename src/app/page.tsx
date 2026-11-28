@@ -766,7 +766,6 @@ export default function Home() {
             {/* Narrativa Editorial & 4 Rasgos */}
             <div className="lg:col-span-6 flex flex-col justify-between py-1">
               <div className="proposito-tagline flex items-center gap-2 mb-3">
-                <span className={`text-sm font-mono font-semibold ${isRestaurante ? "text-[#D48B6A]" : isLight ? "text-[#5B6D49]" : "text-[#8D996E]"}`}>02</span>
                 <span className={`w-10 h-[1px] ${isRestaurante ? "bg-[#A45D41]/40" : "bg-[#8D996E]/40"}`} />
                 <span className={`text-xs sm:text-sm font-mono uppercase tracking-[0.25em] ${isRestaurante ? "text-[#D48B6A]" : isLight ? "text-[#5B6D49]" : "text-[#8D996E]"}`}>
                   {activeWorld === "restaurante"
@@ -1027,7 +1026,6 @@ export default function Home() {
               {/* Lado Izquierdo: Coordenadas & Datos de Hospitalidad */}
               <div className="lg:col-span-6 flex flex-col">
                 <div className="contacto-tagline flex items-center gap-2 mb-3">
-                  <span className={`text-sm font-mono font-semibold ${isRestaurante ? "text-[#D48B6A]" : isLight ? "text-[#5B6D49]" : "text-[#8D996E]"}`}>05</span>
                   <span className={`w-10 h-[1px] ${isRestaurante ? "bg-[#A45D41]/40" : "bg-[#8D996E]/40"}`} />
                   <span className={`text-xs sm:text-sm font-mono uppercase tracking-[0.25em] ${isRestaurante ? "text-[#D48B6A]" : isLight ? "text-[#5B6D49]" : "text-[#8D996E]"}`}>
                     {isRestaurante ? t.contacto.tagRest : t.contacto.tagChalets}
