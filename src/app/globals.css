@@ -255,32 +255,55 @@ html.light-theme .glass-pill {
   }
 }
 
-/* Latido orgánico ("lub-dub" + pausa consciente) para el corazón de Pazionart */
+/* Latido orgánico: 3 pulsos ("lub-dub") cada 30 segundos seguidos de pausa consciente */
 @keyframes pazionart-heartbeat {
-  0%, 100% {
+  0%, 2%, 6.2%, 7.5%, 11.7%, 13%, 17.3%, 100% {
     transform: scale(1);
     filter: drop-shadow(0 12px 28px rgba(0, 0, 0, 0.55)) drop-shadow(0 0 0px rgba(164, 93, 65, 0));
   }
-  13% {
+  /* Latido 1 */
+  3% {
     transform: scale(1.075);
     filter: drop-shadow(0 16px 34px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 22px rgba(164, 93, 65, 0.35));
   }
-  25% {
+  3.8% {
     transform: scale(1.015);
     filter: drop-shadow(0 12px 28px rgba(0, 0, 0, 0.55)) drop-shadow(0 0 8px rgba(164, 93, 65, 0.15));
   }
-  38% {
+  4.8% {
     transform: scale(1.115);
     filter: drop-shadow(0 20px 42px rgba(0, 0, 0, 0.65)) drop-shadow(0 0 34px rgba(164, 93, 65, 0.5));
   }
-  64% {
-    transform: scale(1);
-    filter: drop-shadow(0 12px 28px rgba(0, 0, 0, 0.55)) drop-shadow(0 0 0px rgba(164, 93, 65, 0));
+  /* Latido 2 */
+  8.5% {
+    transform: scale(1.075);
+    filter: drop-shadow(0 16px 34px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 22px rgba(164, 93, 65, 0.35));
+  }
+  9.3% {
+    transform: scale(1.015);
+    filter: drop-shadow(0 12px 28px rgba(0, 0, 0, 0.55)) drop-shadow(0 0 8px rgba(164, 93, 65, 0.15));
+  }
+  10.3% {
+    transform: scale(1.115);
+    filter: drop-shadow(0 20px 42px rgba(0, 0, 0, 0.65)) drop-shadow(0 0 34px rgba(164, 93, 65, 0.5));
+  }
+  /* Latido 3 */
+  14% {
+    transform: scale(1.075);
+    filter: drop-shadow(0 16px 34px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 22px rgba(164, 93, 65, 0.35));
+  }
+  14.8% {
+    transform: scale(1.015);
+    filter: drop-shadow(0 12px 28px rgba(0, 0, 0, 0.55)) drop-shadow(0 0 8px rgba(164, 93, 65, 0.15));
+  }
+  15.8% {
+    transform: scale(1.115);
+    filter: drop-shadow(0 20px 42px rgba(0, 0, 0, 0.65)) drop-shadow(0 0 34px rgba(164, 93, 65, 0.5));
   }
 }
 
 .animate-pazionart-heartbeat {
-  animation: pazionart-heartbeat 2.6s cubic-bezier(0.25, 0.46, 0.45, 0.94) infinite;
+  animation: pazionart-heartbeat 30s ease-in-out infinite;
   transform-origin: center center;
   will-change: transform, filter;
 }
