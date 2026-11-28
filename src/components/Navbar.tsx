@@ -89,12 +89,12 @@ export default function Navbar({
             : "h-[72px] bg-gradient-to-b from-[#151D14]/80 to-transparent text-[#F5F2ED]"
         }`}
       >
-        <div className="max-w-[1400px] mx-auto h-full px-4 sm:px-6 md:px-10 flex items-center justify-between">
-          {/* Logo Pazionart Oficial — limpio y con mayor presencia */}
+        <div className="max-w-[1600px] mx-auto h-full px-4 sm:px-6 lg:px-8 xl:px-10 flex items-center justify-between gap-4 xl:gap-10">
+          {/* Logo Pazionart Oficial — limpio, protagonista y con aire lateral */}
           <a
             href="#esencia"
             onClick={(e) => handleScrollTo(e, "#esencia")}
-            className="flex items-center gap-2.5 sm:gap-3 group cursor-pointer shrink-0"
+            className="flex items-center gap-2.5 sm:gap-3 xl:mr-8 2xl:mr-12 group cursor-pointer shrink-0"
           >
             <div className="relative w-8 h-8 sm:w-9 sm:h-9 md:w-10 md:h-10 transition-transform duration-300 group-hover:scale-105 shrink-0">
               <Image
@@ -115,13 +115,13 @@ export default function Navbar({
           </a>
 
           {/* Enlaces de Navegación Compactos & Elegantes */}
-          <nav className="hidden lg:flex items-center gap-4 xl:gap-6 shrink-0">
+          <nav className="hidden xl:flex items-center gap-4 2xl:gap-6 shrink-0">
             {navLinks.map((link) => (
               <a
                 key={link.name}
                 href={link.href}
                 onClick={(e) => handleScrollTo(e, link.href)}
-                className={`text-xs md:text-sm tracking-[0.16em] uppercase transition-colors relative py-1 group ${
+                className={`text-xs 2xl:text-sm tracking-[0.14em] uppercase transition-colors relative py-1 group whitespace-nowrap ${
                   isLight
                     ? isRestaurante
                       ? "text-[#2A1B14]/80 hover:text-[#A45D41]"
@@ -224,7 +224,7 @@ export default function Navbar({
 
             <button
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-              className={`lg:hidden p-1.5 rounded-full glass-panel-dark focus:outline-none cursor-pointer ${
+              className={`xl:hidden p-1.5 rounded-full glass-panel-dark focus:outline-none cursor-pointer ${
                 isLight ? "text-[#1C231A]" : "text-[#F5F2ED]"
               }`}
               aria-label="Abrir menú"
@@ -237,7 +237,7 @@ export default function Navbar({
 
       {/* Mobile Drawer */}
       <div
-        className={`fixed inset-0 z-40 backdrop-blur-2xl transition-all duration-300 lg:hidden flex flex-col justify-center px-8 ${
+        className={`fixed inset-0 z-40 backdrop-blur-2xl transition-all duration-300 xl:hidden flex flex-col justify-center px-8 ${
           isLight
             ? isRestaurante
               ? "bg-[#F8F3ED]/98 text-[#2A1B14]"
