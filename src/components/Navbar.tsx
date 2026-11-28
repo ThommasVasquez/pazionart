@@ -2,10 +2,11 @@
 
 import { useState, useEffect } from "react";
 import Image from "next/image";
-import { Menu, X, Compass, Sparkles } from "lucide-react";
+import { Menu, X, Compass, Sparkles, Home, UtensilsCrossed } from "lucide-react";
 import LogoTexto from "@/components/LogoTexto";
 import ThemeSwitch from "@/components/ThemeSwitch";
 import LanguageSwitch from "@/components/LanguageSwitch";
+import WorldCrossPromo from "@/components/WorldCrossPromo";
 import { usePreferences } from "@/context/PreferencesContext";
 
 interface NavbarProps {
@@ -141,52 +142,66 @@ export default function Navbar({
             ))}
           </nav>
 
-          {/* Botones de Control: Idioma, Modo Claro/Oscuro, Umbral, Reservar */}
-          <div className="flex items-center gap-2 sm:gap-2.5">
+          {/* Botones de Control: Idioma, Modo Claro/Oscuro, Selector de Mundo + Mensajito, Reservar */}
+          <div className="flex items-center gap-1.5 sm:gap-2.5">
             {/* Selector de Idioma (ES / EN) */}
             <LanguageSwitch isRestaurante={isRestaurante} className="hidden sm:inline-flex" />
 
-            {/* Switch de Modo Claro / Oscuro */}
-            <ThemeSwitch isRestaurante={isRestaurante} />
+            {/* Switch de Modo Claro / Oscuro (en móvil vive dentro del menú desplegable) */}
+            <div className="hidden md:inline-flex">
+              <ThemeSwitch isRestaurante={isRestaurante} />
+            </div>
 
             {onSelectWorld ? (
-              <div
-                className={`hidden md:inline-flex items-center p-0.5 rounded-full border transition-colors shadow-sm ${
-                  isLight
-                    ? isRestaurante
-                      ? "bg-[#FAF5EF] border-[#A45D41]/30"
-                      : "bg-[#F7F5EE] border-[#8D996E]/30"
-                    : isRestaurante
-                    ? "bg-[#140D0B]/80 border-[#A45D41]/35"
-                    : "glass-panel-dark border-[#8D996E]/30"
-                }`}
-              >
-                <button
-                  onClick={() => onSelectWorld("chalets")}
-                  className={`px-3.5 py-1 rounded-full text-xs font-mono uppercase tracking-wider transition-all cursor-pointer ${
-                    activeWorld === "chalets"
-                      ? "bg-[#8D996E] text-[#151D14] font-semibold shadow-sm"
-                      : isLight
-                      ? "text-[#1C231A]/60 hover:text-[#1C231A]"
-                      : "text-[#F5F2ED]/60 hover:text-[#F5F2ED]"
+              <div className="relative inline-flex items-center">
+                <div
+                  className={`inline-flex items-center p-0.5 rounded-full border transition-colors shadow-sm ${
+                    isLight
+                      ? isRestaurante
+                        ? "bg-[#FAF5EF] border-[#A45D41]/30"
+                        : "bg-[#F7F5EE] border-[#8D996E]/30"
+                      : isRestaurante
+                      ? "bg-[#140D0B]/80 border-[#A45D41]/35"
+                      : "glass-panel-dark border-[#8D996E]/30"
                   }`}
-                  title="Experiencia exclusiva de Chalets"
                 >
-                  Chalets
-                </button>
-                <button
-                  onClick={() => onSelectWorld("restaurante")}
-                  className={`px-3.5 py-1 rounded-full text-xs font-mono uppercase tracking-wider transition-all cursor-pointer ${
-                    activeWorld === "restaurante"
-                      ? "bg-[#A45D41] text-[#F5F2ED] font-semibold shadow-sm"
-                      : isLight
-                      ? "text-[#1C231A]/60 hover:text-[#1C231A]"
-                      : "text-[#F5F2ED]/60 hover:text-[#F5F2ED]"
-                  }`}
-                  title="Experiencia exclusiva de Restaurante"
-                >
-                  Restaurante
-                </button>
+                  <button
+                    onClick={() => onSelectWorld("chalets")}
+                    className={`px-2.5 md:px-3.5 py-1 rounded-full text-xs font-mono uppercase tracking-wider transition-all cursor-pointer flex items-center justify-center ${
+                      activeWorld === "chalets"
+                        ? "bg-[#8D996E] text-[#151D14] font-semibold shadow-sm"
+                        : isLight
+                        ? "text-[#1C231A]/60 hover:text-[#1C231A]"
+                        : "text-[#F5F2ED]/60 hover:text-[#F5F2ED]"
+                    }`}
+                    title="Experiencia exclusiva de Chalets"
+                    aria-label="Chalets"
+                  >
+                    <Home className="w-3.5 h-3.5 md:hidden" />
+                    <span className="hidden md:inline">Chalets</span>
+                  </button>
+                  <button
+                    onClick={() => onSelectWorld("restaurante")}
+                    className={`px-2.5 md:px-3.5 py-1 rounded-full text-xs font-mono uppercase tracking-wider transition-all cursor-pointer flex items-center justify-center ${
+                      activeWorld === "restaurante"
+                        ? "bg-[#A45D41] text-[#F5F2ED] font-semibold shadow-sm"
+                        : isLight
+                        ? "text-[#1C231A]/60 hover:text-[#1C231A]"
+                        : "text-[#F5F2ED]/60 hover:text-[#F5F2ED]"
+                    }`}
+                    title="Experiencia exclusiva de Restaurante"
+                    aria-label="Restaurante"
+                  >
+                    <UtensilsCrossed className="w-3.5 h-3.5 md:hidden" />
+                    <span className="hidden md:inline">Restaurante</span>
+                  </button>
+                </div>
+
+                {/* Globo de mensaje ("mensajito") emergiendo del selector */}
+                <WorldCrossPromo
+                  activeWorld={activeWorld}
+                  onSelectWorld={onSelectWorld}
+                />
               </div>
             ) : (
               onOpenThreshold && (

@@ -33,7 +33,6 @@ import Navbar from "@/components/Navbar";
 import AmbientAudio from "@/components/AmbientAudio";
 import WhatsAppButton from "@/components/WhatsAppButton";
 import WhatsAppIcon from "@/components/WhatsAppIcon";
-import WorldCrossPromo from "@/components/WorldCrossPromo";
 import BookingModal from "@/components/BookingModal";
 import ChaletConfigurator from "@/components/ChaletConfigurator";
 import ValuesAccordion from "@/components/ValuesAccordion";
@@ -385,12 +384,6 @@ export default function Home() {
         />
       )}
       {!showThreshold && <AmbientAudio />}
-      {!showThreshold && (
-        <WorldCrossPromo
-          activeWorld={activeWorld}
-          onSelectWorld={handleWorldSelection}
-        />
-      )}
       {!showThreshold && <WhatsAppButton activeWorld={activeWorld} />}
       <BookingModal
         isOpen={isBookingOpen}
