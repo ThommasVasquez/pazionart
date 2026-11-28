@@ -15,15 +15,19 @@ export default function EnergySoftSignature({
   const isEn = lang === "en";
 
   return (
-    <div
-      className={`inline-flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 py-2 px-3.5 rounded-2xl transition-all duration-300 ${
+    <a
+      href="https://www.energysoftmedia.com"
+      target="_blank"
+      rel="noopener noreferrer"
+      title="www.energysoftmedia.com"
+      className={`group inline-flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 py-2 px-3.5 rounded-2xl transition-all duration-300 cursor-pointer hover:scale-[1.01] ${
         isLight
           ? "text-[#2A1B14]/85 hover:text-[#000]"
           : "text-[#F5F2ED]/85 hover:text-[#FFF]"
       } ${className}`}
     >
       {/* Logotipo Oficial ENERGY SOFT MEDIA® */}
-      <div className="relative flex flex-col items-center shrink-0 group cursor-default">
+      <div className="relative flex flex-col items-center shrink-0 transition-transform duration-300 group-hover:scale-105">
         <div className="relative flex items-start">
           <div className="relative h-5 sm:h-6 w-auto aspect-[612/188] drop-shadow-sm">
             <Image
@@ -55,7 +59,7 @@ export default function EnergySoftSignature({
       <span className="text-xs sm:text-sm font-light tracking-wide leading-snug text-center sm:text-left select-none">
         {isEn ? "Powered by" : "Desarrollado con todo el poder de"}{" "}
         <strong
-          className={`font-semibold ${
+          className={`font-semibold underline-offset-4 group-hover:underline ${
             isLight ? "text-black" : "text-white"
           }`}
         >
@@ -65,6 +69,6 @@ export default function EnergySoftSignature({
         {isEn ? "Software with Energy!" : "Software con Energía!"}{" "}
         <span className="inline-block text-[#F26B0F] animate-pulse">⚡</span>
       </span>
-    </div>
+    </a>
   );
 }
