@@ -50,6 +50,44 @@ if (typeof window !== "undefined") {
   gsap.registerPlugin(ScrollTrigger);
 }
 
+const HERO_CHALETS_SLIDES = [
+  {
+    src: "/images/chalets/susurros-terraza-cubierta.jpg",
+    alt: "Pazionart Chalets & Terraza en el Bosque",
+  },
+  {
+    src: "/images/gallery/susurros-fachada.jpg",
+    alt: "Pazionart Chalet Susurros en el Bosque",
+  },
+  {
+    src: "/images/gallery/bruma-fachada-columpio.jpg",
+    alt: "Pazionart Chalet Bruma & Jardín Privado",
+  },
+  {
+    src: "/images/gallery/bruma-sala-cuero.jpg",
+    alt: "Interior Cálido en Madera de Pazionart Chalets",
+  },
+  {
+    src: "/images/gallery/bruma-altillo-vista.jpg",
+    alt: "Altillo Alpino con Vista Verde en Pazionart",
+  },
+];
+
+const HERO_RESTAURANTE_SLIDES = [
+  {
+    src: "/images/restaurant/restaurante-gastrobar-pergola.jpg",
+    alt: "Pazionart Gastro-Bar & Restaurante",
+  },
+  {
+    src: "/images/gallery/spa-vista-cenital.jpg",
+    alt: "Vino Reserva, Copas y Aromas del Huerto en Pazionart",
+  },
+  {
+    src: "/images/gallery/aroma-sala-bienvenida.jpg",
+    alt: "Mesa Campestre y Bienvenida en Pazionart",
+  },
+];
+
 export default function Home() {
   const [showSplash, setShowSplash] = useState(true);
   const [isBookingOpen, setIsBookingOpen] = useState(false);
@@ -59,7 +97,22 @@ export default function Home() {
   const [showThreshold, setShowThreshold] = useState(true);
   const [isHeroMorphing, setIsHeroMorphing] = useState(false);
   const [activeWorld, setActiveWorld] = useState<"chalets" | "restaurante">("chalets");
+  const [heroSlideIdx, setHeroSlideIdx] = useState(0);
   const isRestaurante = activeWorld === "restaurante";
+  const heroSlides = isRestaurante ? HERO_RESTAURANTE_SLIDES : HERO_CHALETS_SLIDES;
+
+  // Rotación suave de fotografías de fondo del Hero cada 3 segundos
+  useEffect(() => {
+    setHeroSlideIdx(0);
+  }, [activeWorld]);
+
+  useEffect(() => {
+    if (showThreshold || showSplash) return;
+    const interval = setInterval(() => {
+      setHeroSlideIdx((prev) => (prev + 1) % heroSlides.length);
+    }, 3000);
+    return () => clearInterval(interval);
+  }, [showThreshold, showSplash, heroSlides.length]);
 
   const handleGoToChalet = (chaletName: string, photoSrc?: string) => {
     setSelectedChalet(chaletName);
@@ -390,23 +443,26 @@ export default function Home() {
           id="esencia"
           className="relative w-full min-h-[100dvh] flex flex-col justify-center items-center pt-28 pb-16 px-6 md:px-12 overflow-hidden"
         >
-          {/* Fondo fotográfico con velo cinemático adaptado al mundo y al tema */}
+          {/* Fondo fotográfico rotativo cada 3s con velo cinemático adaptado al mundo y al tema */}
           <div className="absolute inset-0 z-0">
-            <Image
-              src={
-                activeWorld === "restaurante"
-                  ? "/images/restaurant/restaurante-gastrobar-pergola.jpg"
-                  : "/images/chalets/susurros-terraza-cubierta.jpg"
-              }
-              alt={
-                activeWorld === "restaurante"
-                  ? "Pazionart Gastro-Bar & Restaurante"
-                  : "Pazionart Chalets & Terraza en el Bosque"
-              }
-              fill
-              priority
-              className="hero-bg-image object-cover object-center scale-105"
-            />
+            <div className="hero-bg-image absolute inset-0 scale-105 will-change-transform">
+              {heroSlides.map((slide, idx) => {
+                const isActiveSlide = idx === heroSlideIdx;
+                return (
+                  <Image
+                    key={slide.src}
+                    src={slide.src}
+                    alt={slide.alt}
+                    fill
+                    priority={idx === 0}
+                    sizes="100vw"
+                    className={`object-cover object-center transition-all duration-1000 ease-in-out ${
+                      isActiveSlide ? "opacity-100 scale-100" : "opacity-0 scale-105"
+                    }`}
+                  />
+                );
+              })}
+            </div>
             {/* Gradientes adaptados para modo Oscuro (Noche) o Claro (Sol & Tierra) */}
             {isLight ? (
               isRestaurante ? (
