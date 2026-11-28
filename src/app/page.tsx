@@ -415,13 +415,13 @@ export default function Home() {
             <Image
               src={
                 activeWorld === "restaurante"
-                  ? "/images/restaurant/restaurante-fachada-completa.jpg"
-                  : "/images/gallery/aroma-atardecer.jpg"
+                  ? "/images/restaurant/restaurante-gastrobar-pergola.jpg"
+                  : "/images/chalets/susurros-terraza-cubierta.jpg"
               }
               alt={
                 activeWorld === "restaurante"
                   ? "Pazionart Gastro-Bar & Restaurante"
-                  : "Pazionart Chalets & Refugios"
+                  : "Pazionart Chalets & Terraza en el Bosque"
               }
               fill
               priority
@@ -704,12 +704,12 @@ export default function Home() {
                 <Image
                   src={
                     activeWorld === "restaurante"
-                      ? "/images/restaurant/restaurante-terraza-mesas.jpg"
+                      ? "/images/restaurant/restaurante-entorno-santa-elena.jpg"
                       : "/images/gallery/susurros-bosque.jpg"
                   }
                   alt={
                     activeWorld === "restaurante"
-                      ? "Terraza campestre y mesas de madera del Restaurante Gastro-Bar Pazionart"
+                      ? "Entorno tradicional en Santa Elena del Restaurante Pazionart"
                       : "Arquitectura bioclimática en la naturaleza andina"
                   }
                   fill

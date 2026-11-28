@@ -121,7 +121,7 @@ export default function KineticQuote({
           desc: "Disfruta al máximo de tu jacuzzi privado. Incluye sales minerales relajantes, espuma aromática de baño y pétalos de rosas frescas para una inmersión cálida e inolvidable con vista a la naturaleza.",
           duration: "Bajo Solicitud",
           materials: "Sales minerales andinas, espuma relajante y pétalos naturales",
-          image: "/images/gallery/susurros-jacuzzi.jpg",
+          image: "/images/gallery/spa-sales-corazon.jpg",
           badge: "Para tu Jacuzzi",
         },
         {
@@ -131,7 +131,7 @@ export default function KineticQuote({
           desc: "Delicioso desayuno preparado con ingredientes locales frescos: café de altura recién colado, huevos al gusto, arepas de maíz campesinas, queso fresco artesanal y fruta de temporada.",
           duration: "8:00 AM - 10:30 AM",
           materials: "Café andino, huevos campesinos, arepa de maíz, queso y fruta fresca",
-          image: "/images/gallery/aroma-comedor-rosas.jpg",
+          image: "/images/gallery/aroma-sala-bienvenida.jpg",
           badge: "Servicio al Chalet",
         },
         {

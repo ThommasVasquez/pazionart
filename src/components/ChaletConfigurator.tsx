@@ -23,7 +23,6 @@ import {
 } from "lucide-react";
 import { startSafeViewTransition } from "@/lib/viewTransition";
 import { usePreferences } from "@/context/PreferencesContext";
-import galleryItems from "@/lib/galleryManifest.json";
 
 interface GalleryPhoto {
   id: string;
@@ -35,8 +34,6 @@ interface GalleryPhoto {
   width?: number;
   height?: number;
 }
-
-const allGalleryItems = galleryItems as GalleryPhoto[];
 
 if (typeof window !== "undefined") {
   gsap.registerPlugin(ScrollTrigger);
@@ -136,11 +133,37 @@ export default function ChaletConfigurator({
       capacity: "2 Huéspedes · 1 Cama Doble",
       orientation: "Noreste · Amanecer sobre la naturaleza y bosque",
       thermal: "Acristalamiento panorámico con cortinajes térmicos",
-      views: {
-        exterior: "/images/gallery/susurros-fachada.jpg",
-        interior: "/images/gallery/susurros-suite.jpg",
-        deck: "/images/gallery/susurros-jacuzzi.jpg",
-      },
+      thumbnail: "/images/gallery/susurros-jacuzzi.jpg",
+      photos: [
+        {
+          id: "susurros-fachada-bosque",
+          title: "Fachada de Cristal en el Bosque",
+          chalet: "Chalet Susurros",
+          description: "Pabellón elevado sobre pilotes rodeado de vegetación nativa y sendero de piedra blanca.",
+          src: "/images/chalets/susurros-fachada-bosque.jpg",
+        },
+        {
+          id: "susurros-jacuzzi-deck",
+          title: "Jacuzzi Privado Frente al Bosque",
+          chalet: "Chalet Susurros",
+          description: "Inmersión al aire libre sobre terraza de madera con vista directa al dosel andino.",
+          src: "/images/chalets/susurros-jacuzzi-deck.jpg",
+        },
+        {
+          id: "susurros-suite-panoramica",
+          title: "Suite Panorámica Acristalada",
+          chalet: "Chalet Susurros",
+          description: "Cama doble con cabecero tallado en madera y ventanales de piso a techo.",
+          src: "/images/chalets/susurros-suite-panoramica.jpg",
+        },
+        {
+          id: "susurros-sala-estar",
+          title: "Sala de Estar & Cielo en Madera",
+          chalet: "Chalet Susurros",
+          description: "Sofá de descanso bajo listones de madera cálida y amplitud hacia el jardín.",
+          src: "/images/chalets/susurros-sala-estar.jpg",
+        },
+      ],
       story:
         "Diseñado como un santuario de intimidad y descanso para disfrutar con los que uno más quiere. Su estructura acristalada sumerge la habitación en la serenidad de la naturaleza, mientras su terraza exterior acoge un jacuzzi privado con agua caliente y espuma aromatizada entre los árboles.",
       highlights: [
@@ -160,11 +183,44 @@ export default function ChaletConfigurator({
       capacity: "4 a 6 Huéspedes · 2 Camas Dobles",
       orientation: "Oeste · Luz dorada del atardecer en ventanales",
       thermal: "Madera natural de pino y teca con piso lustrado",
-      views: {
-        exterior: "/images/gallery/aroma-jardin.jpg",
-        interior: "/images/gallery/aroma-altillo-edison.jpg",
-        deck: "/images/gallery/aroma-ventanal-jardin.jpg",
-      },
+      thumbnail: "/images/gallery/aroma-planta-baja.jpg",
+      photos: [
+        {
+          id: "aroma-fachada-cielo",
+          title: "Fachada A-Frame entre Palmeras",
+          chalet: "Chalet Aroma",
+          description: "Geometría alpina de dos niveles enmarcada por jardines y cielo andino.",
+          src: "/images/chalets/aroma-fachada-cielo.jpg",
+        },
+        {
+          id: "aroma-doble-altura",
+          title: "Perspectiva Doble Altura desde el Altillo",
+          chalet: "Chalet Aroma",
+          description: "Vista aérea interior hacia el gran ventanal frontal y la sala principal.",
+          src: "/images/chalets/aroma-doble-altura.jpg",
+        },
+        {
+          id: "aroma-habitacion-altillo",
+          title: "Dormitorio Principal en el Altillo",
+          chalet: "Chalet Aroma",
+          description: "Acogedora cama doble bajo la cubierta inclinada en madera natural.",
+          src: "/images/chalets/aroma-habitacion-altillo.jpg",
+        },
+        {
+          id: "aroma-comedor-integrado",
+          title: "Sala & Comedor Integrados",
+          chalet: "Chalet Aroma",
+          description: "Espacio social cálido con mesa de comedor para 4 puestos y sofá de descanso.",
+          src: "/images/chalets/aroma-comedor-integrado.jpg",
+        },
+        {
+          id: "aroma-cocina-madera",
+          title: "Cocina Semi-Integral Equipada",
+          chalet: "Chalet Aroma",
+          description: "Estufa a gas, nevera, gabinetes en madera y teteras artesanales.",
+          src: "/images/chalets/aroma-cocina-madera.jpg",
+        },
+      ],
       story:
         "Una cabaña alpina clásica con estructura A-Frame que celebra la calidez de la madera y el encuentro con los que uno más quiere. Su altillo ofrece un acogedor espacio de descanso y amplios ventanales que abren hacia un jardín privado con palmeras andinas y sendero de piedra blanca.",
       highlights: [
@@ -184,11 +240,37 @@ export default function ChaletConfigurator({
       capacity: "4 a 6 Huéspedes · 2 Camas Dobles",
       orientation: "Norte · Vista a la naturaleza y aire puro",
       thermal: "Estructura de madera aislante y techos altos inclinados",
-      views: {
-        exterior: "/images/gallery/bruma-fachada-columpio.jpg",
-        interior: "/images/gallery/bruma-cama-altillo.jpg",
-        deck: "/images/gallery/bruma-sala-cuero.jpg",
-      },
+      thumbnail: "/images/chalets/bruma-poltronas-madera.jpg",
+      photos: [
+        {
+          id: "bruma-fachada-columpio-nuevo",
+          title: "Fachada con Columpio & Jardín Privado",
+          chalet: "Chalet Bruma",
+          description: "Cabaña alpina en madera con zona verde en césped, columpio colorido y mesa exterior.",
+          src: "/images/chalets/bruma-fachada-columpio-nuevo.jpg",
+        },
+        {
+          id: "bruma-sala-panoramica",
+          title: "Sala Principal con Salida al Jardín",
+          chalet: "Chalet Bruma",
+          description: "Amplio salón en madera con sofá, poltronas y puerta corrediza hacia el exterior.",
+          src: "/images/chalets/bruma-sala-panoramica.jpg",
+        },
+        {
+          id: "bruma-altillo-vestier",
+          title: "Dormitorio en Altillo & Vestier en Madera",
+          chalet: "Chalet Bruma",
+          description: "Segundo nivel íntimo con cama doble, organizador abierto en madera y vista a las colinas.",
+          src: "/images/chalets/bruma-altillo-vestier.jpg",
+        },
+        {
+          id: "bruma-cama-botanica",
+          title: "Habitación en Primer Nivel con Vista Verde",
+          chalet: "Chalet Bruma",
+          description: "Segundo dormitorio doble con acentos botánicos y ventana panorámica.",
+          src: "/images/gallery/bruma-cama-botanica.jpg",
+        },
+      ],
       story:
         "Un refugio acogedor diseñado para compartir y disfrutar con los que uno más quiere. Rodeado de naturaleza y flores de jardín, cuenta con amplios espacios pensados para el descanso, el entretenimiento y el ocio tanto dentro como fuera de la cabaña, incluyendo su propia zona verde privada con columpio rústico.",
       highlights: [
@@ -216,20 +298,9 @@ export default function ChaletConfigurator({
 
   const currentChalet = chalets[selectedId];
 
-  // Todas las fotos reales del chalet seleccionado
-  const currentPhotos = useMemo(() => {
-    const list = allGalleryItems.filter((it: GalleryPhoto) => it.chalet === currentChalet.name);
-    return list.length > 0
-      ? list
-      : [
-          {
-            id: currentChalet.id,
-            title: currentChalet.name,
-            chalet: currentChalet.name,
-            description: currentChalet.tagline,
-            src: currentChalet.views.exterior,
-          },
-        ];
+  // Fotos exclusivas del visor para el chalet seleccionado
+  const currentPhotos: GalleryPhoto[] = useMemo(() => {
+    return currentChalet.photos;
   }, [currentChalet]);
 
   // Sincronizar foto específica si viene desde la galería
@@ -282,7 +353,7 @@ export default function ChaletConfigurator({
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 mb-8">
         {chalets.map((ch, idx) => {
           const isSelected = selectedId === idx;
-          const photosCount = allGalleryItems.filter((it: GalleryPhoto) => it.chalet === ch.name).length;
+          const photosCount = ch.photos.length;
           return (
             <button
               key={ch.id}
@@ -297,7 +368,7 @@ export default function ChaletConfigurator({
             >
               <div className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden shrink-0 border border-white/10 shadow-md">
                 <Image
-                  src={ch.views.exterior}
+                  src={ch.thumbnail}
                   alt={ch.name}
                   fill
                   className="object-cover transition-transform duration-500 group-hover:scale-110"

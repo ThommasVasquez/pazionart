@@ -63,7 +63,7 @@ export default function ValuesAccordion({ activeWorld = "chalets" }: ValuesAccor
           tag: "Hospitalidad & Buena Mesa",
           desc: "Cocinamos desde el corazón, con calidez y dedicación. Cada plato de nuestra cocina tradicional colombiana se prepara con esmero para compartir momentos entrañables con los que uno más quiere.",
           icon: Heart,
-          image: "/images/restaurant/restaurante-fachada-completa.jpg",
+          image: "/images/chalets/susurros-minibar-vinos.jpg",
           color: "#C85A32",
         },
         {
@@ -81,7 +81,7 @@ export default function ValuesAccordion({ activeWorld = "chalets" }: ValuesAccor
           tag: "Identidad, Sabor & Atmósfera",
           desc: "Cuidamos cada detalle estético y sensorial: la música en directo, la calidez de la leña, la presentación acogedora y la autenticidad de recetas colombianas preparadas con verdadera identidad.",
           icon: Sparkles,
-          image: "/images/gallery/aroma-comedor-rosas.jpg",
+          image: "/images/gallery/bruma-cocina-comedor.jpg",
           color: "#B8684A",
         },
       ]
@@ -92,7 +92,7 @@ export default function ValuesAccordion({ activeWorld = "chalets" }: ValuesAccor
           tag: "Calidez & Descanso Íntimo",
           desc: "Servimos con vocación y atención genuina. Cabañas concebidas para el descanso profundo, el romance y la desconexión total junto a las personas que más valoras.",
           icon: Heart,
-          image: "/images/gallery/aroma-sala-bienvenida.jpg",
+          image: "/images/gallery/susurros-suite.jpg",
           color: "#C86446",
         },
         {
@@ -101,7 +101,7 @@ export default function ValuesAccordion({ activeWorld = "chalets" }: ValuesAccor
           tag: "Santuario Andino & Bosque",
           desc: "Refugios integrados respetuosamente en la naturaleza. Despierta con el canto de las aves, respira aire limpio y contempla el paisaje desde tu terraza o jacuzzi privado.",
           icon: Leaf,
-          image: "/images/gallery/susurros-bosque.jpg",
+          image: "/images/gallery/aroma-ventanal-jardin.jpg",
           color: "#7D9B65",
         },
         {
@@ -110,7 +110,7 @@ export default function ValuesAccordion({ activeWorld = "chalets" }: ValuesAccor
           tag: "Arquitectura Orgánica & Detalle",
           desc: "Cabañas con diseño arquitectónico en madera natural, amplios ventanales, altillos acogedores y acabados cuidados que convierten cada estancia en una vivencia única.",
           icon: Sparkles,
-          image: "/images/gallery/susurros-fachada.jpg",
+          image: "/images/gallery/aroma-altillo-edison.jpg",
           color: "#D19A4B",
         },
       ];

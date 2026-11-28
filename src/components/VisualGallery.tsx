@@ -56,54 +56,39 @@ export default function VisualGallery({
     return () => clearTimeout(timer);
   }, [activeTab, activeWorld]);
 
-  // Chalet items contienen estrictamente los 3 chalets (27 fotos)
-  // Restaurante contiene Gastro-Bar (5 fotos reales), mesa, vino, fuego y huerta (12 fotos)
+  // Cada fotografía en esta galería es exclusiva y no se repite en ningún otro componente
   const baseItems = useMemo(() => {
     if (isRestaurante) {
-      return galleryItems.filter(
-        (it) => it.category === "restaurante" || it.category === "spa" || it.id === "aroma-06"
-      );
+      return galleryItems.filter((it) => it.category === "restaurante");
     }
-    return galleryItems.filter(
-      (it) => it.category !== "spa" && it.id !== "aroma-06" && it.category !== "restaurante"
-    );
+    return galleryItems.filter((it) => it.category !== "restaurante");
   }, [isRestaurante]);
 
   const categories = useMemo(() => {
     if (isRestaurante) {
       return [
-        { id: "all", label: isEn ? "All Restaurant & Gastro-Bar (12)" : "Todo el Restaurante & Gastro-Bar (12)" },
-        { id: "terraza", label: isEn ? "Gastro-Bar & Terrace (5)" : "Fachada & Terraza (5)" },
-        { id: "mesas", label: isEn ? "Tables & Intimate Dining" : "Mesas & Cenas Íntimas" },
-        { id: "huerta", label: isEn ? "Garden & Botanicals" : "Huerta & Botánica" },
+        { id: "all", label: isEn ? `All Restaurant (${baseItems.length})` : `Todo el Restaurante (${baseItems.length})` },
       ];
     }
+    const susurrosCount = baseItems.filter(
+      (it) => it.category === "susurros" || it.chalet === "Chalet Susurros"
+    ).length;
+    const aromaCount = baseItems.filter(
+      (it) => it.category === "aroma" || it.chalet === "Chalet Aroma"
+    ).length;
+    const brumaCount = baseItems.filter(
+      (it) => it.category === "bruma" || it.chalet === "Chalet Bruma"
+    ).length;
     return [
-      { id: "all", label: isEn ? "All Chalets (27)" : "Todos los Chalets (27)" },
-      { id: "susurros", label: isEn ? "Chalet Susurros (7)" : "Chalet Susurros (7)" },
-      { id: "aroma", label: isEn ? "Chalet Aroma (11)" : "Chalet Aroma (11)" },
-      { id: "bruma", label: isEn ? "Chalet Bruma (9)" : "Chalet Bruma (9)" },
+      { id: "all", label: isEn ? `All Chalets (${baseItems.length})` : `Todos los Chalets (${baseItems.length})` },
+      { id: "susurros", label: `Chalet Susurros (${susurrosCount})` },
+      { id: "aroma", label: `Chalet Aroma (${aromaCount})` },
+      { id: "bruma", label: `Chalet Bruma (${brumaCount})` },
     ];
-  }, [isRestaurante, isEn]);
+  }, [isRestaurante, isEn, baseItems]);
 
   const filteredItems = useMemo(() => {
     if (activeTab === "all") return baseItems;
-    if (isRestaurante) {
-      if (activeTab === "terraza") {
-        return baseItems.filter((it) => it.category === "restaurante");
-      }
-      if (activeTab === "mesas") {
-        return baseItems.filter((it) =>
-          ["aroma-06", "spa-preparacion-completa", "spa-composicion-relajante", "spa-vista-cenital"].includes(it.id)
-        );
-      }
-      if (activeTab === "huerta") {
-        return baseItems.filter((it) =>
-          ["spa-sales-corazon", "spa-ramilletes-frescos", "spa-detalle-aromas"].includes(it.id)
-        );
-      }
-      return baseItems;
-    }
     if (activeTab === "susurros") {
       return baseItems.filter(
         (it) => it.category === "susurros" || it.chalet === "Chalet Susurros"
@@ -120,7 +105,7 @@ export default function VisualGallery({
       );
     }
     return baseItems;
-  }, [activeTab, baseItems, isRestaurante]);
+  }, [activeTab, baseItems]);
 
   const currentPhoto =
     selectedPhotoIndex !== null ? filteredItems[selectedPhotoIndex] : null;
@@ -160,8 +145,8 @@ export default function VisualGallery({
                     ? "[ Culinary Visual Archive · Restaurant ]"
                     : "[ Registro Visual · Restaurante de Pazionart ]"
                   : isEn
-                  ? "[ Sanctuaries Archive · 27 Photos ]"
-                  : "[ Archivo Visual · Chalets & Refugios (27) ]"}
+                  ? `[ Sanctuaries Archive · ${baseItems.length} Exclusive Photos ]`
+                  : `[ Archivo Visual · Detalles & Espacios (${baseItems.length}) ]`}
               </span>
             </div>
             <h2 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-light font-sans tracking-tight">
@@ -221,13 +206,7 @@ export default function VisualGallery({
           {filteredItems.map((item, idx) => (
             <div
               key={item.id}
-              onClick={() => {
-                if (!isRestaurante && onGoToChalet && item.chalet.includes("Chalet")) {
-                  onGoToChalet(item.chalet, item.src);
-                } else {
-                  setSelectedPhotoIndex(idx);
-                }
-              }}
+              onClick={() => setSelectedPhotoIndex(idx)}
               className={`group relative rounded-2xl overflow-hidden border cursor-pointer transition-all duration-500 hover:-translate-y-1.5 hover:shadow-2xl ${
                 isLight
                   ? "bg-white border-[#8D996E]/20"
@@ -279,11 +258,18 @@ export default function VisualGallery({
                   <p className="text-white/80 text-xs sm:text-sm font-light leading-snug line-clamp-2">
                     {item.description}
                   </p>
-                  {!isRestaurante && item.chalet.includes("Chalet") && (
-                    <div className="mt-2 flex items-center gap-1.5 text-xs font-mono text-[#D48B6A] uppercase tracking-wider font-semibold opacity-0 group-hover:opacity-100 transition-opacity">
+                  {!isRestaurante && onGoToChalet && item.chalet.includes("Chalet") && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onGoToChalet(item.chalet);
+                      }}
+                      className="mt-2 flex items-center gap-1.5 text-xs font-mono text-[#D48B6A] hover:underline uppercase tracking-wider font-semibold opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                    >
                       <span>Ir a la ficha de este Chalet</span>
                       <ArrowUpRight className="w-3.5 h-3.5" />
-                    </div>
+                    </button>
                   )}
                 </div>
               </div>
