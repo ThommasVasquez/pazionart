@@ -57,6 +57,7 @@ export default function Home() {
   const [selectedChaletPhotoSrc, setSelectedChaletPhotoSrc] = useState<string | undefined>(undefined);
   const [galleryTab, setGalleryTab] = useState<string>("all");
   const [showThreshold, setShowThreshold] = useState(true);
+  const [isHeroMorphing, setIsHeroMorphing] = useState(false);
   const [activeWorld, setActiveWorld] = useState<"chalets" | "restaurante">("chalets");
   const isRestaurante = activeWorld === "restaurante";
 
@@ -113,35 +114,7 @@ export default function Home() {
     if (showThreshold || !mainRef.current) return;
 
     const ctx = gsap.context(() => {
-      // 1. Hero Entrance Timeline (Tagline, Descripción y Formulario complementan la View Transition)
-      const heroTl = gsap.timeline({ defaults: { ease: "power3.out" } });
-
-      heroTl
-        .fromTo(
-          ".hero-tagline",
-          { opacity: 0, y: 15 },
-          { opacity: 1, y: 0, duration: 0.7, delay: 0.15 }
-        )
-        .fromTo(
-          ".hero-description",
-          { opacity: 0, y: 20 },
-          { opacity: 1, y: 0, duration: 0.8 },
-          "-=0.5"
-        )
-        .fromTo(
-          ".hero-booking-form",
-          { opacity: 0, y: 30, scale: 0.98 },
-          { opacity: 1, y: 0, scale: 1, duration: 0.8 },
-          "-=0.5"
-        )
-        .fromTo(
-          ".hero-scroll-indicator",
-          { opacity: 0, y: 12 },
-          { opacity: 1, y: 0, duration: 0.6 },
-          "-=0.4"
-        );
-
-      // 2. Hero Scroll Parallax & Gentle Content Lift
+      // 1. Hero Scroll Parallax & Gentle Content Lift
       gsap.to(".hero-bg-image", {
         yPercent: 18,
         ease: "none",
@@ -330,14 +303,18 @@ export default function Home() {
   };
 
   const handleCloseSplash = () => {
-    startSafeViewTransition(() => {
-      setShowSplash(false);
-    });
+    setShowSplash(false);
   };
 
-  const handleWorldSelection = (world: "chalets" | "restaurante") => {
+  const handleWorldSelection = (
+    world: "chalets" | "restaurante",
+    fromThreshold = false
+  ) => {
     startSafeViewTransition(
       () => {
+        if (fromThreshold) {
+          setIsHeroMorphing(true);
+        }
         setActiveWorld(world);
         try {
           localStorage.setItem("pazionart_active_world", world);
@@ -349,6 +326,7 @@ export default function Home() {
       },
       {
         onFinished: () => {
+          setIsHeroMorphing(false);
           ScrollTrigger.refresh();
         },
       }
@@ -395,6 +373,8 @@ export default function Home() {
       <main
         ref={mainRef}
         className={`w-full transition-colors duration-700 ${
+          showThreshold ? "invisible pointer-events-none h-screen overflow-hidden" : ""
+        } ${
           isLight
             ? isRestaurante
               ? "bg-[#F8F3ED] text-[#2A1B14]"
@@ -427,7 +407,6 @@ export default function Home() {
               fill
               priority
               className="hero-bg-image object-cover object-center scale-105"
-              style={{ viewTransitionName: "hero-sanctuary-image" }}
             />
             {/* Gradientes adaptados para modo Oscuro (Noche) o Claro (Sol & Tierra) */}
             {isLight ? (
@@ -460,7 +439,7 @@ export default function Home() {
             {/* Símbolo Corazón Pazionart ~3x más grande con latido orgánico */}
             <div
               className="hero-symbol w-52 h-52 sm:w-64 sm:h-64 md:w-72 md:h-72 relative mb-4"
-              style={{ viewTransitionName: "hero-brand-symbol" }}
+              style={isHeroMorphing ? { viewTransitionName: "hero-brand-symbol" } : undefined}
             >
               <div className="relative w-full h-full animate-pazionart-heartbeat">
                 <Image
@@ -477,7 +456,7 @@ export default function Home() {
             <h1 className="sr-only">Pazionart</h1>
             <div
               className="hero-logo h-16 sm:h-20 md:h-32 lg:h-40 flex items-center justify-center mb-3"
-              style={{ viewTransitionName: "hero-brand-logo" }}
+              style={isHeroMorphing ? { viewTransitionName: "hero-brand-logo" } : undefined}
             >
               <LogoTexto
                 className="h-full w-auto filter drop-shadow-2xl"

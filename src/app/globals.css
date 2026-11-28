@@ -154,10 +154,6 @@ html.light-theme .glass-pill {
 /* ========================================================
    VIEW TRANSITIONS API: PAZIONART CINEMATIC MORPHING
    ======================================================== */
-@view-transition {
-  navigation: auto;
-}
-
 ::view-transition-group(root) {
   animation-duration: 0.65s;
   animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
@@ -169,20 +165,6 @@ html.light-theme .glass-pill {
 
 ::view-transition-new(root) {
   animation: 0.65s cubic-bezier(0.22, 1, 0.36, 1) both pazionart-fade-in;
-}
-
-/* Transición Morfomórfica del Fondo de Portada (Threshold -> Santuario) */
-::view-transition-group(hero-sanctuary-image) {
-  animation-duration: 0.85s;
-  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-  overflow: hidden;
-}
-
-::view-transition-old(hero-sanctuary-image),
-::view-transition-new(hero-sanctuary-image) {
-  height: 100%;
-  width: 100%;
-  object-fit: cover;
 }
 
 /* Transición del Símbolo e Imagotipo */

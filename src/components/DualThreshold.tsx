@@ -6,13 +6,11 @@ import { ArrowRight, Compass, UtensilsCrossed, ChevronDown, Sparkles } from "luc
 import gsap from "gsap";
 import LogoTexto from "./LogoTexto";
 
-import { startSafeViewTransition } from "@/lib/viewTransition";
-
 import { usePreferences } from "@/context/PreferencesContext";
 
 interface DualThresholdProps {
   isOpen: boolean;
-  onSelectWorld: (world: "chalets" | "restaurante") => void;
+  onSelectWorld: (world: "chalets" | "restaurante", fromThreshold?: boolean) => void;
 }
 
 export default function DualThreshold({ isOpen, onSelectWorld }: DualThresholdProps) {
@@ -26,21 +24,7 @@ export default function DualThreshold({ isOpen, onSelectWorld }: DualThresholdPr
 
   // Transición cinematográfica fluida y orgánica usando la API nativa de View Transitions
   const handleChoice = (world: "chalets" | "restaurante") => {
-    // 1. Asignar dinámicamente nombres de transición para que la imagen elegida se expanda al hero
-    if (chaletsColRef.current && restauranteColRef.current) {
-      const chaletImg = chaletsColRef.current.querySelector("img");
-      const restImg = restauranteColRef.current.querySelector("img");
-
-      if (world === "chalets") {
-        if (chaletImg) (chaletImg as HTMLElement).style.viewTransitionName = "hero-sanctuary-image";
-        if (restImg) (restImg as HTMLElement).style.viewTransitionName = "none";
-      } else if (world === "restaurante") {
-        if (restImg) (restImg as HTMLElement).style.viewTransitionName = "hero-sanctuary-image";
-        if (chaletImg) (chaletImg as HTMLElement).style.viewTransitionName = "none";
-      }
-    }
-
-    // 2. Conectar el símbolo y el imagotipo central para que se trasladen suavemente a su lugar en el Hero
+    // Conectar el símbolo y el imagotipo central para que se trasladen suavemente a su lugar en el Hero
     if (centerMedallionRef.current) {
       const symbolImg = centerMedallionRef.current.querySelector("img");
       if (symbolImg) (symbolImg as HTMLElement).style.viewTransitionName = "hero-brand-symbol";
@@ -48,27 +32,18 @@ export default function DualThreshold({ isOpen, onSelectWorld }: DualThresholdPr
       if (logoEl) (logoEl as HTMLElement).style.viewTransitionName = "hero-brand-logo";
     }
 
-    // 3. Ejecutar la transición de vistas sin recarga ni saltos bruscos
-    startSafeViewTransition(() => {
-      onSelectWorld(world);
-    });
+    // Delegar la transición única al estado principal sin anidar View Transitions ni ocultar la UI
+    onSelectWorld(world, true);
   };
 
-  // Animación de entrada inicial suave
+  // Animación de entrada del medallón central manteniendo el telón de fondo 100% opaco
   useEffect(() => {
-    if (isOpen && containerRef.current) {
+    if (isOpen && centerMedallionRef.current) {
       gsap.fromTo(
-        containerRef.current,
-        { opacity: 0 },
-        { opacity: 1, duration: 0.8, ease: "power2.out" }
+        centerMedallionRef.current,
+        { scale: 0.88, opacity: 0 },
+        { scale: 1, opacity: 1, duration: 0.85, delay: 0.1, ease: "back.out(1.4)" }
       );
-      if (centerMedallionRef.current) {
-        gsap.fromTo(
-          centerMedallionRef.current,
-          { scale: 0.85, opacity: 0 },
-          { scale: 1, opacity: 1, duration: 1, delay: 0.2, ease: "back.out(1.4)" }
-        );
-      }
     }
   }, [isOpen]);
 

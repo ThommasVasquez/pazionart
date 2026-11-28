@@ -70,6 +70,7 @@ export default function SplashMask({ onClose }: SplashMaskProps) {
 
     // 1. Estado inicial
     gsap.set(splashRef.current, { opacity: 1 });
+    gsap.set(foliageContainerRef.current, { opacity: 1 });
     gsap.set(logoWrapperRef.current, { scale: 0, opacity: 0, rotation: -20 });
     gsap.set(shineRef.current, { xPercent: -170, yPercent: -170 });
     gsap.set(textRef.current, { opacity: 0, y: 15 });
@@ -146,7 +147,7 @@ export default function SplashMask({ onClose }: SplashMaskProps) {
   return (
     <div
       ref={splashRef}
-      className={`fixed inset-0 z-[1000] flex items-center justify-center overflow-hidden select-none pointer-events-none transition-colors duration-500 ${
+      className={`fixed inset-0 z-[1000] flex items-center justify-center overflow-hidden select-none pointer-events-none ${
         activeTheme === "bosque"
           ? "bg-[#151D14]"
           : activeTheme === "floral"
@@ -157,7 +158,7 @@ export default function SplashMask({ onClose }: SplashMaskProps) {
       {/* ========================================================
           ELEMENTOS ILUSTRADOS SEGÚN LA VARIANTE
           ======================================================== */}
-      <div ref={foliageContainerRef} className="absolute inset-0 pointer-events-none">
+      <div ref={foliageContainerRef} className="absolute inset-0 pointer-events-none opacity-0">
         {/* ========================================================
             VARIANTE 1: VERDE SELVA / BOSQUE ANDINO (CHALETS)
             ======================================================== */}
@@ -370,14 +371,14 @@ export default function SplashMask({ onClose }: SplashMaskProps) {
         {/* Medallón Circular con Rebote Elástico */}
         <div
           ref={logoWrapperRef}
-          className={`relative w-36 h-36 sm:w-44 sm:h-44 md:w-52 md:h-52 rounded-full border-2 flex items-center justify-center shadow-[0_20px_50px_rgba(0,0,0,0.8)] overflow-hidden p-6 transition-colors duration-500 ${
+          className={`opacity-0 relative w-36 h-36 sm:w-44 sm:h-44 md:w-52 md:h-52 rounded-full border-2 flex items-center justify-center shadow-[0_20px_50px_rgba(0,0,0,0.8)] overflow-hidden p-6 ${
             activeTheme === "bosque"
               ? "bg-[#1E2E1D] border-[#8D996E]/40"
               : activeTheme === "floral"
               ? "bg-[#212B20] border-[#A45D41]/40"
               : "bg-[#1C1310] border-[#C2825D]/40"
           }`}
-          style={{ willChange: "transform, opacity" }}
+          style={{ willChange: "transform, opacity", transform: "scale(0) rotate(-20deg)" }}
         >
           {/* Resplandor ambiental de fondo */}
           <div
@@ -434,6 +435,7 @@ export default function SplashMask({ onClose }: SplashMaskProps) {
               background:
                 "linear-gradient(115deg, transparent 25%, rgba(255, 255, 255, 0.45) 50%, rgba(255, 255, 255, 0.8) 53%, transparent 75%)",
               willChange: "transform",
+              transform: "translate(-170%, -170%)",
             }}
           />
         </div>
@@ -441,7 +443,7 @@ export default function SplashMask({ onClose }: SplashMaskProps) {
         {/* ========================================================
             REVELADO DE MARCA: LOGO TEXTO + LEMA
             ======================================================== */}
-        <div ref={textRef} className="flex flex-col items-center mt-5 text-center">
+        <div ref={textRef} className="opacity-0 flex flex-col items-center mt-5 text-center">
           <div className="h-6 sm:h-7 md:h-8 flex items-center drop-shadow-md">
             <LogoTexto
               className="h-full w-auto"
