@@ -14,6 +14,7 @@ interface NavbarProps {
   onOpenThreshold?: () => void;
   activeWorld?: "chalets" | "restaurante";
   onSelectWorld?: (world: "chalets" | "restaurante") => void;
+  isSplashActive?: boolean;
 }
 
 export default function Navbar({
@@ -21,6 +22,7 @@ export default function Navbar({
   onOpenThreshold,
   activeWorld = "chalets",
   onSelectWorld,
+  isSplashActive = false,
 }: NavbarProps) {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -201,6 +203,7 @@ export default function Navbar({
                 <WorldCrossPromo
                   activeWorld={activeWorld}
                   onSelectWorld={onSelectWorld}
+                  isSplashActive={isSplashActive}
                 />
               </div>
             ) : (

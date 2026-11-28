@@ -359,6 +359,7 @@ export default function Home() {
           onOpenThreshold={handleOpenThreshold}
           activeWorld={activeWorld}
           onSelectWorld={handleWorldSelection}
+          isSplashActive={showSplash}
         />
       )}
       {!showThreshold && <AmbientAudio />}

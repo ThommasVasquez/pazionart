@@ -8,15 +8,17 @@ import { triggerLeafBurst } from "@/lib/leafBurst";
 interface WorldCrossPromoProps {
   activeWorld: "chalets" | "restaurante";
   onSelectWorld: (world: "chalets" | "restaurante") => void;
+  isSplashActive?: boolean;
 }
 
 /**
  * Globo de mensaje ("mensajito" tipo burbuja continua sin línea divisoria)
- * que aparece a los 5 segundos de navegación con dispersión de hojitas del bosque.
+ * que aparece a los 10 segundos de navegación con dispersión de hojitas del bosque.
  */
 export default function WorldCrossPromo({
   activeWorld,
   onSelectWorld,
+  isSplashActive = false,
 }: WorldCrossPromoProps) {
   const { theme } = usePreferences();
   const isLight = theme === "light";
@@ -26,8 +28,12 @@ export default function WorldCrossPromo({
   const [isDismissed, setIsDismissed] = useState(false);
   const bubbleRef = useRef<HTMLDivElement>(null);
 
-  // Aparece exactamente a los 5 segundos de navegación con explosión de hojitas
+  // Aparece exactamente a los 10 segundos efectivos de navegación con explosión de hojitas
   useEffect(() => {
+    if (isSplashActive) {
+      setIsVisible(false);
+      return;
+    }
     setIsDismissed(false);
     setIsVisible(false);
     const timer = setTimeout(() => {
@@ -37,9 +43,9 @@ export default function WorldCrossPromo({
           triggerLeafBurst(bubbleRef.current, { direction: "down", count: 28 });
         }
       });
-    }, 5000);
+    }, 10000);
     return () => clearTimeout(timer);
-  }, [activeWorld]);
+  }, [activeWorld, isSplashActive]);
 
   if (isDismissed) return null;
 
