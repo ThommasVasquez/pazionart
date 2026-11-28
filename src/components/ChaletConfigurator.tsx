@@ -451,7 +451,7 @@ export default function ChaletConfigurator({
                     {photosCount} {t.configurator.photosWord}
                   </span>
                 </div>
-                <h3 className={`text-base sm:text-lg font-medium tracking-tight truncate ${
+                <h3 className={`font-body text-base sm:text-lg font-medium tracking-tight truncate ${
                   isSelected
                     ? "text-[#F5F2ED] font-semibold"
                     : isLight

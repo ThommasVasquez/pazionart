@@ -285,7 +285,7 @@ export default function VisualGallery({
 
                   {/* Bottom Captions */}
                   <div className="absolute bottom-0 inset-x-0 p-4 transform translate-y-1 group-hover:translate-y-0 transition-transform duration-300">
-                    <h3 className="text-white text-sm sm:text-base font-sans font-medium leading-snug line-clamp-1 mb-1">
+                    <h3 className="font-body text-white text-sm sm:text-base font-sans font-medium leading-snug line-clamp-1 mb-1">
                       {itemTitle}
                     </h3>
                     <p className="text-white/80 text-xs sm:text-sm font-light leading-snug line-clamp-2">

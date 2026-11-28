@@ -1,6 +1,15 @@
 import type { Metadata, Viewport } from "next";
 import { Montserrat } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
+
+const betterDay = localFont({
+  src: "./fonts/BetterDay.otf",
+  variable: "--font-better-day",
+  weight: "400",
+  style: "normal",
+  display: "swap",
+});
 
 const montserrat = Montserrat({
   subsets: ["latin"],
@@ -66,7 +75,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="es" className={`${montserrat.variable} antialiased`}>
+    <html lang="es" className={`${montserrat.variable} ${betterDay.variable} antialiased`}>
       <body className="font-sans selection:bg-[#A45D41] selection:text-[#F5F2ED] transition-colors duration-500">
         <PreferencesProvider>{children}</PreferencesProvider>
       </body>
