@@ -6,6 +6,7 @@ import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { Heart, Leaf, Sparkles } from "lucide-react";
 import { startSafeViewTransition } from "@/lib/viewTransition";
+import { usePreferences } from "@/context/PreferencesContext";
 
 if (typeof window !== "undefined") {
   gsap.registerPlugin(ScrollTrigger);
@@ -17,6 +18,8 @@ interface ValuesAccordionProps {
 
 export default function ValuesAccordion({ activeWorld = "chalets" }: ValuesAccordionProps) {
   const [activeIdx, setActiveIdx] = useState(0);
+  const { lang, t } = usePreferences();
+  const isEn = lang === "en";
   const isCoffee = activeWorld === "restaurante";
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -59,27 +62,33 @@ export default function ValuesAccordion({ activeWorld = "chalets" }: ValuesAccor
     ? [
         {
           num: "01",
-          title: "Amor",
-          tag: "Hospitalidad & Buena Mesa",
-          desc: "Cocinamos desde el corazón, con calidez y dedicación. Cada plato de nuestra cocina tradicional colombiana se prepara con esmero para compartir momentos entrañables con los que uno más quiere.",
+          title: isEn ? "Love" : "Amor",
+          tag: isEn ? "Hospitality & Good Dining" : "Hospitalidad & Buena Mesa",
+          desc: isEn
+            ? "We cook from the heart, with warmth and devotion. Every dish of our traditional Colombian kitchen is lovingly prepared to share cherished moments with those you love most."
+            : "Cocinamos desde el corazón, con calidez y dedicación. Cada plato de nuestra cocina tradicional colombiana se prepara con esmero para compartir momentos entrañables con los que uno más quiere.",
           icon: Heart,
           image: "/images/chalets/susurros-minibar-vinos.jpg",
           color: "#C85A32",
         },
         {
           num: "02",
-          title: "Naturaleza",
-          tag: "Entorno Campestre & Aire Puro",
-          desc: "Un remanso de paz inmerso en la vegetación andina. Desconecta de la rutina citadina y disfruta de la buena mesa en un ambiente abierto, sereno y en total armonía con el paisaje natural.",
+          title: isEn ? "Nature" : "Naturaleza",
+          tag: isEn ? "Countryside Setting & Pure Air" : "Entorno Campestre & Aire Puro",
+          desc: isEn
+            ? "A haven of peace immersed in Andean greenery. Step away from city routines and savor unhurried dining in an open, serene setting in harmony with the natural landscape."
+            : "Un remanso de paz inmerso en la vegetación andina. Desconecta de la rutina citadina y disfruta de la buena mesa en un ambiente abierto, sereno y en total armonía con el paisaje natural.",
           icon: Leaf,
           image: "/images/gallery/aroma-jardin.jpg",
           color: "#7A9652",
         },
         {
           num: "03",
-          title: "Arte",
-          tag: "Identidad, Sabor & Atmósfera",
-          desc: "Cuidamos cada detalle estético y sensorial: la música en directo, la calidez de la leña, la presentación acogedora y la autenticidad de recetas colombianas preparadas con verdadera identidad.",
+          title: isEn ? "Art" : "Arte",
+          tag: isEn ? "Identity, Flavor & Atmosphere" : "Identidad, Sabor & Atmósfera",
+          desc: isEn
+            ? "We care for every aesthetic and sensory detail: live acoustic music, the warmth of wood fire, welcoming presentation, and authentic Colombian recipes crafted with true identity."
+            : "Cuidamos cada detalle estético y sensorial: la música en directo, la calidez de la leña, la presentación acogedora y la autenticidad de recetas colombianas preparadas con verdadera identidad.",
           icon: Sparkles,
           image: "/images/gallery/bruma-cocina-comedor.jpg",
           color: "#B8684A",
@@ -88,27 +97,33 @@ export default function ValuesAccordion({ activeWorld = "chalets" }: ValuesAccor
     : [
         {
           num: "01",
-          title: "Amor",
-          tag: "Calidez & Descanso Íntimo",
-          desc: "Servimos con vocación y atención genuina. Cabañas concebidas para el descanso profundo, el romance y la desconexión total junto a las personas que más valoras.",
+          title: isEn ? "Love" : "Amor",
+          tag: isEn ? "Warmth & Intimate Rest" : "Calidez & Descanso Íntimo",
+          desc: isEn
+            ? "We serve with genuine care and vocation. Cabins conceived for deep rest, romance, and complete disconnection alongside the people you cherish most."
+            : "Servimos con vocación y atención genuina. Cabañas concebidas para el descanso profundo, el romance y la desconexión total junto a las personas que más valoras.",
           icon: Heart,
           image: "/images/gallery/susurros-suite.jpg",
           color: "#C86446",
         },
         {
           num: "02",
-          title: "Naturaleza",
-          tag: "Santuario Andino & Bosque",
-          desc: "Refugios integrados respetuosamente en la naturaleza. Despierta con el canto de las aves, respira aire limpio y contempla el paisaje desde tu terraza o jacuzzi privado.",
+          title: isEn ? "Nature" : "Naturaleza",
+          tag: isEn ? "Andean Sanctuary & Forest" : "Santuario Andino & Bosque",
+          desc: isEn
+            ? "Refuges respectfully integrated into nature. Wake up to birdsong, breathe crisp mountain air, and contemplate the landscape from your terrace or private jacuzzi."
+            : "Refugios integrados respetuosamente en la naturaleza. Despierta con el canto de las aves, respira aire limpio y contempla el paisaje desde tu terraza o jacuzzi privado.",
           icon: Leaf,
           image: "/images/gallery/aroma-ventanal-jardin.jpg",
           color: "#7D9B65",
         },
         {
           num: "03",
-          title: "Arte",
-          tag: "Arquitectura Orgánica & Detalle",
-          desc: "Cabañas con diseño arquitectónico en madera natural, amplios ventanales, altillos acogedores y acabados cuidados que convierten cada estancia en una vivencia única.",
+          title: isEn ? "Art" : "Arte",
+          tag: isEn ? "Organic Architecture & Detail" : "Arquitectura Orgánica & Detalle",
+          desc: isEn
+            ? "Cabins featuring natural wood architecture, expansive picture windows, cozy lofts, and thoughtful finishes that turn every stay into a singular experience."
+            : "Cabañas con diseño arquitectónico en madera natural, amplios ventanales, altillos acogedores y acabados cuidados que convierten cada estancia en una vivencia única.",
           icon: Sparkles,
           image: "/images/gallery/aroma-altillo-edison.jpg",
           color: "#D19A4B",
@@ -124,22 +139,24 @@ export default function ValuesAccordion({ activeWorld = "chalets" }: ValuesAccor
           <span className={`text-xs sm:text-sm font-mono tracking-widest uppercase font-semibold ${
             isCoffee ? "text-[#D48B6A]" : "text-[#8D996E]"
           }`}>
-            {isCoffee ? "[ 04 · Amor · Naturaleza · Arte ]" : "[ 04 · Amor · Naturaleza · Arte ]"}
+            {t.values.badge}
           </span>
         </div>
         <h2 className="text-2xl sm:text-3xl md:text-5xl font-light text-[#F5F2ED] tracking-wide font-sans mb-3">
           {isCoffee ? (
             <>
-              Los Pilares de Nuestro <span className="italic font-normal text-[#A45D41]">Restaurante</span>
+              {t.values.headingRestPre}{" "}
+              <span className="italic font-normal text-[#A45D41]">{t.values.headingRestHighlight}</span>
             </>
           ) : (
             <>
-              La Filosofía de Nuestros <span className="italic font-normal text-[#8D996E]">Chalets</span>
+              {t.values.headingChaletsPre}{" "}
+              <span className="italic font-normal text-[#8D996E]">{t.values.headingChaletsHighlight}</span>
             </>
           )}
         </h2>
         <p className="text-sm sm:text-base md:text-lg text-[#F5F2ED]/85 font-light max-w-2xl leading-relaxed">
-          Amor, Naturaleza y Arte: los tres pilares fundamentales que guían cada vivencia en Pazionart.
+          {t.values.subtitle}
         </p>
       </div>
 

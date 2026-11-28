@@ -147,7 +147,7 @@ export default function Navbar({
           {/* Botones de Control: Idioma, Modo Claro/Oscuro, Selector de Mundo + Mensajito, Reservar */}
           <div className="flex items-center gap-1.5 sm:gap-2.5">
             {/* Selector de Idioma (ES / EN) */}
-            <LanguageSwitch isRestaurante={isRestaurante} className="hidden sm:inline-flex" />
+            <LanguageSwitch isRestaurante={isRestaurante} className="inline-flex" />
 
             {/* Switch de Modo Claro / Oscuro (en móvil vive dentro del menú desplegable) */}
             <div className="hidden md:inline-flex">
@@ -176,11 +176,11 @@ export default function Navbar({
                         ? "text-[#1C231A]/60 hover:text-[#1C231A]"
                         : "text-[#F5F2ED]/60 hover:text-[#F5F2ED]"
                     }`}
-                    title="Experiencia exclusiva de Chalets"
-                    aria-label="Chalets"
+                    title={t.nav.chaletsTitleAttr}
+                    aria-label={t.nav.chaletsName}
                   >
                     <Home className="w-3.5 h-3.5 md:hidden" />
-                    <span className="hidden md:inline">Chalets</span>
+                    <span className="hidden md:inline">{t.nav.chaletsName}</span>
                   </button>
                   <button
                     onClick={() => onSelectWorld("restaurante")}
@@ -191,11 +191,11 @@ export default function Navbar({
                         ? "text-[#1C231A]/60 hover:text-[#1C231A]"
                         : "text-[#F5F2ED]/60 hover:text-[#F5F2ED]"
                     }`}
-                    title="Experiencia exclusiva de Restaurante"
-                    aria-label="Restaurante"
+                    title={t.nav.restaurantTitleAttr}
+                    aria-label={t.nav.restaurantName}
                   >
                     <UtensilsCrossed className="w-3.5 h-3.5 md:hidden" />
-                    <span className="hidden md:inline">Restaurante</span>
+                    <span className="hidden md:inline">{t.nav.restaurantName}</span>
                   </button>
                 </div>
 
@@ -215,7 +215,7 @@ export default function Navbar({
                       ? "border border-[#A45D41]/35 hover:border-[#A45D41]/75"
                       : "border border-[#8D996E]/30 hover:border-[#8D996E]/70"
                   } ${isLight ? "text-[#1C231A]" : "text-[#F5F2ED]/85 hover:text-[#F5F2ED]"}`}
-                  title="Cambiar entre Chalets y Restaurante"
+                  title={t.nav.switchWorldsTitle}
                 >
                   <Sparkles className="w-3.5 h-3.5 text-[#A45D41] transition-transform duration-300 group-hover:rotate-45" />
                   <span>
@@ -245,7 +245,7 @@ export default function Navbar({
               className={`xl:hidden p-1.5 rounded-full glass-panel-dark focus:outline-none cursor-pointer ${
                 isLight ? "text-[#1C231A]" : "text-[#F5F2ED]"
               }`}
-              aria-label="Abrir menú"
+              aria-label={t.nav.openMenuAria}
             >
               {isMobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
@@ -321,7 +321,7 @@ export default function Navbar({
                     : "glass-panel-dark text-[#F5F2ED]/70"
                 }`}
               >
-                Chalets
+                {t.nav.chaletsName}
               </button>
               <button
                 onClick={() => {
@@ -336,7 +336,7 @@ export default function Navbar({
                     : "glass-panel-dark text-[#F5F2ED]/70"
                 }`}
               >
-                Restaurante
+                {t.nav.restaurantName}
               </button>
             </div>
           )}

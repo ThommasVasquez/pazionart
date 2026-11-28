@@ -14,7 +14,6 @@ import {
   CalendarCheck,
   Coffee,
   Compass,
-  MessageCircle,
   Mail,
   CheckCircle2,
   ArrowRight,
@@ -28,7 +27,6 @@ import {
   Camera,
   Hotel,
   Check,
-  Clock,
   Sparkle,
 } from "lucide-react";
 import { usePreferences } from "@/context/PreferencesContext";
@@ -41,87 +39,92 @@ interface CorporateEventsSectionProps {
 export default function CorporateEventsSection({
   onOpenBooking,
 }: CorporateEventsSectionProps) {
-  const { theme } = usePreferences();
+  const { theme, lang } = usePreferences();
   const isLight = theme === "light";
+  const isEn = lang === "en";
 
   // Pestaña activa del portafolio: 0: Eventos, 1: Gastronomía, 2: Bienestar, 3: Paquetes & Servicios
   const [activeTab, setActiveTab] = useState<number>(0);
 
-  // Estados del cotizador rápido interactivo
-  const [selectedEventTitle, setSelectedEventTitle] = useState<string>("Fiestas de fin de año");
-  const [selectedMenuTitle, setSelectedMenuTitle] = useState<string>("Experiencia Brindemos Juntos ($65.000)");
-  const [selectedPackageTitle, setSelectedPackageTitle] = useState<string>("Conexión Empresarial (Intermedio)");
-  const [selectedStations, setSelectedStations] = useState<string[]>([
-    "Estación de café y aromáticas",
-  ]);
-
-  // 1. Quiénes somos (definido en el layout editorial)
+  // Estados del cotizador rápido interactivo (IDs estables para cambiar de idioma sin perder selección)
+  const [selectedEventId, setSelectedEventId] = useState<string>("fin-de-ano");
+  const [selectedMenuId, setSelectedMenuId] = useState<string>("brindemos");
+  const [selectedPackageId, setSelectedPackageId] = useState<string>("conexion");
+  const [selectedStationIds, setSelectedStationIds] = useState<string[]>(["cafe"]);
 
   // 2. Nuestros eventos (8 tipos)
   const eventTypes = [
     {
       id: "fin-de-ano",
-      title: "Fiestas de fin de año",
-      category: "Celebración & Cierre",
-      desc: "Celebraciones memorables con cocina tradicional a la leña, ambientación festiva, música en vivo y brindis para honrar los logros y el esfuerzo de todo el año.",
+      title: isEn ? "Year-End Celebrations" : "Fiestas de fin de año",
+      category: isEn ? "Celebration & Closing" : "Celebración & Cierre",
+      desc: isEn
+        ? "Memorable celebrations featuring traditional wood-fired cuisine, festive ambiance, live music, and a toast honoring your team's achievements."
+        : "Celebraciones memorables con cocina tradicional a la leña, ambientación festiva, música en vivo y brindis para honrar los logros y el esfuerzo de todo el año.",
       icon: PartyPopper,
-      idealFor: "Equipos completos y cierres de ciclo",
     },
     {
       id: "integraciones",
-      title: "Integraciones empresariales",
-      category: "Team Building & Cohesión",
-      desc: "Actividades al aire libre y dinámicas de grupo en medio de la vegetación andina para estrechar lazos, afianzar la confianza y salir de la rutina laboral.",
+      title: isEn ? "Team-Building Retreats" : "Integraciones empresariales",
+      category: isEn ? "Team Building & Cohesion" : "Team Building & Cohesión",
+      desc: isEn
+        ? "Open-air activities and group dynamics surrounded by Andean greenery to strengthen bonds, build trust, and break away from office routine."
+        : "Actividades al aire libre y dinámicas de grupo en medio de la vegetación andina para estrechar lazos, afianzar la confianza y salir de la rutina laboral.",
       icon: Users,
-      idealFor: "Departamentos, áreas y proyectos",
     },
     {
       id: "premiaciones",
-      title: "Premiaciones y reconocimientos",
-      category: "Reconocimiento & Mérito",
-      desc: "Veladas especiales para exaltar el talento y la dedicación de tu organización en una atmósfera sobria, cálida y con atención gastronómica personalizada.",
+      title: isEn ? "Awards & Recognition Nights" : "Premiaciones y reconocimientos",
+      category: isEn ? "Recognition & Merit" : "Reconocimiento & Mérito",
+      desc: isEn
+        ? "Special gatherings to celebrate your organization's talent and dedication in a warm, refined atmosphere with personalized culinary service."
+        : "Veladas especiales para exaltar el talento y la dedicación de tu organización en una atmósfera sobria, cálida y con atención gastronómica personalizada.",
       icon: Award,
-      idealFor: "Galas, colaboradores destacados y metas",
     },
     {
       id: "capacitaciones",
-      title: "Capacitaciones y reuniones",
-      category: "Aprendizaje & Enfoque",
-      desc: "Jornadas de trabajo fuera de la oficina que estimulan la creatividad, el pensamiento estratégico y la concentración en medio de la serenidad del bosque.",
+      title: isEn ? "Workshops & Offsite Meetings" : "Capacitaciones y reuniones",
+      category: isEn ? "Learning & Focus" : "Aprendizaje & Enfoque",
+      desc: isEn
+        ? "Offsite workdays that spark creativity, strategic thinking, and deep focus amidst the calm of the forest."
+        : "Jornadas de trabajo fuera de la oficina que estimulan la creatividad, el pensamiento estratégico y la concentración en medio de la serenidad del bosque.",
       icon: GraduationCap,
-      idealFor: "Talleres, workshops y planeación",
     },
     {
       id: "bienestar",
-      title: "Jornadas de bienestar laboral",
-      category: "Salud Mental & Conexión",
-      desc: "Pausas conscientes para recargar energía vital: contacto con la naturaleza, desconexión de pantallas, dinámicas de calma y alimentación sana y reconfortante.",
+      title: isEn ? "Workplace Wellness Days" : "Jornadas de bienestar laboral",
+      category: isEn ? "Mental Health & Connection" : "Salud Mental & Conexión",
+      desc: isEn
+        ? "Conscious pauses to recharge vital energy: nature immersion, screen-free connection, mindfulness dynamics, and nourishing food."
+        : "Pausas conscientes para recargar energía vital: contacto con la naturaleza, desconexión de pantallas, dinámicas de calma y alimentación sana y reconfortante.",
       icon: HeartHandshake,
-      idealFor: "Cuidado del equipo y prevención de burnout",
     },
     {
       id: "aniversarios",
-      title: "Aniversarios empresariales",
-      category: "Hitos & Trayectoria",
-      desc: "Conmemoración de la trayectoria y crecimiento de la compañía, diseñando cada detalle según la cultura y los valores de tu organización.",
+      title: isEn ? "Company Anniversaries" : "Aniversarios empresariales",
+      category: isEn ? "Milestones & Legacy" : "Hitos & Trayectoria",
+      desc: isEn
+        ? "Commemorate your company's journey and growth, tailoring every detail around your culture and values."
+        : "Conmemoración de la trayectoria y crecimiento de la compañía, diseñando cada detalle según la cultura y los valores de tu organización.",
       icon: CalendarCheck,
-      idealFor: "Cumpleaños de empresa y aniversarios",
     },
     {
       id: "desayunos",
-      title: "Desayunos de trabajo",
-      category: "Networking & Comienzo de Día",
-      desc: "Encuentros matutinos con café especial de origen, panadería artesanal y opciones tradicionales para comenzar el día cerrando acuerdos y trazando metas.",
+      title: isEn ? "Business Breakfasts" : "Desayunos de trabajo",
+      category: isEn ? "Networking & Morning Start" : "Networking & Comienzo de Día",
+      desc: isEn
+        ? "Morning sessions featuring single-origin Colombian coffee, artisanal bakery, and traditional dishes to start the day closing deals and setting goals."
+        : "Encuentros matutinos con café especial de origen, panadería artesanal y opciones tradicionales para comenzar el día cerrando acuerdos y trazando metas.",
       icon: Coffee,
-      idealFor: "Clientes, juntas matutinas y aliados",
     },
     {
       id: "directivos",
-      title: "Encuentros directivos",
-      category: "Estrategia & Liderazgo",
-      desc: "Espacios de alta confidencialidad y retiro donde líderes y comités directivos pueden debatir el rumbo estratégico con absoluta privacidad y confort.",
+      title: isEn ? "Executive Summits" : "Encuentros directivos",
+      category: isEn ? "Strategy & Leadership" : "Estrategia & Liderazgo",
+      desc: isEn
+        ? "High-privacy retreat spaces where leadership teams and boards can shape strategy in complete comfort and discretion."
+        : "Espacios de alta confidencialidad y retiro donde líderes y comités directivos pueden debatir el rumbo estratégico con absoluta privacidad y confort.",
       icon: Compass,
-      idealFor: "Juntas directivas, socios y C-Level",
     },
   ];
 
@@ -129,100 +132,160 @@ export default function CorporateEventsSection({
   const menus = [
     {
       id: "encuentro",
-      title: "Experiencia Encuentro",
+      title: isEn ? "Encounter Experience" : "Experiencia Encuentro",
       price: "$45.000",
-      badge: "Esencial",
-      desc: "Dos proteínas a elección entre pollo, cerdo y res, acompañada de ensalada semidulce y suave puré de papa artesanal.",
-      beverage: "Sin bebida incluida (adicional a la carta)",
+      badge: isEn ? "Essential" : "Esencial",
+      desc: isEn
+        ? "Choice of two proteins (chicken, pork, or beef), served with semi-sweet garden salad and creamy handcrafted mashed potatoes."
+        : "Dos proteínas a elección entre pollo, cerdo y res, acompañada de ensalada semidulce y suave puré de papa artesanal.",
+      beverage: isEn ? "Beverage not included (available à la carte)" : "Sin bebida incluida (adicional a la carta)",
       icon: UtensilsCrossed,
     },
     {
       id: "brindemos",
-      title: "Experiencia Brindemos Juntos",
+      title: isEn ? "Toast Together Experience" : "Experiencia Brindemos Juntos",
       price: "$65.000",
-      badge: "Popular",
-      desc: "Dos proteínas seleccionadas, ensalada semidulce y puré de papa, complementada con copa de sangría artesanal o cerveza helada.",
-      beverage: "Incluye: Cerveza o copa de sangría de autor",
+      badge: isEn ? "Popular" : "Popular",
+      desc: isEn
+        ? "Two selected proteins, semi-sweet salad, and mashed potatoes, paired with a glass of house sangria or chilled beer."
+        : "Dos proteínas seleccionadas, ensalada semidulce y puré de papa, complementada con copa de sangría artesanal o cerveza helada.",
+      beverage: isEn ? "Includes: Chilled beer or house sangria" : "Incluye: Cerveza o copa de sangría de autor",
       icon: Wine,
     },
     {
       id: "tradicion",
-      title: "Experiencia Tradición Paisa",
+      title: isEn ? "Paisa Tradition Experience" : "Experiencia Tradición Paisa",
       price: "$95.000",
-      badge: "Identidad",
-      desc: "Auténtico banquete de fogón andino: chorizo artesanal, morcilla, costilla, chicharrón crocante, pierna de cerdo, patacones, arepa, papa salada y yuca al vapor.",
-      beverage: "Incluye: Refajo tradicional de 20 onzas",
+      badge: isEn ? "Heritage" : "Identidad",
+      desc: isEn
+        ? "Authentic Andean hearth feast: artisanal chorizo, morcilla, ribs, crispy pork belly, roast pork leg, patacones, arepa, salted potatoes, and steamed cassava."
+        : "Auténtico banquete de fogón andino: chorizo artesanal, morcilla, costilla, chicharrón crocante, pierna de cerdo, patacones, arepa, papa salada y yuca al vapor.",
+      beverage: isEn ? "Includes: Traditional 20 oz Refajo" : "Incluye: Refajo tradicional de 20 onzas",
       icon: Flame,
     },
     {
       id: "fuego-pasion",
-      title: "Experiencia Fuego y Pasión",
+      title: isEn ? "Fire & Passion Experience" : "Experiencia Fuego y Pasión",
       price: "$120.000",
-      badge: "Parrilla de Autor",
-      desc: "Parrillada al barril de cortes selectos: chata de res, contramuslo de pollo, costilla braseada, cañón de cerdo, chicharrón, papa criolla dorada y maduro con queso.",
-      beverage: "Incluye: Media de aguardiente por grupo",
+      badge: isEn ? "Signature Grill" : "Parrilla de Autor",
+      desc: isEn
+        ? "Barrel-smoked prime cuts: beef strip loin, boneless chicken thigh, braised ribs, pork loin, crispy pork belly, golden criolla potatoes, and sweet plantain with cheese."
+        : "Parrillada al barril de cortes selectos: chata de res, contramuslo de pollo, costilla braseada, cañón de cerdo, chicharrón, papa criolla dorada y maduro con queso.",
+      beverage: isEn ? "Includes: Half bottle of Aguardiente per group" : "Incluye: Media de aguardiente por grupo",
       icon: Sparkles,
     },
   ];
 
   // 4. Estaciones gastronómicas adicionales
   const extraStations = [
-    { name: "Barra de postres", desc: "Variedad de bocados dulces artesanales y repostería típica de Santa Elena." },
-    { name: "Estación de café y aromáticas", desc: "Café de origen filtrado y aguas aromáticas con hierbas frescas del huerto." },
-    { name: "Estación de migao", desc: "El tradicional migao antioqueño servido con queso campesino y chocolate espumoso." },
-    { name: "Estación de quesos y charcutería", desc: "Selección de tablas con quesos madurados, jamones, frutos secos y aderezos." },
-    { name: "Barra de sodas artesanales", desc: "Sodas saborizadas con frutas de la región, hierbabuena y cítricos naturales." },
-    { name: "Estación de coctelería", desc: "Cócteles y mocktails preparados al instante por bartender profesional." },
+    {
+      id: "postres",
+      name: isEn ? "Dessert Bar" : "Barra de postres",
+      desc: isEn
+        ? "Assortment of handcrafted sweet bites and traditional Santa Elena pastries."
+        : "Variedad de bocados dulces artesanales y repostería típica de Santa Elena.",
+    },
+    {
+      id: "cafe",
+      name: isEn ? "Coffee & Herbal Tea Station" : "Estación de café y aromáticas",
+      desc: isEn
+        ? "Freshly brewed single-origin coffee and herbal infusions from our garden."
+        : "Café de origen filtrado y aguas aromáticas con hierbas frescas del huerto.",
+    },
+    {
+      id: "migao",
+      name: isEn ? "Traditional Migao Station" : "Estación de migao",
+      desc: isEn
+        ? "Classic Antioquian migao served with farm cheese and frothy hot chocolate."
+        : "El tradicional migao antioqueño servido con queso campesino y chocolate espumoso.",
+    },
+    {
+      id: "quesos",
+      name: isEn ? "Cheese & Charcuterie Grazing Table" : "Estación de quesos y charcutería",
+      desc: isEn
+        ? "Curated boards of aged cheeses, cured meats, nuts, and house preserves."
+        : "Selección de tablas con quesos madurados, jamones, frutos secos y aderezos.",
+    },
+    {
+      id: "sodas",
+      name: isEn ? "Artisanal Soda Bar" : "Barra de sodas artesanales",
+      desc: isEn
+        ? "Sparkling sodas infused with regional fruits, fresh mint, and natural citrus."
+        : "Sodas saborizadas con frutas de la región, hierbabuena y cítricos naturales.",
+    },
+    {
+      id: "cocteleria",
+      name: isEn ? "Craft Cocktail Station" : "Estación de coctelería",
+      desc: isEn
+        ? "Signature cocktails and mocktails mixed live by a professional bartender."
+        : "Cócteles y mocktails preparados al instante por bartender profesional.",
+    },
   ];
 
   // 5. Experiencias de integración y bienestar (8 dinámicas)
   const wellnessActivities = [
     {
-      title: "Sembrando juntos",
-      tagline: "Crecimiento & Conexión",
-      desc: "Siembra de plantas nativas como símbolo vivo de crecimiento empresarial y arraigo de equipo.",
+      title: isEn ? "Planting Together" : "Sembrando juntos",
+      tagline: isEn ? "Growth & Connection" : "Crecimiento & Conexión",
+      desc: isEn
+        ? "Planting native species as a living symbol of shared growth and team roots."
+        : "Siembra de plantas nativas como símbolo vivo de crecimiento empresarial y arraigo de equipo.",
       icon: TreePine,
     },
     {
-      title: "Cocinando en equipo",
-      tagline: "Creatividad & Colaboración",
-      desc: "Retos gastronómicos grupales al rescoldo del fogón donde cada integrante aporta su sazón al plato.",
+      title: isEn ? "Cooking as a Team" : "Cocinando en equipo",
+      tagline: isEn ? "Creativity & Collaboration" : "Creatividad & Colaboración",
+      desc: isEn
+        ? "Collaborative culinary challenges around the hearth where everyone brings their own touch."
+        : "Retos gastronómicos grupales al rescoldo del fogón donde cada integrante aporta su sazón al plato.",
       icon: Flame,
     },
     {
-      title: "Conexión natural",
-      tagline: "Aire Puro & Vitalidad",
-      desc: "Caminatas conscientes y actividades de contacto con el bosque de niebla y jardines de Santa Elena.",
+      title: isEn ? "Natural Connection" : "Conexión natural",
+      tagline: isEn ? "Pure Air & Vitality" : "Aire Puro & Vitalidad",
+      desc: isEn
+        ? "Mindful walks and outdoor grounding across the cloud forest and gardens of Santa Elena."
+        : "Caminatas conscientes y actividades de contacto con el bosque de niebla y jardines de Santa Elena.",
       icon: Compass,
     },
     {
-      title: "El arte de compartir",
-      tagline: "Expresión & Taller",
-      desc: "Talleres de pintura, barro y manualidades para canalizar la creatividad colectiva sin presiones.",
+      title: isEn ? "The Art of Sharing" : "El arte de compartir",
+      tagline: isEn ? "Expression & Workshop" : "Expresión & Taller",
+      desc: isEn
+        ? "Painting, clay, and craft workshops designed to channel collective creativity without pressure."
+        : "Talleres de pintura, barro y manualidades para canalizar la creatividad colectiva sin presiones.",
       icon: Palette,
     },
     {
-      title: "Aromas que inspiran",
-      tagline: "Sentidos & Estímulo",
-      desc: "Experiencias sensoriales y catas guiadas con café especial, flores cultivadas en la región y chocolate.",
+      title: isEn ? "Inspiring Aromas" : "Aromas que inspiran",
+      tagline: isEn ? "Senses & Awakening" : "Sentidos & Estímulo",
+      desc: isEn
+        ? "Guided sensory tastings featuring specialty coffee, locally grown flowers, and cacao."
+        : "Experiencias sensoriales y catas guiadas con café especial, flores cultivadas en la región y chocolate.",
       icon: Coffee,
     },
     {
-      title: "Talentos que brillan",
-      tagline: "Diversión & Reconocimiento",
-      desc: "Concursos dinámicos, juegos cooperativos de rol y momentos dedicados a celebrar los logros grupales.",
+      title: isEn ? "Shining Talents" : "Talentos que brillan",
+      tagline: isEn ? "Joy & Recognition" : "Diversión & Reconocimiento",
+      desc: isEn
+        ? "Dynamic contests, cooperative role-play games, and moments dedicated to celebrating team wins."
+        : "Concursos dinámicos, juegos cooperativos de rol y momentos dedicados a celebrar los logros grupales.",
       icon: Award,
     },
     {
-      title: "Reconectando",
-      tagline: "Salud Emocional",
-      desc: "Espacios de relajación guiada, reflexión y bienestar emocional para liberar el estrés acumulado.",
+      title: isEn ? "Reconnecting Within" : "Reconectando",
+      tagline: isEn ? "Emotional Well-Being" : "Salud Emocional",
+      desc: isEn
+        ? "Guided relaxation, reflection, and emotional wellness sessions to release accumulated stress."
+        : "Espacios de relajación guiada, reflexión y bienestar emocional para liberar el estrés acumulado.",
       icon: HeartHandshake,
     },
     {
-      title: "Dejando huella",
-      tagline: "Sostenibilidad",
-      desc: "Actividades de responsabilidad ambiental y cuidado de la tierra que refuerzan el propósito corporativo.",
+      title: isEn ? "Leaving a Positive Footprint" : "Dejando huella",
+      tagline: isEn ? "Sustainability" : "Sostenibilidad",
+      desc: isEn
+        ? "Environmental stewardship activities that reinforce corporate purpose and care for the land."
+        : "Actividades de responsabilidad ambiental y cuidado de la tierra que refuerzan el propósito corporativo.",
       icon: Sparkle,
     },
   ];
@@ -231,89 +294,182 @@ export default function CorporateEventsSection({
   const packages = [
     {
       id: "esencia",
-      name: "Esencia Empresarial",
-      tier: "Básico",
-      desc: "La base perfecta para encuentros prácticos con el inconfundible toque gastronómico y natural de Pazionart.",
-      includes: [
-        "Alimentación seleccionada (a elección entre los 4 menús)",
-        "Montaje completo de mesas campestres de madera",
-        "Decoración básica con elementos naturales",
-        "Servicio personalizado a la mesa",
-        "Música ambiental acorde a la jornada",
-      ],
-      priceNote: "Valor según menú elegido y número de asistentes.",
+      name: isEn ? "Corporate Essence" : "Esencia Empresarial",
+      tier: isEn ? "Essential" : "Básico",
+      desc: isEn
+        ? "The ideal foundation for practical gatherings with Pazionart's signature culinary and natural touch."
+        : "La base perfecta para encuentros prácticos con el inconfundible toque gastronómico y natural de Pazionart.",
+      includes: isEn
+        ? [
+            "Selected meal (choice among the 4 culinary menus)",
+            "Full setup of rustic wooden dining tables",
+            "Essential botanical table styling",
+            "Personalized table service",
+            "Curated background music for the session",
+          ]
+        : [
+            "Alimentación seleccionada (a elección entre los 4 menús)",
+            "Montaje completo de mesas campestres de madera",
+            "Decoración básica con elementos naturales",
+            "Servicio personalizado a la mesa",
+            "Música ambiental acorde a la jornada",
+          ],
+      priceNote: isEn
+        ? "Priced per chosen menu and group size."
+        : "Valor según menú elegido y número de asistentes.",
       highlight: false,
     },
     {
       id: "conexion",
-      name: "Conexión Empresarial",
-      tier: "Intermedio",
-      desc: "Nuestra propuesta más solicitada para integraciones que combinan buena mesa, ambientación temática y dinámicas de grupo.",
-      includes: [
-        "Alimentación seleccionada (a elección entre los 4 menús)",
-        "Bebida especial de bienvenida",
-        "Decoración temática con flores frescas y madera",
-        "Estación continua de café y aromáticas del huerto",
-        "Espacio fotográfico (Photo Opportunity)",
-        "1 Actividad dirigida de integración o bienestar",
-      ],
-      priceNote: "Cotización personalizada según tamaño del grupo.",
+      name: isEn ? "Corporate Connection" : "Conexión Empresarial",
+      tier: isEn ? "Intermediate" : "Intermedio",
+      desc: isEn
+        ? "Our most requested package for team gatherings combining fine countryside dining, themed styling, and group activities."
+        : "Nuestra propuesta más solicitada para integraciones que combinan buena mesa, ambientación temática y dinámicas de grupo.",
+      includes: isEn
+        ? [
+            "Selected meal (choice among the 4 culinary menus)",
+            "Signature welcome drink",
+            "Themed styling with fresh flowers and natural wood",
+            "Continuous specialty coffee & herbal infusion station",
+            "Dedicated Photo Opportunity spot",
+            "1 Guided team-building or wellness activity",
+          ]
+        : [
+            "Alimentación seleccionada (a elección entre los 4 menús)",
+            "Bebida especial de bienvenida",
+            "Decoración temática con flores frescas y madera",
+            "Estación continua de café y aromáticas del huerto",
+            "Espacio fotográfico (Photo Opportunity)",
+            "1 Actividad dirigida de integración o bienestar",
+          ],
+      priceNote: isEn
+        ? "Custom quote tailored to your group size."
+        : "Cotización personalizada según tamaño del grupo.",
       highlight: true,
     },
     {
       id: "premium",
-      name: "Experiencia Pazionart Premium",
-      tier: "Todo Incluido · Alta Gama",
-      desc: "Una vivencia corporativa de autor diseñada de punta a punta con los más altos estándares de hospitalidad y detalle.",
-      includes: [
-        "Experiencia gastronómica especial (Parrilla al barril o Tradición)",
-        "Decoración personalizada con colores corporativos e iluminación cálida",
-        "Cóctel de autor de bienvenida",
-        "Barra de postres y bocados artesanales",
-        "Música acústica en vivo (serenata / saxofón)",
-        "Actividad empresarial vivencial dirigida",
-        "Recordatorio artesanal para cada colaborador",
-        "Cobertura fotográfica profesional del evento",
-      ],
-      priceNote: "Cotización exclusiva y a la medida de tu organización.",
+      name: isEn ? "Pazionart Premium Experience" : "Experiencia Pazionart Premium",
+      tier: isEn ? "All-Inclusive · High-End" : "Todo Incluido · Alta Gama",
+      desc: isEn
+        ? "A bespoke end-to-end corporate experience crafted to the highest standards of hospitality and detail."
+        : "Una vivencia corporativa de autor diseñada de punta a punta con los más altos estándares de hospitalidad y detalle.",
+      includes: isEn
+        ? [
+            "Signature culinary feast (Barrel Grill or Paisa Tradition)",
+            "Custom brand-colored styling & warm Edison lighting",
+            "Handcrafted welcome cocktail",
+            "Artisanal dessert & pastry grazing bar",
+            "Live acoustic music (saxophone / serenade)",
+            "Guided experiential corporate activity",
+            "Handcrafted keepsake gift for every team member",
+            "Professional event photography coverage",
+          ]
+        : [
+            "Experiencia gastronómica especial (Parrilla al barril o Tradición)",
+            "Decoración personalizada con colores corporativos e iluminación cálida",
+            "Cóctel de autor de bienvenida",
+            "Barra de postres y bocados artesanales",
+            "Música acústica en vivo (serenata / saxofón)",
+            "Actividad empresarial vivencial dirigida",
+            "Recordatorio artesanal para cada colaborador",
+            "Cobertura fotográfica profesional del evento",
+          ],
+      priceNote: isEn
+        ? "Exclusive bespoke proposal for your organization."
+        : "Cotización exclusiva y a la medida de tu organización.",
       highlight: false,
     },
   ];
 
   // 8. Servicios complementarios
   const complementaryServices = [
-    { title: "Hospedaje en Chalets", desc: "Alojamiento en los chalets Susurros, Aroma y Bruma para directivos o retiros.", icon: Hotel },
-    { title: "Música en Vivo", desc: "Presentaciones con saxofonista, serenata, guitarra acústica o ensambles.", icon: Music },
-    { title: "Sonido & Audiovisuales", desc: "Equipos de sonido, micrófonos inalámbricos, pantallas y proyección para reuniones.", icon: Briefcase },
-    { title: "Transporte Privado", desc: "Coordinación de transporte especial puerta a puerta desde Medellín u Oriente.", icon: Compass },
-    { title: "Acompañamiento Logístico", desc: "Asesoría permanente y anfitrión dedicado durante toda la jornada de tu evento.", icon: Sparkles },
-    { title: "Fotografía Profesional", desc: "Registro audiovisual y fotográfico para las memorias y canales corporativos.", icon: Camera },
+    {
+      title: isEn ? "Chalet Lodging" : "Hospedaje en Chalets",
+      desc: isEn
+        ? "Overnight stays in Susurros, Aroma, and Bruma chalets for executives or multi-day retreats."
+        : "Alojamiento en los chalets Susurros, Aroma y Bruma para directivos o retiros.",
+      icon: Hotel,
+    },
+    {
+      title: isEn ? "Live Music" : "Música en Vivo",
+      desc: isEn
+        ? "Performances featuring saxophonist, serenade, acoustic guitar, or live ensembles."
+        : "Presentaciones con saxofonista, serenata, guitarra acústica o ensambles.",
+      icon: Music,
+    },
+    {
+      title: isEn ? "Sound & AV Equipment" : "Sonido & Audiovisuales",
+      desc: isEn
+        ? "Audio systems, wireless microphones, screens, and projection for presentations."
+        : "Equipos de sonido, micrófonos inalámbricos, pantallas y proyección para reuniones.",
+      icon: Briefcase,
+    },
+    {
+      title: isEn ? "Private Shuttle" : "Transporte Privado",
+      desc: isEn
+        ? "Door-to-door group transportation coordinated from Medellín or Eastern Antioquia."
+        : "Coordinación de transporte especial puerta a puerta desde Medellín u Oriente.",
+      icon: Compass,
+    },
+    {
+      title: isEn ? "Dedicated Event Host" : "Acompañamiento Logístico",
+      desc: isEn
+        ? "End-to-end planning guidance and a dedicated on-site host throughout your event."
+        : "Asesoría permanente y anfitrión dedicado durante toda la jornada de tu evento.",
+      icon: Sparkles,
+    },
+    {
+      title: isEn ? "Professional Photography" : "Fotografía Profesional",
+      desc: isEn
+        ? "Photo and video coverage capturing memories for your corporate channels."
+        : "Registro audiovisual y fotográfico para las memorias y canales corporativos.",
+      icon: Camera,
+    },
   ];
 
+  const selectedEvent = eventTypes.find((e) => e.id === selectedEventId) || eventTypes[0];
+  const selectedMenu = menus.find((m) => m.id === selectedMenuId) || menus[1];
+  const selectedPkg = packages.find((p) => p.id === selectedPackageId) || packages[1];
+  const selectedStationNames = extraStations
+    .filter((s) => selectedStationIds.includes(s.id))
+    .map((s) => s.name);
+
   // Toggle de estaciones seleccionadas
-  const toggleStation = (stationName: string) => {
-    setSelectedStations((prev) =>
-      prev.includes(stationName)
-        ? prev.filter((s) => s !== stationName)
-        : [...prev, stationName]
+  const toggleStation = (stationId: string) => {
+    setSelectedStationIds((prev) =>
+      prev.includes(stationId)
+        ? prev.filter((id) => id !== stationId)
+        : [...prev, stationId]
     );
   };
 
   // Enviar cotización por WhatsApp con todos los datos seleccionados
   const handleWhatsAppQuote = () => {
     const stationsText =
-      selectedStations.length > 0
-        ? `\n- Estaciones adicionales de interés: ${selectedStations.join(", ")}`
+      selectedStationNames.length > 0
+        ? isEn
+          ? `\n- Extra stations of interest: ${selectedStationNames.join(", ")}`
+          : `\n- Estaciones adicionales de interés: ${selectedStationNames.join(", ")}`
         : "";
 
     const message = encodeURIComponent(
-      `Hola Pazionart, me comunico de [Nombre de mi Empresa]. Deseamos solicitar información y cotización para un evento empresarial en Santa Elena:\n\n` +
-      `• Tipo de evento: ${selectedEventTitle}\n` +
-      `• Menú gastronómico sugerido: ${selectedMenuTitle}\n` +
-      `• Paquete integral: ${selectedPackageTitle}${stationsText}\n` +
-      `• Cantidad estimada de personas: [N° personas]\n` +
-      `• Fecha tentativa: [Día / Mes / Año]\n\n` +
-      `Quedamos atentos a su propuesta. ¡Muchas gracias!`
+      isEn
+        ? `Hello Pazionart, I am reaching out from [Company Name]. We would like information and a formal quote for a corporate event in Santa Elena:\n\n` +
+            `• Event type: ${selectedEvent.title}\n` +
+            `• Preferred culinary menu: ${selectedMenu.title} (${selectedMenu.price})\n` +
+            `• Package tier: ${selectedPkg.name} (${selectedPkg.tier})${stationsText}\n` +
+            `• Estimated group size: [Number of guests]\n` +
+            `• Tentative date: [Month / Day / Year]\n\n` +
+            `We look forward to your proposal. Thank you!`
+        : `Hola Pazionart, me comunico de [Nombre de mi Empresa]. Deseamos solicitar información y cotización para un evento empresarial en Santa Elena:\n\n` +
+            `• Tipo de evento: ${selectedEvent.title}\n` +
+            `• Menú gastronómico sugerido: ${selectedMenu.title} (${selectedMenu.price})\n` +
+            `• Paquete integral: ${selectedPkg.name} (${selectedPkg.tier})${stationsText}\n` +
+            `• Cantidad estimada de personas: [N° personas]\n` +
+            `• Fecha tentativa: [Día / Mes / Año]\n\n` +
+            `Quedamos atentos a su propuesta. ¡Muchas gracias!`
     );
 
     window.open(`https://wa.me/573505791093?text=${message}`, "_blank");
@@ -322,25 +478,41 @@ export default function CorporateEventsSection({
   // Enviar cotización por correo
   const handleEmailQuote = () => {
     const stationsText =
-      selectedStations.length > 0
-        ? `\nEstaciones adicionales: ${selectedStations.join(", ")}`
+      selectedStationNames.length > 0
+        ? isEn
+          ? `\nAdditional stations: ${selectedStationNames.join(", ")}`
+          : `\nEstaciones adicionales: ${selectedStationNames.join(", ")}`
         : "";
 
     const subject = encodeURIComponent(
-      `Cotización Evento Empresarial (${selectedEventTitle}) - Pazionart`
+      isEn
+        ? `Corporate Event Quote (${selectedEvent.title}) - Pazionart`
+        : `Cotización Evento Empresarial (${selectedEvent.title}) - Pazionart`
     );
     const body = encodeURIComponent(
-      `Hola equipo corporativo de Pazionart,\n\n` +
-      `Me comunico de la empresa: [Nombre de la Empresa]\n` +
-      `Contacto y teléfono: [Nombre / Celular]\n\n` +
-      `Detalles para la cotización de nuestro evento en Santa Elena:\n` +
-      `• Tipo de evento: ${selectedEventTitle}\n` +
-      `• Menú gastronómico de interés: ${selectedMenuTitle}\n` +
-      `• Paquete integral: ${selectedPackageTitle}${stationsText}\n` +
-      `• Fecha tentativa: [Día / Mes / Año]\n` +
-      `• Número aproximado de asistentes: [N° personas]\n` +
-      `• Requerimientos especiales (transporte, chalets, sonido, etc.): [Detalles]\n\n` +
-      `Agradecemos el envío de su propuesta formal y disponibilidad.\n\nAtentamente,\n[Nombre y Cargo]`
+      isEn
+        ? `Hello Pazionart Corporate Team,\n\n` +
+            `Company name: [Company Name]\n` +
+            `Contact & phone: [Name / Mobile]\n\n` +
+            `Details for our corporate event quote in Santa Elena:\n` +
+            `• Event type: ${selectedEvent.title}\n` +
+            `• Culinary menu of interest: ${selectedMenu.title} (${selectedMenu.price})\n` +
+            `• Package tier: ${selectedPkg.name} (${selectedPkg.tier})${stationsText}\n` +
+            `• Tentative date: [Month / Day / Year]\n` +
+            `• Estimated attendees: [Number of guests]\n` +
+            `• Special requirements (shuttle, chalets, AV, etc.): [Details]\n\n` +
+            `We appreciate receiving your formal proposal and availability.\n\nBest regards,\n[Name & Role]`
+        : `Hola equipo corporativo de Pazionart,\n\n` +
+            `Me comunico de la empresa: [Nombre de la Empresa]\n` +
+            `Contacto y teléfono: [Nombre / Celular]\n\n` +
+            `Detalles para la cotización de nuestro evento en Santa Elena:\n` +
+            `• Tipo de evento: ${selectedEvent.title}\n` +
+            `• Menú gastronómico de interés: ${selectedMenu.title} (${selectedMenu.price})\n` +
+            `• Paquete integral: ${selectedPkg.name} (${selectedPkg.tier})${stationsText}\n` +
+            `• Fecha tentativa: [Día / Mes / Año]\n` +
+            `• Número aproximado de asistentes: [N° personas]\n` +
+            `• Requerimientos especiales (transporte, chalets, sonido, etc.): [Detalles]\n\n` +
+            `Agradecemos el envío de su propuesta formal y disponibilidad.\n\nAtentamente,\n[Nombre y Cargo]`
     );
 
     window.open(
@@ -369,23 +541,26 @@ export default function CorporateEventsSection({
             CABECERA PRINCIPAL: IDENTIDAD & MANIFIESTO
             ======================================================== */}
         <div className="text-center max-w-4xl mx-auto">
-          {/* Badge de Ubicación y Marca */}
           <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#140D0B]/85 text-[10px] sm:text-xs font-mono tracking-[0.25em] text-[#D48B6A] uppercase mb-4 border border-[#A45D41]/35 shadow-md">
             <MapPin className="w-3.5 h-3.5 text-[#A45D41]" />
             <span>Santa Elena · Medellín · Antioquia</span>
           </div>
 
           <h2 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-light tracking-[0.06em] uppercase font-sans mb-3 text-balance">
-            Conexión{" "}
-            <span className="italic font-normal text-[#A45D41]">Empresarial</span>
+            {isEn ? "Corporate" : "Conexión"}{" "}
+            <span className="italic font-normal text-[#A45D41]">
+              {isEn ? "Connection" : "Empresarial"}
+            </span>
           </h2>
 
           <p className="text-xs sm:text-sm md:text-base font-mono tracking-[0.28em] text-[#D48B6A] uppercase mb-4 font-semibold">
-            Portafolio de Eventos Empresariales
+            {isEn ? "Corporate Events Portfolio" : "Portafolio de Eventos Empresariales"}
           </p>
 
           <p className="text-base sm:text-lg md:text-xl font-light leading-relaxed opacity-90 max-w-2xl mx-auto text-balance">
-            “Conectamos personas, fortalecemos equipos y creamos momentos memorables.”
+            {isEn
+              ? "“Connecting people, strengthening teams, and creating unforgettable moments.”"
+              : "“Conectamos personas, fortalecemos equipos y creamos momentos memorables.”"}
           </p>
         </div>
 
@@ -398,7 +573,11 @@ export default function CorporateEventsSection({
             <div className="relative w-full aspect-[16/11] sm:aspect-[4/3] lg:aspect-auto lg:h-full lg:min-h-[480px] rounded-3xl overflow-hidden border border-[#A45D41]/35 shadow-2xl group">
               <Image
                 src="/images/restaurant/restaurante-velada-nocturna.jpg"
-                alt="Espacios para eventos empresariales en Pazionart Santa Elena"
+                alt={
+                  isEn
+                    ? "Corporate event spaces at Pazionart Santa Elena"
+                    : "Espacios para eventos empresariales en Pazionart Santa Elena"
+                }
                 fill
                 priority
                 sizes="(max-width: 1024px) 100vw, 50vw"
@@ -414,10 +593,12 @@ export default function CorporateEventsSection({
                   </div>
                   <div>
                     <span className="text-[10px] sm:text-xs font-mono uppercase tracking-widest text-[#D48B6A] block font-semibold">
-                      Experiencias a la Medida
+                      {isEn ? "Tailored Experiences" : "Experiencias a la Medida"}
                     </span>
                     <span className="text-xs sm:text-sm text-[#F5F2ED] font-medium block">
-                      Diseñadas según tus metas y presupuesto
+                      {isEn
+                        ? "Designed around your goals and budget"
+                        : "Diseñadas según tus metas y presupuesto"}
                     </span>
                   </div>
                 </div>
@@ -431,23 +612,33 @@ export default function CorporateEventsSection({
               <span className="text-xs font-mono font-semibold text-[#D48B6A]">01</span>
               <span className="w-8 h-px bg-[#A45D41]/40" />
               <span className="text-xs font-mono uppercase tracking-[0.25em] text-[#D48B6A]">
-                Quiénes somos
+                {isEn ? "Who We Are" : "Quiénes somos"}
               </span>
             </div>
 
             <h3 className="text-2xl sm:text-3xl md:text-4xl font-light tracking-wide mb-4 leading-snug">
-              Gastronomía, naturaleza y{" "}
+              {isEn ? "Gastronomy, nature and" : "Gastronomía, naturaleza y"}{" "}
               <span className="italic font-normal text-[#A45D41]">
-                conexión humana
+                {isEn ? "human connection" : "conexión humana"}
               </span>
             </h3>
 
             <p className="text-sm sm:text-base md:text-lg font-light leading-relaxed opacity-90 mb-4">
-              En <strong>Pazionart Restaurante & Chalets</strong> creamos experiencias empresariales en un entorno natural, acogedor y lleno de encanto, donde la gastronomía, la creatividad y la conexión humana se encuentran.
+              {isEn ? (
+                <>
+                  At <strong>Pazionart Restaurant & Chalets</strong>, we craft corporate experiences in a welcoming, charming natural setting where gastronomy, creativity, and human connection meet.
+                </>
+              ) : (
+                <>
+                  En <strong>Pazionart Restaurante & Chalets</strong> creamos experiencias empresariales en un entorno natural, acogedor y lleno de encanto, donde la gastronomía, la creatividad y la conexión humana se encuentran.
+                </>
+              )}
             </p>
 
             <p className="text-sm sm:text-base md:text-lg font-light leading-relaxed opacity-90 mb-6">
-              Ofrecemos espacios para celebrar, reconocer, compartir, fortalecer equipos de trabajo y salir de la rutina laboral, diseñando experiencias de acuerdo con las necesidades y el presupuesto de cada organización.
+              {isEn
+                ? "We provide venues to celebrate, recognize talent, collaborate, strengthen teams, and step outside daily routines—tailoring every gathering to each organization's goals and budget."
+                : "Ofrecemos espacios para celebrar, reconocer, compartir, fortalecer equipos de trabajo y salir de la rutina laboral, diseñando experiencias de acuerdo con las necesidades y el presupuesto de cada organización."}
             </p>
 
             {/* Puntos Clave de Ubicación & Estructura */}
@@ -455,25 +646,33 @@ export default function CorporateEventsSection({
               <div className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-[#D48B6A] shrink-0 mt-1" />
                 <span className="text-xs sm:text-sm font-light">
-                  A solo 45 min de Medellín en el bosque templado de Santa Elena.
+                  {isEn
+                    ? "Only 45 minutes from Medellín in the temperate forest of Santa Elena."
+                    : "A solo 45 min de Medellín en el bosque templado de Santa Elena."}
                 </span>
               </div>
               <div className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-[#D48B6A] shrink-0 mt-1" />
                 <span className="text-xs sm:text-sm font-light">
-                  Cocina a la leña, asados al barril, café de origen y menús campestres.
+                  {isEn
+                    ? "Wood-fired cuisine, barrel-smoked grills, specialty coffee, and countryside menus."
+                    : "Cocina a la leña, asados al barril, café de origen y menús campestres."}
                 </span>
               </div>
               <div className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-[#D48B6A] shrink-0 mt-1" />
                 <span className="text-xs sm:text-sm font-light">
-                  Pérgola cubierta, mesas de madera y zonas verdes abiertas.
+                  {isEn
+                    ? "Covered pergola, wooden dining tables, and open green gardens."
+                    : "Pérgola cubierta, mesas de madera y zonas verdes abiertas."}
                 </span>
               </div>
               <div className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-[#D48B6A] shrink-0 mt-1" />
                 <span className="text-xs sm:text-sm font-light">
-                  Opción de hospedaje en chalets exclusivos para directivos y líderes.
+                  {isEn
+                    ? "Optional lodging in exclusive chalets for executives and team leaders."
+                    : "Opción de hospedaje en chalets exclusivos para directivos y líderes."}
                 </span>
               </div>
             </div>
@@ -487,10 +686,26 @@ export default function CorporateEventsSection({
           <div className="flex items-center justify-center">
             <div className="inline-flex flex-wrap items-center justify-center gap-2 p-1.5 rounded-2xl bg-[#140D0B]/80 border border-[#A45D41]/30 max-w-full">
               {[
-                { idx: 0, label: "2. Nuestros Eventos (8)", icon: PartyPopper },
-                { idx: 1, label: "3 & 4. Gastronomía & Estaciones", icon: UtensilsCrossed },
-                { idx: 2, label: "5. Bienestar & Integración (8)", icon: HeartHandshake },
-                { idx: 3, label: "6, 7 & 8. Paquetes & Servicios", icon: Layers },
+                {
+                  idx: 0,
+                  label: isEn ? "2. Our Events (8)" : "2. Nuestros Eventos (8)",
+                  icon: PartyPopper,
+                },
+                {
+                  idx: 1,
+                  label: isEn ? "3 & 4. Menus & Stations" : "3 & 4. Gastronomía & Estaciones",
+                  icon: UtensilsCrossed,
+                },
+                {
+                  idx: 2,
+                  label: isEn ? "5. Wellness & Team Building (8)" : "5. Bienestar & Integración (8)",
+                  icon: HeartHandshake,
+                },
+                {
+                  idx: 3,
+                  label: isEn ? "6, 7 & 8. Packages & Services" : "6, 7 & 8. Paquetes & Servicios",
+                  icon: Layers,
+                },
               ].map((tab) => {
                 const Icon = tab.icon;
                 const isSelected = activeTab === tab.idx;
@@ -520,26 +735,30 @@ export default function CorporateEventsSection({
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
                 <div>
                   <h3 className="text-2xl sm:text-3xl font-light tracking-wide">
-                    Tipos de Eventos Empresariales
+                    {isEn ? "Types of Corporate Events" : "Tipos de Eventos Empresariales"}
                   </h3>
                   <p className="text-xs sm:text-sm font-light opacity-80 mt-1">
-                    Diseñados para cada momento del año y cada objetivo organizacional.
+                    {isEn
+                      ? "Designed for every milestone of the year and every organizational goal."
+                      : "Diseñados para cada momento del año y cada objetivo organizacional."}
                   </p>
                 </div>
                 <span className="text-xs font-mono text-[#D48B6A] opacity-90">
-                  Selecciona uno para incluirlo en tu cotización rápida ↓
+                  {isEn
+                    ? "Select one to include it in your instant quote ↓"
+                    : "Selecciona uno para incluirlo en tu cotización rápida ↓"}
                 </span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
                 {eventTypes.map((event) => {
                   const IconComp = event.icon;
-                  const isSelected = selectedEventTitle === event.title;
+                  const isSelected = selectedEventId === event.id;
 
                   return (
                     <button
                       key={event.id}
-                      onClick={() => setSelectedEventTitle(event.title)}
+                      onClick={() => setSelectedEventId(event.id)}
                       className={`p-4 sm:p-5 rounded-2xl text-left transition-all duration-300 border flex flex-col justify-between gap-3 cursor-pointer group relative overflow-hidden ${
                         isSelected
                           ? "bg-[#A45D41] text-[#F5F2ED] border-[#A45D41] shadow-xl scale-[1.02] ring-1 ring-[#D48B6A]/50"
@@ -591,7 +810,15 @@ export default function CorporateEventsSection({
                             : "border-[#A45D41]/20 text-[#D48B6A]"
                         }`}
                       >
-                        <span>{isSelected ? "Seleccionado ✓" : "Elegir evento"}</span>
+                        <span>
+                          {isSelected
+                            ? isEn
+                              ? "Selected ✓"
+                              : "Seleccionado ✓"
+                            : isEn
+                            ? "Choose event"
+                            : "Elegir evento"}
+                        </span>
                         <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-1" />
                       </div>
                     </button>
@@ -611,26 +838,30 @@ export default function CorporateEventsSection({
                 <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
                   <div>
                     <h3 className="text-2xl sm:text-3xl font-light tracking-wide">
-                      3. Experiencias Gastronómicas
+                      {isEn ? "3. Culinary Experiences" : "3. Experiencias Gastronómicas"}
                     </h3>
                     <p className="text-xs sm:text-sm font-light opacity-80 mt-0.5">
-                      Valores por persona en pesos colombianos (COP), preparados al fuego y servidos en vajilla artesanal.
+                      {isEn
+                        ? "Per-person rates in Colombian Pesos (COP), fire-cooked and served on artisanal clayware."
+                        : "Valores por persona en pesos colombianos (COP), preparados al fuego y servidos en vajilla artesanal."}
                     </p>
                   </div>
                   <span className="text-xs font-mono text-[#D48B6A]">
-                    Selecciona tu menú para el cotizador ↓
+                    {isEn
+                      ? "Select your menu for the quote builder ↓"
+                      : "Selecciona tu menú para el cotizador ↓"}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                   {menus.map((m) => {
-                    const isSelected = selectedMenuTitle.startsWith(m.title);
+                    const isSelected = selectedMenuId === m.id;
                     const MenuIcon = m.icon;
 
                     return (
                       <button
                         key={m.id}
-                        onClick={() => setSelectedMenuTitle(`${m.title} (${m.price})`)}
+                        onClick={() => setSelectedMenuId(m.id)}
                         className={`p-5 rounded-3xl text-left border transition-all duration-300 flex flex-col justify-between gap-4 cursor-pointer relative overflow-hidden ${
                           isSelected
                             ? "bg-[#A45D41] text-[#F5F2ED] border-[#A45D41] shadow-2xl scale-[1.02] ring-2 ring-[#D48B6A]"
@@ -659,7 +890,9 @@ export default function CorporateEventsSection({
 
                           <div className="text-2xl sm:text-3xl font-light tracking-tight font-sans my-2">
                             {m.price}{" "}
-                            <span className="text-xs font-mono opacity-80">/ pers.</span>
+                            <span className="text-xs font-mono opacity-80">
+                              {isEn ? "/ guest" : "/ pers."}
+                            </span>
                           </div>
 
                           <p
@@ -689,20 +922,22 @@ export default function CorporateEventsSection({
               <div className="flex flex-col gap-4 pt-4 border-t border-[#A45D41]/25">
                 <div>
                   <h3 className="text-xl sm:text-2xl font-light tracking-wide">
-                    4. Estaciones Gastronómicas Adicionales
+                    {isEn ? "4. Additional Culinary Stations" : "4. Estaciones Gastronómicas Adicionales"}
                   </h3>
                   <p className="text-xs sm:text-sm font-light opacity-80 mt-0.5">
-                    Permiten personalizar la experiencia de tu equipo y elevar cada momento de la jornada.
+                    {isEn
+                      ? "Customize your team's experience and elevate every moment of the day."
+                      : "Permiten personalizar la experiencia de tu equipo y elevar cada momento de la jornada."}
                   </p>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                   {extraStations.map((st) => {
-                    const isChecked = selectedStations.includes(st.name);
+                    const isChecked = selectedStationIds.includes(st.id);
                     return (
                       <div
-                        key={st.name}
-                        onClick={() => toggleStation(st.name)}
+                        key={st.id}
+                        onClick={() => toggleStation(st.id)}
                         className={`p-4 rounded-2xl border transition-all duration-300 flex items-start gap-3.5 cursor-pointer ${
                           isChecked
                             ? "bg-[#A45D41]/20 border-[#A45D41] shadow-md"
@@ -743,10 +978,14 @@ export default function CorporateEventsSection({
             <div className="flex flex-col gap-6 pt-2 animate-fadeIn">
               <div>
                 <h3 className="text-2xl sm:text-3xl font-light tracking-wide">
-                  5. Experiencias de Integración y Bienestar
+                  {isEn
+                    ? "5. Team-Building & Wellness Experiences"
+                    : "5. Experiencias de Integración y Bienestar"}
                 </h3>
                 <p className="text-xs sm:text-sm font-light opacity-80 mt-1 max-w-3xl">
-                  Dinámicas vivenciales guiadas en contacto con el bosque andino, diseñadas para desconectar de la rutina y reconectar con el propósito colectivo.
+                  {isEn
+                    ? "Guided experiential activities in contact with the Andean forest, designed to unplug from routine and reconnect with shared purpose."
+                    : "Dinámicas vivenciales guiadas en contacto con el bosque andino, diseñadas para desconectar de la rutina y reconectar con el propósito colectivo."}
                 </p>
               </div>
 
@@ -783,7 +1022,7 @@ export default function CorporateEventsSection({
 
                       <div className="pt-2 border-t border-[#A45D41]/20 flex items-center gap-1.5 text-[11px] font-mono text-[#D48B6A]">
                         <Sparkles className="w-3 h-3" />
-                        <span>Disponible para grupos</span>
+                        <span>{isEn ? "Available for groups" : "Disponible para grupos"}</span>
                       </div>
                     </div>
                   );
@@ -797,29 +1036,30 @@ export default function CorporateEventsSection({
               ======================================================== */}
           {activeTab === 3 && (
             <div className="flex flex-col gap-10 pt-2 animate-fadeIn">
-              {/* 7. Paquetes Empresariales Integrales */}
               <div className="flex flex-col gap-5">
                 <div>
                   <h3 className="text-2xl sm:text-3xl font-light tracking-wide">
-                    7. Paquetes Empresariales Integrales
+                    {isEn ? "7. Comprehensive Corporate Packages" : "7. Paquetes Empresariales Integrales"}
                   </h3>
                   <p className="text-xs sm:text-sm font-light opacity-80 mt-0.5">
-                    Tres categorías independientes del menú gastronómico seleccionado, adaptadas a distintos alcances.
+                    {isEn
+                      ? "Three flexible package tiers paired with your selected culinary menu to match any event scope."
+                      : "Tres categorías independientes del menú gastronómico seleccionado, adaptadas a distintos alcances."}
                   </p>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
                   {packages.map((pkg) => {
-                    const isSelected = selectedPackageTitle.includes(pkg.name);
+                    const isSelected = selectedPackageId === pkg.id;
                     return (
                       <div
                         key={pkg.id}
-                        onClick={() => setSelectedPackageTitle(`${pkg.name} (${pkg.tier})`)}
+                        onClick={() => setSelectedPackageId(pkg.id)}
                         className={`p-6 sm:p-7 rounded-3xl border transition-all duration-300 flex flex-col justify-between gap-6 cursor-pointer relative overflow-hidden ${
                           isSelected
-                            ? "bg-[#201410] border-[#A45D41] shadow-2xl ring-2 ring-[#D48B6A]"
+                            ? "bg-[#201410] text-[#F5F2ED] border-[#A45D41] shadow-2xl ring-2 ring-[#D48B6A]"
                             : pkg.highlight
-                            ? "bg-[#18110F] border-[#A45D41]/50 shadow-xl"
+                            ? "bg-[#18110F] text-[#F5F2ED] border-[#A45D41]/50 shadow-xl"
                             : isLight
                             ? "bg-white border-[#A45D41]/25 hover:border-[#A45D41]/50 shadow-sm"
                             : "bg-[#140D0B]/85 border-[#A45D41]/25 hover:border-[#A45D41]/50"
@@ -827,7 +1067,7 @@ export default function CorporateEventsSection({
                       >
                         {pkg.highlight && (
                           <div className="absolute top-0 right-0 bg-[#A45D41] text-[#F5F2ED] text-[10px] font-mono uppercase tracking-widest px-4 py-1 rounded-bl-2xl font-semibold">
-                            Recomendado
+                            {isEn ? "Recommended" : "Recomendado"}
                           </div>
                         )}
 
@@ -857,7 +1097,13 @@ export default function CorporateEventsSection({
                         <div className="pt-4 border-t border-[#A45D41]/25 flex items-center justify-between text-xs font-mono">
                           <span className="text-[11px] opacity-75">{pkg.priceNote}</span>
                           <span className="text-[#D48B6A] font-semibold">
-                            {isSelected ? "Seleccionado ✓" : "Elegir"}
+                            {isSelected
+                              ? isEn
+                                ? "Selected ✓"
+                                : "Seleccionado ✓"
+                              : isEn
+                              ? "Select"
+                              : "Elegir"}
                           </span>
                         </div>
                       </div>
@@ -873,14 +1119,18 @@ export default function CorporateEventsSection({
                   <div className="flex items-center gap-2 mb-2">
                     <Palette className="w-4 h-4 text-[#D48B6A]" />
                     <span className="text-xs font-mono uppercase tracking-[0.25em] text-[#D48B6A]">
-                      6. Decoración & Ambientación
+                      {isEn ? "6. Styling & Ambiance" : "6. Decoración & Ambientación"}
                     </span>
                   </div>
                   <h4 className="text-xl sm:text-2xl font-light tracking-wide mb-3">
-                    Inspirada en la naturaleza y el aprovechamiento responsable
+                    {isEn
+                      ? "Inspired by nature and mindful craftsmanship"
+                      : "Inspirada en la naturaleza y el aprovechamiento responsable"}
                   </h4>
                   <p className="text-xs sm:text-sm font-light opacity-85 leading-relaxed mb-4">
-                    Nuestra propuesta estética integra arreglos florales de Santa Elena, centros de mesa rústicos, iluminación cálida de guirnaldas y bombillos Edison, paredes fotográficas temáticas, letreros de bienvenida artesanales y personalización con los colores y la marca de cada empresa.
+                    {isEn
+                      ? "Our aesthetic integrates fresh Santa Elena floral arrangements, rustic centerpieces, warm string and Edison bulb lighting, themed photo walls, handcrafted welcome signage, and custom branding in your company's colors."
+                      : "Nuestra propuesta estética integra arreglos florales de Santa Elena, centros de mesa rústicos, iluminación cálida de guirnaldas y bombillos Edison, paredes fotográficas temáticas, letreros de bienvenida artesanales y personalización con los colores y la marca de cada empresa."}
                   </p>
                 </div>
 
@@ -889,7 +1139,7 @@ export default function CorporateEventsSection({
                   <div className="flex items-center gap-2 mb-3">
                     <Sparkles className="w-4 h-4 text-[#D48B6A]" />
                     <span className="text-xs font-mono uppercase tracking-[0.25em] text-[#D48B6A]">
-                      8. Servicios Complementarios
+                      {isEn ? "8. Complementary Services" : "8. Servicios Complementarios"}
                     </span>
                   </div>
 
@@ -936,52 +1186,58 @@ export default function CorporateEventsSection({
               : "bg-[#140D0B] border-[#A45D41]/45"
           }`}
         >
-          {/* Luz difusa */}
           <div className="absolute top-0 right-0 w-80 h-80 bg-radial from-[#A45D41]/20 to-transparent blur-3xl pointer-events-none" />
 
           <div className="relative z-10 max-w-2xl">
             <span className="text-[10px] sm:text-xs font-mono uppercase tracking-[0.25em] text-[#D48B6A] block mb-1 font-semibold">
-              Cotizador & Propuesta Personalizada
+              {isEn ? "Instant Quote Builder & Custom Proposal" : "Cotizador & Propuesta Personalizada"}
             </span>
             <h3 className="text-xl sm:text-2xl md:text-3xl font-light tracking-wide mb-2">
-              Cotiza tu evento:{" "}
+              {isEn ? "Quote your event:" : "Cotiza tu evento:"}{" "}
               <span className="italic font-normal text-[#A45D41]">
-                {selectedEventTitle}
+                {selectedEvent.title}
               </span>
             </h3>
 
             {/* Resumen dinámico seleccionado */}
             <div className="flex flex-wrap items-center gap-2 my-2 text-xs font-mono">
               <span className="px-2.5 py-1 rounded-lg bg-[#A45D41]/20 text-[#D48B6A] border border-[#A45D41]/30">
-                🍽️ {selectedMenuTitle}
+                {selectedMenu.title} ({selectedMenu.price})
               </span>
               <span className="px-2.5 py-1 rounded-lg bg-[#A45D41]/20 text-[#D48B6A] border border-[#A45D41]/30">
-                📦 {selectedPackageTitle}
+                {selectedPkg.name} ({selectedPkg.tier})
               </span>
-              {selectedStations.length > 0 && (
+              {selectedStationIds.length > 0 && (
                 <span className="px-2.5 py-1 rounded-lg bg-[#A45D41]/20 text-[#D48B6A] border border-[#A45D41]/30">
-                  ✨ {selectedStations.length} estación(es)
+                  +{selectedStationIds.length}{" "}
+                  {isEn
+                    ? selectedStationIds.length === 1
+                      ? "station"
+                      : "stations"
+                    : selectedStationIds.length === 1
+                    ? "estación"
+                    : "estaciones"}
                 </span>
               )}
             </div>
 
             <p className="text-xs sm:text-sm font-light opacity-85 leading-relaxed mt-1">
-              Envía tu solicitud con un clic a nuestro equipo comercial corporativo para recibir la propuesta económica formal adaptada al número de asistentes y requerimientos de tu organización.
+              {isEn
+                ? "Send your selection in one click to our corporate hospitality team to receive a formal proposal tailored to your guest count and organizational requirements."
+                : "Envía tu solicitud con un clic a nuestro equipo comercial corporativo para recibir la propuesta económica formal adaptada al número de asistentes y requerimientos de tu organización."}
             </p>
           </div>
 
           <div className="relative z-10 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
-            {/* Botón WhatsApp con Cotización Estructurada */}
             <button
               type="button"
               onClick={handleWhatsAppQuote}
               className="py-3.5 px-6 rounded-2xl bg-[#25D366] hover:bg-[#20ba5a] text-[#121B12] text-xs sm:text-sm font-semibold uppercase tracking-[0.16em] transition-all duration-300 shadow-xl flex items-center justify-center gap-2.5 cursor-pointer hover:scale-[1.02] active:scale-95"
             >
               <WhatsAppIcon className="w-4 h-4 shrink-0" />
-              <span>Cotizar por WhatsApp</span>
+              <span>{isEn ? "Request Quote on WhatsApp" : "Cotizar por WhatsApp"}</span>
             </button>
 
-            {/* Botón Correo Formal */}
             <button
               type="button"
               onClick={handleEmailQuote}
@@ -992,7 +1248,7 @@ export default function CorporateEventsSection({
               }`}
             >
               <Mail className="w-4 h-4 text-[#D48B6A]" />
-              <span>Cotizar por Correo</span>
+              <span>{isEn ? "Request Quote by Email" : "Cotizar por Correo"}</span>
             </button>
           </div>
         </div>
@@ -1002,13 +1258,19 @@ export default function CorporateEventsSection({
             ======================================================== */}
         <div className="text-center max-w-3xl mx-auto pt-6 border-t border-[#A45D41]/25">
           <blockquote className="text-base sm:text-lg md:text-xl font-light italic leading-relaxed opacity-95 mb-4 text-balance">
-            “Las grandes empresas se construyen con grandes personas. En Pazionart queremos ser parte de esos momentos en los que tu empresa celebra sus logros, agradece a sus colaboradores, fortalece sus vínculos y renueva sus sueños.”
+            {isEn
+              ? "“Great companies are built by great people. At Pazionart, we want to be part of the moments where your organization celebrates its achievements, thanks its team, strengthens its bonds, and renews its vision.”"
+              : "“Las grandes empresas se construyen con grandes personas. En Pazionart queremos ser parte de esos momentos en los que tu empresa celebra sus logros, agradece a sus colaboradores, fortalece sus vínculos y renueva sus sueños.”"}
           </blockquote>
           <p className="text-xs sm:text-sm font-mono uppercase tracking-[0.25em] text-[#D48B6A] font-semibold">
-            Más que un evento, una experiencia para recordar.
+            {isEn
+              ? "More than an event, an experience to remember."
+              : "Más que un evento, una experiencia para recordar."}
           </p>
           <span className="text-[11px] font-mono opacity-70 block mt-1">
-            Pazionart Restaurante & Chalets · Naturaleza, gastronomía y conexión humana.
+            {isEn
+              ? "Pazionart Restaurant & Chalets · Nature, gastronomy, and human connection."
+              : "Pazionart Restaurante & Chalets · Naturaleza, gastronomía y conexión humana."}
           </span>
         </div>
       </div>

@@ -85,7 +85,7 @@ export default function Home() {
 
   // Hero Quick Booking Bar State - Chalets
   const [heroChalet, setHeroChalet] = useState("Chalet Susurros");
-  const [heroGuests, setHeroGuests] = useState("2 Huéspedes");
+  const [heroGuests, setHeroGuests] = useState("2 Huéspedes (Pareja)");
   const [heroDate, setHeroDate] = useState("");
 
   // Leer preferencia previa o query param (?mundo=) en cliente
@@ -279,9 +279,7 @@ export default function Home() {
   const handleHeroBooking = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (activeWorld === "restaurante") {
-      const msg = encodeURIComponent(
-        "Hola Pazionart, deseo contactarme con el Restaurante de Pazionart para consultar disponibilidad y realizar una reserva."
-      );
+      const msg = encodeURIComponent(t.hero.heroRestaurantWaMsg);
       window.open(`https://wa.me/573505791093?text=${msg}`, "_blank");
     } else {
       setSelectedChalet(heroChalet);
@@ -516,7 +514,7 @@ export default function Home() {
                   className="w-full sm:w-auto py-3.5 px-5 sm:py-4 sm:px-8 rounded-2xl text-xs sm:text-base font-semibold tracking-[0.12em] sm:tracking-[0.18em] uppercase bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] transition-all duration-300 shadow-2xl flex items-center justify-center gap-2.5 sm:gap-3 cursor-pointer hover:scale-105 active:scale-95 text-center"
                 >
                   <WhatsAppIcon className="w-4 h-4 sm:w-5 sm:h-5 text-[#F5F2ED] shrink-0" />
-                  <span>Contactar al Restaurante para Reservas</span>
+                  <span>{t.hero.contactRestaurantBtn}</span>
                 </button>
               </div>
             ) : (
@@ -546,13 +544,13 @@ export default function Home() {
                     }`}
                   >
                     <option value="Chalet Susurros" className={isLight ? "bg-white text-[#1A2219]" : "bg-[#212B20] text-[#F5F2ED]"}>
-                      Chalet Susurros (con Jacuzzi Privado)
+                      {t.hero.chaletOptSusurros}
                     </option>
                     <option value="Chalet Aroma" className={isLight ? "bg-white text-[#1A2219]" : "bg-[#212B20] text-[#F5F2ED]"}>
-                      Chalet Aroma (Cabaña A-Frame)
+                      {t.hero.chaletOptAroma}
                     </option>
                     <option value="Chalet Bruma" className={isLight ? "bg-white text-[#1A2219]" : "bg-[#212B20] text-[#F5F2ED]"}>
-                      Chalet Bruma (Cabaña Familiar)
+                      {t.hero.chaletOptBruma}
                     </option>
                   </select>
                 </div>
@@ -575,13 +573,13 @@ export default function Home() {
                     }`}
                   >
                     <option value="1 Huésped (Retiro)" className={isLight ? "bg-white text-[#1A2219]" : "bg-[#212B20] text-[#F5F2ED]"}>
-                      1 Huésped (Retiro)
+                      {t.hero.guestsOpt1}
                     </option>
                     <option value="2 Huéspedes (Pareja)" className={isLight ? "bg-white text-[#1A2219]" : "bg-[#212B20] text-[#F5F2ED]"}>
-                      2 Huéspedes (Pareja)
+                      {t.hero.guestsOpt2}
                     </option>
                     <option value="3 a 4 Huéspedes" className={isLight ? "bg-white text-[#1A2219]" : "bg-[#212B20] text-[#F5F2ED]"}>
-                      3 a 4 Huéspedes
+                      {t.hero.guestsOpt34}
                     </option>
                   </select>
                 </div>
@@ -716,8 +714,8 @@ export default function Home() {
                 <span className={`w-10 h-[1px] ${isRestaurante ? "bg-[#A45D41]/40" : "bg-[#8D996E]/40"}`} />
                 <span className={`text-xs sm:text-sm font-mono uppercase tracking-[0.25em] ${isRestaurante ? "text-[#D48B6A]" : isLight ? "text-[#5B6D49]" : "text-[#8D996E]"}`}>
                   {activeWorld === "restaurante"
-                    ? "Restaurante de Pazionart"
-                    : "Propósito"}
+                    ? t.proposito.sectionLabelRestaurant
+                    : t.proposito.sectionLabelChalets}
                 </span>
               </div>
 
@@ -726,15 +724,19 @@ export default function Home() {
               }`}>
                 {activeWorld === "restaurante" ? (
                   <>
-                    Cocina de origen donde la{" "}
-                    <span className="text-[#D48B6A]">huerta viva</span>, la leña y el{" "}
-                    <span className="italic font-normal text-[#A45D41]">tiempo lento</span> se encuentran.
+                    {t.proposito.headingRestPre}{" "}
+                    <span className="text-[#D48B6A]">{t.proposito.headingRestGarden}</span>
+                    {t.proposito.headingRestMid}{" "}
+                    <span className="italic font-normal text-[#A45D41]">{t.proposito.headingRestSlow}</span>{" "}
+                    {t.proposito.headingRestPost}
                   </>
                 ) : (
                   <>
-                    Ofrecer una experiencia multisensorial donde el{" "}
-                    <span className="italic font-normal text-[#A45D41]">arte</span>, la{" "}
-                    <span className={isLight ? "text-[#5B6D49]" : "text-[#8D996E]"}>naturaleza</span> y la hospitalidad se encuentran.
+                    {t.proposito.headingChaletsPre}{" "}
+                    <span className="italic font-normal text-[#A45D41]">{t.proposito.headingChaletsArt}</span>
+                    {t.proposito.headingChaletsMid}{" "}
+                    <span className={isLight ? "text-[#5B6D49]" : "text-[#8D996E]"}>{t.proposito.headingChaletsNature}</span>{" "}
+                    {t.proposito.headingChaletsPost}
                   </>
                 )}
               </h2>
@@ -752,45 +754,45 @@ export default function Home() {
                 {(activeWorld === "restaurante"
                   ? [
                       {
-                        name: "Cocina a la Leña",
-                        desc: "Fuego tradicional y preparaciones auténticas con el verdadero sabor de nuestra tierra.",
+                        name: t.proposito.traitRest1Title,
+                        desc: t.proposito.traitRest1Desc,
                         color: "#D48B6A",
                       },
                       {
-                        name: "Origen Colombiano",
-                        desc: "Gastronomía nacida en Antioquia, honrando nuestras raíces con ingredientes frescos y locales.",
+                        name: t.proposito.traitRest2Title,
+                        desc: t.proposito.traitRest2Desc,
                         color: "#A45D41",
                       },
                       {
-                        name: "Mesa para Compartir",
-                        desc: "Un ambiente cálido y sin afanes, pensado para disfrutar con los que uno más quiere.",
+                        name: t.proposito.traitRest3Title,
+                        desc: t.proposito.traitRest3Desc,
                         color: "#D48B6A",
                       },
                       {
-                        name: "Vajilla Artesanal",
-                        desc: "Servido en auténtico barro moldeado a mano, uniendo arte, tradición y buen comer.",
+                        name: t.proposito.traitRest4Title,
+                        desc: t.proposito.traitRest4Desc,
                         color: "#A45D41",
                       },
                     ]
                   : [
                       {
-                        name: "Naturaleza Viva",
-                        desc: "Entorno natural y aire puro que invitan al descanso y la reconexión íntima.",
+                        name: t.proposito.traitChalet1Title,
+                        desc: t.proposito.traitChalet1Desc,
                         color: isLight ? "#5B6D49" : "#8D996E",
                       },
                       {
-                        name: "Pausa Consciente",
-                        desc: "Desconecta del afán diario en un refugio diseñado para habitar el presente.",
+                        name: t.proposito.traitChalet2Title,
+                        desc: t.proposito.traitChalet2Desc,
                         color: "#A45D41",
                       },
                       {
-                        name: "Hospitalidad Real",
-                        desc: "Atención cálida, humana y dedicada a cuidar cada detalle de tu estancia.",
+                        name: t.proposito.traitChalet3Title,
+                        desc: t.proposito.traitChalet3Desc,
                         color: isLight ? "#5B6D49" : "#8D996E",
                       },
                       {
-                        name: "Arquitectura & Alma",
-                        desc: "Cabañas con chimenea, jacuzzi y acabados nobles para compartir con los que uno más quiere.",
+                        name: t.proposito.traitChalet4Title,
+                        desc: t.proposito.traitChalet4Desc,
                         color: "#A45D41",
                       },
                     ]
@@ -826,8 +828,8 @@ export default function Home() {
                 isLight ? (isRestaurante ? "text-[#2A1B14]/90" : "text-[#1A2219]/90") : "text-[#F5F2ED]/90"
               }`}>
                 {activeWorld === "restaurante"
-                  ? "“En nuestro restaurante cocinamos con amor, honramos la tierra y preparamos cada plato para disfrutar con los que uno más quiere.”"
-                  : "“El verdadero lujo contemporáneo no es el exceso, sino el silencio, el tiempo y la compañía de los que uno más quiere.”"}
+                  ? t.proposito.quoteRestaurant
+                  : t.proposito.quoteChalets}
               </blockquote>
             </div>
           </div>
@@ -869,8 +871,8 @@ export default function Home() {
                 selectedChaletName={selectedChalet}
                 onChaletChange={(name) => setSelectedChalet(name)}
                 selectedPhotoSrc={selectedChaletPhotoSrc}
-                onSelectBooking={(chaletName, nights) =>
-                  openBookingFor(`${chaletName} (${nights} noches)`)
+                onSelectBooking={(chaletName) =>
+                  openBookingFor(chaletName)
                 }
                 onViewInGallery={handleViewInGallery}
               />
@@ -972,7 +974,7 @@ export default function Home() {
                   <span className={`text-sm font-mono font-semibold ${isRestaurante ? "text-[#D48B6A]" : isLight ? "text-[#5B6D49]" : "text-[#8D996E]"}`}>05</span>
                   <span className={`w-10 h-[1px] ${isRestaurante ? "bg-[#A45D41]/40" : "bg-[#8D996E]/40"}`} />
                   <span className={`text-xs sm:text-sm font-mono uppercase tracking-[0.25em] ${isRestaurante ? "text-[#D48B6A]" : isLight ? "text-[#5B6D49]" : "text-[#8D996E]"}`}>
-                    {isRestaurante ? "Encuentro & Mesa Colombiana" : "Encuentro & Hospitalidad"}
+                    {isRestaurante ? t.contacto.tagRest : t.contacto.tagChalets}
                   </span>
                 </div>
 
@@ -981,13 +983,13 @@ export default function Home() {
                 }`}>
                   {isRestaurante ? (
                     <>
-                      El restaurante te aguarda.{" "}
-                      <span className="italic font-normal text-[#A45D41]">Conversemos.</span>
+                      {t.contacto.headingRestPre}{" "}
+                      <span className="italic font-normal text-[#A45D41]">{t.contacto.headingRestHighlight}</span>
                     </>
                   ) : (
                     <>
-                      El refugio te aguarda.{" "}
-                      <span className="italic font-normal text-[#A45D41]">Hablemos.</span>
+                      {t.contacto.headingChaletsPre}{" "}
+                      <span className="italic font-normal text-[#A45D41]">{t.contacto.headingChaletsHighlight}</span>
                     </>
                   )}
                 </h2>
@@ -995,9 +997,7 @@ export default function Home() {
                 <p className={`contacto-desc text-sm sm:text-base md:text-lg font-light leading-relaxed mb-8 max-w-lg ${
                   isLight ? (isRestaurante ? "text-[#2A1B14]/85" : "text-[#1A2219]/85") : "text-[#F5F2ED]/85"
                 }`}>
-                  {isRestaurante
-                    ? "Ya sea para reservar una mesa especial en el salón principal, un almuerzo de huerto o una velada íntima al calor de las brasas vivas, nuestro equipo coordinará cada detalle de tu visita."
-                    : "Ya sea para una escapada de fin de semana, un retiro creativo o una estancia prolongada en medio de la naturaleza y los que uno más quiere, nuestro equipo de anfitriones coordinará cada detalle de tu estancia."}
+                  {isRestaurante ? t.contacto.descRest : t.contacto.descChalets}
                 </p>
 
                 <div className="space-y-4 mb-6">
@@ -1029,7 +1029,7 @@ export default function Home() {
                     </div>
                     <div>
                       <span className="font-medium text-sm sm:text-base block">
-                        {isRestaurante ? "Línea Exclusiva del Restaurante" : "Línea Exclusiva de Hospitalidad"}
+                        {isRestaurante ? t.contacto.phoneTitleRest : t.contacto.phoneTitleChalets}
                       </span>
                       {isRestaurante ? (
                         <a
@@ -1040,13 +1040,13 @@ export default function Home() {
                             isLight ? "text-[#1A2219]/70 hover:text-[#1A2219]" : "text-[#F5F2ED]/65 hover:text-[#F5F2ED]"
                           }`}
                         >
-                          +57 350 579 1093 · Reservas Restaurante
+                          {t.contacto.phoneSubRest}
                         </a>
                       ) : (
                         <span className={`text-xs sm:text-sm font-light ${
                           isLight ? "text-[#1A2219]/70" : "text-[#F5F2ED]/65"
                         }`}>
-                          Atención personalizada vía WhatsApp todos los días
+                          {t.contacto.phoneSubChalets}
                         </span>
                       )}
                     </div>
@@ -1061,7 +1061,7 @@ export default function Home() {
                       <Mail className="w-5 h-5" />
                     </div>
                     <div>
-                      <span className="font-medium text-sm sm:text-base block">Correspondencia Digital</span>
+                      <span className="font-medium text-sm sm:text-base block">{t.contacto.emailTitle}</span>
                       <a
                         href="mailto:pazionartchalets@gmail.com"
                         className={`text-xs sm:text-sm font-light hover:underline transition-colors block ${
@@ -1089,22 +1089,22 @@ export default function Home() {
                   <span className={`text-xs sm:text-sm font-mono uppercase tracking-widest block mb-2 ${
                     isRestaurante ? "text-[#D48B6A]" : isLight ? "text-[#5B6D49]" : "text-[#8D996E]"
                   }`}>
-                    {isRestaurante ? "[ Solicitud de Reserva de Mesa ]" : "[ Solicitud Directa de Estancia ]"}
+                    {isRestaurante ? t.contacto.cardBadgeRest : t.contacto.cardBadgeChalets}
                   </span>
                   <h3 className={`text-2xl sm:text-3xl font-light ${
                     isLight ? (isRestaurante ? "text-[#2A1B14]" : "text-[#1A2219]") : "text-[#F5F2ED]"
                   }`}>
-                    {isRestaurante ? "Coordina tu Mesa en el Restaurante" : "Coordina tu Llegada a los Chalets"}
+                    {isRestaurante ? t.contacto.cardTitleRest : t.contacto.cardTitleChalets}
                   </h3>
                 </div>
 
                 <div className="space-y-3.5">
                   <a
-                    href={
-                      isRestaurante
-                        ? "mailto:pazionartchalets@gmail.com?subject=Reserva%20Mesa%20Restaurante%20Pazionart&body=Hola%20Pazionart,%20deseo%20reservar%20una%20mesa%20en%20el%20Restaurante%20o%20solicitar%20información."
-                        : "mailto:pazionartchalets@gmail.com?subject=Reserva%20Chalet%20Pazionart&body=Hola%20Pazionart,%20deseo%20solicitar%20información%20y%20reservar%20una%20estancia%20en%20los%20chalets."
-                    }
+                    href={`mailto:pazionartchalets@gmail.com?subject=${encodeURIComponent(
+                      isRestaurante ? t.contacto.cardTitleRest : t.contacto.cardTitleChalets
+                    )}&body=${encodeURIComponent(
+                      isRestaurante ? t.contacto.waMsgRest : t.contacto.waMsgChalets
+                    )}`}
                     className={`w-full py-4 rounded-2xl text-xs sm:text-sm font-semibold tracking-[0.18em] uppercase transition-all duration-300 shadow-xl flex items-center justify-center gap-2.5 cursor-pointer hover:scale-[1.02] ${
                       isRestaurante
                         ? "bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED]"
@@ -1114,32 +1114,30 @@ export default function Home() {
                     }`}
                   >
                     <Mail className="w-4 h-4" />
-                    <span>Enviar Correo</span>
+                    <span>{t.contacto.sendEmailBtn}</span>
                   </a>
 
                   <a
-                    href={
-                      isRestaurante
-                        ? "https://wa.me/573505791093?text=Hola%20Pazionart,%20deseo%20reservar%20una%20mesa%20en%20el%20Restaurante%20y%20conocer%20los%20servicios."
-                        : "https://wa.me/573505791093?text=Hola%20Pazionart,%20deseo%20m%C3%A1s%20informaci%C3%B3n%20sobre%20los%20chalets%20y%20reservas."
-                    }
+                    href={`https://wa.me/573505791093?text=${encodeURIComponent(
+                      isRestaurante ? t.contacto.waMsgRest : t.contacto.waMsgChalets
+                    )}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="w-full py-4 rounded-2xl text-xs sm:text-sm font-semibold tracking-[0.18em] uppercase transition-all duration-300 flex items-center justify-center gap-2.5 cursor-pointer hover:scale-[1.02] bg-[#25D366] hover:bg-[#20ba5a] text-[#121B12] shadow-lg"
                   >
                     <WhatsAppIcon className="w-5 h-5 shrink-0" />
-                    <span>Conectar por WhatsApp</span>
+                    <span>{t.contacto.connectWaBtn}</span>
                     <ExternalLink className="w-3.5 h-3.5 opacity-70" />
                   </a>
 
                   <button
                     type="button"
-                    onClick={() => openBookingFor(isRestaurante ? "Mesa en Restaurante" : "Chalet Susurros")}
+                    onClick={() => openBookingFor(isRestaurante ? "Mesa Íntima en el Restaurante" : "Chalet Susurros")}
                     className={`w-full text-center text-xs sm:text-sm font-mono tracking-wider underline transition-opacity cursor-pointer pt-2 block ${
                       isLight ? "text-[#1A2219]/65 hover:text-[#1A2219]" : "text-[#F5F2ED]/65 hover:text-[#F5F2ED]"
                     }`}
                   >
-                    O abrir formulario de reserva en línea
+                    {t.contacto.openModalBtn}
                   </button>
                 </div>
               </div>
@@ -1165,14 +1163,12 @@ export default function Home() {
                       className="object-contain"
                     />
                   </div>
-                  <span>© {new Date().getFullYear()} Pazionart. Todos los derechos reservados.</span>
+                  <span>© {new Date().getFullYear()} Pazionart. {t.contacto.rightsReserved}</span>
                 </div>
                 <div className={`text-xs tracking-widest font-mono font-medium ${
                   isRestaurante ? "text-[#D48B6A]" : isLight ? "text-[#5B6D49]" : "text-[#8D996E]"
                 }`}>
-                  {isRestaurante
-                    ? "AMOR · NATURALEZA · ARTE — RESTAURANTE DE PAZIONART"
-                    : "AMOR · NATURALEZA · ARTE — CHALETS & EXPERIENCIAS"}
+                  {isRestaurante ? t.contacto.footerTagRest : t.contacto.footerTagChalets}
                 </div>
               </div>
 

@@ -10,14 +10,12 @@ import {
   Music,
   Briefcase,
   Sparkles,
-  MessageCircle,
   Mail,
   CheckCircle2,
   Phone,
-  ArrowRight,
-  Flame,
 } from "lucide-react";
 import { startSafeViewTransition } from "@/lib/viewTransition";
+import { usePreferences } from "@/context/PreferencesContext";
 import WhatsAppIcon from "./WhatsAppIcon";
 
 if (typeof window !== "undefined") {
@@ -31,6 +29,8 @@ interface RestaurantSectionProps {
 export default function RestaurantSection({ onOpenBooking }: RestaurantSectionProps) {
   const [activeService, setActiveService] = useState(0);
   const sectionRef = useRef<HTMLElement>(null);
+  const { lang } = usePreferences();
+  const isEn = lang === "en";
 
   const handleSelectService = (idx: number) => {
     startSafeViewTransition(() => {
@@ -100,75 +100,119 @@ export default function RestaurantSection({ onOpenBooking }: RestaurantSectionPr
   const services = [
     {
       id: "presencial",
-      shortLabel: "Servicio Presencial",
-      tagline: "En Nuestras Mesas",
-      badge: "Atención Presencial",
-      title: "Servicio Presencial en el Restaurante",
-      desc: "Te recibimos en un entorno cálido y natural para que disfrutes de la auténtica cocina colombiana cocinada a fuego de leña. Servimos en vajilla tradicional de barro, con ingredientes frescos y el sabor paciente del fogón andino.",
-      highlights: [
-        "Atención personalizada en mesas interiores y terraza al aire libre",
-        "Gastronomía colombiana nacida en Antioquia preparada al momento",
-        "Ambiente rodeado de naturaleza, ideal para compartir con los que uno más quiere",
-      ],
+      shortLabel: isEn ? "Dine-In Service" : "Servicio Presencial",
+      tagline: isEn ? "At Our Tables" : "En Nuestras Mesas",
+      badge: isEn ? "On-Site Dining" : "Atención Presencial",
+      title: isEn ? "Dine-In Service at the Restaurant" : "Servicio Presencial en el Restaurante",
+      desc: isEn
+        ? "We welcome you into a warm, natural setting to savor authentic Colombian cuisine cooked over wood fire. Served on handcrafted clay tableware with fresh local ingredients and the patient flavor of the Andean hearth."
+        : "Te recibimos en un entorno cálido y natural para que disfrutes de la auténtica cocina colombiana cocinada a fuego de leña. Servimos en vajilla tradicional de barro, con ingredientes frescos y el sabor paciente del fogón andino.",
+      highlights: isEn
+        ? [
+            "Personalized table service indoors and on our open-air pergola terrace",
+            "Colombian cuisine born in Antioquia, freshly prepared to order",
+            "Surrounded by nature, ideal for sharing with the ones you love most",
+          ]
+        : [
+            "Atención personalizada en mesas interiores y terraza al aire libre",
+            "Gastronomía colombiana nacida en Antioquia preparada al momento",
+            "Ambiente rodeado de naturaleza, ideal para compartir con los que uno más quiere",
+          ],
       image: "/images/restaurant/restaurante-terraza-mesas.jpg",
-      imageAlt: "Mesas de madera y terraza campestre bajo la pérgola del Restaurante Pazionart",
+      imageAlt: isEn
+        ? "Wooden dining tables and countryside terrace beneath the pergola at Pazionart Restaurant"
+        : "Mesas de madera y terraza campestre bajo la pérgola del Restaurante Pazionart",
       icon: UtensilsCrossed,
-      ctaText: "Reservar Mesa Presencial",
-      waMessage: "Hola Pazionart, me gustaría consultar disponibilidad y reservar una mesa para el servicio presencial en el Restaurante.",
+      waMessage: isEn
+        ? "Hello Pazionart, I would like to check availability and reserve a table for dine-in service at the Restaurant."
+        : "Hola Pazionart, me gustaría consultar disponibilidad y reservar una mesa para el servicio presencial en el Restaurante.",
     },
     {
       id: "chalet",
-      shortLabel: "Comida al Chalet",
-      tagline: "Para Huéspedes",
-      badge: "Directo a tu Cabaña",
-      title: "Comida en la Comodidad del Chalet",
-      desc: "Preparamos la comida y la llevamos directamente a tu chalet. Deliciosos desayunos tradicionales, almuerzos campestres y cenas íntimas servidos en tu propia terraza o comedor para que disfrutes de máxima privacidad sin interrumpir tu descanso.",
-      highlights: [
-        "Desayunos, almuerzos y cenas entregados en la puerta de tu cabaña",
-        "Disfruta en tu jacuzzi privado, balcón o sala con absoluta intimidad",
-        "Servicio exclusivo y preferencial para los huéspedes de Pazionart",
-      ],
+      shortLabel: isEn ? "Chalet Room Service" : "Comida al Chalet",
+      tagline: isEn ? "For Cabin Guests" : "Para Huéspedes",
+      badge: isEn ? "Direct to Your Cabin" : "Directo a tu Cabaña",
+      title: isEn ? "Dining in the Comfort of Your Chalet" : "Comida en la Comodidad del Chalet",
+      desc: isEn
+        ? "We prepare your meal fresh and deliver it right to your chalet. Delicious traditional breakfasts, countryside lunches, and intimate dinners served on your own deck or dining table so you can enjoy complete privacy."
+        : "Preparamos la comida y la llevamos directamente a tu chalet. Deliciosos desayunos tradicionales, almuerzos campestres y cenas íntimas servidos en tu propia terraza o comedor para que disfrutes de máxima privacidad sin interrumpir tu descanso.",
+      highlights: isEn
+        ? [
+            "Breakfasts, lunches, and dinners delivered right to your cabin door",
+            "Enjoy beside your private jacuzzi, balcony, or living room in total privacy",
+            "Exclusive priority service for overnight guests at Pazionart",
+          ]
+        : [
+            "Desayunos, almuerzos y cenas entregados en la puerta de tu cabaña",
+            "Disfruta en tu jacuzzi privado, balcón o sala con absoluta intimidad",
+            "Servicio exclusivo y preferencial para los huéspedes de Pazionart",
+          ],
       image: "/images/gallery/aroma-comedor-rosas.jpg",
-      imageAlt: "Comida servida en la privacidad y confort del chalet",
+      imageAlt: isEn
+        ? "Freshly prepared meal served in the privacy and comfort of the chalet"
+        : "Comida servida en la privacidad y confort del chalet",
       icon: Home,
-      ctaText: "Pedir Comida para mi Chalet",
-      waMessage: "Hola Pazionart, estoy interesado en el servicio de comida directamente a mi chalet.",
+      waMessage: isEn
+        ? "Hello Pazionart, I am interested in ordering food delivered directly to my chalet."
+        : "Hola Pazionart, estoy interesado en el servicio de comida directamente a mi chalet.",
     },
     {
       id: "musica",
-      shortLabel: "Música en Vivo",
-      tagline: "Veladas Especiales",
-      badge: "Tardes & Noches Mágicas",
-      title: "Eventos con Música en Vivo",
-      desc: "Organizamos tardes y noches especiales amenizadas con artistas y música acústica en directo. Una experiencia sensorial que combina buena copa de vino, platos tradicionales al rescoldo y melodías que hacen de cada sobremesa un instante memorable.",
-      highlights: [
-        "Presentaciones en vivo de artistas acústicos en fechas especiales",
-        "Atmósfera íntima y acogedora frente a la naturaleza y bajo las estrellas",
-        "Ideal para aniversarios, cumpleaños, cenas románticas y reuniones familiares",
-      ],
+      shortLabel: isEn ? "Live Music" : "Música en Vivo",
+      tagline: isEn ? "Special Evenings" : "Veladas Especiales",
+      badge: isEn ? "Magical Afternoons & Nights" : "Tardes & Noches Mágicas",
+      title: isEn ? "Live Acoustic Music Events" : "Eventos con Música en Vivo",
+      desc: isEn
+        ? "We host special afternoons and evenings accompanied by live acoustic artists. A sensory experience pairing a fine glass of wine, ember-roasted dishes, and melodies that turn every gathering into a lasting memory."
+        : "Organizamos tardes y noches especiales amenizadas con artistas y música acústica en directo. Una experiencia sensorial que combina buena copa de vino, platos tradicionales al rescoldo y melodías que hacen de cada sobremesa un instante memorable.",
+      highlights: isEn
+        ? [
+            "Live performances by acoustic musicians on special dates",
+            "Intimate, welcoming atmosphere facing nature and under the stars",
+            "Ideal for anniversaries, birthdays, romantic dinners, and family gatherings",
+          ]
+        : [
+            "Presentaciones en vivo de artistas acústicos en fechas especiales",
+            "Atmósfera íntima y acogedora frente a la naturaleza y bajo las estrellas",
+            "Ideal para aniversarios, cumpleaños, cenas románticas y reuniones familiares",
+          ],
       image: "/images/gallery/spa-preparacion-completa.jpg",
-      imageAlt: "Velada especial con vino tinto, copas, velas y música en el Restaurante de Pazionart",
+      imageAlt: isEn
+        ? "Special evening with red wine, glasses, candles, and live music at Pazionart Restaurant"
+        : "Velada especial con vino tinto, copas, velas y música en el Restaurante de Pazionart",
       icon: Music,
-      ctaText: "Consultar Fechas de Música en Vivo",
-      waMessage: "Hola Pazionart, deseo consultar la programación y próximas fechas de eventos con música en vivo en el Restaurante.",
+      waMessage: isEn
+        ? "Hello Pazionart, I would like to check upcoming dates and schedule for live music events at the Restaurant."
+        : "Hola Pazionart, deseo consultar la programación y próximas fechas de eventos con música en vivo en el Restaurante.",
     },
     {
       id: "empresariales",
-      shortLabel: "Eventos Empresariales",
-      tagline: "Corporativo & Grupos",
-      badge: "Integración & Retiros",
-      title: "Eventos Empresariales & Corporativos",
-      desc: "El espacio perfecto para desconectar de la ciudad y conectar a tu equipo. Ofrecemos instalaciones campestres para reuniones corporativas, jornadas de integración, celebraciones de fin de año y retiros de liderazgo con atención gastronómica de primer nivel.",
-      highlights: [
-        "Espacios privados al aire libre y cubiertos adaptados para grupos de trabajo",
-        "Menús corporativos, coffee breaks y banquetes diseñados a la medida",
-        "Entorno natural que estimula la concentración, el bienestar y la motivación",
-      ],
+      shortLabel: isEn ? "Corporate Events" : "Eventos Empresariales",
+      tagline: isEn ? "Corporate & Groups" : "Corporativo & Grupos",
+      badge: isEn ? "Team Building & Retreats" : "Integración & Retiros",
+      title: isEn ? "Corporate & Team Events" : "Eventos Empresariales & Corporativos",
+      desc: isEn
+        ? "The ideal venue to step away from the city and bring your team together. We offer countryside spaces for corporate meetings, team-building days, year-end celebrations, and leadership retreats with top-tier culinary hospitality."
+        : "El espacio perfecto para desconectar de la ciudad y conectar a tu equipo. Ofrecemos instalaciones campestres para reuniones corporativas, jornadas de integración, celebraciones de fin de año y retiros de liderazgo con atención gastronómica de primer nivel.",
+      highlights: isEn
+        ? [
+            "Private open-air and covered venues tailored for working groups",
+            "Custom corporate menus, coffee breaks, and countryside banquets",
+            "Natural surroundings that inspire focus, well-being, and team motivation",
+          ]
+        : [
+            "Espacios privados al aire libre y cubiertos adaptados para grupos de trabajo",
+            "Menús corporativos, coffee breaks y banquetes diseñados a la medida",
+            "Entorno natural que estimula la concentración, el bienestar y la motivación",
+          ],
       image: "/images/chalets/deck-eventos-bosque.jpg",
-      imageAlt: "Terraza cubierta en madera rodeada de bosque nativo para encuentros empresariales",
+      imageAlt: isEn
+        ? "Covered wooden deck surrounded by native forest for corporate gatherings"
+        : "Terraza cubierta en madera rodeada de bosque nativo para encuentros empresariales",
       icon: Briefcase,
-      ctaText: "Cotizar Evento Empresarial",
-      waMessage: "Hola Pazionart, deseo solicitar información y cotización para un evento empresarial en el Restaurante.",
+      waMessage: isEn
+        ? "Hello Pazionart, I would like information and a quote for a corporate event at the Restaurant."
+        : "Hola Pazionart, deseo solicitar información y cotización para un evento empresarial en el Restaurante.",
     },
   ];
 
@@ -194,15 +238,19 @@ export default function RestaurantSection({ onOpenBooking }: RestaurantSectionPr
         <div className="text-center max-w-3xl mx-auto">
           <div className="restaurant-badge inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#16100E]/85 text-xs sm:text-sm font-mono tracking-[0.25em] text-[#D48B6A] uppercase mb-4 border border-[#A45D41]/30 shadow-md">
             <Sparkles className="w-4 h-4 text-[#A45D41]" />
-            <span>03 · Servicios Gastronómicos & Eventos</span>
+            <span>
+              {isEn ? "03 · Culinary Services & Events" : "03 · Servicios Gastronómicos & Eventos"}
+            </span>
           </div>
 
           <h2 className="restaurant-title text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-light tracking-[0.06em] text-[#F5F2ED] uppercase font-sans mb-4">
-            Restaurante de Pazionart
+            {isEn ? "Pazionart Restaurant" : "Restaurante de Pazionart"}
           </h2>
 
           <p className="restaurant-desc text-base sm:text-lg md:text-xl text-[#F5F2ED]/85 font-light leading-relaxed">
-            Ofrecemos servicio presencial en nuestras mesas, preparamos la comida y la llevamos a tu chalet, y organizamos eventos especiales con música en vivo y eventos empresariales en medio de la naturaleza.
+            {isEn
+              ? "We offer dine-in table service, prepare fresh meals delivered straight to your chalet, and host live acoustic music evenings and corporate gatherings immersed in nature."
+              : "Ofrecemos servicio presencial en nuestras mesas, preparamos la comida y la llevamos a tu chalet, y organizamos eventos especiales con música en vivo y eventos empresariales en medio de la naturaleza."}
           </p>
         </div>
 
@@ -288,7 +336,7 @@ export default function RestaurantSection({ onOpenBooking }: RestaurantSectionPr
                 </span>
                 <span className="text-[#A45D41]">·</span>
                 <span className="text-[11px] sm:text-xs font-mono text-[#F5F2ED]/70 uppercase tracking-wider">
-                  Restaurante de Pazionart
+                  {isEn ? "Pazionart Restaurant" : "Restaurante de Pazionart"}
                 </span>
               </div>
 
@@ -320,7 +368,9 @@ export default function RestaurantSection({ onOpenBooking }: RestaurantSectionPr
                     className="py-3.5 px-6 rounded-2xl bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] text-xs sm:text-sm font-semibold uppercase tracking-[0.16em] transition-all duration-300 shadow-lg flex items-center justify-center gap-2.5 cursor-pointer hover:scale-[1.02]"
                   >
                     <Briefcase className="w-4 h-4 text-[#F5F2ED]" />
-                    <span>Ver Portafolio Empresarial ↓</span>
+                    <span>
+                      {isEn ? "View Corporate Portfolio ↓" : "Ver Portafolio Empresarial ↓"}
+                    </span>
                   </a>
                 )}
 
@@ -330,15 +380,19 @@ export default function RestaurantSection({ onOpenBooking }: RestaurantSectionPr
                   className="py-3.5 px-6 rounded-2xl bg-[#25D366] hover:bg-[#20ba5a] text-[#121B12] text-xs sm:text-sm font-semibold uppercase tracking-[0.16em] transition-all duration-300 shadow-lg flex items-center justify-center gap-2.5 cursor-pointer hover:scale-[1.02]"
                 >
                   <WhatsAppIcon className="w-4 h-4 shrink-0" />
-                  <span>Contactar por WhatsApp</span>
+                  <span>{isEn ? "Contact via WhatsApp" : "Contactar por WhatsApp"}</span>
                 </button>
 
                 <a
-                  href={`mailto:pazionartchalets@gmail.com?subject=${encodeURIComponent(`Consulta Restaurante Pazionart - ${current.title}`)}&body=${encodeURIComponent(current.waMessage)}`}
+                  href={`mailto:pazionartchalets@gmail.com?subject=${encodeURIComponent(
+                    isEn
+                      ? `Pazionart Restaurant Inquiry - ${current.title}`
+                      : `Consulta Restaurante Pazionart - ${current.title}`
+                  )}&body=${encodeURIComponent(current.waMessage)}`}
                   className="py-3.5 px-6 rounded-2xl bg-[#2A1B14] hover:bg-[#38241B] text-[#F5F2ED] border border-[#A45D41]/50 text-xs sm:text-sm font-semibold uppercase tracking-[0.16em] transition-all duration-300 shadow-md flex items-center justify-center gap-2.5 cursor-pointer hover:scale-[1.02]"
                 >
                   <Mail className="w-4 h-4 text-[#D48B6A]" />
-                  <span>Escribir por Correo</span>
+                  <span>{isEn ? "Send an Email" : "Escribir por Correo"}</span>
                 </a>
               </div>
             </div>
@@ -351,7 +405,7 @@ export default function RestaurantSection({ onOpenBooking }: RestaurantSectionPr
                 </div>
                 <div>
                   <span className="text-xs sm:text-sm font-mono text-[#D48B6A] uppercase tracking-wider block">
-                    Línea de Reservas & Eventos
+                    {isEn ? "Reservations & Events Line" : "Línea de Reservas & Eventos"}
                   </span>
                   <a
                     href="tel:+573505791093"
@@ -365,18 +419,30 @@ export default function RestaurantSection({ onOpenBooking }: RestaurantSectionPr
               <div className="flex items-center gap-3 w-full sm:w-auto">
                 <button
                   type="button"
-                  onClick={() => handleWhatsAppClick("Hola Pazionart, me gustaría comunicarme con el Restaurante para reservas y eventos.")}
+                  onClick={() =>
+                    handleWhatsAppClick(
+                      isEn
+                        ? "Hello Pazionart, I would like to get in touch with the Restaurant regarding reservations and events."
+                        : "Hola Pazionart, me gustaría comunicarme con el Restaurante para reservas y eventos."
+                    )
+                  }
                   className="flex-1 sm:flex-initial py-3 px-5 rounded-xl bg-[#25D366] hover:bg-[#20ba5a] text-[#121B12] text-xs sm:text-sm font-semibold uppercase tracking-wider transition-all cursor-pointer flex items-center justify-center gap-2 shadow-md hover:scale-[1.02]"
                 >
                   <WhatsAppIcon className="w-4 h-4 shrink-0" />
                   <span>WhatsApp</span>
                 </button>
                 <a
-                  href="mailto:pazionartchalets@gmail.com?subject=Consulta%20Restaurante%20Pazionart&body=Hola%20Pazionart,%20deseo%20m%C3%A1s%20informaci%C3%B3n%20sobre%20el%20restaurante,%20reservas%20o%20eventos."
+                  href={`mailto:pazionartchalets@gmail.com?subject=${encodeURIComponent(
+                    isEn ? "Pazionart Restaurant Inquiry" : "Consulta Restaurante Pazionart"
+                  )}&body=${encodeURIComponent(
+                    isEn
+                      ? "Hello Pazionart, I would like more information about the restaurant, table reservations, or events."
+                      : "Hola Pazionart, deseo más información sobre el restaurante, reservas o eventos."
+                  )}`}
                   className="flex-1 sm:flex-initial py-3 px-5 rounded-xl bg-[#2A1B14] hover:bg-[#38241B] border border-[#A45D41]/40 text-[#F5F2ED] text-xs sm:text-sm font-mono uppercase tracking-wider transition-colors cursor-pointer flex items-center justify-center gap-2 text-center hover:scale-[1.02]"
                 >
                   <Mail className="w-4 h-4 text-[#D48B6A]" />
-                  <span>Correo</span>
+                  <span>{isEn ? "Email" : "Correo"}</span>
                 </a>
               </div>
             </div>

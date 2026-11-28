@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { UtensilsCrossed, Home, ArrowRight, X } from "lucide-react";
+import { ArrowRight, X } from "lucide-react";
 import { usePreferences } from "@/context/PreferencesContext";
 import { triggerLeafBurst } from "@/lib/leafBurst";
 
@@ -12,7 +12,7 @@ interface WorldCrossPromoProps {
 }
 
 /**
- * Globo de mensaje ("mensajito" tipo burbuja continua sin línea divisoria)
+ * Globo de mensaje ("mensajito" tipo burbuja continua sin línea divisoria y sin ícono)
  * que aparece a los 10 segundos de navegación con dispersión de hojitas del bosque.
  */
 export default function WorldCrossPromo({
@@ -20,8 +20,9 @@ export default function WorldCrossPromo({
   onSelectWorld,
   isSplashActive = false,
 }: WorldCrossPromoProps) {
-  const { theme } = usePreferences();
+  const { theme, lang } = usePreferences();
   const isLight = theme === "light";
+  const isEn = lang === "en";
   const isRestaurante = activeWorld === "restaurante";
 
   const [isVisible, setIsVisible] = useState(false);
@@ -75,11 +76,27 @@ export default function WorldCrossPromo({
     ? "bg-[#192318] border-[#5E6B48]"
     : "bg-[#221714] border-[#7D4834]";
 
+  const promptText = isRestaurante
+    ? isEn
+      ? "Getting late? Stay right here with us!"
+      : "¿Te cogió la tarde? ¡Hospédate aquí mismo!"
+    : isEn
+    ? "Feeling hungry? Take a look at our menu!"
+    : "¿Te dio hambre? ¡Echa un vistazo a nuestro menú!";
+
+  const ctaText = isRestaurante
+    ? isEn
+      ? "Go to Chalets"
+      : "Ir a Chalets"
+    : isEn
+    ? "View Restaurant"
+    : "Ver Restaurante";
+
   return (
     <div
       role="status"
       aria-live="polite"
-      className={`absolute top-full mt-3 -right-16 md:right-auto md:left-1/2 md:-translate-x-1/2 w-60 sm:w-68 z-50 transition-all duration-500 origin-top ${
+      className={`absolute top-full mt-3 -right-16 md:right-auto md:left-1/2 md:-translate-x-1/2 w-56 sm:w-64 z-50 transition-all duration-500 origin-top ${
         isVisible
           ? "opacity-100 translate-y-0 scale-100 pointer-events-auto"
           : "opacity-0 -translate-y-2 scale-95 pointer-events-none"
@@ -89,7 +106,7 @@ export default function WorldCrossPromo({
       <div
         ref={bubbleRef}
         onClick={handleSwitch}
-        className={`relative rounded-2xl p-3 sm:p-3.5 shadow-[0_14px_34px_rgba(0,0,0,0.45)] border cursor-pointer group transition-transform duration-300 hover:scale-[1.02] ${surfaceClasses}`}
+        className={`relative rounded-2xl px-3.5 py-3 shadow-[0_14px_34px_rgba(0,0,0,0.45)] border cursor-pointer group transition-transform duration-300 hover:scale-[1.02] ${surfaceClasses}`}
       >
         {/* Colita integrada (z-20 sobre el borde superior para fundirse sin línea divisoria) */}
         <span
@@ -108,43 +125,25 @@ export default function WorldCrossPromo({
             e.stopPropagation();
             setIsDismissed(true);
           }}
-          aria-label="Cerrar mensaje"
+          aria-label={isEn ? "Close message" : "Cerrar mensaje"}
           className="absolute top-2 right-2 z-30 p-1 rounded-full opacity-55 hover:opacity-100 transition-opacity cursor-pointer"
         >
           <X className="w-3 h-3" />
         </button>
 
-        <div className="relative z-10 flex items-start gap-2.5 pr-4 text-left">
-          <div
-            className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 border ${
-              isRestaurante
-                ? "bg-[#8D996E]/20 border-[#8D996E]/40 text-[#8D996E]"
-                : "bg-[#A45D41]/20 border-[#A45D41]/40 text-[#D48B6A]"
+        <div className="relative z-10 pr-5 text-left">
+          <p className="text-xs font-medium leading-snug mb-1.5">
+            {promptText}
+          </p>
+
+          <span
+            className={`inline-flex items-center gap-1 text-[10px] font-mono font-semibold uppercase tracking-[0.15em] ${
+              isRestaurante ? "text-[#8D996E]" : "text-[#D48B6A]"
             }`}
           >
-            {isRestaurante ? (
-              <Home className="w-4 h-4" />
-            ) : (
-              <UtensilsCrossed className="w-4 h-4" />
-            )}
-          </div>
-
-          <div className="flex-1 min-w-0">
-            <p className="text-xs font-medium leading-snug mb-1.5">
-              {isRestaurante
-                ? "¿Te cogió la tarde? ¡Hospédate aquí mismo!"
-                : "¿Te dio hambre? ¡Echa un vistazo a nuestro menú!"}
-            </p>
-
-            <span
-              className={`inline-flex items-center gap-1 text-[10px] font-mono font-semibold uppercase tracking-[0.15em] ${
-                isRestaurante ? "text-[#8D996E]" : "text-[#D48B6A]"
-              }`}
-            >
-              <span>{isRestaurante ? "Ir a Chalets" : "Ver Restaurante"}</span>
-              <ArrowRight className="w-3 h-3 transition-transform duration-300 group-hover:translate-x-0.5" />
-            </span>
-          </div>
+            <span>{ctaText}</span>
+            <ArrowRight className="w-3 h-3 transition-transform duration-300 group-hover:translate-x-0.5" />
+          </span>
         </div>
       </div>
     </div>

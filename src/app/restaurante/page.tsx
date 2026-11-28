@@ -2,9 +2,11 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { usePreferences } from "@/context/PreferencesContext";
 
 export default function RestaurantePage() {
   const router = useRouter();
+  const { lang } = usePreferences();
 
   useEffect(() => {
     try {
@@ -15,7 +17,7 @@ export default function RestaurantePage() {
 
   return (
     <div className="w-full min-h-screen bg-[#1C1512] flex items-center justify-center text-[#F5F2ED] font-mono text-xs">
-      Cargando Restaurante de Pazionart...
+      {lang === "en" ? "Loading Pazionart Restaurant..." : "Cargando Restaurante de Pazionart..."}
     </div>
   );
 }

@@ -5,20 +5,12 @@ import Image from "next/image";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import {
-  Compass,
-  Flame,
-  Coffee,
   Maximize2,
-  Sparkles,
   ChevronRight,
   ChevronLeft,
   Camera,
   X,
-  ShieldCheck,
   Calendar,
-  Layers,
-  SunMedium,
-  Wind,
   Check,
 } from "lucide-react";
 import { startSafeViewTransition } from "@/lib/viewTransition";
@@ -54,8 +46,9 @@ export default function ChaletConfigurator({
   selectedPhotoSrc,
   onViewInGallery,
 }: ChaletConfiguratorProps) {
-  const { theme, t } = usePreferences();
+  const { theme, lang, t } = usePreferences();
   const isLight = theme === "light";
+  const isEn = lang === "en";
 
   const [selectedId, setSelectedId] = useState(0);
   const [photoIndex, setPhotoIndex] = useState(0);
@@ -82,22 +75,10 @@ export default function ChaletConfigurator({
         { opacity: 1, y: 0, duration: 0.7 }
       )
         .fromTo(
-          ".chalet-tab-pills",
-          { opacity: 0, y: 20 },
-          { opacity: 1, y: 0, duration: 0.6 },
-          "-=0.4"
-        )
-        .fromTo(
           ".chalet-visor",
           { opacity: 0, y: 50, scale: 0.96 },
           { opacity: 1, y: 0, scale: 1, duration: 1.0 },
-          "-=0.5"
-        )
-        .fromTo(
-          ".chalet-spec-card",
-          { opacity: 0, y: 25 },
-          { opacity: 1, y: 0, duration: 0.5, stagger: 0.08 },
-          "-=0.6"
+          "-=0.4"
         )
         .fromTo(
           ".chalet-right-panel",
@@ -122,165 +103,245 @@ export default function ChaletConfigurator({
     return () => ctx.revert();
   }, []);
 
-  const chalets = [
-    {
-      id: "chalet-susurros",
-      slug: "susurros",
-      name: "Chalet Susurros",
-      tagline: "Pabellón de cristal con jacuzzi privado y vista a la naturaleza",
-      basePrice: "$280.000 COP",
-      area: "Pabellón Panorámico + Deck con Jacuzzi",
-      capacity: "2 Huéspedes · 1 Cama Doble",
-      orientation: "Noreste · Amanecer sobre la naturaleza y bosque",
-      thermal: "Acristalamiento panorámico con cortinajes térmicos",
-      thumbnail: "/images/gallery/susurros-jacuzzi.jpg",
-      photos: [
-        {
-          id: "susurros-fachada-bosque",
-          title: "Fachada de Cristal en el Bosque",
-          chalet: "Chalet Susurros",
-          description: "Pabellón elevado sobre pilotes rodeado de vegetación nativa y sendero de piedra blanca.",
-          src: "/images/chalets/susurros-fachada-bosque.jpg",
-        },
-        {
-          id: "susurros-jacuzzi-deck",
-          title: "Jacuzzi Privado Frente al Bosque",
-          chalet: "Chalet Susurros",
-          description: "Inmersión al aire libre sobre terraza de madera con vista directa al dosel andino.",
-          src: "/images/chalets/susurros-jacuzzi-deck.jpg",
-        },
-        {
-          id: "susurros-suite-panoramica",
-          title: "Suite Panorámica Acristalada",
-          chalet: "Chalet Susurros",
-          description: "Cama doble con cabecero tallado en madera y ventanales de piso a techo.",
-          src: "/images/chalets/susurros-suite-panoramica.jpg",
-        },
-        {
-          id: "susurros-sala-estar",
-          title: "Sala de Estar & Cielo en Madera",
-          chalet: "Chalet Susurros",
-          description: "Sofá de descanso bajo listones de madera cálida y amplitud hacia el jardín.",
-          src: "/images/chalets/susurros-sala-estar.jpg",
-        },
-      ],
-      story:
-        "Diseñado como un santuario de intimidad y descanso para disfrutar con los que uno más quiere. Su estructura acristalada sumerge la habitación en la serenidad de la naturaleza, mientras su terraza exterior acoge un jacuzzi privado con agua caliente y espuma aromatizada entre los árboles.",
-      highlights: [
-        { label: "Jacuzzi Privado", desc: "En terraza exterior con espuma y pétalos de rosa" },
-        { label: "Cama Doble Panorámica", desc: "Rodeada de ventanales y dosel de lino blanco" },
-        { label: "Cocina Semi Integral", desc: "Nevera, estufa y dotación para parejas" },
-        { label: "Baño con Agua Caliente", desc: "Cabina de ducha moderna y acabados rústicos" },
-      ],
-    },
-    {
-      id: "chalet-aroma",
-      slug: "aroma",
-      name: "Chalet Aroma",
-      tagline: "Arquitectura A-Frame clásica entre jardines y palmeras",
-      basePrice: "$200.000 COP",
-      area: "Doble nivel con altillo + Jardín exterior",
-      capacity: "4 a 6 Huéspedes · 2 Camas Dobles",
-      orientation: "Oeste · Luz dorada del atardecer en ventanales",
-      thermal: "Madera natural de pino y teca con piso lustrado",
-      thumbnail: "/images/gallery/aroma-planta-baja.jpg",
-      photos: [
-        {
-          id: "aroma-fachada-cielo",
-          title: "Fachada A-Frame entre Palmeras",
-          chalet: "Chalet Aroma",
-          description: "Geometría alpina de dos niveles enmarcada por jardines y cielo andino.",
-          src: "/images/chalets/aroma-fachada-cielo.jpg",
-        },
-        {
-          id: "aroma-doble-altura",
-          title: "Perspectiva Doble Altura desde el Altillo",
-          chalet: "Chalet Aroma",
-          description: "Vista aérea interior hacia el gran ventanal frontal y la sala principal.",
-          src: "/images/chalets/aroma-doble-altura.jpg",
-        },
-        {
-          id: "aroma-habitacion-altillo",
-          title: "Dormitorio Principal en el Altillo",
-          chalet: "Chalet Aroma",
-          description: "Acogedora cama doble bajo la cubierta inclinada en madera natural.",
-          src: "/images/chalets/aroma-habitacion-altillo.jpg",
-        },
-        {
-          id: "aroma-comedor-integrado",
-          title: "Sala & Comedor Integrados",
-          chalet: "Chalet Aroma",
-          description: "Espacio social cálido con mesa de comedor para 4 puestos y sofá de descanso.",
-          src: "/images/chalets/aroma-comedor-integrado.jpg",
-        },
-        {
-          id: "aroma-cocina-madera",
-          title: "Cocina Semi-Integral Equipada",
-          chalet: "Chalet Aroma",
-          description: "Estufa a gas, nevera, gabinetes en madera y teteras artesanales.",
-          src: "/images/chalets/aroma-cocina-madera.jpg",
-        },
-      ],
-      story:
-        "Una cabaña alpina clásica con estructura A-Frame que celebra la calidez de la madera y el encuentro con los que uno más quiere. Su altillo ofrece un acogedor espacio de descanso y amplios ventanales que abren hacia un jardín privado con palmeras andinas y sendero de piedra blanca.",
-      highlights: [
-        { label: "2 Camas Dobles", desc: "Capacidad para 4 personas (hasta 6 huéspedes)" },
-        { label: "Altillo en Madera", desc: "Espacio cálido y acogedor en el segundo nivel" },
-        { label: "Cocina Equipada", desc: "Semi-integral con nevera, estufa y utensilios" },
-        { label: "Jardín Privado", desc: "Zona verde exterior con palmeras y sendero de piedra" },
-      ],
-    },
-    {
-      id: "chalet-bruma",
-      slug: "bruma",
-      name: "Chalet Bruma",
-      tagline: "Refugio familiar con espacios de juegos y ocio al aire libre",
-      basePrice: "$220.000 COP",
-      area: "Doble nivel con altillo + Zona verde con columpio",
-      capacity: "4 a 6 Huéspedes · 2 Camas Dobles",
-      orientation: "Norte · Vista a la naturaleza y aire puro",
-      thermal: "Estructura de madera aislante y techos altos inclinados",
-      thumbnail: "/images/chalets/bruma-poltronas-madera.jpg",
-      photos: [
-        {
-          id: "bruma-fachada-columpio-nuevo",
-          title: "Fachada con Columpio & Jardín Privado",
-          chalet: "Chalet Bruma",
-          description: "Cabaña alpina en madera con zona verde en césped, columpio colorido y mesa exterior.",
-          src: "/images/chalets/bruma-fachada-columpio-nuevo.jpg",
-        },
-        {
-          id: "bruma-sala-panoramica",
-          title: "Sala Principal con Salida al Jardín",
-          chalet: "Chalet Bruma",
-          description: "Amplio salón en madera con sofá, poltronas y puerta corrediza hacia el exterior.",
-          src: "/images/chalets/bruma-sala-panoramica.jpg",
-        },
-        {
-          id: "bruma-altillo-vestier",
-          title: "Dormitorio en Altillo & Vestier en Madera",
-          chalet: "Chalet Bruma",
-          description: "Segundo nivel íntimo con cama doble, organizador abierto en madera y vista a las colinas.",
-          src: "/images/chalets/bruma-altillo-vestier.jpg",
-        },
-        {
-          id: "bruma-cama-botanica",
-          title: "Habitación en Primer Nivel con Vista Verde",
-          chalet: "Chalet Bruma",
-          description: "Segundo dormitorio doble con acentos botánicos y ventana panorámica.",
-          src: "/images/gallery/bruma-cama-botanica.jpg",
-        },
-      ],
-      story:
-        "Un refugio acogedor diseñado para compartir y disfrutar con los que uno más quiere. Rodeado de naturaleza y flores de jardín, cuenta con amplios espacios pensados para el descanso, el entretenimiento y el ocio tanto dentro como fuera de la cabaña, incluyendo su propia zona verde privada con columpio rústico.",
-      highlights: [
-        { label: "Juegos y Ocio", desc: "Espacios de entretenimiento para disfrutar dentro y fuera del chalet" },
-        { label: "Columpio Privado", desc: "Zona verde exterior en césped para relajarse en familia" },
-        { label: "Sala de Estar", desc: "Ambiente cálido con amplio ventanal corredizo hacia el jardín" },
-        { label: "Altillo & Cocina", desc: "2 camas dobles, cocina equipada y baño con agua caliente" },
-      ],
-    },
-  ];
+  const chalets = useMemo(
+    () => [
+      {
+        id: "chalet-susurros",
+        slug: "susurros",
+        name: "Chalet Susurros",
+        basePrice: "$280.000 COP",
+        capacity: isEn ? "2 Guests · 1 Double Bed" : "2 Huéspedes · 1 Cama Doble",
+        thumbnail: "/images/gallery/susurros-jacuzzi.jpg",
+        photos: [
+          {
+            id: "susurros-fachada-bosque",
+            title: isEn ? "Glass Facade in the Forest" : "Fachada de Cristal en el Bosque",
+            chalet: "Chalet Susurros",
+            description: isEn
+              ? "Elevated glass pavilion surrounded by native greenery and a white stone pathway."
+              : "Pabellón elevado sobre pilotes rodeado de vegetación nativa y sendero de piedra blanca.",
+            src: "/images/chalets/susurros-fachada-bosque.jpg",
+          },
+          {
+            id: "susurros-jacuzzi-deck",
+            title: isEn ? "Private Forest-Front Jacuzzi" : "Jacuzzi Privado Frente al Bosque",
+            chalet: "Chalet Susurros",
+            description: isEn
+              ? "Open-air warm soak set on a wooden deck overlooking the Andean canopy."
+              : "Inmersión al aire libre sobre terraza de madera con vista directa al dosel andino.",
+            src: "/images/chalets/susurros-jacuzzi-deck.jpg",
+          },
+          {
+            id: "susurros-suite-panoramica",
+            title: isEn ? "Floor-to-Ceiling Glass Suite" : "Suite Panorámica Acristalada",
+            chalet: "Chalet Susurros",
+            description: isEn
+              ? "Double bed with carved wooden headboard and floor-to-ceiling picture windows."
+              : "Cama doble con cabecero tallado en madera y ventanales de piso a techo.",
+            src: "/images/chalets/susurros-suite-panoramica.jpg",
+          },
+          {
+            id: "susurros-sala-estar",
+            title: isEn ? "Lounge & Warm Timber Ceiling" : "Sala de Estar & Cielo en Madera",
+            chalet: "Chalet Susurros",
+            description: isEn
+              ? "Cozy sofa beneath warm wooden slats opening out toward the garden."
+              : "Sofá de descanso bajo listones de madera cálida y amplitud hacia el jardín.",
+            src: "/images/chalets/susurros-sala-estar.jpg",
+          },
+        ],
+        story: isEn
+          ? "Designed as an intimate sanctuary of rest to enjoy with the ones you love most. Its glass architecture immerses the suite in nature's serenity, while the outdoor deck hosts a private heated jacuzzi with aromatic foam nestled among the trees."
+          : "Diseñado como un santuario de intimidad y descanso para disfrutar con los que uno más quiere. Su estructura acristalada sumerge la habitación en la serenidad de la naturaleza, mientras su terraza exterior acoge un jacuzzi privado con agua caliente y espuma aromatizada entre los árboles.",
+        highlights: [
+          {
+            label: isEn ? "Private Jacuzzi" : "Jacuzzi Privado",
+            desc: isEn
+              ? "On the outdoor deck with aromatic foam and rose petals"
+              : "En terraza exterior con espuma y pétalos de rosa",
+          },
+          {
+            label: isEn ? "Panoramic Double Bed" : "Cama Doble Panorámica",
+            desc: isEn
+              ? "Framed by floor-to-ceiling glass and white linen drapery"
+              : "Rodeada de ventanales y dosel de lino blanco",
+          },
+          {
+            label: isEn ? "Semi-Integral Kitchen" : "Cocina Semi Integral",
+            desc: isEn
+              ? "Refrigerator, stove, and cookware tailored for couples"
+              : "Nevera, estufa y dotación para parejas",
+          },
+          {
+            label: isEn ? "Hot-Water Bathroom" : "Baño con Agua Caliente",
+            desc: isEn
+              ? "Modern walk-in shower paired with warm rustic finishes"
+              : "Cabina de ducha moderna y acabados rústicos",
+          },
+        ],
+      },
+      {
+        id: "chalet-aroma",
+        slug: "aroma",
+        name: "Chalet Aroma",
+        basePrice: "$200.000 COP",
+        capacity: isEn ? "4 to 6 Guests · 2 Double Beds" : "4 a 6 Huéspedes · 2 Camas Dobles",
+        thumbnail: "/images/gallery/aroma-planta-baja.jpg",
+        photos: [
+          {
+            id: "aroma-fachada-cielo",
+            title: isEn ? "A-Frame Facade Among Palms" : "Fachada A-Frame entre Palmeras",
+            chalet: "Chalet Aroma",
+            description: isEn
+              ? "Two-story alpine geometry framed by lush gardens and Andean skies."
+              : "Geometría alpina de dos niveles enmarcada por jardines y cielo andino.",
+            src: "/images/chalets/aroma-fachada-cielo.jpg",
+          },
+          {
+            id: "aroma-doble-altura",
+            title: isEn ? "Double-Height Loft Perspective" : "Perspectiva Doble Altura desde el Altillo",
+            chalet: "Chalet Aroma",
+            description: isEn
+              ? "Elevated interior view looking out toward the grand front window and main lounge."
+              : "Vista aérea interior hacia el gran ventanal frontal y la sala principal.",
+            src: "/images/chalets/aroma-doble-altura.jpg",
+          },
+          {
+            id: "aroma-habitacion-altillo",
+            title: isEn ? "Primary Loft Bedroom" : "Dormitorio Principal en el Altillo",
+            chalet: "Chalet Aroma",
+            description: isEn
+              ? "Inviting double bed tucked beneath the pitched natural-wood roofline."
+              : "Acogedora cama doble bajo la cubierta inclinada en madera natural.",
+            src: "/images/chalets/aroma-habitacion-altillo.jpg",
+          },
+          {
+            id: "aroma-comedor-integrado",
+            title: isEn ? "Open Living & Dining Room" : "Sala & Comedor Integrados",
+            chalet: "Chalet Aroma",
+            description: isEn
+              ? "Warm social space featuring a 4-seat dining table and cozy sofa."
+              : "Espacio social cálido con mesa de comedor para 4 puestos y sofá de descanso.",
+            src: "/images/chalets/aroma-comedor-integrado.jpg",
+          },
+          {
+            id: "aroma-cocina-madera",
+            title: isEn ? "Equipped Wood Kitchenette" : "Cocina Semi-Integral Equipada",
+            chalet: "Chalet Aroma",
+            description: isEn
+              ? "Gas stove, refrigerator, timber cabinetry, and artisanal kettles."
+              : "Estufa a gas, nevera, gabinetes en madera y teteras artesanales.",
+            src: "/images/chalets/aroma-cocina-madera.jpg",
+          },
+        ],
+        story: isEn
+          ? "A classic alpine cabin with A-Frame architecture celebrating the warmth of natural timber and togetherness with those you love most. Its upper loft offers an inviting sleeping retreat and wide picture windows opening onto a private garden with Andean palms."
+          : "Una cabaña alpina clásica con estructura A-Frame que celebra la calidez de la madera y el encuentro con los que uno más quiere. Su altillo ofrece un acogedor espacio de descanso y amplios ventanales que abren hacia un jardín privado con palmeras andinas y sendero de piedra blanca.",
+        highlights: [
+          {
+            label: isEn ? "2 Double Beds" : "2 Camas Dobles",
+            desc: isEn
+              ? "Ideal for 4 guests (accommodates up to 6 guests)"
+              : "Capacidad para 4 personas (hasta 6 huéspedes)",
+          },
+          {
+            label: isEn ? "Timber Loft" : "Altillo en Madera",
+            desc: isEn
+              ? "Warm, cozy upper-level sleeping sanctuary"
+              : "Espacio cálido y acogedor en el segundo nivel",
+          },
+          {
+            label: isEn ? "Equipped Kitchen" : "Cocina Equipada",
+            desc: isEn
+              ? "Semi-integral with refrigerator, stove, and cookware"
+              : "Semi-integral con nevera, estufa y utensilios",
+          },
+          {
+            label: isEn ? "Private Garden" : "Jardín Privado",
+            desc: isEn
+              ? "Outdoor lawn with Andean palms and white stone path"
+              : "Zona verde exterior con palmeras y sendero de piedra",
+          },
+        ],
+      },
+      {
+        id: "chalet-bruma",
+        slug: "bruma",
+        name: "Chalet Bruma",
+        basePrice: "$220.000 COP",
+        capacity: isEn ? "4 to 6 Guests · 2 Double Beds" : "4 a 6 Huéspedes · 2 Camas Dobles",
+        thumbnail: "/images/chalets/bruma-poltronas-madera.jpg",
+        photos: [
+          {
+            id: "bruma-fachada-columpio-nuevo",
+            title: isEn ? "Facade with Swing & Private Garden" : "Fachada con Columpio & Jardín Privado",
+            chalet: "Chalet Bruma",
+            description: isEn
+              ? "Alpine timber cabin with grassy lawn, colorful swing, and outdoor table."
+              : "Cabaña alpina en madera con zona verde en césped, columpio colorido y mesa exterior.",
+            src: "/images/chalets/bruma-fachada-columpio-nuevo.jpg",
+          },
+          {
+            id: "bruma-sala-panoramica",
+            title: isEn ? "Main Living Room Opening to Garden" : "Sala Principal con Salida al Jardín",
+            chalet: "Chalet Bruma",
+            description: isEn
+              ? "Spacious wood-paneled living room with sofa, armchairs, and sliding glass doors."
+              : "Amplio salón en madera con sofá, poltronas y puerta corrediza hacia el exterior.",
+            src: "/images/chalets/bruma-sala-panoramica.jpg",
+          },
+          {
+            id: "bruma-altillo-vestier",
+            title: isEn ? "Loft Bedroom & Open Timber Closet" : "Dormitorio en Altillo & Vestier en Madera",
+            chalet: "Chalet Bruma",
+            description: isEn
+              ? "Intimate upper level with double bed, wooden wardrobe, and hill views."
+              : "Segundo nivel íntimo con cama doble, organizador abierto en madera y vista a las colinas.",
+            src: "/images/chalets/bruma-altillo-vestier.jpg",
+          },
+          {
+            id: "bruma-cama-botanica",
+            title: isEn ? "Ground-Floor Bedroom with Green View" : "Habitación en Primer Nivel con Vista Verde",
+            chalet: "Chalet Bruma",
+            description: isEn
+              ? "Second double bedroom styled with botanical accents and panoramic window."
+              : "Segundo dormitorio doble con acentos botánicos y ventana panorámica.",
+            src: "/images/gallery/bruma-cama-botanica.jpg",
+          },
+        ],
+        story: isEn
+          ? "A welcoming family refuge crafted for sharing quality time with the ones you love most. Surrounded by garden blooms and greenery, it offers generous spaces for rest, play, and outdoor leisure, including its own private lawn and rustic swing."
+          : "Un refugio acogedor diseñado para compartir y disfrutar con los que uno más quiere. Rodeado de naturaleza y flores de jardín, cuenta con amplios espacios pensados para el descanso, el entretenimiento y el ocio tanto dentro como fuera de la cabaña, incluyendo su propia zona verde privada con columpio rústico.",
+        highlights: [
+          {
+            label: isEn ? "Play & Leisure" : "Juegos y Ocio",
+            desc: isEn
+              ? "Indoor and outdoor spaces designed for family enjoyment"
+              : "Espacios de entretenimiento para disfrutar dentro y fuera del chalet",
+          },
+          {
+            label: isEn ? "Private Swing" : "Columpio Privado",
+            desc: isEn
+              ? "Private grassy yard to unwind together outdoors"
+              : "Zona verde exterior en césped para relajarse en familia",
+          },
+          {
+            label: isEn ? "Spacious Lounge" : "Sala de Estar",
+            desc: isEn
+              ? "Warm interior with wide sliding glass door to the garden"
+              : "Ambiente cálido con amplio ventanal corredizo hacia el jardín",
+          },
+          {
+            label: isEn ? "Loft & Kitchen" : "Altillo & Cocina",
+            desc: isEn
+              ? "2 double beds, equipped kitchen, and hot-water bathroom"
+              : "2 camas dobles, cocina equipada y baño con agua caliente",
+          },
+        ],
+      },
+    ],
+    [isEn]
+  );
 
   // Sincronizar selección externa de chalet
   useEffect(() => {
@@ -294,7 +355,7 @@ export default function ChaletConfigurator({
       setSelectedId(targetIdx);
       setPhotoIndex(0);
     }
-  }, [selectedChaletName]);
+  }, [selectedChaletName, selectedId]);
 
   const currentChalet = chalets[selectedId];
 
@@ -331,13 +392,13 @@ export default function ChaletConfigurator({
         <div className="chalet-header">
           <div className="flex items-center gap-2 mb-2">
             <span className="text-xs font-mono text-[#A45D41] tracking-widest uppercase font-semibold">
-              03 · Refugios de Altura
+              {t.configurator.sectionBadge}
             </span>
             <span className="text-[#8D996E]/40">•</span>
             <span className={`text-xs font-mono tracking-widest uppercase ${
               isLight ? "text-[#5B6D49]" : "text-[#8D996E]"
             }`}>
-              Colección Exclusiva
+              {t.configurator.collectionBadge}
             </span>
           </div>
           <h2 className={`text-2xl sm:text-3xl md:text-5xl font-light tracking-wide font-sans ${
@@ -384,10 +445,10 @@ export default function ChaletConfigurator({
                   <span className={`text-xs font-mono uppercase tracking-wider block truncate ${
                     isSelected ? "text-[#D48B6A] font-semibold" : "text-[#8D996E]"
                   }`}>
-                    Refugio 0{idx + 1} · {ch.capacity.split("·")[0].trim()}
+                    {t.configurator.refugeWord} 0{idx + 1} · {ch.capacity.split("·")[0].trim()}
                   </span>
                   <span className="text-xs font-mono text-[#F5F2ED]/70 bg-black/40 px-2 py-0.5 rounded">
-                    {photosCount} fotos
+                    {photosCount} {t.configurator.photosWord}
                   </span>
                 </div>
                 <h3 className={`text-base sm:text-lg font-medium tracking-tight truncate ${
@@ -402,7 +463,7 @@ export default function ChaletConfigurator({
                 <p className={`text-xs sm:text-sm font-light truncate mt-0.5 ${
                   isSelected ? "text-[#F5F2ED]/90" : isLight ? "text-[#1A2219]/70" : "text-[#F5F2ED]/70"
                 }`}>
-                  {ch.basePrice} <span className="text-xs font-mono">/ noche</span>
+                  {ch.basePrice} <span className="text-xs font-mono">{t.configurator.perNight}</span>
                 </p>
               </div>
             </button>
@@ -435,7 +496,10 @@ export default function ChaletConfigurator({
             <div className="absolute top-3 sm:top-4 left-3 sm:left-4 right-3 sm:right-4 flex items-center justify-between gap-2 z-10">
               <span className="glass-pill px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-full text-[10px] sm:text-xs font-mono tracking-wider text-[#F5F2ED] uppercase flex items-center gap-1.5 sm:gap-2 shadow-md shrink min-w-0 truncate">
                 <Camera className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#D48B6A] shrink-0" />
-                <span className="truncate">Foto {photoIndex + 1}/{currentPhotos.length}<span className="hidden md:inline"> · {currentChalet.name}</span></span>
+                <span className="truncate">
+                  {t.configurator.photoWord} {photoIndex + 1}/{currentPhotos.length}
+                  <span className="hidden md:inline"> · {currentChalet.name}</span>
+                </span>
               </span>
 
               {/* Botones de acción */}
@@ -443,19 +507,20 @@ export default function ChaletConfigurator({
                 <button
                   onClick={() => setIsLightboxOpen(true)}
                   className="px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-full glass-panel-dark text-[10px] sm:text-xs font-mono text-[#F5F2ED] hover:bg-[#A45D41] hover:text-white transition-all flex items-center gap-1 sm:gap-1.5 cursor-pointer shadow-md"
-                  title="Ver todas las fotos en tamaño completo"
+                  title={`${t.configurator.viewAllPhotos} ${currentPhotos.length} ${t.configurator.photosWord}`}
                 >
                   <Maximize2 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                  <span className="hidden sm:inline">Ver las {currentPhotos.length} fotos</span>
+                  <span className="hidden sm:inline">
+                    {t.configurator.viewAllPhotos} {currentPhotos.length} {t.configurator.photosWord}
+                  </span>
                 </button>
 
                 {onViewInGallery && (
                   <button
                     onClick={() => onViewInGallery(currentChalet.slug)}
                     className="px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-full glass-panel-dark text-[10px] sm:text-xs font-mono text-[#8D996E] hover:text-white hover:bg-[#8D996E]/40 transition-all flex items-center gap-1 sm:gap-1.5 cursor-pointer shadow-md"
-                    title="Ver álbum completo en la Galería"
                   >
-                    <span>Galería ↓</span>
+                    <span>{t.configurator.galleryJump}</span>
                   </button>
                 )}
               </div>
@@ -470,7 +535,7 @@ export default function ChaletConfigurator({
                     setPhotoIndex((photoIndex - 1 + currentPhotos.length) % currentPhotos.length);
                   }}
                   className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-black/60 hover:bg-black/85 backdrop-blur-md text-white flex items-center justify-center transition-all cursor-pointer z-10 opacity-80 group-hover:opacity-100 hover:scale-110 shadow-xl"
-                  aria-label="Foto anterior"
+                  aria-label={t.configurator.prevPhotoAria}
                 >
                   <ChevronLeft className="w-6 h-6" />
                 </button>
@@ -480,7 +545,7 @@ export default function ChaletConfigurator({
                     setPhotoIndex((photoIndex + 1) % currentPhotos.length);
                   }}
                   className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-black/60 hover:bg-black/85 backdrop-blur-md text-white flex items-center justify-center transition-all cursor-pointer z-10 opacity-80 group-hover:opacity-100 hover:scale-110 shadow-xl"
-                  aria-label="Siguiente foto"
+                  aria-label={t.configurator.nextPhotoAria}
                 >
                   <ChevronRight className="w-6 h-6" />
                 </button>
@@ -502,14 +567,14 @@ export default function ChaletConfigurator({
           <div className="mt-3.5">
             <div className="flex items-center justify-between mb-2 px-1">
               <span className="text-xs font-mono text-[#8D996E] uppercase tracking-wider flex items-center gap-2">
-                <span>Fotos de {currentChalet.name}</span>
-                <span className="text-[#F5F2ED]/50">({currentPhotos.length} disponibles)</span>
+                <span>{t.configurator.photosOf} {currentChalet.name}</span>
+                <span className="text-[#F5F2ED]/50">({currentPhotos.length} {t.configurator.availableWord})</span>
               </span>
               <button
                 onClick={() => setIsLightboxOpen(true)}
                 className="text-xs font-mono text-[#D48B6A] hover:underline cursor-pointer"
               >
-                Ampliar todas ↗
+                {t.configurator.expandAll}
               </button>
             </div>
 
@@ -602,7 +667,7 @@ export default function ChaletConfigurator({
                 }`}>
                   {currentChalet.basePrice}{" "}
                   <span className={`text-xs font-mono ${isLight ? "text-[#1A2219]/60" : "text-[#F5F2ED]/60"}`}>
-                    / noche
+                    {t.configurator.perNight}
                   </span>
                 </span>
               </div>
@@ -637,7 +702,10 @@ export default function ChaletConfigurator({
               className="w-full py-4 rounded-xl text-xs sm:text-sm font-semibold tracking-[0.2em] uppercase bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] transition-all duration-300 shadow-xl flex items-center justify-center gap-2.5 cursor-pointer group"
             >
               <Calendar className="w-4 h-4 group-hover:scale-110 transition-transform" />
-              <span>{t.configurator.bookBtn} · {nights} {nights === 1 ? (t.common ? "Noche" : "Night") : (t.common ? "Noches" : "Nights")}</span>
+              <span>
+                {t.configurator.bookBtn} · {nights}{" "}
+                {nights === 1 ? t.configurator.nightSingular : t.configurator.nightPlural}
+              </span>
               <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
             </button>
           </div>
@@ -654,7 +722,7 @@ export default function ChaletConfigurator({
           <button
             onClick={() => setIsLightboxOpen(false)}
             className="absolute top-6 right-6 w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer z-30"
-            aria-label="Cerrar galería"
+            aria-label={t.configurator.closeGalleryAria}
           >
             <X className="w-5 h-5" />
           </button>
@@ -666,7 +734,7 @@ export default function ChaletConfigurator({
               setPhotoIndex((photoIndex - 1 + currentPhotos.length) % currentPhotos.length);
             }}
             className="absolute left-4 top-1/2 -translate-y-1/2 w-12 h-12 rounded-full bg-white/10 hover:bg-white/25 text-white flex items-center justify-center transition-colors cursor-pointer z-30 shadow-2xl"
-            aria-label="Foto anterior"
+            aria-label={t.configurator.prevPhotoAria}
           >
             <ChevronLeft className="w-6 h-6" />
           </button>
@@ -678,7 +746,7 @@ export default function ChaletConfigurator({
               setPhotoIndex((photoIndex + 1) % currentPhotos.length);
             }}
             className="absolute right-4 top-1/2 -translate-y-1/2 w-12 h-12 rounded-full bg-white/10 hover:bg-white/25 text-white flex items-center justify-center transition-colors cursor-pointer z-30 shadow-2xl"
-            aria-label="Siguiente foto"
+            aria-label={t.configurator.nextPhotoAria}
           >
             <ChevronRight className="w-6 h-6" />
           </button>
@@ -707,7 +775,7 @@ export default function ChaletConfigurator({
                       {currentChalet.name}
                     </span>
                     <span className="text-xs text-[#8D996E]/70 font-mono">
-                      Foto {photoIndex + 1} de {currentPhotos.length}
+                      {t.configurator.photoWord} {photoIndex + 1} {t.configurator.ofWord} {currentPhotos.length}
                     </span>
                   </div>
                   <h4 className="text-base sm:text-lg font-medium text-white">{activePhoto.title}</h4>
@@ -723,7 +791,7 @@ export default function ChaletConfigurator({
                       }}
                       className="px-4 py-2.5 rounded-xl text-xs font-mono uppercase tracking-wider text-[#8D996E] border border-[#8D996E]/30 hover:bg-[#8D996E]/20 transition-all cursor-pointer"
                     >
-                      Ver en Galería General ↓
+                      {t.configurator.viewInGeneralGallery}
                     </button>
                   )}
                   <button
@@ -733,7 +801,7 @@ export default function ChaletConfigurator({
                     }}
                     className="px-5 py-2.5 rounded-xl text-xs font-semibold tracking-wider uppercase bg-[#A45D41] hover:bg-[#bd7356] text-white cursor-pointer shadow-lg transition-all"
                   >
-                    Reservar {currentChalet.name}
+                    {t.configurator.reserveChaletPrefix} {currentChalet.name}
                   </button>
                 </div>
               </div>

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import LogoTexto from "./LogoTexto";
+import { usePreferences } from "@/context/PreferencesContext";
 
 export type SplashTheme = "bosque" | "floral" | "fogon";
 
@@ -13,6 +14,7 @@ interface SplashMaskProps {
 }
 
 export default function SplashMask({ onClose }: SplashMaskProps) {
+  const { t } = usePreferences();
   // Selección aleatoria entre las 3 variantes en cada recarga/visita
   const [currentTheme, setCurrentTheme] = useState<SplashTheme | null>(null);
   const [isDone, setIsDone] = useState(false);
@@ -460,7 +462,7 @@ export default function SplashMask({ onClose }: SplashMaskProps) {
                 : "text-[#8D996E]"
             }`}
           >
-            Amor · Naturaleza · Arte
+            {t.common.splashMotto}
           </span>
         </div>
       </div>

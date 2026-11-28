@@ -10,8 +10,9 @@ interface EnergySoftSignatureProps {
 export default function EnergySoftSignature({
   className = "",
 }: EnergySoftSignatureProps) {
-  const { theme } = usePreferences();
+  const { theme, lang } = usePreferences();
   const isLight = theme === "light";
+  const isEn = lang === "en";
 
   return (
     <div
@@ -52,7 +53,7 @@ export default function EnergySoftSignature({
 
       {/* Lema Oficial de Firma */}
       <span className="text-xs sm:text-sm font-light tracking-wide leading-snug text-center sm:text-left select-none">
-        Desarrollado con todo el poder de{" "}
+        {isEn ? "Powered by" : "Desarrollado con todo el poder de"}{" "}
         <strong
           className={`font-semibold ${
             isLight ? "text-black" : "text-white"
@@ -60,7 +61,8 @@ export default function EnergySoftSignature({
         >
           ENERGYSOFTmedia®
         </strong>{" "}
-        <span className="opacity-60">|</span> Software con Energía!{" "}
+        <span className="opacity-60">|</span>{" "}
+        {isEn ? "Software with Energy!" : "Software con Energía!"}{" "}
         <span className="inline-block text-[#F26B0F] animate-pulse">⚡</span>
       </span>
     </div>

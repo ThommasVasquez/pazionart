@@ -3,9 +3,11 @@
 import { useState, useRef, useEffect } from "react";
 import { Volume2, VolumeX, Sparkles } from "lucide-react";
 import { triggerLeafBurst } from "@/lib/leafBurst";
+import { usePreferences } from "@/context/PreferencesContext";
 
 export default function AmbientAudio() {
   const [isPlaying, setIsPlaying] = useState(false);
+  const { t } = usePreferences();
   const buttonRef = useRef<HTMLButtonElement>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const gainNodeRef = useRef<GainNode | null>(null);
@@ -106,9 +108,9 @@ export default function AmbientAudio() {
     <button
       ref={buttonRef}
       onClick={toggleAudio}
-      title={isPlaying ? "Silenciar atmósfera" : "Activar atmósfera sonora del bosque"}
+      title={isPlaying ? t.common.audioMuteTitle : t.common.audioPlayTitle}
       className="fixed bottom-6 left-6 z-50 flex items-center gap-2.5 px-4 py-2.5 rounded-full text-xs font-medium tracking-wider uppercase transition-all duration-300 glass-panel-dark text-[#F5F2ED] hover:border-[#8D996E] hover:text-[#8D996E] shadow-2xl group cursor-pointer"
-      aria-label="Atmósfera sonora"
+      aria-label={t.common.audioIdle}
     >
       {isPlaying ? (
         <>
@@ -117,14 +119,14 @@ export default function AmbientAudio() {
             <span className="relative inline-flex rounded-full h-2 w-2 bg-[#8D996E]"></span>
           </span>
           <Volume2 className="w-3.5 h-3.5 text-[#8D996E]" />
-          <span className="text-[11px] tracking-widest text-[#F5F2ED]/90">Brisa del Bosque</span>
+          <span className="text-[11px] tracking-widest text-[#F5F2ED]/90">{t.common.audioActive}</span>
         </>
       ) : (
         <>
           <Sparkles className="w-3.5 h-3.5 text-[#A45D41] group-hover:rotate-12 transition-transform" />
           <VolumeX className="w-3.5 h-3.5 text-[#F5F2ED]/60" />
           <span className="text-[11px] tracking-widest text-[#F5F2ED]/70 group-hover:text-[#F5F2ED]">
-            Atmósfera Sonora
+            {t.common.audioIdle}
           </span>
         </>
       )}

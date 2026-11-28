@@ -35,6 +35,7 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
       const savedLang = localStorage.getItem("pazionart_lang") as Language | null;
       if (savedLang === "es" || savedLang === "en") {
         setLangState(savedLang);
+        document.documentElement.lang = savedLang;
       }
     } catch {}
     setMounted(true);
@@ -64,6 +65,7 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
       setLangState(newLang);
       try {
         localStorage.setItem("pazionart_lang", newLang);
+        document.documentElement.lang = newLang;
       } catch {}
     });
   };

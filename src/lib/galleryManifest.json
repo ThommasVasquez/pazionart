@@ -2,9 +2,11 @@
   {
     "id": "susurros-cocina-interior",
     "title": "Cocina Semi-Integral & Espacio Social",
+    "titleEn": "Semi-Integral Kitchen & Living Area",
     "chalet": "Chalet Susurros",
     "category": "susurros",
     "description": "Cocineta funcional con minibar, televisor, cortinajes traslúcidos y piso en madera natural.",
+    "descriptionEn": "Functional kitchenette with minibar, TV, sheer drapery, and natural wood flooring.",
     "src": "/images/chalets/susurros-cocina-interior.jpg",
     "width": 1600,
     "height": 1200
@@ -12,9 +14,11 @@
   {
     "id": "susurros-toallas-bordadas",
     "title": "Lencería & Hospitalidad de Autor",
+    "titleEn": "Signature Linens & Hospitality",
     "chalet": "Chalet Susurros",
     "category": "susurros",
     "description": "Toallas bordadas con el emblema Pazionart dispuestas sobre tendidos impecables para tu descanso.",
+    "descriptionEn": "Towels embroidered with the Pazionart emblem arranged over crisp linens for your rest.",
     "src": "/images/chalets/susurros-toallas-bordadas.jpg",
     "width": 1600,
     "height": 1199
@@ -22,9 +26,11 @@
   {
     "id": "susurros-bano-madera",
     "title": "Baño Privado en Madera Cálida",
+    "titleEn": "Warm Wood Private Bathroom",
     "chalet": "Chalet Susurros",
     "category": "susurros",
     "description": "Revestimientos orgánicos en madera natural y dotación artesanal pensada al detalle.",
+    "descriptionEn": "Organic natural wood paneling and artisanal amenities curated down to the smallest detail.",
     "src": "/images/chalets/susurros-bano-madera.jpg",
     "width": 1200,
     "height": 1600
@@ -32,9 +38,11 @@
   {
     "id": "aroma-habitacion-primer-piso",
     "title": "Habitación Doble en Primer Nivel",
+    "titleEn": "Main-Floor Double Bedroom",
     "chalet": "Chalet Aroma",
     "category": "aroma",
     "description": "Dormitorio luminoso en planta baja con ventanal hacia la vegetación andina.",
+    "descriptionEn": "Sunlit ground-floor bedroom with picture window overlooking Andean greenery.",
     "src": "/images/chalets/aroma-habitacion-primer-piso.jpg",
     "width": 1600,
     "height": 1200
@@ -42,9 +50,11 @@
   {
     "id": "aroma-sofa-ventanal",
     "title": "Sofá Acogedor Frente al Bosque",
+    "titleEn": "Cozy Forest-Facing Lounge",
     "chalet": "Chalet Aroma",
     "category": "aroma",
     "description": "Sala de descanso con mesa de carrete en madera y gran entrada de luz natural.",
+    "descriptionEn": "Relaxing lounge with handcrafted wood table and abundant natural daylight.",
     "src": "/images/chalets/aroma-sofa-ventanal.jpg",
     "width": 1200,
     "height": 1600
@@ -52,9 +62,11 @@
   {
     "id": "aroma-rincon-lectura-tv",
     "title": "Estar de Lectura & Entretenimiento",
+    "titleEn": "Reading & Entertainment Nook",
     "chalet": "Chalet Aroma",
     "category": "aroma",
     "description": "Rincón soleado junto al acceso al jardín con poltronas y televisor.",
+    "descriptionEn": "Sunlit corner beside the garden entrance featuring armchairs and television.",
     "src": "/images/chalets/aroma-rincon-lectura-tv.jpg",
     "width": 1200,
     "height": 1600
@@ -62,9 +74,11 @@
   {
     "id": "aroma-lavamanos-tronco",
     "title": "Lavamanos Artesanal sobre Madera Viva",
+    "titleEn": "Live-Edge Wood Artisanal Vanity",
     "chalet": "Chalet Aroma",
     "category": "aroma",
     "description": "Mesón rústico tallado en tronco natural con lavamanos cerámico y grifería negra mate.",
+    "descriptionEn": "Rustic countertop carved from natural timber with ceramic vessel sink and matte black fixtures.",
     "src": "/images/chalets/aroma-lavamanos-tronco.jpg",
     "width": 1600,
     "height": 900
@@ -72,9 +86,11 @@
   {
     "id": "aroma-ducha-piedra",
     "title": "Cabina de Ducha en Piedra Natural",
+    "titleEn": "Natural Stone Walk-In Shower",
     "chalet": "Chalet Aroma",
     "category": "aroma",
     "description": "Ducha de agua caliente enmarcada en textura pétrea con ventana hacia el follaje.",
+    "descriptionEn": "Hot-water shower framed in natural stone texture with a window opening to the foliage.",
     "src": "/images/chalets/aroma-ducha-piedra.jpg",
     "width": 1200,
     "height": 1600
@@ -82,9 +98,11 @@
   {
     "id": "aroma-bano-espejo",
     "title": "Baño Interior en Madera Alpina",
+    "titleEn": "Alpine Wood Interior Bathroom",
     "chalet": "Chalet Aroma",
     "category": "aroma",
     "description": "Espejo vertical en madera, repisas abiertas y cálida carpintería artesanal.",
+    "descriptionEn": "Vertical wood-framed mirror, open shelving, and warm handcrafted woodwork.",
     "src": "/images/chalets/aroma-bano-espejo.jpg",
     "width": 1200,
     "height": 1600
@@ -92,9 +110,11 @@
   {
     "id": "bruma-barra-comedor",
     "title": "Comedor Tipo Barra & Zona Familiar",
+    "titleEn": "Breakfast Bar & Family Living Space",
     "chalet": "Chalet Bruma",
     "category": "bruma",
     "description": "Mesa alta de madera y estar conectado directamente con el jardín exterior.",
+    "descriptionEn": "High wooden dining table and lounge seamlessly connected to the private outdoor garden.",
     "src": "/images/chalets/bruma-barra-comedor.jpg",
     "width": 1600,
     "height": 1200
@@ -102,9 +122,11 @@
   {
     "id": "bruma-escalera-vigas",
     "title": "Estructura en Madera & Escalera al Altillo",
+    "titleEn": "Exposed Timber Beams & Loft Staircase",
     "chalet": "Chalet Bruma",
     "category": "bruma",
     "description": "Geometría alpina de vigas a la vista con cálidos reflejos sobre el piso de pino.",
+    "descriptionEn": "Alpine exposed-beam geometry casting warm reflections across polished pine floors.",
     "src": "/images/chalets/bruma-escalera-vigas.jpg",
     "width": 1200,
     "height": 1600
@@ -112,9 +134,11 @@
   {
     "id": "bruma-cocina-ventana",
     "title": "Cocina Equipada con Vista Verde",
+    "titleEn": "Equipped Kitchen with Forest View",
     "chalet": "Chalet Bruma",
     "category": "bruma",
     "description": "Zona de preparación con estufa, nevera, menaje completo y ventana al bosque.",
+    "descriptionEn": "Cooking area equipped with stove, refrigerator, full cookware, and a window facing the woods.",
     "src": "/images/chalets/bruma-cocina-ventana.jpg",
     "width": 1600,
     "height": 900
@@ -122,9 +146,11 @@
   {
     "id": "bruma-ducha-cristal",
     "title": "Ducha Caliente con Luz Natural",
+    "titleEn": "Sunlit Hot-Water Glass Shower",
     "chalet": "Chalet Bruma",
     "category": "bruma",
     "description": "Cabina en vidrio templado y enchape cálido con agua caliente permanente.",
+    "descriptionEn": "Tempered glass shower enclosure and warm tilework with continuous hot water.",
     "src": "/images/chalets/bruma-ducha-cristal.jpg",
     "width": 900,
     "height": 1600
@@ -132,9 +158,11 @@
   {
     "id": "bruma-bano-privado",
     "title": "Baño Privado con Acabados en Madera",
+    "titleEn": "Wood-Trimmed Private Bathroom",
     "chalet": "Chalet Bruma",
     "category": "bruma",
     "description": "Espacio funcional e iluminado con detalles rústicos y dotación completa.",
+    "descriptionEn": "Bright, functional bathroom finished with rustic wood accents and full amenities.",
     "src": "/images/gallery/bruma-bano-privado.jpg",
     "width": 960,
     "height": 1263
