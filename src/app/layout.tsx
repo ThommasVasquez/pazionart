@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { Montserrat } from "next/font/google";
 import localFont from "next/font/local";
 import "./globals.css";
+import { PreferencesProvider } from "@/context/PreferencesContext";
+import { PAGES, SITE_URL, KEYWORDS } from "@/lib/seo";
 
 const betterDay = localFont({
   src: "./fonts/BetterDay.otf",
@@ -20,21 +22,35 @@ const montserrat = Montserrat({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://pazionart.com"),
-  title: "Pazionart | Amor · Naturaleza · Arte — Chalets & Experiencias",
-  description:
-    "El puente entre la sabiduría artesanal rural y la pausa consciente. Una experiencia multisensorial donde el arte, la naturaleza y la hospitalidad se encuentran.",
-  keywords: [
-    "Pazionart",
-    "Pazionart Chalets",
-    "Pausa Consciente",
-    "Artesanía Rural",
-    "Naturaleza y Arte",
-    "Hospitalidad Multisensorial",
-    "Glamping de Lujo",
-    "Ecolodge Consciente",
-  ],
-  authors: [{ name: "Pazionart" }],
+  metadataBase: new URL(SITE_URL),
+  title: {
+    default: PAGES.home.title,
+    template: "%s",
+  },
+  description: PAGES.home.description,
+  applicationName: "Pazionart",
+  keywords: KEYWORDS,
+  authors: [{ name: "Pazionart", url: SITE_URL }],
+  creator: "Pazionart",
+  publisher: "Pazionart",
+  category: "travel",
+  formatDetection: {
+    email: true,
+    address: true,
+    telephone: true,
+  },
+  manifest: "/manifest.webmanifest",
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-video-preview": -1,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+    },
+  },
   icons: {
     icon: [
       { url: "/brand/favicon-pazionart.svg", type: "image/svg+xml" },
@@ -43,21 +59,33 @@ export const metadata: Metadata = {
     apple: "/brand/apple-touch-icon.png",
   },
   openGraph: {
-    title: "Pazionart | Amor · Naturaleza · Arte",
-    description:
-      "Una experiencia multisensorial donde el arte, la naturaleza y la hospitalidad se encuentran. Chalets boutique y refugios de pausa consciente.",
-    url: "https://pazionart.com",
+    title: PAGES.home.ogTitle,
+    description: PAGES.home.description,
+    url: SITE_URL,
     siteName: "Pazionart",
     images: [
       {
-        url: "/images/gallery/bruma-cama-botanica.jpg",
-        width: 1920,
-        height: 1080,
-        alt: "Pazionart Chalet en la naturaleza",
+        url: "/og/og-home.jpg",
+        width: 1200,
+        height: 630,
+        alt: "Pazionart · Chalets con Jacuzzi y Restaurante a la Leña en Santa Elena, Medellín",
+        type: "image/jpeg",
       },
     ],
-    locale: "es_ES",
+    locale: "es_CO",
     type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: PAGES.home.ogTitle,
+    description: PAGES.home.description,
+    images: ["/og/og-home.jpg"],
+  },
+  other: {
+    "geo.region": "CO-ANT",
+    "geo.placename": "Santa Elena, Medellín, Antioquia, Colombia",
+    "ICBM": "6.2108, -75.4981",
+    "geo.position": "6.2108;-75.4981",
   },
 };
 
@@ -67,15 +95,13 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
-import { PreferencesProvider } from "@/context/PreferencesContext";
-
 export default function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
   return (
-    <html lang="es" className={`${montserrat.variable} ${betterDay.variable} antialiased`}>
+    <html lang="es-CO" className={`${montserrat.variable} ${betterDay.variable} antialiased`}>
       <body className="font-sans selection:bg-[#A45D41] selection:text-[#F5F2ED] transition-colors duration-500">
         <PreferencesProvider>{children}</PreferencesProvider>
       </body>

@@ -1,0 +1,22 @@
+{
+  "name": "Pazionart · Chalets y Restaurante en Santa Elena, Medellín",
+  "short_name": "Pazionart",
+  "description": "Chalets boutique con jacuzzi privado y restaurante campestre a la leña en Santa Elena, a 45 minutos de Medellín.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#212B20",
+  "theme_color": "#212B20",
+  "lang": "es-CO",
+  "icons": [
+    {
+      "src": "/brand/favicon-pazionart.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "/brand/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    }
+  ]
+}

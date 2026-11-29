@@ -1,0 +1,40 @@
+# robots.txt — Pazionart (https://pazionart.com)
+# Optimizado para SEO tradicional (Google, Bing) y GEO / Motores de IA (ChatGPT, Claude, Perplexity, Gemini)
+
+User-agent: *
+Allow: /
+Disallow: /reserva-confirmada
+
+User-agent: Googlebot
+Allow: /
+Disallow: /reserva-confirmada
+
+User-agent: Bingbot
+Allow: /
+Disallow: /reserva-confirmada
+
+User-agent: GPTBot
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: anthropic-ai
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+User-agent: Applebot-Extended
+Allow: /
+
+Sitemap: https://pazionart.com/sitemap.xml

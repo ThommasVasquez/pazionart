@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset
+  xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+  xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"
+>
+  <url>
+    <loc>https://pazionart.com/</loc>
+    <lastmod>2026-11-28</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+    <image:image>
+      <image:loc>https://pazionart.com/og/og-home.jpg</image:loc>
+      <image:title>Pazionart · Chalets y Restaurante en Santa Elena, Medellín</image:title>
+    </image:image>
+    <image:image>
+      <image:loc>https://pazionart.com/images/chalets/susurros-terraza-cubierta.jpg</image:loc>
+      <image:title>Chalet Susurros con Terraza y Jacuzzi en Santa Elena</image:title>
+    </image:image>
+    <image:image>
+      <image:loc>https://pazionart.com/images/restaurant/restaurante-gastrobar-pergola.jpg</image:loc>
+      <image:title>Restaurante Campestre a la Leña de Pazionart en Santa Elena</image:title>
+    </image:image>
+  </url>
+  <url>
+    <loc>https://pazionart.com/chalets</loc>
+    <lastmod>2026-11-28</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.95</priority>
+    <image:image>
+      <image:loc>https://pazionart.com/og/og-chalets.jpg</image:loc>
+      <image:title>Chalets con Jacuzzi en Santa Elena, Medellín · Pazionart</image:title>
+    </image:image>
+    <image:image>
+      <image:loc>https://pazionart.com/images/gallery/susurros-jacuzzi.jpg</image:loc>
+      <image:title>Chalet Susurros con Jacuzzi Privado en el Bosque</image:title>
+    </image:image>
+    <image:image>
+      <image:loc>https://pazionart.com/images/gallery/aroma-ventanal-jardin.jpg</image:loc>
+      <image:title>Chalet Aroma A-Frame Alpino en Santa Elena</image:title>
+    </image:image>
+    <image:image>
+      <image:loc>https://pazionart.com/images/gallery/bruma-fachada-columpio.jpg</image:loc>
+      <image:title>Chalet Bruma Cabaña Familiar con Jardín en Santa Elena</image:title>
+    </image:image>
+  </url>
+  <url>
+    <loc>https://pazionart.com/restaurante</loc>
+    <lastmod>2026-11-28</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.95</priority>
+    <image:image>
+      <image:loc>https://pazionart.com/og/og-restaurante.jpg</image:loc>
+      <image:title>Restaurante a la Leña y Eventos Empresariales en Santa Elena · Pazionart</image:title>
+    </image:image>
+    <image:image>
+      <image:loc>https://pazionart.com/images/restaurant/restaurante-gastrobar-pergola.jpg</image:loc>
+      <image:title>Pérgola y Gastrobar del Restaurante de Pazionart</image:title>
+    </image:image>
+  </url>
+</urlset>

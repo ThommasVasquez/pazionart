@@ -1,23 +1,59 @@
-"use client";
+import type { Metadata } from "next";
+import HomeView from "@/components/HomeView";
+import { PAGES, SITE_URL, KEYWORDS, buildJsonLd } from "@/lib/seo";
 
-import { useEffect } from "react";
-import { useRouter } from "next/navigation";
-import { usePreferences } from "@/context/PreferencesContext";
+const page = PAGES.restaurante;
+const canonicalUrl = `${SITE_URL}${page.path}`;
+
+export const metadata: Metadata = {
+  title: page.title,
+  description: page.description,
+  keywords: [
+    ...KEYWORDS,
+    "restaurante a la leña Santa Elena",
+    "restaurante con música en vivo Santa Elena",
+    "almuerzo campestre cerca de Medellín",
+    "eventos corporativos Santa Elena Medellín",
+    "integraciones empresariales Antioquia",
+  ],
+  alternates: {
+    canonical: canonicalUrl,
+  },
+  openGraph: {
+    title: page.ogTitle,
+    description: page.description,
+    url: canonicalUrl,
+    siteName: "Pazionart",
+    locale: "es_CO",
+    type: "website",
+    images: [
+      {
+        url: "/og/og-restaurante.jpg",
+        width: 1200,
+        height: 630,
+        alt: "Restaurante Campestre a la Leña y Eventos en Santa Elena, Medellín · Pazionart",
+        type: "image/jpeg",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: page.ogTitle,
+    description: page.description,
+    images: ["/og/og-restaurante.jpg"],
+  },
+};
 
 export default function RestaurantePage() {
-  const router = useRouter();
-  const { lang } = usePreferences();
-
-  useEffect(() => {
-    try {
-      localStorage.setItem("pazionart_active_world", "restaurante");
-    } catch {}
-    router.replace("/?mundo=restaurante");
-  }, [router]);
+  const jsonLd = buildJsonLd("restaurante");
 
   return (
-    <div className="w-full min-h-screen bg-[#1C1512] flex items-center justify-center text-[#F5F2ED] font-mono text-xs">
-      {lang === "en" ? "Loading Pazionart Restaurant..." : "Cargando Restaurante de Pazionart..."}
-    </div>
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
+      <HomeView initialWorld="restaurante" headline={page.headline} />
+    </>
   );
 }
