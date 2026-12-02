@@ -458,15 +458,14 @@ html.light-theme .glass-pill {
 }
 
 .pazionart-icon-part {
-  transform-box: view-box;
+  transform-origin: 0 0;
   opacity: 0;
   animation-fill-mode: both;
   will-change: transform, opacity;
 }
 
 .pazionart-icon-pulse {
-  transform-box: view-box;
-  transform-origin: 960px 410px;
+  transform-origin: 0 0;
   animation-name: pazionart-icon-settle-pulse;
   animation-fill-mode: both;
 }
