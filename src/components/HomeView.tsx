@@ -37,7 +37,7 @@ import BookingModal from "@/components/BookingModal";
 import ChaletConfigurator from "@/components/ChaletConfigurator";
 import ValuesAccordion from "@/components/ValuesAccordion";
 import SplashMask from "@/components/SplashMask";
-import LogoTexto from "@/components/LogoTexto";
+import LogoPazionart from "@/components/LogoPazionart";
 import DualThreshold from "@/components/DualThreshold";
 import RestaurantSection from "@/components/RestaurantSection";
 import CorporateEventsSection from "@/components/CorporateEventsSection";
@@ -513,35 +513,21 @@ export default function HomeView({
 
           <div className="hero-content relative z-20 max-w-6xl mx-auto w-full flex flex-col items-center text-center my-auto">
             {/* Símbolo Corazón Pazionart ~3x más grande con latido orgánico */}
-            <div
-              className="hero-symbol w-52 h-52 sm:w-64 sm:h-64 md:w-72 md:h-72 relative mb-4"
-              style={isHeroMorphing ? { viewTransitionName: "hero-brand-symbol" } : undefined}
-            >
-              <div className="relative w-full h-full animate-pazionart-heartbeat">
-                <Image
-                  src="/brand/simbolo-pazionart.svg"
-                  alt="Símbolo Pazionart"
-                  fill
-                  priority
-                  className="object-contain"
-                />
-              </div>
-            </div>
-
-            {/* Título de la marca con Logo Texto Oficial SVG */}
+            {/* Emblema Completo Oficial: Corazón Botánico + Lettering Caligráfico Pazionart */}
             <h1 className="sr-only">{headline}</h1>
             <div
-              className="hero-logo h-16 sm:h-20 md:h-32 lg:h-40 flex items-center justify-center mb-3"
+              className="hero-logo w-full max-w-[300px] sm:max-w-[440px] md:max-w-[580px] lg:max-w-[680px] flex items-center justify-center mb-3"
               style={isHeroMorphing ? { viewTransitionName: "hero-brand-logo" } : undefined}
             >
-              <LogoTexto
-                className="h-full w-auto filter drop-shadow-2xl"
-                fill={isLight ? (isRestaurante ? "#2A1B14" : "#1A2219") : "#F5F2ED"}
+              <LogoPazionart
+                className="w-full h-auto filter drop-shadow-2xl"
+                textFill={isLight ? (isRestaurante ? "#2A1B14" : "#1A2219") : "#F5F2ED"}
                 animated={!showThreshold && !showSplash}
                 delay={0.15}
                 duration={2.15}
                 replayKey={activeWorld}
                 shimmer
+                heartbeat
               />
             </div>
 

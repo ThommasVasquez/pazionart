@@ -357,11 +357,131 @@ html.light-theme .glass-pill {
   will-change: transform, opacity;
 }
 
+/* Floración botánica coherente del ícono corazón Pazionart (pivotes exactos en viewBox) */
+@keyframes pazionart-heart-bloom {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.16, 0.1);
+  }
+  20% {
+    opacity: 1;
+  }
+  66% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1.045, 1.055);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1, 1);
+  }
+}
+
+@keyframes pazionart-petal-left-bloom {
+  0% {
+    opacity: 0;
+    transform: rotate(28deg) scale(0.2);
+  }
+  18% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 1;
+    transform: rotate(-2.4deg) scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: rotate(0deg) scale(1);
+  }
+}
+
+@keyframes pazionart-petal-right-bloom {
+  0% {
+    opacity: 0;
+    transform: rotate(-28deg) scale(0.2);
+  }
+  18% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 1;
+    transform: rotate(2.4deg) scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: rotate(0deg) scale(1);
+  }
+}
+
+@keyframes pazionart-leaf-left-bloom {
+  0% {
+    opacity: 0;
+    transform: rotate(22deg) scale(0.22, 0.42);
+  }
+  18% {
+    opacity: 1;
+  }
+  72% {
+    opacity: 1;
+    transform: rotate(-1.6deg) scale(1.02, 1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: rotate(0deg) scale(1, 1);
+  }
+}
+
+@keyframes pazionart-leaf-right-bloom {
+  0% {
+    opacity: 0;
+    transform: rotate(-22deg) scale(0.22, 0.42);
+  }
+  18% {
+    opacity: 1;
+  }
+  72% {
+    opacity: 1;
+    transform: rotate(1.6deg) scale(1.02, 1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: rotate(0deg) scale(1, 1);
+  }
+}
+
+@keyframes pazionart-icon-settle-pulse {
+  0%, 100% {
+    transform: scale(1);
+  }
+  42% {
+    transform: scale(1.045);
+  }
+}
+
+.pazionart-icon-part {
+  transform-box: view-box;
+  opacity: 0;
+  animation-fill-mode: both;
+  will-change: transform, opacity;
+}
+
+.pazionart-icon-pulse {
+  transform-box: view-box;
+  transform-origin: 960px 410px;
+  animation-name: pazionart-icon-settle-pulse;
+  animation-fill-mode: both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pazionart-stroke-reveal {
     animation: none !important;
     stroke-dashoffset: 0 !important;
     opacity: 1 !important;
+  }
+  .pazionart-icon-part,
+  .pazionart-icon-pulse {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
   }
   .pazionart-lettering-sheen-band {
     animation: none !important;

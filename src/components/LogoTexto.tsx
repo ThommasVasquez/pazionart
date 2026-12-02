@@ -21,7 +21,7 @@ interface LogoTextoProps {
   onAnimationComplete?: () => void;
 }
 
-interface LetteringPathDef {
+export interface LetteringPathDef {
   /** Trazo vectorial oficial exacto de Pazionart (intocable) */
   d: string;
   /** Ruta guía caligráfica de la máscara (en el ductus natural de escritura) */
@@ -36,7 +36,7 @@ interface LetteringPathDef {
   easing: string;
 }
 
-const LETTERING_PATHS: LetteringPathDef[] = [
+export const LETTERING_PATHS: LetteringPathDef[] = [
   // 0: P — Entrada en curva + asta vertical
   {
     d: "M12.4,489.6c0,0-4.5-14.6,15.8-23.1c0,0,17.4-6.2,49.5-10.7c0,0,86.1-18,146.9-100.8c0,0,5.6-14.1,27-6.2c0,0,16.3,3.4,12.4,25.9c0,0-47.8,191.4-14.6,293.3c0,0,47.8,131.2-3.9,86.1c0,0-60.4-52-52.3-211.6c0,0,5.8-88.9,25.3-142.4c0,0-56.9,61.9-149.7,91.2C68.7,491.3,15.8,507.6,12.4,489.6z",
