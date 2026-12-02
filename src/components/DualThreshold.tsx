@@ -10,10 +10,15 @@ import { usePreferences } from "@/context/PreferencesContext";
 
 interface DualThresholdProps {
   isOpen: boolean;
+  isSplashActive?: boolean;
   onSelectWorld: (world: "chalets" | "restaurante", fromThreshold?: boolean) => void;
 }
 
-export default function DualThreshold({ isOpen, onSelectWorld }: DualThresholdProps) {
+export default function DualThreshold({
+  isOpen,
+  isSplashActive = false,
+  onSelectWorld,
+}: DualThresholdProps) {
   const [hoveredSide, setHoveredSide] = useState<"chalets" | "restaurante" | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const chaletsColRef = useRef<HTMLDivElement>(null);
@@ -200,7 +205,14 @@ export default function DualThreshold({ isOpen, onSelectWorld }: DualThresholdPr
 
         {/* Logo Texto y Lema bajo el medallón (exclusivo para desktop donde hay espacio vertical) */}
         <div className="medallion-logo-wrapper hidden md:flex h-5 lg:h-6 mt-2 drop-shadow-md">
-          <LogoTexto className="h-full w-auto" fill={isLight ? "#1A2219" : "#F5F2ED"} />
+          <LogoTexto
+            className="h-full w-auto"
+            fill={isLight ? "#1A2219" : "#F5F2ED"}
+            animated={isOpen && !isSplashActive}
+            delay={0.2}
+            duration={1.65}
+            shimmer
+          />
         </div>
         <span className="hidden md:block text-[9px] sm:text-[10px] md:text-xs font-mono tracking-[0.3em] uppercase text-[#8D996E] mt-1 font-semibold">
           {t.threshold.medallionTag}

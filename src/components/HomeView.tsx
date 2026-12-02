@@ -422,6 +422,7 @@ export default function HomeView({
       {showSplash && <SplashMask onClose={handleCloseSplash} />}
       <DualThreshold
         isOpen={showThreshold}
+        isSplashActive={showSplash}
         onSelectWorld={handleWorldSelection}
       />
       {!showThreshold && (
@@ -536,6 +537,11 @@ export default function HomeView({
               <LogoTexto
                 className="h-full w-auto filter drop-shadow-2xl"
                 fill={isLight ? (isRestaurante ? "#2A1B14" : "#1A2219") : "#F5F2ED"}
+                animated={!showThreshold && !showSplash}
+                delay={0.15}
+                duration={2.15}
+                replayKey={activeWorld}
+                shimmer
               />
             </div>
 

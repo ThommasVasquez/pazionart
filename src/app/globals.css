@@ -309,6 +309,66 @@ html.light-theme .glass-pill {
   will-change: transform, filter;
 }
 
+/* Escritura caligráfica orgánica del lettering oficial Pazionart (sin alterar trazos finales) */
+@keyframes pazionart-lettering-draw {
+  0% {
+    stroke-dashoffset: 104;
+    opacity: 0;
+  }
+  2% {
+    stroke-dashoffset: 102;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes pazionart-lettering-sheen {
+  0% {
+    transform: translateX(-65%);
+    opacity: 0;
+  }
+  22% {
+    opacity: 0.72;
+  }
+  78% {
+    opacity: 0.72;
+  }
+  100% {
+    transform: translateX(135%);
+    opacity: 0;
+  }
+}
+
+.pazionart-stroke-reveal {
+  stroke-dasharray: 104;
+  stroke-dashoffset: 104;
+  opacity: 0;
+  animation-name: pazionart-lettering-draw;
+  animation-fill-mode: both;
+}
+
+.pazionart-lettering-sheen-band {
+  opacity: 0;
+  animation-name: pazionart-lettering-sheen;
+  animation-fill-mode: both;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pazionart-stroke-reveal {
+    animation: none !important;
+    stroke-dashoffset: 0 !important;
+    opacity: 1 !important;
+  }
+  .pazionart-lettering-sheen-band {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(*),
   ::view-transition-old(*),

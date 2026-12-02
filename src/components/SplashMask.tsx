@@ -123,19 +123,19 @@ export default function SplashMask({ onClose }: SplashMaskProps) {
         },
         "-=0.1"
       )
-      // 5. Revelado suave de la tipografía de marca abajo (1.85s - 2.4s)
+      // 5. Revelado caligráfico de la tipografía de marca abajo (1.65s - 3.0s)
       .to(
         textRef.current,
         {
           opacity: 1,
           y: 0,
-          duration: 0.55,
+          duration: 0.4,
           ease: "power2.out",
         },
-        "-=0.35"
+        "-=0.45"
       )
-      // 6. Contemplación antes de disolver suavemente hacia la web
-      .to({}, { duration: 1.2 });
+      // 6. Contemplación tras terminar la escritura caligráfica antes de disolver hacia la web
+      .to({}, { duration: 1.85 });
 
     return () => {
       tl.kill();
@@ -446,10 +446,14 @@ export default function SplashMask({ onClose }: SplashMaskProps) {
             REVELADO DE MARCA: LOGO TEXTO + LEMA
             ======================================================== */}
         <div ref={textRef} className="opacity-0 flex flex-col items-center mt-5 text-center">
-          <div className="h-6 sm:h-7 md:h-8 flex items-center drop-shadow-md">
+          <div className="h-7 sm:h-8 md:h-9 flex items-center drop-shadow-md">
             <LogoTexto
               className="h-full w-auto"
               fill={activeTheme === "floral" ? "#212B20" : "#F5F2ED"}
+              animated={Boolean(currentTheme)}
+              delay={1.55}
+              duration={1.45}
+              shimmer
             />
           </div>
 
