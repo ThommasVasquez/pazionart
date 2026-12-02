@@ -4,14 +4,17 @@
 User-agent: *
 Allow: /
 Disallow: /reserva-confirmada
+Disallow: /logo
 
 User-agent: Googlebot
 Allow: /
 Disallow: /reserva-confirmada
+Disallow: /logo
 
 User-agent: Bingbot
 Allow: /
 Disallow: /reserva-confirmada
+Disallow: /logo
 
 User-agent: GPTBot
 Allow: /
