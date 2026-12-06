@@ -171,25 +171,37 @@
     prevOverflow = document.documentElement.style.overflow;
     document.documentElement.style.overflow = 'hidden';
 
-    // Añade el rol elegido al enlace (?rol=voluntario) para saber qué eligió cada persona
+    // El botón cambia según la opción elegida:
+    //  · «Quiero donar» → link de pago de Wompi
+    //  · las demás → data-href; si es WhatsApp (wa.me) lleva un mensaje ya escrito, si no ?rol=…
+    var MSG = {
+      voluntario: 'Hola, quiero ser voluntario en la Cena bajo las estrellas (11 de diciembre, Medellín). ¿Cómo me inscribo?',
+      alimentos: 'Hola, quiero donar alimentos para la Cena bajo las estrellas (11 de diciembre, Medellín). ¿Dónde los puedo entregar?'
+    };
     var cta = root.querySelector('.cbe-cta');
     var ctaLabel = cta.querySelector('.cbe-cta-label');
-    // «Quiero donar» lleva directo al link de pago de Wompi, en otra pestaña
     function syncCta() {
       var sel = root.querySelector('input[name="cbe-rol"]:checked');
-      var donate = sel && sel.value === 'donar';
-      ctaLabel.textContent = donate ? 'Donar ahora' : 'Quiero participar';
-      cta.href = donate ? DONATE : HREF;
-      if (donate) { cta.target = '_blank'; cta.rel = 'noopener'; } else { cta.removeAttribute('target'); cta.removeAttribute('rel'); }
-    }
-    root.addEventListener('change', syncCta);
-    cta.addEventListener('click', function () {
-      var sel = root.querySelector('input[name="cbe-rol"]:checked');
-      if (sel && sel.value !== 'donar' && HREF !== '#') {
-        try { var u = new URL(HREF, location.href); u.searchParams.set('rol', sel.value); cta.href = u.toString(); } catch (e) {}
+      var rol = sel ? sel.value : 'voluntario';
+      var href = HREF, external = false;
+      if (rol === 'donar') { href = DONATE; external = true; }
+      else if (HREF !== '#') {
+        try {
+          var u = new URL(HREF, location.href);
+          if (/(^|\.)wa\.me$|whatsapp\.com$/.test(u.hostname)) {
+            u.searchParams.delete('text');
+            href = u.toString() + (u.search ? '&' : '?') + 'text=' + encodeURIComponent(MSG[rol] || '');
+            external = true;
+          } else { u.searchParams.set('rol', rol); href = u.toString(); }
+        } catch (e) {}
       }
-      remember();
-    });
+      ctaLabel.textContent = rol === 'donar' ? 'Donar ahora' : 'Quiero participar';
+      cta.href = href;
+      if (external) { cta.target = '_blank'; cta.rel = 'noopener'; } else { cta.removeAttribute('target'); cta.removeAttribute('rel'); }
+    }
+    syncCta();
+    root.addEventListener('change', syncCta);
+    cta.addEventListener('click', remember);
     root.addEventListener('click', function (e) {
       if (e.target.closest('[data-cbe-close]')) close();
     });
