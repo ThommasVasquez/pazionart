@@ -111,6 +111,7 @@ export default function RootLayout({
           src="/cena-modal/cena-modal.js"
           strategy="afterInteractive"
           data-href="#"
+          data-donate-href="https://checkout.wompi.co/l/VPOS_zoXzgj"
           data-delay="5"
           data-snooze-days="0"
         />

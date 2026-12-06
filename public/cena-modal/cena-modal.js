@@ -12,6 +12,7 @@
  *
  * Atributos opcionales:
  *   data-href         destino del botón «Quiero participar» (obligatorio en producción)
+ *   data-donate-href  link de pago (Wompi) de la opción «Quiero donar»
  *   data-delay        segundos antes de mostrarse (por defecto 5)
  *   data-snooze-days  días sin volver a mostrarse tras cerrarlo (por defecto 7; 0 = siempre)
  *   data-until        fecha (AAAA-MM-DD) a partir de la cual ya no aparece (por defecto 2026-12-12)
@@ -30,6 +31,7 @@
   var attr = function (n, d) { var v = script && script.getAttribute('data-' + n); return v == null || v === '' ? d : v; };
 
   var HREF = attr('href', '#');
+  var DONATE = attr('donate-href', 'https://checkout.wompi.co/l/VPOS_zoXzgj');
   var DELAY = parseFloat(attr('delay', '5')) * 1000;
   var SNOOZE_DAYS = parseFloat(attr('snooze-days', '7'));
   var UNTIL = attr('until', '2026-12-12');
@@ -127,10 +129,10 @@
         '<fieldset class="cbe-fs"><legend>¿Cómo quieres participar?</legend>' +
           opt('voluntario', 'Voy de voluntario', 'Cocina, empaque o servicio la noche del evento', true) +
           opt('alimentos', 'Dono alimentos', 'Mercado no perecedero, bebidas o desechables') +
-          opt('empresa', 'Mi empresa se suma', 'Aporte económico o en especie') +
+          opt('donar', 'Quiero donar', 'Aporta con tarjeta, PSE o Nequi a través de Wompi') +
         '</fieldset>' +
         '<div class="cbe-actions">' +
-          '<a class="cbe-cta" href="' + HREF + '">Quiero participar ' + arrow + '</a>' +
+          '<a class="cbe-cta" href="' + HREF + '"><span class="cbe-cta-label">Quiero participar</span> ' + arrow + '</a>' +
           '<button type="button" class="cbe-ghost" data-cbe-close>Ahora no</button>' +
         '</div>' +
         '<span class="cbe-foot">Un programa social de Pazionart y Fundación El Arca de la Alianza</span>' +
@@ -171,9 +173,19 @@
 
     // Añade el rol elegido al enlace (?rol=voluntario) para saber qué eligió cada persona
     var cta = root.querySelector('.cbe-cta');
+    var ctaLabel = cta.querySelector('.cbe-cta-label');
+    // «Quiero donar» lleva directo al link de pago de Wompi, en otra pestaña
+    function syncCta() {
+      var sel = root.querySelector('input[name="cbe-rol"]:checked');
+      var donate = sel && sel.value === 'donar';
+      ctaLabel.textContent = donate ? 'Donar ahora' : 'Quiero participar';
+      cta.href = donate ? DONATE : HREF;
+      if (donate) { cta.target = '_blank'; cta.rel = 'noopener'; } else { cta.removeAttribute('target'); cta.removeAttribute('rel'); }
+    }
+    root.addEventListener('change', syncCta);
     cta.addEventListener('click', function () {
       var sel = root.querySelector('input[name="cbe-rol"]:checked');
-      if (sel && HREF !== '#') {
+      if (sel && sel.value !== 'donar' && HREF !== '#') {
         try { var u = new URL(HREF, location.href); u.searchParams.set('rol', sel.value); cta.href = u.toString(); } catch (e) {}
       }
       remember();
