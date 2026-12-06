@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Montserrat } from "next/font/google";
 import localFont from "next/font/local";
+import Script from "next/script";
 import "./globals.css";
 import { PreferencesProvider } from "@/context/PreferencesContext";
 import { PAGES, SITE_URL, KEYWORDS } from "@/lib/seo";
@@ -104,6 +105,15 @@ export default function RootLayout({
     <html lang="es-CO" className={`${montserrat.variable} ${betterDay.variable} antialiased`}>
       <body className="font-sans selection:bg-[#A45D41] selection:text-[#F5F2ED] transition-colors duration-500">
         <PreferencesProvider>{children}</PreferencesProvider>
+        {/* Invitación «Cena bajo las estrellas» (4ª edición). Deja de mostrarse sola el 12/12/2026. */}
+        {/* TODO: reemplazar data-href por el enlace real de inscripción */}
+        <Script
+          src="/cena-modal/cena-modal.js"
+          strategy="afterInteractive"
+          data-href="#"
+          data-delay="5"
+          data-snooze-days="7"
+        />
       </body>
     </html>
   );
