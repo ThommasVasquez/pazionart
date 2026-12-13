@@ -205,6 +205,9 @@ export const translations = {
       waMsgChalets:
         "Hola Pazionart, deseo más información sobre los chalets y reservas.",
       rightsReserved: "Todos los derechos reservados.",
+      privacyPolicy: "Política de Privacidad",
+      cookiePolicy: "Política de Cookies",
+      cookiePrefs: "Preferencias de cookies",
       footerTagRest: "AMOR · NATURALEZA · ARTE — RESTAURANTE DE PAZIONART",
       footerTagChalets: "AMOR · NATURALEZA · ARTE — CHALETS & EXPERIENCIAS",
     },
@@ -250,6 +253,11 @@ export const translations = {
       errName: "Por favor ingresa tu nombre completo.",
       errEmail: "Por favor ingresa un correo electrónico válido para tu recibo.",
       errPhone: "Por favor ingresa tu número de WhatsApp / celular.",
+      errPrivacy:
+        "Para continuar debes autorizar el tratamiento de tus datos personales.",
+      privacyConsentPrefix: "Autorizo a Pazionart a tratar mis datos personales para gestionar mi reserva, según la",
+      privacyConsentLink: "Política de Tratamiento de Datos Personales",
+      privacyConsentSuffix: "(Ley 1581 de 2012).",
       errWompiLoading:
         "El módulo de Wompi aún está cargando. Intenta de nuevo en unos segundos.",
       errWompiGeneric:
@@ -483,6 +491,9 @@ export const translations = {
       waMsgChalets:
         "Hello Pazionart, I would like more information about the chalets and reservations.",
       rightsReserved: "All rights reserved.",
+      privacyPolicy: "Privacy Policy",
+      cookiePolicy: "Cookie Policy",
+      cookiePrefs: "Cookie preferences",
       footerTagRest: "LOVE · NATURE · ART — PAZIONART RESTAURANT",
       footerTagChalets: "LOVE · NATURE · ART — CHALETS & EXPERIENCES",
     },
@@ -528,6 +539,10 @@ export const translations = {
       errName: "Please enter your full name.",
       errEmail: "Please enter a valid email address for your receipt.",
       errPhone: "Please enter your WhatsApp / mobile number.",
+      errPrivacy: "To continue, please authorize the processing of your personal data.",
+      privacyConsentPrefix: "I authorize Pazionart to process my personal data to manage my booking, under the",
+      privacyConsentLink: "Personal Data Processing Policy",
+      privacyConsentSuffix: "(Colombian Law 1581 of 2012).",
       errWompiLoading:
         "The Wompi checkout module is still loading. Please try again in a few seconds.",
       errWompiGeneric:

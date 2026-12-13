@@ -4,6 +4,7 @@ import localFont from "next/font/local";
 import Script from "next/script";
 import "./globals.css";
 import { PreferencesProvider } from "@/context/PreferencesContext";
+import CookieConsent from "@/components/CookieConsent";
 import { PAGES, SITE_URL, KEYWORDS } from "@/lib/seo";
 
 const betterDay = localFont({
@@ -104,7 +105,10 @@ export default function RootLayout({
   return (
     <html lang="es-CO" className={`${montserrat.variable} ${betterDay.variable} antialiased`}>
       <body className="font-sans selection:bg-[#A45D41] selection:text-[#F5F2ED] transition-colors duration-500">
-        <PreferencesProvider>{children}</PreferencesProvider>
+        <PreferencesProvider>
+          {children}
+          <CookieConsent />
+        </PreferencesProvider>
         {/* Invitación «Cena bajo las estrellas» (4ª edición). Deja de mostrarse sola el 12/12/2026. */}
         <Script
           src="/cena-modal/cena-modal.js"

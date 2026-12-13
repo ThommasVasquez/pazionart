@@ -57,4 +57,16 @@
       <image:title>Pérgola y Gastrobar del Restaurante de Pazionart</image:title>
     </image:image>
   </url>
+  <url>
+    <loc>https://pazionart.com/politica-de-privacidad</loc>
+    <lastmod>2026-12-13</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.2</priority>
+  </url>
+  <url>
+    <loc>https://pazionart.com/politica-de-cookies</loc>
+    <lastmod>2026-12-13</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.2</priority>
+  </url>
 </urlset>

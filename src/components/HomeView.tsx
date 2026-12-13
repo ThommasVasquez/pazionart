@@ -44,6 +44,10 @@ import CorporateEventsSection from "@/components/CorporateEventsSection";
 import VisualGallery from "@/components/VisualGallery";
 import EnergySoftSignature from "@/components/EnergySoftSignature";
 import FAQSection from "@/components/FAQSection";
+import Link from "next/link";
+import { CookiePreferencesButton } from "@/components/CookieConsent";
+import { COOKIE_POLICY_PATH, PRIVACY_POLICY_PATH } from "@/lib/legal";
+import CenaEstrellasSection from "@/components/CenaEstrellasSection";
 import { startSafeViewTransition } from "@/lib/viewTransition";
 import { usePreferences } from "@/context/PreferencesContext";
 
@@ -1008,6 +1012,11 @@ export default function HomeView({
         <FAQSection activeWorld={activeWorld} />
 
         {/* ========================================================
+            IMPACTO SOCIAL: VOLUNTARIOS CENA BAJO LAS ESTRELLAS
+            ======================================================== */}
+        <CenaEstrellasSection activeWorld={activeWorld} />
+
+        {/* ========================================================
             SECCIÓN 05: CONTACTO & MANIFIESTO FINAL
             ======================================================== */}
         <section
@@ -1242,6 +1251,23 @@ export default function HomeView({
                   {isRestaurante ? t.contacto.footerTagRest : t.contacto.footerTagChalets}
                 </div>
               </div>
+
+              {/* Enlaces legales (Ley 1581 de 2012) */}
+              <nav
+                aria-label="Legal"
+                className="w-full flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[11px] sm:text-xs font-light"
+              >
+                <Link href={PRIVACY_POLICY_PATH} className="underline-offset-2 hover:underline">
+                  {t.contacto.privacyPolicy}
+                </Link>
+                <Link href={COOKIE_POLICY_PATH} className="underline-offset-2 hover:underline">
+                  {t.contacto.cookiePolicy}
+                </Link>
+                <CookiePreferencesButton
+                  label={t.contacto.cookiePrefs}
+                  className="underline-offset-2 hover:underline cursor-pointer"
+                />
+              </nav>
 
               {/* Firma de Desarrollador Oficial ENERGYSOFTmedia® */}
               <div className={`w-full pt-3.5 border-t flex items-center justify-center ${
