@@ -506,7 +506,7 @@ export default function ChaletConfigurator({
               <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                 <button
                   onClick={() => setIsLightboxOpen(true)}
-                  className="px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-full glass-panel-dark text-[10px] sm:text-xs font-mono text-[#F5F2ED] hover:bg-[#A45D41] hover:text-white transition-all flex items-center gap-1 sm:gap-1.5 cursor-pointer shadow-md"
+                  className="min-h-9 sm:min-h-0 px-3 sm:px-3.5 py-1 sm:py-1.5 rounded-full glass-panel-dark text-[10px] sm:text-xs font-mono text-[#F5F2ED] hover:bg-[#A45D41] hover:text-white transition-all flex items-center gap-1 sm:gap-1.5 cursor-pointer shadow-md"
                   title={`${t.configurator.viewAllPhotos} ${currentPhotos.length} ${t.configurator.photosWord}`}
                 >
                   <Maximize2 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
@@ -518,7 +518,7 @@ export default function ChaletConfigurator({
                 {onViewInGallery && (
                   <button
                     onClick={() => onViewInGallery(currentChalet.slug)}
-                    className="px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-full glass-panel-dark text-[10px] sm:text-xs font-mono text-[#8D996E] hover:text-white hover:bg-[#8D996E]/40 transition-all flex items-center gap-1 sm:gap-1.5 cursor-pointer shadow-md"
+                    className="min-h-9 sm:min-h-0 px-3 sm:px-3.5 py-1 sm:py-1.5 rounded-full glass-panel-dark text-[10px] sm:text-xs font-mono text-[#8D996E] hover:text-white hover:bg-[#8D996E]/40 transition-all flex items-center gap-1 sm:gap-1.5 cursor-pointer shadow-md"
                   >
                     <span>{t.configurator.galleryJump}</span>
                   </button>
@@ -655,8 +655,8 @@ export default function ChaletConfigurator({
               ? "bg-[#F7F5EE] border-[#8D996E]/25 shadow-sm"
               : "bg-[#151D14]/80 border-[#8D996E]/20"
           }`}>
-            <div className="flex items-center justify-between mb-4">
-              <div>
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <div className="min-w-0">
                 <span className={`text-xs font-mono tracking-wider uppercase block ${
                   isLight ? "text-[#5B6D49]" : "text-[#8D996E]"
                 }`}>
@@ -673,7 +673,7 @@ export default function ChaletConfigurator({
               </div>
 
               {/* Selector de Noches */}
-              <div className={`flex items-center gap-1.5 p-1.5 rounded-xl border ${
+              <div className={`flex w-full sm:w-auto items-center gap-1 sm:gap-1.5 p-1.5 rounded-xl border ${
                 isLight
                   ? "bg-white border-[#8D996E]/25"
                   : "bg-[#212B20] border-[#8D996E]/30"
@@ -682,7 +682,7 @@ export default function ChaletConfigurator({
                   <button
                     key={n}
                     onClick={() => setNights(n)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-mono cursor-pointer transition-all ${
+                    className={`flex-1 sm:flex-none min-h-10 sm:min-h-0 px-2 sm:px-3 py-1.5 rounded-lg text-xs font-mono cursor-pointer transition-all ${
                       nights === n
                         ? "bg-[#8D996E] text-[#212B20] font-bold"
                         : isLight

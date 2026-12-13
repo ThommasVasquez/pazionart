@@ -96,7 +96,7 @@ export default function WorldCrossPromo({
     <div
       role="status"
       aria-live="polite"
-      className={`absolute top-full mt-3 -right-16 md:right-auto md:left-1/2 md:-translate-x-1/2 w-56 sm:w-64 z-50 transition-all duration-500 origin-top ${
+      className={`absolute top-full mt-3 -right-22 md:right-auto md:left-1/2 md:-translate-x-1/2 w-56 sm:w-64 z-50 transition-all duration-500 origin-top ${
         isVisible
           ? "opacity-100 translate-y-0 scale-100 pointer-events-auto"
           : "opacity-0 -translate-y-2 scale-95 pointer-events-none"
@@ -113,8 +113,8 @@ export default function WorldCrossPromo({
           aria-hidden="true"
           className={`pointer-events-none absolute -top-[7.5px] w-3.5 h-3.5 rotate-45 border-t border-l z-20 ${
             isRestaurante
-              ? "right-[104px] md:right-auto md:left-[28%]"
-              : "right-[74px] md:right-auto md:left-[68%]"
+              ? "right-[128px] md:right-auto md:left-[28%]"
+              : "right-[98px] md:right-auto md:left-[68%]"
           } ${tailSurfaceClasses}`}
         />
 
@@ -126,7 +126,7 @@ export default function WorldCrossPromo({
             setIsDismissed(true);
           }}
           aria-label={isEn ? "Close message" : "Cerrar mensaje"}
-          className="absolute top-2 right-2 z-30 p-1 rounded-full opacity-55 hover:opacity-100 transition-opacity cursor-pointer"
+          className="absolute top-1 right-1 z-30 p-2 rounded-full opacity-55 hover:opacity-100 transition-opacity cursor-pointer"
         >
           <X className="w-3 h-3" />
         </button>

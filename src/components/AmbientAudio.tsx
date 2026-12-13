@@ -109,7 +109,7 @@ export default function AmbientAudio() {
       ref={buttonRef}
       onClick={toggleAudio}
       title={isPlaying ? t.common.audioMuteTitle : t.common.audioPlayTitle}
-      className="fixed bottom-6 left-6 z-50 flex items-center gap-2.5 px-4 py-2.5 rounded-full text-xs font-medium tracking-wider uppercase transition-all duration-300 glass-panel-dark text-[#F5F2ED] hover:border-[#8D996E] hover:text-[#8D996E] shadow-2xl group cursor-pointer"
+      className="floating-ui fixed bottom-6 left-6 z-50 flex items-center gap-2.5 px-4 py-2.5 rounded-full text-xs font-medium tracking-wider uppercase transition-all duration-300 glass-panel-dark text-[#F5F2ED] hover:border-[#8D996E] hover:text-[#8D996E] shadow-2xl group cursor-pointer"
       aria-label={t.common.audioIdle}
     >
       {isPlaying ? (
