@@ -44,6 +44,7 @@ import CorporateEventsSection from "@/components/CorporateEventsSection";
 import VisualGallery from "@/components/VisualGallery";
 import EnergySoftSignature from "@/components/EnergySoftSignature";
 import FAQSection from "@/components/FAQSection";
+import CenaEstrellasSection from "@/components/CenaEstrellasSection";
 import { startSafeViewTransition } from "@/lib/viewTransition";
 import { usePreferences } from "@/context/PreferencesContext";
 
@@ -1006,6 +1007,11 @@ export default function HomeView({
             PREGUNTAS FRECUENTES (SEO / GEO)
             ======================================================== */}
         <FAQSection activeWorld={activeWorld} />
+
+        {/* ========================================================
+            IMPACTO SOCIAL: VOLUNTARIOS CENA BAJO LAS ESTRELLAS
+            ======================================================== */}
+        <CenaEstrellasSection activeWorld={activeWorld} />
 
         {/* ========================================================
             SECCIÓN 05: CONTACTO & MANIFIESTO FINAL
