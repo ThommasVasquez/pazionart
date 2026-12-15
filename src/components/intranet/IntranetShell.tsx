@@ -21,6 +21,7 @@ import {
   Megaphone,
   Menu,
   Share2,
+  Store,
   Users,
   UtensilsCrossed,
   X,
@@ -42,6 +43,7 @@ import OverviewSection, { type IntranetSectionId } from "./OverviewSection";
 import AnnouncementsSection from "./AnnouncementsSection";
 import ContentBankSection from "./ContentBankSection";
 import RestaurantControlSection from "./RestaurantControlSection";
+import ShopPosSection from "./ShopPosSection";
 import PlatformsSection from "./PlatformsSection";
 import OperationsSection from "./OperationsSection";
 import ReservationsSection from "./ReservationsSection";
@@ -388,6 +390,7 @@ export default function IntranetShell() {
     { id: "announcements", label: "Anuncios", icon: Megaphone },
     { id: "content", label: "Banco de contenido", icon: Clapperboard },
     { id: "restaurant", label: "Control restaurante", icon: UtensilsCrossed },
+    { id: "shop", label: "Tienda y ventas (POS)", icon: Store },
     { id: "platforms", label: "Plataformas", icon: Share2 },
     { id: "operations", label: "Operación diaria", icon: CheckSquare },
     { id: "reservations", label: "Reservas", icon: CalendarDays },
@@ -607,6 +610,10 @@ export default function IntranetShell() {
 
           {activeSection === "restaurant" && (
             <RestaurantControlSection user={user} isLight={isLight} />
+          )}
+
+          {activeSection === "shop" && (
+            <ShopPosSection user={user} isLight={isLight} />
           )}
 
           {activeSection === "platforms" && (

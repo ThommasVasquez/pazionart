@@ -26,6 +26,7 @@ export type IntranetSectionId =
   | "announcements"
   | "content"
   | "restaurant"
+  | "shop"
   | "platforms"
   | "operations"
   | "reservations"
