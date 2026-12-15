@@ -75,6 +75,49 @@ export interface ShiftItem {
   created_at: string;
 }
 
+export interface AnnouncementLink {
+  label: string;
+  url: string;
+}
+
+export interface AnnouncementMention {
+  id: string;
+  name: string;
+}
+
+export interface AnnouncementMedia {
+  name: string;
+  mime: string;
+  size: number;
+}
+
+export interface AnnouncementPollOption {
+  id: string;
+  text: string;
+  count: number;
+  percent: number;
+  voters: string[];
+  votedByMe: boolean;
+}
+
+export interface AnnouncementPoll {
+  question: string;
+  allowMultiple: boolean;
+  totalVoters: number;
+  options: AnnouncementPollOption[];
+}
+
+export interface AnnouncementReads {
+  count: number;
+  teamTotal: number;
+  acknowledgedByMe: boolean;
+  readers: Array<{
+    userId: string;
+    userName: string;
+    readAt: string;
+  }>;
+}
+
 export interface AnnouncementItem {
   id: string;
   title: string;
@@ -83,7 +126,19 @@ export interface AnnouncementItem {
   pinned: number;
   author_id: string;
   author_name: string;
+  author_avatar_url?: string | null;
   created_at: string;
+  links?: AnnouncementLink[];
+  mentions?: AnnouncementMention[];
+  mentionsMe?: boolean;
+  media?: AnnouncementMedia | null;
+  deadlineAt?: string | null;
+  publishAt?: string | null;
+  expiresAt?: string | null;
+  isScheduled?: boolean;
+  isExpired?: boolean;
+  poll?: AnnouncementPoll | null;
+  reads?: AnnouncementReads;
 }
 
 export interface ReservationItem {
@@ -208,6 +263,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   task_deleted: "Tarea eliminada",
   shift_created: "Turno programado",
   announcement_created: "Anuncio publicado",
+  announcement_deleted: "Anuncio eliminado",
   reservation_created: "Reserva registrada",
   reservation_updated: "Reserva actualizada",
   reservation_deleted: "Reserva eliminada",
@@ -307,6 +363,42 @@ export async function openOrDownloadLibraryFile(
     a.remove();
   }
 
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+}
+
+export async function fetchAnnouncementMediaBlobUrl(
+  announcementId: string
+): Promise<string> {
+  const token = getStoredToken();
+  if (!token) throw new Error("Sesión no disponible.");
+  const res = await fetch(
+    `${getApiBase()}/api/announcements/${encodeURIComponent(announcementId)}/media`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  if (!res.ok) throw new Error("No se pudo cargar el adjunto.");
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}
+
+export async function downloadAnnouncementMedia(
+  announcementId: string,
+  fileName: string
+): Promise<void> {
+  const token = getStoredToken();
+  if (!token) throw new Error("Sesión no disponible.");
+  const res = await fetch(
+    `${getApiBase()}/api/announcements/${encodeURIComponent(announcementId)}/media?download=1`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  if (!res.ok) throw new Error("No se pudo descargar el adjunto.");
+  const blob = await res.blob();
+  const blobUrl = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = blobUrl;
+  a.download = fileName || "adjunto";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
   setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
 }
 

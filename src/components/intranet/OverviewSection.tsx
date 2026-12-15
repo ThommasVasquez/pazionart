@@ -23,6 +23,7 @@ import { PlatformIcon } from "./PlatformIcon";
 
 export type IntranetSectionId =
   | "overview"
+  | "announcements"
   | "platforms"
   | "operations"
   | "reservations"
@@ -36,7 +37,7 @@ interface OverviewSectionProps {
   dashboard: DashboardData | null;
   loading: boolean;
   isLight: boolean;
-  onNavigate: (section: IntranetSectionId) => void;
+  onNavigate: (section: IntranetSectionId, options?: { openComposer?: boolean }) => void;
   onOpenChannel: (ch: UserChannel) => void;
 }
 
@@ -169,41 +170,68 @@ export default function OverviewSection({
         <div className="xl:col-span-7 space-y-6">
           {/* Anuncios internos */}
           <section className={`rounded-2xl border p-5 sm:p-6 ${surface}`}>
-            <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center justify-between gap-2 mb-4 flex-wrap">
               <div className="flex items-center gap-2">
                 <Megaphone className="w-4 h-4 text-[#A45D41]" />
                 <p className="text-sm font-semibold">Anuncios internos</p>
               </div>
-              <button
-                type="button"
-                onClick={() => onNavigate("operations")}
-                className="text-xs font-medium text-[#8D996E] hover:underline cursor-pointer"
-              >
-                Ver operación
-              </button>
+              <div className="flex items-center gap-3">
+                {user.canManageOperations && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onNavigate("announcements", { openComposer: true })
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] text-[11px] font-semibold cursor-pointer"
+                  >
+                    + Nuevo anuncio
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onNavigate("announcements")}
+                  className="text-xs font-medium text-[#8D996E] hover:underline cursor-pointer"
+                >
+                  Ver todos
+                </button>
+              </div>
             </div>
             {dashboard?.announcements && dashboard.announcements.length > 0 ? (
               <div className="space-y-3">
                 {dashboard.announcements.map((ann) => (
-                  <div
+                  <button
                     key={ann.id}
-                    className={`p-4 rounded-xl border ${subSurface}`}
+                    type="button"
+                    onClick={() => onNavigate("announcements")}
+                    className={`w-full text-left p-4 rounded-xl border transition-colors cursor-pointer ${subSurface} hover:border-[#8D996E]/40`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <p className="text-sm font-semibold">{ann.title}</p>
-                      {ann.pinned === 1 && (
-                        <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-[#A45D41]/15 text-[#A45D41] shrink-0">
-                          <Pin className="w-3 h-3" /> Fijado
-                        </span>
-                      )}
+                      <div className="flex items-center gap-1 shrink-0">
+                        {ann.poll && (
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#8D996E]/15 text-[#8D996E]">
+                            Encuesta
+                          </span>
+                        )}
+                        {ann.deadlineAt && (
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-500">
+                            Deadline
+                          </span>
+                        )}
+                        {ann.pinned === 1 && (
+                          <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-[#A45D41]/15 text-[#A45D41]">
+                            <Pin className="w-3 h-3" /> Fijado
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <p className={`text-xs mt-1.5 leading-relaxed ${muted}`}>
+                    <p className={`text-xs mt-1.5 leading-relaxed line-clamp-2 ${muted}`}>
                       {ann.body}
                     </p>
                     <p className={`text-[11px] mt-2 ${muted}`}>
                       {ann.author_name} · {formatDateTimeBogota(ann.created_at)}
                     </p>
-                  </div>
+                  </button>
                 ))}
               </div>
             ) : (
