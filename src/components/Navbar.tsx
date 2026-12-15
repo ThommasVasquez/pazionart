@@ -233,7 +233,7 @@ export default function Navbar({
                   ? "My account"
                   : "Mi cuenta"
               }
-              className={`relative inline-flex items-center justify-center w-8 h-8 rounded-full border transition-all duration-300 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8D996E] hover:scale-105 ${
+              className={`relative inline-flex items-center justify-center w-8 h-8 rounded-full overflow-hidden border transition-all duration-300 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8D996E] hover:scale-105 ${
                 currentUser
                   ? isRestaurante
                     ? "bg-[#A45D41] border-[#A45D41] text-[#F5F2ED] font-semibold text-xs shadow-sm"
@@ -247,7 +247,14 @@ export default function Navbar({
                   : "bg-[#151D14]/90 border-[#8D996E]/30 text-[#8D996E] hover:border-[#8D996E] hover:text-[#F5F2ED] shadow-sm"
               }`}
             >
-              {currentUser ? (
+              {currentUser?.avatarUrl ? (
+                <Image
+                  src={currentUser.avatarUrl}
+                  alt={currentUser.name}
+                  fill
+                  className="object-cover"
+                />
+              ) : currentUser ? (
                 <span>{currentUser.name.trim().charAt(0).toUpperCase()}</span>
               ) : (
                 <User className="w-4 h-4" />
@@ -405,7 +412,7 @@ export default function Navbar({
                     ? "My account"
                     : "Mi cuenta"
                 }
-                className={`inline-flex items-center justify-center w-8 h-8 rounded-full border transition-all duration-300 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8D996E] ${
+                className={`relative inline-flex items-center justify-center w-8 h-8 rounded-full overflow-hidden border transition-all duration-300 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8D996E] ${
                   currentUser
                     ? isRestaurante
                       ? "bg-[#A45D41] border-[#A45D41] text-[#F5F2ED] font-semibold text-xs"
@@ -419,7 +426,14 @@ export default function Navbar({
                     : "bg-[#151D14]/90 border-[#8D996E]/30 text-[#8D996E]"
                 }`}
               >
-                {currentUser ? (
+                {currentUser?.avatarUrl ? (
+                  <Image
+                    src={currentUser.avatarUrl}
+                    alt={currentUser.name}
+                    fill
+                    className="object-cover"
+                  />
+                ) : currentUser ? (
                   <span>{currentUser.name.trim().charAt(0).toUpperCase()}</span>
                 ) : (
                   <User className="w-4 h-4" />
