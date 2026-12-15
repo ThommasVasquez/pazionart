@@ -9,9 +9,7 @@ import {
   KeyRound,
   Lock,
   Mail,
-  Phone,
   ShieldCheck,
-  User,
   X,
 } from "lucide-react";
 import { usePreferences } from "@/context/PreferencesContext";
@@ -22,7 +20,7 @@ interface AccountModalProps {
   activeWorld?: "chalets" | "restaurante";
 }
 
-type AuthTab = "login" | "register" | "forgot";
+type AuthView = "login" | "forgot";
 
 export default function AccountModal({
   isOpen,
@@ -34,10 +32,8 @@ export default function AccountModal({
   const isEn = lang === "en";
   const isRestaurante = activeWorld === "restaurante";
 
-  const [tab, setTab] = useState<AuthTab>("login");
-  const [name, setName] = useState("");
+  const [view, setView] = useState<AuthView>("login");
   const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,8 +58,8 @@ export default function AccountModal({
 
   if (!isOpen) return null;
 
-  const switchTab = (next: AuthTab) => {
-    setTab(next);
+  const switchView = (next: AuthView) => {
+    setView(next);
     setError(null);
     setNotice(null);
   };
@@ -72,15 +68,6 @@ export default function AccountModal({
     e.preventDefault();
     setError(null);
     setNotice(null);
-
-    if (tab === "register" && !name.trim()) {
-      setError(
-        isEn
-          ? "Please enter your full name."
-          : "Por favor ingresa tu nombre completo."
-      );
-      return;
-    }
 
     if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       setError(
@@ -91,7 +78,7 @@ export default function AccountModal({
       return;
     }
 
-    if (tab !== "forgot" && password.length < 8) {
+    if (view === "login" && password.length < 8) {
       setError(
         isEn
           ? "Password must be at least 8 characters."
@@ -100,23 +87,19 @@ export default function AccountModal({
       return;
     }
 
-    if (tab === "forgot") {
+    if (view === "forgot") {
       setNotice(
         isEn
-          ? "Account recovery will be enabled as soon as the member backend is connected."
-          : "La recuperación de contraseña se activará en cuanto conectemos el servicio de cuentas de Pazionart."
+          ? "Password recovery will be active as soon as authentication is connected."
+          : "La recuperación de contraseña se activará en cuanto conectemos el servicio de autenticación."
       );
       return;
     }
 
     setNotice(
-      tab === "login"
-        ? isEn
-          ? "Guest accounts are coming soon. Once authentication is connected, you will be able to view your reservations and benefits here."
-          : "El acceso a cuentas de Pazionart estará activo muy pronto. Aquí podrás consultar tus reservas y beneficios exclusivos."
-        : isEn
-        ? "Member registration is almost ready. Once authentication is connected, your account will be created here."
-        : "El registro de cuentas estará habilitado muy pronto en cuanto conectemos el servicio de autenticación."
+      isEn
+        ? "Account access is ready in the interface and pending backend authentication connection."
+        : "El acceso a cuentas estará activo en cuanto conectemos el servicio de autenticación."
     );
   };
 
@@ -221,14 +204,10 @@ export default function AccountModal({
             id="account-modal-title"
             className="text-3xl sm:text-4xl font-normal leading-tight"
           >
-            {tab === "login"
+            {view === "login"
               ? isEn
-                ? "Welcome back"
-                : "Bienvenido de vuelta"
-              : tab === "register"
-              ? isEn
-                ? "Create your account"
-                : "Crea tu cuenta"
+                ? "Sign in"
+                : "Iniciar sesión"
               : isEn
               ? "Recover access"
               : "Recuperar acceso"}
@@ -239,87 +218,17 @@ export default function AccountModal({
               isLight ? "opacity-70" : "text-[#F5F2ED]/65"
             }`}
           >
-            {tab === "login"
+            {view === "login"
               ? isEn
-                ? "Sign in to manage your stays, restaurant visits, and guest benefits."
-                : "Inicia sesión para consultar tus reservas, visitas y beneficios."
-              : tab === "register"
-              ? isEn
-                ? "Join Pazionart to keep track of your bookings and experiences."
-                : "Regístrate para llevar control de tus reservas y experiencias."
+                ? "Enter your credentials to access your Pazionart account."
+                : "Ingresa tus credenciales para acceder a tu cuenta Pazionart."
               : isEn
               ? "Enter your email and we will send you a recovery link."
-              : "Ingresa tu correo y te enviaremos un enlace para restablecer tu clave."}
+              : "Ingresa tu correo y te enviaremos un enlace para restablecer tu contraseña."}
           </p>
         </div>
 
-        {/* Mode tabs (Login / Register) */}
-        {tab !== "forgot" && (
-          <div
-            className={`grid grid-cols-2 p-1 rounded-2xl mb-5 border ${
-              isLight
-                ? "bg-black/[0.04] border-black/10"
-                : "bg-black/25 border-white/10"
-            }`}
-            role="tablist"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "login"}
-              onClick={() => switchTab("login")}
-              className={`py-2 rounded-xl text-xs font-semibold tracking-wider uppercase transition-all cursor-pointer ${
-                tab === "login"
-                  ? `${primaryBtnClass} shadow-sm`
-                  : isLight
-                  ? "text-[#1A2219]/65 hover:text-[#1A2219]"
-                  : "text-[#F5F2ED]/65 hover:text-[#F5F2ED]"
-              }`}
-            >
-              {isEn ? "Sign in" : "Iniciar sesión"}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "register"}
-              onClick={() => switchTab("register")}
-              className={`py-2 rounded-xl text-xs font-semibold tracking-wider uppercase transition-all cursor-pointer ${
-                tab === "register"
-                  ? `${primaryBtnClass} shadow-sm`
-                  : isLight
-                  ? "text-[#1A2219]/65 hover:text-[#1A2219]"
-                  : "text-[#F5F2ED]/65 hover:text-[#F5F2ED]"
-              }`}
-            >
-              {isEn ? "Register" : "Crear cuenta"}
-            </button>
-          </div>
-        )}
-
         <form onSubmit={handleSubmit} noValidate className="space-y-4">
-          {tab === "register" && (
-            <div>
-              <label
-                htmlFor="account-name"
-                className="block text-xs font-medium mb-1.5 opacity-85"
-              >
-                {isEn ? "Full name" : "Nombre completo"}
-              </label>
-              <div className="relative">
-                <User className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 opacity-50 pointer-events-none" />
-                <input
-                  id="account-name"
-                  type="text"
-                  autoComplete="name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder={isEn ? "Your full name" : "Tu nombre completo"}
-                  className={inputClass}
-                />
-              </div>
-            </div>
-          )}
-
           <div>
             <label
               htmlFor="account-email"
@@ -341,30 +250,7 @@ export default function AccountModal({
             </div>
           </div>
 
-          {tab === "register" && (
-            <div>
-              <label
-                htmlFor="account-phone"
-                className="block text-xs font-medium mb-1.5 opacity-85"
-              >
-                {isEn ? "WhatsApp / Phone (optional)" : "WhatsApp / Celular (opcional)"}
-              </label>
-              <div className="relative">
-                <Phone className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 opacity-50 pointer-events-none" />
-                <input
-                  id="account-phone"
-                  type="tel"
-                  autoComplete="tel"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+57 300 000 0000"
-                  className={inputClass}
-                />
-              </div>
-            </div>
-          )}
-
-          {tab !== "forgot" && (
+          {view === "login" && (
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label
@@ -373,24 +259,20 @@ export default function AccountModal({
                 >
                   {isEn ? "Password" : "Contraseña"}
                 </label>
-                {tab === "login" && (
-                  <button
-                    type="button"
-                    onClick={() => switchTab("forgot")}
-                    className={`text-xs hover:underline cursor-pointer ${accentText}`}
-                  >
-                    {isEn ? "Forgot password?" : "¿Olvidaste tu contraseña?"}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => switchView("forgot")}
+                  className={`text-xs hover:underline cursor-pointer ${accentText}`}
+                >
+                  {isEn ? "Forgot password?" : "¿Olvidaste tu contraseña?"}
+                </button>
               </div>
               <div className="relative">
                 <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 opacity-50 pointer-events-none" />
                 <input
                   id="account-password"
                   type={showPassword ? "text" : "password"}
-                  autoComplete={
-                    tab === "login" ? "current-password" : "new-password"
-                  }
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
@@ -447,31 +329,23 @@ export default function AccountModal({
             type="submit"
             className={`w-full py-3.5 rounded-2xl text-xs sm:text-sm font-semibold tracking-[0.16em] uppercase transition-all duration-300 shadow-lg hover:scale-[1.01] flex items-center justify-center gap-2 cursor-pointer ${primaryBtnClass}`}
           >
-            {tab === "forgot" ? (
+            {view === "forgot" ? (
               <>
                 <KeyRound className="w-4 h-4" />
                 <span>{isEn ? "Send recovery link" : "Enviar enlace"}</span>
               </>
             ) : (
               <>
-                <span>
-                  {tab === "login"
-                    ? isEn
-                      ? "Sign in"
-                      : "Ingresar"
-                    : isEn
-                    ? "Create account"
-                    : "Registrarme"}
-                </span>
+                <span>{isEn ? "Sign in" : "Ingresar"}</span>
                 <ArrowRight className="w-4 h-4" />
               </>
             )}
           </button>
 
-          {tab === "forgot" && (
+          {view === "forgot" && (
             <button
               type="button"
-              onClick={() => switchTab("login")}
+              onClick={() => switchView("login")}
               className="w-full text-center text-xs opacity-70 hover:opacity-100 underline cursor-pointer pt-1"
             >
               {isEn ? "Back to sign in" : "Volver a iniciar sesión"}
