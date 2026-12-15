@@ -24,6 +24,8 @@ import { PlatformIcon } from "./PlatformIcon";
 export type IntranetSectionId =
   | "overview"
   | "announcements"
+  | "content"
+  | "restaurant"
   | "platforms"
   | "operations"
   | "reservations"
