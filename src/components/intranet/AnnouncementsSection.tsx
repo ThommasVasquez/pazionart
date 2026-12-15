@@ -18,6 +18,7 @@ import {
   Loader2,
   Megaphone,
   Paperclip,
+  Pencil,
   Pin,
   PinOff,
   Plus,
@@ -52,6 +53,24 @@ type FilterMode =
   | "polls"
   | "pinned"
   | "scheduled";
+
+function isoToBogotaLocalInput(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const parts = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "America/Bogota",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  })
+    .format(d)
+    .replace(" ", "T");
+  return parts.slice(0, 16);
+}
 
 function getDeadlineBadge(deadlineIso: string): {
   label: string;
@@ -295,8 +314,9 @@ export default function AnnouncementsSection({
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterMode>("all");
 
-  // Composer state (Sandra & Sergio)
+  // Composer state (Sandra & Sergio, o autor al editar)
   const [showComposer, setShowComposer] = useState(initialOpenComposer);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [priority, setPriority] = useState<"normal" | "importante">("normal");
@@ -304,6 +324,8 @@ export default function AnnouncementsSection({
 
   // Power features toggles
   const [showMediaPanel, setShowMediaPanel] = useState(false);
+  const [existingMedia, setExistingMedia] = useState<AnnouncementMedia | null>(null);
+  const [removeExistingMedia, setRemoveExistingMedia] = useState(false);
   const [mediaFile, setMediaFile] = useState<File | null>(null);
   const [mediaPreviewUrl, setMediaPreviewUrl] = useState<string | null>(null);
 
@@ -413,10 +435,13 @@ export default function AnnouncementsSection({
   };
 
   const resetComposer = () => {
+    setEditingId(null);
     setTitle("");
     setBody("");
     setPriority("normal");
     setPinned(false);
+    setExistingMedia(null);
+    setRemoveExistingMedia(false);
     handleSelectMediaFile(null);
     setShowMediaPanel(false);
     setLinks([]);
@@ -433,6 +458,53 @@ export default function AnnouncementsSection({
     setShowSchedulePanel(false);
     setMentions([]);
     setShowComposer(false);
+  };
+
+  const handleStartEdit = (ann: AnnouncementItem) => {
+    setError(null);
+    setEditingId(ann.id);
+    setTitle(ann.title);
+    setBody(ann.body);
+    setPriority(ann.priority === "importante" ? "importante" : "normal");
+    setPinned(ann.pinned === 1);
+
+    handleSelectMediaFile(null);
+    setExistingMedia(ann.media || null);
+    setRemoveExistingMedia(false);
+    setShowMediaPanel(Boolean(ann.media));
+
+    const existingLinks = ann.links || [];
+    setLinks(existingLinks);
+    setLinkLabel("");
+    setLinkUrl("");
+    setShowLinksPanel(existingLinks.length > 0);
+
+    setMentions((ann.mentions || []).map((m) => m.id));
+
+    if (ann.poll) {
+      setPollQuestion(ann.poll.question);
+      setPollMulti(ann.poll.allowMultiple);
+      setPollOptions(ann.poll.options.map((o) => o.text));
+      setShowPollPanel(true);
+    } else {
+      setPollQuestion("");
+      setPollMulti(false);
+      setPollOptions(["", ""]);
+      setShowPollPanel(false);
+    }
+
+    const dLocal = isoToBogotaLocalInput(ann.deadlineAt);
+    const pLocal = isoToBogotaLocalInput(ann.publishAt);
+    const eLocal = isoToBogotaLocalInput(ann.expiresAt);
+    setDeadlineLocal(dLocal);
+    setPublishLocal(pLocal);
+    setExpiresLocal(eLocal);
+    setShowSchedulePanel(Boolean(dLocal || pLocal || eLocal));
+
+    setShowComposer(true);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
   };
 
   const toBogotaIso = (localDateTime: string): string => {
@@ -470,12 +542,24 @@ export default function AnnouncementsSection({
       }
       if (mediaFile) {
         form.append("media", mediaFile);
+      } else if (editingId && removeExistingMedia) {
+        form.append("removeMedia", "true");
       }
 
-      await intranetFetch("/api/announcements", {
-        method: "POST",
-        body: form,
-      });
+      if (editingId) {
+        await intranetFetch(
+          `/api/announcements/${encodeURIComponent(editingId)}`,
+          {
+            method: "PATCH",
+            body: form,
+          }
+        );
+      } else {
+        await intranetFetch("/api/announcements", {
+          method: "POST",
+          body: form,
+        });
+      }
 
       resetComposer();
       await loadAnnouncements();
@@ -585,7 +669,10 @@ export default function AnnouncementsSection({
         {user.canManageOperations && (
           <button
             type="button"
-            onClick={() => setShowComposer(!showComposer)}
+            onClick={() => {
+              if (showComposer) resetComposer();
+              else setShowComposer(true);
+            }}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] text-xs font-semibold cursor-pointer self-start sm:self-auto shadow-sm"
           >
             {showComposer ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
@@ -600,16 +687,24 @@ export default function AnnouncementsSection({
         </div>
       )}
 
-      {/* Compositor enriquecido (Sandra y Sergio) */}
-      {showComposer && user.canManageOperations && (
+      {/* Compositor enriquecido (crear o editar) */}
+      {showComposer && (user.canManageOperations || editingId) && (
         <form
           onSubmit={handlePublish}
           className={`rounded-2xl border p-5 sm:p-6 space-y-4 ${surface}`}
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Megaphone className="w-4 h-4 text-[#A45D41]" />
-              <p className="text-sm font-semibold">Nuevo anuncio para el equipo</p>
+              {editingId ? (
+                <Pencil className="w-4 h-4 text-[#A45D41]" />
+              ) : (
+                <Megaphone className="w-4 h-4 text-[#A45D41]" />
+              )}
+              <p className="text-sm font-semibold">
+                {editingId
+                  ? "Editando anuncio"
+                  : "Nuevo anuncio para el equipo"}
+              </p>
             </div>
             <div className="flex items-center gap-3">
               <select
@@ -696,13 +791,13 @@ export default function AnnouncementsSection({
               type="button"
               onClick={() => setShowMediaPanel(!showMediaPanel)}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium cursor-pointer transition-colors ${
-                showMediaPanel || mediaFile
+                showMediaPanel || mediaFile || (existingMedia && !removeExistingMedia)
                   ? "bg-[#8D996E]/18 border-[#8D996E]/40 text-[#8D996E]"
                   : `${subSurface} ${muted}`
               }`}
             >
               <Paperclip className="w-3.5 h-3.5" />
-              Multimedia {mediaFile ? "(1)" : ""}
+              Multimedia {mediaFile || (existingMedia && !removeExistingMedia) ? "(1)" : ""}
             </button>
 
             <button
@@ -753,16 +848,38 @@ export default function AnnouncementsSection({
                   <ImageIcon className="w-3.5 h-3.5 text-[#8D996E]" />
                   Adjuntar foto, video corto, audio o PDF (hasta 25 MB)
                 </p>
-                {mediaFile && (
+                {mediaFile ? (
                   <button
                     type="button"
                     onClick={() => handleSelectMediaFile(null)}
                     className="text-xs text-red-400 hover:underline cursor-pointer"
                   >
-                    Quitar archivo
+                    Quitar nuevo archivo
                   </button>
-                )}
+                ) : existingMedia && !removeExistingMedia ? (
+                  <button
+                    type="button"
+                    onClick={() => setRemoveExistingMedia(true)}
+                    className="text-xs text-red-400 hover:underline cursor-pointer"
+                  >
+                    Quitar archivo actual
+                  </button>
+                ) : null}
               </div>
+
+              {existingMedia && !removeExistingMedia && !mediaFile && (
+                <div className={`p-3 rounded-xl border flex items-center justify-between gap-2 text-xs ${surface}`}>
+                  <span className="truncate">
+                    Archivo actual: <strong>{existingMedia.name}</strong>{" "}
+                    {existingMedia.size > 0 && (
+                      <span className={muted}>({formatBytes(existingMedia.size)})</span>
+                    )}
+                  </span>
+                  <span className={`text-[11px] shrink-0 ${muted}`}>
+                    Sube otro abajo para reemplazarlo
+                  </span>
+                </div>
+              )}
 
               {mediaFile ? (
                 <div className="space-y-2">
@@ -974,7 +1091,11 @@ export default function AnnouncementsSection({
               className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-[#8D996E] hover:bg-[#A6B285] text-[#151D14] text-xs font-semibold cursor-pointer disabled:opacity-50"
             >
               {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              {publishLocal
+              {editingId
+                ? submitting
+                  ? "Guardando..."
+                  : "Guardar cambios"
+                : publishLocal
                 ? "Programar anuncio"
                 : submitting
                 ? "Publicando..."
@@ -1061,38 +1182,55 @@ export default function AnnouncementsSection({
                       </p>
                       <p className={`text-xs mt-0.5 ${muted}`}>
                         {ann.author_name} · {formatDateTimeBogota(ann.created_at)}
+                        {ann.updated_at && " · Editado"}
                       </p>
                     </div>
                   </div>
 
-                  {user.canManageOperations && (
+                  {(user.canManageOperations || ann.author_id === user.id) && (
                     <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleTogglePin(ann)}
-                        title={ann.pinned === 1 ? "Quitar fijado" : "Fijar arriba"}
-                        className={`p-1.5 rounded-lg cursor-pointer transition-colors ${
-                          ann.pinned === 1
-                            ? "text-[#A45D41] bg-[#A45D41]/12"
-                            : `${muted} hover:text-current`
-                        }`}
-                      >
-                        {ann.pinned === 1 ? (
-                          <PinOff className="w-4 h-4" />
-                        ) : (
-                          <Pin className="w-4 h-4" />
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleDelete(ann.id)}
-                        title="Eliminar anuncio"
-                        className="p-1.5 rounded-lg text-red-400 hover:bg-red-500/12 cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      {(ann.author_id === user.id || user.canManageUsers) && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleStartEdit(ann)}
+                          title="Editar anuncio"
+                          className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${muted} hover:text-current hover:bg-[#8D996E]/12`}
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">Editar</span>
+                        </button>
+                      )}
+                      {user.canManageOperations && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleTogglePin(ann)}
+                            title={ann.pinned === 1 ? "Quitar fijado" : "Fijar arriba"}
+                            className={`p-1.5 rounded-lg cursor-pointer transition-colors ${
+                              ann.pinned === 1
+                                ? "text-[#A45D41] bg-[#A45D41]/12"
+                                : `${muted} hover:text-current`
+                            }`}
+                          >
+                            {ann.pinned === 1 ? (
+                              <PinOff className="w-4 h-4" />
+                            ) : (
+                              <Pin className="w-4 h-4" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleDelete(ann.id)}
+                            title="Eliminar anuncio"
+                            className="p-1.5 rounded-lg text-red-400 hover:bg-red-500/12 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1163,6 +1301,7 @@ export default function AnnouncementsSection({
                 {/* Multimedia incrustado */}
                 {ann.media && (
                   <AnnouncementMediaViewer
+                    key={`${ann.id}-${ann.updated_at || ann.media.name}`}
                     announcementId={ann.id}
                     media={ann.media}
                     isLight={isLight}
