@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import {
   ArrowLeft,
@@ -34,14 +34,96 @@ const PHOTOS_DRIVE_URL =
   process.env.NEXT_PUBLIC_CENA_DRIVE_PHOTOS_URL ||
   "https://cena-estrellas-drive.energysoftmedia.workers.dev";
 
-const PHOTOS_UPLOAD_API = `${PHOTOS_DRIVE_URL.replace(/\/$/, "")}/api/upload`;
+const PHOTOS_API_BASE = PHOTOS_DRIVE_URL.replace(/\/$/, "");
 
 /**
- * Endpoint opcional (ej. Cloudflare Worker, Apps Script o Formspree)
- * para guardar automáticamente cada registro en base de datos / Sheets.
+ * Cada registro se guarda en D1 a través del mismo Worker que usa
+ * elarcadelaalianza.org (así quedan todos los inscritos en un solo lugar).
  */
 const FORM_SUBMIT_ENDPOINT =
-  process.env.NEXT_PUBLIC_CENA_FORM_ENDPOINT || "";
+  process.env.NEXT_PUBLIC_CENA_FORM_ENDPOINT || `${PHOTOS_API_BASE}/api/registro`;
+
+/** Fotos ≤ 15 MB en una sola petición; videos más grandes por fragmentos de 8 MB (R2 multipart). */
+const SINGLE_UPLOAD_MAX_BYTES = 15 * 1024 * 1024;
+const UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024;
+
+type ApiResult = { ok?: boolean; error?: string; [key: string]: unknown };
+
+async function readJson(res: Response): Promise<ApiResult> {
+  return (await res.json().catch(() => ({}))) as ApiResult;
+}
+
+/** Sube un archivo al Worker de la Cena (mismo protocolo que el portal y la Fundación). */
+async function uploadFileToDrive(
+  file: File,
+  uploaderName: string,
+  onProgress: (label: string) => void
+) {
+  if (file.size <= SINGLE_UPLOAD_MAX_BYTES) {
+    onProgress("Subiendo...");
+    const res = await fetch(`${PHOTOS_API_BASE}/api/upload-raw`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": file.type || "application/octet-stream",
+        "X-File-Name": encodeURIComponent(file.name),
+        "X-File-Type": file.type || "",
+        "X-Uploader-Name": encodeURIComponent(uploaderName),
+      },
+      body: file,
+    });
+    const data = await readJson(res);
+    if (!res.ok || !data.ok) throw new Error(data.error || `Error HTTP ${res.status}`);
+    return;
+  }
+
+  onProgress("Preparando...");
+  const startRes = await fetch(`${PHOTOS_API_BASE}/api/multipart/start`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      fileName: file.name,
+      fileType: file.type || "",
+      fileSize: file.size,
+      uploaderName,
+    }),
+  });
+  const start = await readJson(startRes);
+  if (!startRes.ok || !start.ok) throw new Error(start.error || "No se pudo iniciar la subida");
+
+  const uploadId = String(start.uploadId);
+  const itemId = String(start.itemId);
+  const totalParts = Math.ceil(file.size / UPLOAD_CHUNK_BYTES);
+  const parts: { partNumber: number; etag: unknown }[] = [];
+
+  for (let partNumber = 1; partNumber <= totalParts; partNumber++) {
+    const chunkStart = (partNumber - 1) * UPLOAD_CHUNK_BYTES;
+    const chunk = file.slice(chunkStart, Math.min(chunkStart + UPLOAD_CHUNK_BYTES, file.size));
+    onProgress(`Subiendo ${Math.round(((partNumber - 1) / totalParts) * 100)}%...`);
+    const partRes = await fetch(
+      `${PHOTOS_API_BASE}/api/multipart/part?uploadId=${encodeURIComponent(uploadId)}&itemId=${encodeURIComponent(itemId)}&partNumber=${partNumber}`,
+      { method: "PUT", body: chunk }
+    );
+    const part = await readJson(partRes);
+    if (!partRes.ok || !part.ok) throw new Error(part.error || `Error en parte ${partNumber}`);
+    parts.push({ partNumber, etag: part.etag });
+  }
+
+  onProgress("Finalizando...");
+  const completeRes = await fetch(`${PHOTOS_API_BASE}/api/multipart/complete`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      uploadId,
+      itemId,
+      finalName: start.finalName,
+      contentType: start.contentType,
+      size: file.size,
+      parts,
+    }),
+  });
+  const complete = await readJson(completeRes);
+  if (!completeRes.ok || !complete.ok) throw new Error(complete.error || "No se pudo completar la subida");
+}
 
 const WHATSAPP_NUMBER = "19547071750";
 
@@ -194,6 +276,7 @@ interface UploadedMediaItem {
   id: string;
   name: string;
   status: "uploading" | "done" | "error";
+  progressLabel?: string;
   error?: string;
 }
 
@@ -206,6 +289,7 @@ export default function CenaRegistroModal({
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const [uploads, setUploads] = useState<UploadedMediaItem[]>([]);
 
   const flowSections = getFlowSections(form.participationType);
@@ -217,6 +301,8 @@ export default function CenaRegistroModal({
 
     const prevOverflow = document.documentElement.style.overflow;
     document.documentElement.style.overflow = "hidden";
+    // Detiene el scroll suave de la página de fondo mientras el modal está abierto.
+    window.__lenis?.stop();
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -225,9 +311,15 @@ export default function CenaRegistroModal({
 
     return () => {
       document.documentElement.style.overflow = prevOverflow;
+      window.__lenis?.start();
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [isOpen, onClose]);
+
+  // Cada sección nueva (o el mensaje final) empieza arriba.
+  useEffect(() => {
+    bodyRef.current?.scrollTo({ top: 0 });
+  }, [currentSection, submitted]);
 
   if (!isOpen) return null;
 
@@ -252,28 +344,16 @@ export default function CenaRegistroModal({
     for (const file of files) {
       const tempId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       setUploads((prev) => [
-        { id: tempId, name: file.name, status: "uploading" },
+        { id: tempId, name: file.name, status: "uploading", progressLabel: "Subiendo..." },
         ...prev,
       ]);
 
-      const fd = new FormData();
-      fd.append("file", file);
-      if (form.fullName.trim()) {
-        fd.append("uploaderName", form.fullName.trim());
-      }
-
       try {
-        const res = await fetch(PHOTOS_UPLOAD_API, {
-          method: "POST",
-          body: fd,
+        await uploadFileToDrive(file, form.fullName.trim(), (label) => {
+          setUploads((prev) =>
+            prev.map((item) => (item.id === tempId ? { ...item, progressLabel: label } : item))
+          );
         });
-        const data = (await res.json().catch(() => ({}))) as {
-          ok?: boolean;
-          error?: string;
-        };
-        if (!res.ok || !data.ok) {
-          throw new Error(data.error || "No se pudo subir el archivo");
-        }
         setUploads((prev) =>
           prev.map((item) =>
             item.id === tempId ? { ...item, status: "done" } : item
@@ -438,32 +518,42 @@ export default function CenaRegistroModal({
     setError(null);
     setSubmitting(true);
 
+    // Mismo formato que el formulario de elarcadelaalianza.org (listas en vez de selección única).
     const payload = {
       ...form,
+      participationTypes: form.participationType ? [form.participationType] : [],
+      companySupports: form.companySupport ? [form.companySupport] : [],
       participationLabel: getParticipationLabel(form),
       submittedAt: new Date().toISOString(),
       source: "pazionart.com",
     };
 
     try {
-      if (FORM_SUBMIT_ENDPOINT) {
-        await fetch(FORM_SUBMIT_ENDPOINT, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
+      const res = await fetch(FORM_SUBMIT_ENDPOINT, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await readJson(res);
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "No se pudo guardar tu registro. Intenta nuevamente.");
       }
-    } catch {
-      // Si falla el webhook opcional, igual permitimos completar y enviar por WhatsApp
+      setSubmitted(true);
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message !== "Failed to fetch"
+          ? err.message
+          : "No se pudo guardar tu registro. Verifica tu conexión e intenta nuevamente."
+      );
     } finally {
       setSubmitting(false);
-      setSubmitted(true);
     }
   };
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
+      className="fixed inset-0 z-[100] flex items-stretch sm:items-center justify-center sm:p-6"
+      data-lenis-prevent
       role="dialog"
       aria-modal="true"
       aria-labelledby="cena-registro-title"
@@ -476,7 +566,7 @@ export default function CenaRegistroModal({
 
       {/* Modal Container */}
       <div
-        className="relative w-full max-w-2xl rounded-3xl bg-[#14213D] text-[#FBF6EC] border border-[#F2B544]/30 shadow-2xl z-10 max-h-[92vh] overflow-y-auto my-auto"
+        className="relative w-full max-w-2xl sm:rounded-3xl bg-[#14213D] text-[#FBF6EC] sm:border border-[#F2B544]/30 shadow-2xl z-10 flex flex-col h-[100dvh] sm:h-auto sm:max-h-[92dvh] overflow-hidden"
         style={{
           backgroundImage: [
             "radial-gradient(circle at 92% 8%, rgba(242, 181, 68, 0.14), transparent 36%)",
@@ -486,7 +576,7 @@ export default function CenaRegistroModal({
         }}
       >
         {/* Top Header */}
-        <div className="sticky top-0 z-20 bg-[#14213D]/95 backdrop-blur-md border-b border-[#FBF6EC]/10 px-5 sm:px-8 pt-5 pb-4">
+        <div className="relative shrink-0 z-20 bg-[#14213D] border-b border-[#FBF6EC]/10 px-5 sm:px-8 pt-[max(1rem,env(safe-area-inset-top))] sm:pt-5 pb-3 sm:pb-4">
           <button
             type="button"
             onClick={handleClose}
@@ -513,7 +603,7 @@ export default function CenaRegistroModal({
               </span>
               <h3
                 id="cena-registro-title"
-                className="font-body text-lg sm:text-xl font-bold text-[#FBF6EC] leading-snug mt-0.5"
+                className="font-body text-base sm:text-xl font-bold text-[#FBF6EC] leading-snug mt-0.5"
               >
                 Cena bajo las estrellas: Registro de participantes
               </h3>
@@ -543,8 +633,12 @@ export default function CenaRegistroModal({
           )}
         </div>
 
-        {/* Body */}
-        <div className="px-5 sm:px-8 py-6">
+        {/* Body: única zona con scroll (data-lenis-prevent deja el scroll nativo) */}
+        <div
+          ref={bodyRef}
+          data-lenis-prevent
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 sm:px-8 py-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
+        >
           {submitted ? (
             <div className="py-4 text-center space-y-5">
               <div className="w-16 h-16 rounded-full bg-[#F2B544]/15 border border-[#F2B544]/40 text-[#F2B544] flex items-center justify-center mx-auto">
@@ -1175,7 +1269,7 @@ export default function CenaRegistroModal({
                             {item.status === "uploading" && (
                               <span className="inline-flex items-center gap-1.5 text-[#F2B544] font-semibold shrink-0">
                                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                Subiendo...
+                                {item.progressLabel || "Subiendo..."}
                               </span>
                             )}
                             {item.status === "done" && (

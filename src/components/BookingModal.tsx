@@ -228,7 +228,7 @@ export default function BookingModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 md:p-10 overflow-y-auto">
+    <div data-lenis-prevent className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 md:p-10 overflow-y-auto">
       {/* Backdrop */}
       <div
         onClick={handleSafeClose}
@@ -244,7 +244,7 @@ export default function BookingModal({
       {/* Modal Dialog */}
       <div
         style={{ viewTransitionName: "booking-modal-card" }}
-        className={`relative w-full max-w-xl rounded-3xl p-5 sm:p-8 md:p-10 shadow-2xl z-10 max-h-[92vh] overflow-y-auto backdrop-blur-xl transition-colors duration-500 my-auto ${
+        className={`relative w-full max-w-xl rounded-3xl p-5 sm:p-8 md:p-10 shadow-2xl z-10 max-h-[92dvh] overflow-y-auto overscroll-contain backdrop-blur-xl transition-colors duration-500 my-auto ${
           isLight
             ? isRestaurant
               ? "bg-[#FAF6F0] text-[#2A1B14] border border-[#A45D41]/30 shadow-2xl"

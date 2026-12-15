@@ -745,6 +745,7 @@ export default function AccountModal({
   return (
     <div
       className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
+      data-lenis-prevent
       role="dialog"
       aria-modal="true"
       aria-labelledby="account-modal-title"
@@ -765,7 +766,7 @@ export default function AccountModal({
       <div
         className={`relative w-full ${
           user ? "max-w-3xl" : "max-w-md"
-        } rounded-3xl p-5 sm:p-7 md:p-8 shadow-2xl z-10 max-h-[92vh] overflow-y-auto backdrop-blur-xl transition-all duration-300 my-auto ${
+        } rounded-3xl p-5 sm:p-7 md:p-8 shadow-2xl z-10 max-h-[92dvh] overflow-y-auto overscroll-contain backdrop-blur-xl transition-all duration-300 my-auto ${
           isLight
             ? isRestaurante
               ? "bg-[#FAF6F0] text-[#2A1B14] border border-[#A45D41]/30"
