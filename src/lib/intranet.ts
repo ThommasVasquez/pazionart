@@ -128,6 +128,7 @@ export interface AnnouncementItem {
   author_name: string;
   author_avatar_url?: string | null;
   created_at: string;
+  updated_at?: string | null;
   links?: AnnouncementLink[];
   mentions?: AnnouncementMention[];
   mentionsMe?: boolean;
@@ -263,6 +264,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   task_deleted: "Tarea eliminada",
   shift_created: "Turno programado",
   announcement_created: "Anuncio publicado",
+  announcement_updated: "Anuncio editado",
   announcement_deleted: "Anuncio eliminado",
   reservation_created: "Reserva registrada",
   reservation_updated: "Reserva actualizada",
@@ -450,4 +452,28 @@ export function getTodayBogota(): string {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "America/Bogota",
   }).format(new Date());
+}
+
+/** Inscrito de la Cena bajo las estrellas (GET /api/cena/registros, solo equipo). */
+export interface CenaRegistro {
+  id: string;
+  created_at: string;
+  full_name: string;
+  phone: string;
+  email: string;
+  city: string;
+  participation_types: string;
+  participation_other: string;
+  company_name: string;
+  company_role: string;
+  company_supports: string;
+  company_support_other: string;
+  volunteer_areas: string;
+  volunteer_area_other: string;
+  participate_again: string;
+  contact_preference: string;
+  comments: string;
+  data_consent: boolean;
+  photo_consent: boolean;
+  source: string;
 }
