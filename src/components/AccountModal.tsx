@@ -388,14 +388,15 @@ export default function AccountModal({
     return (
       <div
         key={channel.slug}
-        className={`rounded-2xl p-4 border transition-all ${
+        className={`rounded-2xl p-4 sm:p-5 border transition-all flex flex-col justify-between gap-3.5 ${
           isLight
-            ? "bg-white/85 border-black/10 hover:border-[#8D996E]/50 shadow-sm"
+            ? "bg-white/90 border-black/10 hover:border-[#8D996E]/50 shadow-sm"
             : isRestaurante
-            ? "bg-[#140E0C]/80 border-[#A45D41]/20 hover:border-[#D48B6A]/45"
-            : "bg-[#131B12]/80 border-[#8D996E]/20 hover:border-[#8D996E]/45"
+            ? "bg-[#140E0C]/85 border-[#A45D41]/25 hover:border-[#D48B6A]/45"
+            : "bg-[#131B12]/85 border-[#8D996E]/25 hover:border-[#8D996E]/50"
         }`}
       >
+        {/* Fila 1: Ícono + Nombre/Handle + Badge Activo (sin colisiones) */}
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div
@@ -413,21 +414,9 @@ export default function AccountModal({
             </div>
 
             <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h4 className="font-body text-sm sm:text-base font-semibold leading-tight">
-                  {channel.name}
-                </h4>
-                <span
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono uppercase tracking-wider ${
-                    isLight
-                      ? "bg-emerald-700/10 text-emerald-800"
-                      : "bg-emerald-400/15 text-emerald-300"
-                  }`}
-                >
-                  <span className="w-1.5 h-1.5 rounded-full bg-current" />
-                  {isEn ? "Access" : "Activo"}
-                </span>
-              </div>
+              <p className="text-sm sm:text-base font-semibold leading-snug truncate">
+                {channel.name}
+              </p>
               {channel.handle && (
                 <p className="text-xs opacity-65 truncate mt-0.5">
                   {channel.handle}
@@ -436,74 +425,94 @@ export default function AccountModal({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() =>
-                isEditing ? setEditingSlug(null) : startEditChannel(channel)
-              }
-              title={isEn ? "Edit link" : "Editar enlace"}
-              aria-label={isEn ? `Edit ${channel.name} link` : `Editar enlace de ${channel.name}`}
-              className={`p-2 rounded-xl border transition-colors cursor-pointer ${
-                isLight
-                  ? "border-black/10 text-[#1A2219]/60 hover:text-[#1A2219] hover:bg-black/5"
-                  : "border-white/10 text-[#F5F2ED]/60 hover:text-[#F5F2ED] hover:bg-white/10"
-              }`}
-            >
-              <Pencil className="w-3.5 h-3.5" />
-            </button>
-
-            <a
-              href={channel.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => handleOpenChannel(channel)}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold tracking-wider uppercase transition-all cursor-pointer ${primaryBtnClass}`}
-            >
-              <span>{isEn ? "Open" : "Entrar"}</span>
-              <ExternalLink className="w-3.5 h-3.5" />
-            </a>
-          </div>
+          <span
+            className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono uppercase tracking-wider whitespace-nowrap ${
+              isLight
+                ? "bg-emerald-700/10 text-emerald-800"
+                : "bg-emerald-400/15 text-emerald-300"
+            }`}
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-current" />
+            {isEn ? "Active" : "Activo"}
+          </span>
         </div>
 
-        {/* Último acceso del canal */}
+        {/* Fila 2: Último acceso con fecha y hora */}
         <div
-          className={`mt-3 pt-2.5 border-t flex items-center gap-1.5 text-[11px] ${
+          className={`pt-2.5 border-t flex items-start gap-2 text-xs leading-snug ${
             isLight
-              ? "border-black/8 text-[#1A2219]/65"
-              : "border-white/10 text-[#F5F2ED]/60"
+              ? "border-black/8 text-[#1A2219]/70"
+              : "border-white/10 text-[#F5F2ED]/65"
           }`}
         >
-          <Clock className="w-3.5 h-3.5 shrink-0 opacity-75" />
-          <span>
+          <Clock className="w-3.5 h-3.5 shrink-0 mt-0.5 opacity-75" />
+          <span className="min-w-0 break-words">
             {isEn ? "Last access:" : "Último acceso:"}{" "}
-            <strong className={isLight ? "text-[#1A2219]" : "text-[#F5F2ED]/90"}>
+            <strong className={isLight ? "text-[#1A2219]" : "text-[#F5F2ED]/95"}>
               {formatAccessDateTime(channel.lastAccessedAt, isEn)}
             </strong>
           </span>
         </div>
 
+        {/* Fila 3: Acciones limpias y bien separadas */}
+        <div className="flex items-center gap-2">
+          <a
+            href={channel.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => handleOpenChannel(channel)}
+            className={`flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold tracking-wider uppercase whitespace-nowrap transition-all cursor-pointer ${primaryBtnClass}`}
+          >
+            <span>{isEn ? "Open" : "Entrar"}</span>
+            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+          </a>
+
+          <button
+            type="button"
+            onClick={() =>
+              isEditing ? setEditingSlug(null) : startEditChannel(channel)
+            }
+            title={isEn ? "Edit link" : "Editar enlace"}
+            aria-label={
+              isEn
+                ? `Edit ${channel.name} link`
+                : `Editar enlace de ${channel.name}`
+            }
+            className={`shrink-0 inline-flex items-center justify-center w-10 h-10 rounded-xl border transition-colors cursor-pointer ${
+              isEditing
+                ? isRestaurante
+                  ? "border-[#D48B6A] bg-[#A45D41]/20 text-[#F5F2ED]"
+                  : "border-[#8D996E] bg-[#8D996E]/20 text-[#8D996E]"
+                : isLight
+                ? "border-black/15 text-[#1A2219]/65 hover:text-[#1A2219] hover:bg-black/5"
+                : "border-white/15 text-[#F5F2ED]/65 hover:text-[#F5F2ED] hover:bg-white/10"
+            }`}
+          >
+            <Pencil className="w-4 h-4" />
+          </button>
+        </div>
+
         {/* Editor rápido de URL */}
         {isEditing && (
-          <div className="mt-3 pt-3 border-t border-white/10 space-y-2.5">
+          <div className="pt-3 border-t border-white/10 space-y-2.5">
             <input
               type="url"
               value={editUrl}
               onChange={(e) => setEditUrl(e.target.value)}
               placeholder="https://..."
-              className={`w-full rounded-xl px-3 py-2 text-xs focus:outline-none ${
+              className={`w-full rounded-xl px-3 py-2.5 text-xs focus:outline-none ${
                 isLight
                   ? "bg-[#F7F5EE] border border-black/15 text-[#1A2219]"
                   : "bg-black/35 border border-white/15 text-[#F5F2ED]"
               }`}
             />
-            <div className="flex items-center gap-2">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
               <input
                 type="text"
                 value={editHandle}
                 onChange={(e) => setEditHandle(e.target.value)}
                 placeholder={isEn ? "Label / @handle" : "Etiqueta / @usuario"}
-                className={`flex-1 rounded-xl px-3 py-2 text-xs focus:outline-none ${
+                className={`flex-1 rounded-xl px-3 py-2.5 text-xs focus:outline-none ${
                   isLight
                     ? "bg-[#F7F5EE] border border-black/15 text-[#1A2219]"
                     : "bg-black/35 border border-white/15 text-[#F5F2ED]"
@@ -513,7 +522,7 @@ export default function AccountModal({
                 type="button"
                 disabled={savingSlug === channel.slug}
                 onClick={() => handleSaveChannel(channel.slug)}
-                className={`inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer ${primaryBtnClass}`}
+                className={`inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap cursor-pointer ${primaryBtnClass}`}
               >
                 {savingSlug === channel.slug ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -551,8 +560,8 @@ export default function AccountModal({
       {/* Dialog */}
       <div
         className={`relative w-full ${
-          user ? "max-w-2xl" : "max-w-md"
-        } rounded-3xl p-5 sm:p-8 shadow-2xl z-10 max-h-[92vh] overflow-y-auto backdrop-blur-xl transition-all duration-300 my-auto ${
+          user ? "max-w-3xl" : "max-w-md"
+        } rounded-3xl p-5 sm:p-7 md:p-8 shadow-2xl z-10 max-h-[92vh] overflow-y-auto backdrop-blur-xl transition-all duration-300 my-auto ${
           isLight
             ? isRestaurante
               ? "bg-[#FAF6F0] text-[#2A1B14] border border-[#A45D41]/30"
@@ -677,36 +686,36 @@ export default function AccountModal({
 
             {/* Redes Sociales */}
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h3
-                  className={`font-body text-xs font-mono uppercase tracking-[0.2em] ${accentText}`}
+              <div className="flex items-center justify-between gap-2">
+                <p
+                  className={`text-xs font-mono font-semibold uppercase tracking-[0.2em] ${accentText}`}
                 >
                   {isEn ? "Social Networks" : "Redes Sociales"}
-                </h3>
-                <span className="text-[11px] opacity-60">
+                </p>
+                <span className="text-[11px] opacity-60 whitespace-nowrap">
                   {socialChannels.length}{" "}
                   {isEn ? "channels" : "canales habilitados"}
                 </span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 {socialChannels.map(renderChannelCard)}
               </div>
             </div>
 
             {/* Plataformas de Alojamiento / Reservas */}
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h3
-                  className={`font-body text-xs font-mono uppercase tracking-[0.2em] ${accentText}`}
+              <div className="flex items-center justify-between gap-2">
+                <p
+                  className={`text-xs font-mono font-semibold uppercase tracking-[0.2em] ${accentText}`}
                 >
                   {isEn ? "Booking Platforms" : "Plataformas de Reservas"}
-                </h3>
-                <span className="text-[11px] opacity-60">
+                </p>
+                <span className="text-[11px] opacity-60 whitespace-nowrap">
                   {bookingChannels.length}{" "}
                   {isEn ? "channels" : "canales habilitados"}
                 </span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 {bookingChannels.map(renderChannelCard)}
               </div>
             </div>
@@ -717,16 +726,16 @@ export default function AccountModal({
                 isLight ? "border-black/10" : "border-white/10"
               }`}
             >
-              <span className="text-xs opacity-65">
+              <span className="text-xs opacity-65 leading-relaxed">
                 {isEn
-                  ? "Tip: use the pencil icon on any card to update its direct URL."
-                  : "Tip: usa el ícono de lápiz en cualquier tarjeta para guardar su URL directa."}
+                  ? "Tip: use the pencil button on any card to update its direct URL."
+                  : "Tip: usa el botón de lápiz en cualquier tarjeta para guardar su URL directa."}
               </span>
               <button
                 type="button"
                 onClick={handleSignOutClick}
                 disabled={loggingOut}
-                className={`inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs font-semibold tracking-[0.12em] uppercase transition-all cursor-pointer border ${
+                className={`w-full sm:w-auto shrink-0 whitespace-nowrap inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs font-semibold tracking-[0.12em] uppercase transition-all cursor-pointer border ${
                   isLight
                     ? "border-black/15 hover:bg-black/5 text-[#1A2219]"
                     : "border-white/15 hover:bg-white/10 text-[#F5F2ED]"
