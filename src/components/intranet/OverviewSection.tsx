@@ -32,6 +32,7 @@ export type IntranetSectionId =
   | "reservations"
   | "library"
   | "cena"
+  | "signage"
   | "audit"
   | "users";
 

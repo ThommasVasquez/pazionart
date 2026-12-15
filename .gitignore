@@ -42,3 +42,6 @@ next-env.d.ts
 
 # wrangler (caché local con datos de la conexión: no versionar)
 .wrangler/
+
+# Contraseña de respaldo del panel de pantallas (ya está como secreto en Cloudflare)
+.admin-token
