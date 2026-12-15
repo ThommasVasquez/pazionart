@@ -26,6 +26,7 @@ export interface PazionartUser {
   email: string;
   name: string;
   role: string;
+  avatarUrl?: string | null;
   lastLoginAt?: string | null;
   previousLoginAt?: string | null;
 }
@@ -583,7 +584,7 @@ export default function AccountModal({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pr-10">
               <div className="flex items-center gap-3.5">
                 <div
-                  className={`w-13 h-13 rounded-2xl flex items-center justify-center text-xl font-bold border-2 shrink-0 ${
+                  className={`relative w-14 h-14 rounded-2xl overflow-hidden flex items-center justify-center text-xl font-bold border-2 shrink-0 ${
                     isRestaurante
                       ? "bg-[#A45D41]/20 border-[#A45D41]/50 text-[#D48B6A]"
                       : isLight
@@ -591,7 +592,16 @@ export default function AccountModal({
                       : "bg-[#8D996E]/20 border-[#8D996E]/50 text-[#8D996E]"
                   }`}
                 >
-                  {user.name.trim().charAt(0).toUpperCase()}
+                  {user.avatarUrl ? (
+                    <Image
+                      src={user.avatarUrl}
+                      alt={user.name}
+                      fill
+                      className="object-cover"
+                    />
+                  ) : (
+                    user.name.trim().charAt(0).toUpperCase()
+                  )}
                 </div>
                 <div>
                   <span
