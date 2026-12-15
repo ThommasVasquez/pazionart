@@ -38,6 +38,7 @@ export interface UserChannel {
   category: "social" | "booking" | string;
   url: string;
   handle: string;
+  status?: "active" | "unassigned" | string;
   lastAccessedAt: string | null;
 }
 
@@ -385,6 +386,7 @@ export default function AccountModal({
 
   const renderChannelCard = (channel: UserChannel) => {
     const isEditing = editingSlug === channel.slug;
+    const isAssigned = channel.status === "active";
     return (
       <div
         key={channel.slug}
@@ -426,14 +428,32 @@ export default function AccountModal({
           </div>
 
           <span
-            className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono uppercase tracking-wider whitespace-nowrap ${
-              isLight
-                ? "bg-emerald-700/10 text-emerald-800"
-                : "bg-emerald-400/15 text-emerald-300"
+            className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono font-semibold uppercase tracking-wider whitespace-nowrap border ${
+              isAssigned
+                ? isLight
+                  ? "bg-emerald-700/10 text-emerald-800 border-emerald-700/20"
+                  : "bg-emerald-400/15 text-emerald-300 border-emerald-400/30"
+                : isLight
+                ? "bg-red-600/10 text-red-700 border-red-600/25"
+                : "bg-red-500/15 text-red-400 border-red-500/35"
             }`}
           >
-            <span className="w-1.5 h-1.5 rounded-full bg-current" />
-            {isEn ? "Active" : "Activo"}
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                isAssigned
+                  ? isLight
+                    ? "bg-emerald-600"
+                    : "bg-emerald-400"
+                  : "bg-red-500"
+              }`}
+            />
+            {isAssigned
+              ? isEn
+                ? "Active"
+                : "Activo"
+              : isEn
+              ? "Unassigned"
+              : "Sin Asignar"}
           </span>
         </div>
 
@@ -694,7 +714,7 @@ export default function AccountModal({
                 </p>
                 <span className="text-[11px] opacity-60 whitespace-nowrap">
                   {socialChannels.length}{" "}
-                  {isEn ? "channels" : "canales habilitados"}
+                  {isEn ? "platforms" : "plataformas"}
                 </span>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -712,7 +732,7 @@ export default function AccountModal({
                 </p>
                 <span className="text-[11px] opacity-60 whitespace-nowrap">
                   {bookingChannels.length}{" "}
-                  {isEn ? "channels" : "canales habilitados"}
+                  {isEn ? "platforms" : "plataformas"}
                 </span>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
