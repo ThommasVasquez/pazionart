@@ -6,7 +6,11 @@ import { Menu, X, Compass, Sparkles, Home, UtensilsCrossed, User } from "lucide-
 import LogoTexto from "@/components/LogoTexto";
 import ThemeSwitch from "@/components/ThemeSwitch";
 import LanguageSwitch from "@/components/LanguageSwitch";
-import AccountModal from "@/components/AccountModal";
+import AccountModal, {
+  AUTH_API_BASE,
+  SESSION_TOKEN_KEY,
+  type PazionartUser,
+} from "@/components/AccountModal";
 import WorldCrossPromo from "@/components/WorldCrossPromo";
 import { usePreferences } from "@/context/PreferencesContext";
 
@@ -28,6 +32,61 @@ export default function Navbar({
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
+  const [currentUser, setCurrentUser] = useState<PazionartUser | null>(null);
+
+  // Verificar sesión guardada al cargar
+  useEffect(() => {
+    let active = true;
+    const token =
+      typeof window !== "undefined"
+        ? window.localStorage.getItem(SESSION_TOKEN_KEY)
+        : null;
+    if (!token) return;
+
+    fetch(`${AUTH_API_BASE.replace(/\/$/, "")}/api/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { ok?: boolean; user?: PazionartUser } | null) => {
+        if (!active) return;
+        if (data?.ok && data.user) {
+          setCurrentUser(data.user);
+        } else {
+          window.localStorage.removeItem(SESSION_TOKEN_KEY);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleAuthSuccess = (user: PazionartUser, token: string) => {
+    try {
+      window.localStorage.setItem(SESSION_TOKEN_KEY, token);
+    } catch {}
+    setCurrentUser(user);
+  };
+
+  const handleLogout = async () => {
+    const token =
+      typeof window !== "undefined"
+        ? window.localStorage.getItem(SESSION_TOKEN_KEY)
+        : null;
+    try {
+      if (token) {
+        await fetch(`${AUTH_API_BASE.replace(/\/$/, "")}/api/logout`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      }
+    } catch {}
+    try {
+      window.localStorage.removeItem(SESSION_TOKEN_KEY);
+    } catch {}
+    setCurrentUser(null);
+  };
 
   // Con el menú abierto se ocultan los botones flotantes (WhatsApp, audio) para que no tapen el menú.
   useEffect(() => {
@@ -170,10 +229,26 @@ export default function Navbar({
               <button
                 type="button"
                 onClick={() => setIsAccountModalOpen(true)}
-                aria-label={isEn ? "User account" : "Cuenta de usuario"}
-                title={isEn ? "My account" : "Mi cuenta"}
-                className={`inline-flex items-center justify-center w-8 h-8 rounded-full border transition-all duration-300 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8D996E] hover:scale-105 ${
-                  isLight
+                aria-label={
+                  currentUser
+                    ? `${currentUser.name} (${currentUser.email})`
+                    : isEn
+                    ? "User account"
+                    : "Cuenta de usuario"
+                }
+                title={
+                  currentUser
+                    ? `${currentUser.name} · ${isEn ? "My account" : "Mi cuenta"}`
+                    : isEn
+                    ? "My account"
+                    : "Mi cuenta"
+                }
+                className={`relative inline-flex items-center justify-center w-8 h-8 rounded-full border transition-all duration-300 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8D996E] hover:scale-105 ${
+                  currentUser
+                    ? isRestaurante
+                      ? "bg-[#A45D41] border-[#A45D41] text-[#F5F2ED] font-semibold text-xs shadow-sm"
+                      : "bg-[#8D996E] border-[#8D996E] text-[#151D14] font-bold text-xs shadow-sm"
+                    : isLight
                     ? isRestaurante
                       ? "bg-[#D48B6A]/15 border-[#A45D41]/35 text-[#A45D41] hover:bg-[#A45D41] hover:text-[#F5F2ED]"
                       : "bg-[#8D996E]/15 border-[#8D996E]/35 text-[#5B6D49] hover:bg-[#8D996E] hover:text-[#151D14]"
@@ -182,7 +257,11 @@ export default function Navbar({
                     : "bg-[#151D14]/90 border-[#8D996E]/30 text-[#8D996E] hover:border-[#8D996E] hover:text-[#F5F2ED] shadow-sm"
                 }`}
               >
-                <User className="w-4 h-4" />
+                {currentUser ? (
+                  <span>{currentUser.name.trim().charAt(0).toUpperCase()}</span>
+                ) : (
+                  <User className="w-4 h-4" />
+                )}
               </button>
             </div>
 
@@ -324,10 +403,26 @@ export default function Navbar({
                   setIsMobileMenuOpen(false);
                   setIsAccountModalOpen(true);
                 }}
-                aria-label={isEn ? "User account" : "Cuenta de usuario"}
-                title={isEn ? "My account" : "Mi cuenta"}
+                aria-label={
+                  currentUser
+                    ? `${currentUser.name} (${currentUser.email})`
+                    : isEn
+                    ? "User account"
+                    : "Cuenta de usuario"
+                }
+                title={
+                  currentUser
+                    ? `${currentUser.name} · ${isEn ? "My account" : "Mi cuenta"}`
+                    : isEn
+                    ? "My account"
+                    : "Mi cuenta"
+                }
                 className={`inline-flex items-center justify-center w-8 h-8 rounded-full border transition-all duration-300 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8D996E] ${
-                  isLight
+                  currentUser
+                    ? isRestaurante
+                      ? "bg-[#A45D41] border-[#A45D41] text-[#F5F2ED] font-semibold text-xs"
+                      : "bg-[#8D996E] border-[#8D996E] text-[#151D14] font-bold text-xs"
+                    : isLight
                     ? isRestaurante
                       ? "bg-[#D48B6A]/15 border-[#A45D41]/35 text-[#A45D41]"
                       : "bg-[#8D996E]/15 border-[#8D996E]/35 text-[#5B6D49]"
@@ -336,7 +431,11 @@ export default function Navbar({
                     : "bg-[#151D14]/90 border-[#8D996E]/30 text-[#8D996E]"
                 }`}
               >
-                <User className="w-4 h-4" />
+                {currentUser ? (
+                  <span>{currentUser.name.trim().charAt(0).toUpperCase()}</span>
+                ) : (
+                  <User className="w-4 h-4" />
+                )}
               </button>
               <ThemeSwitch isRestaurante={isRestaurante} />
             </div>
@@ -419,6 +518,9 @@ export default function Navbar({
         isOpen={isAccountModalOpen}
         onClose={() => setIsAccountModalOpen(false)}
         activeWorld={activeWorld}
+        user={currentUser}
+        onAuthSuccess={handleAuthSuccess}
+        onLogout={handleLogout}
       />
     </>
   );

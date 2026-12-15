@@ -4,20 +4,39 @@ import { useEffect, useState } from "react";
 import Image from "next/image";
 import {
   ArrowRight,
+  CheckCircle2,
   Eye,
   EyeOff,
   KeyRound,
+  Loader2,
   Lock,
+  LogOut,
   Mail,
   ShieldCheck,
   X,
 } from "lucide-react";
 import { usePreferences } from "@/context/PreferencesContext";
 
+export interface PazionartUser {
+  id: string;
+  email: string;
+  name: string;
+  role: string;
+}
+
+export const AUTH_API_BASE =
+  process.env.NEXT_PUBLIC_PAZIONART_AUTH_URL ||
+  "https://pazionart-auth.energysoftmedia.workers.dev";
+
+export const SESSION_TOKEN_KEY = "pazionart_session_token";
+
 interface AccountModalProps {
   isOpen: boolean;
   onClose: () => void;
   activeWorld?: "chalets" | "restaurante";
+  user: PazionartUser | null;
+  onAuthSuccess: (user: PazionartUser, token: string) => void;
+  onLogout: () => Promise<void> | void;
 }
 
 type AuthView = "login" | "forgot";
@@ -26,6 +45,9 @@ export default function AccountModal({
   isOpen,
   onClose,
   activeWorld = "chalets",
+  user,
+  onAuthSuccess,
+  onLogout,
 }: AccountModalProps) {
   const { theme, lang } = usePreferences();
   const isLight = theme === "light";
@@ -36,6 +58,8 @@ export default function AccountModal({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -64,12 +88,13 @@ export default function AccountModal({
     setNotice(null);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setNotice(null);
 
-    if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       setError(
         isEn
           ? "Please enter a valid email address."
@@ -78,29 +103,67 @@ export default function AccountModal({
       return;
     }
 
-    if (view === "login" && password.length < 8) {
-      setError(
-        isEn
-          ? "Password must be at least 8 characters."
-          : "La contraseña debe tener al menos 8 caracteres."
-      );
-      return;
-    }
-
     if (view === "forgot") {
       setNotice(
         isEn
-          ? "Password recovery will be active as soon as authentication is connected."
-          : "La recuperación de contraseña se activará en cuanto conectemos el servicio de autenticación."
+          ? "For security, password resets are handled directly by Pazionart administration (pazionartchalets@gmail.com)."
+          : "Por seguridad, el restablecimiento de contraseña se gestiona directamente con administración (pazionartchalets@gmail.com)."
       );
       return;
     }
 
-    setNotice(
-      isEn
-        ? "Account access is ready in the interface and pending backend authentication connection."
-        : "El acceso a cuentas estará activo en cuanto conectemos el servicio de autenticación."
-    );
+    if (!password) {
+      setError(
+        isEn ? "Please enter your password." : "Por favor ingresa tu contraseña."
+      );
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await fetch(`${AUTH_API_BASE.replace(/\/$/, "")}/api/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: normalizedEmail, password }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        token?: string;
+        user?: PazionartUser;
+      };
+
+      if (!res.ok || !data.ok || !data.token || !data.user) {
+        throw new Error(
+          data.error ||
+            (isEn
+              ? "Invalid email or password."
+              : "Correo o contraseña incorrectos.")
+        );
+      }
+
+      setPassword("");
+      onAuthSuccess(data.user, data.token);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : isEn
+          ? "Could not sign in. Please try again."
+          : "No se pudo iniciar sesión. Intenta nuevamente."
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSignOutClick = async () => {
+    setLoggingOut(true);
+    try {
+      await onLogout();
+    } finally {
+      setLoggingOut(false);
+    }
   };
 
   const accentText = isRestaurante
@@ -171,187 +234,277 @@ export default function AccountModal({
           <X className="w-5 h-5" />
         </button>
 
-        {/* Brand header */}
-        <div className="flex flex-col items-center text-center mb-6">
-          <div
-            className={`w-12 h-12 rounded-2xl flex items-center justify-center mb-3 border ${
-              isLight
-                ? isRestaurante
-                  ? "bg-[#A45D41]/10 border-[#A45D41]/25"
-                  : "bg-[#8D996E]/15 border-[#8D996E]/30"
-                : isRestaurante
-                ? "bg-[#A45D41]/15 border-[#A45D41]/30"
-                : "bg-[#8D996E]/15 border-[#8D996E]/25"
-            }`}
-          >
-            <div className="relative w-7 h-7">
-              <Image
-                src="/brand/simbolo-pazionart.svg"
-                alt="Pazionart"
-                fill
-                className="object-contain"
-              />
-            </div>
-          </div>
-
-          <span
-            className={`text-[11px] font-mono uppercase tracking-[0.22em] mb-1 ${accentText}`}
-          >
-            {isEn ? "Pazionart Account" : "Cuenta Pazionart"}
-          </span>
-
-          <h2
-            id="account-modal-title"
-            className="text-3xl sm:text-4xl font-normal leading-tight"
-          >
-            {view === "login"
-              ? isEn
-                ? "Sign in"
-                : "Iniciar sesión"
-              : isEn
-              ? "Recover access"
-              : "Recuperar acceso"}
-          </h2>
-
-          <p
-            className={`text-xs sm:text-sm font-light mt-1.5 max-w-xs ${
-              isLight ? "opacity-70" : "text-[#F5F2ED]/65"
-            }`}
-          >
-            {view === "login"
-              ? isEn
-                ? "Enter your credentials to access your Pazionart account."
-                : "Ingresa tus credenciales para acceder a tu cuenta Pazionart."
-              : isEn
-              ? "Enter your email and we will send you a recovery link."
-              : "Ingresa tu correo y te enviaremos un enlace para restablecer tu contraseña."}
-          </p>
-        </div>
-
-        <form onSubmit={handleSubmit} noValidate className="space-y-4">
-          <div>
-            <label
-              htmlFor="account-email"
-              className="block text-xs font-medium mb-1.5 opacity-85"
-            >
-              {isEn ? "Email address" : "Correo electrónico"}
-            </label>
-            <div className="relative">
-              <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 opacity-50 pointer-events-none" />
-              <input
-                id="account-email"
-                type="email"
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="tucorreo@ejemplo.com"
-                className={inputClass}
-              />
-            </div>
-          </div>
-
-          {view === "login" && (
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label
-                  htmlFor="account-password"
-                  className="block text-xs font-medium opacity-85"
-                >
-                  {isEn ? "Password" : "Contraseña"}
-                </label>
-                <button
-                  type="button"
-                  onClick={() => switchView("forgot")}
-                  className={`text-xs hover:underline cursor-pointer ${accentText}`}
-                >
-                  {isEn ? "Forgot password?" : "¿Olvidaste tu contraseña?"}
-                </button>
-              </div>
-              <div className="relative">
-                <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 opacity-50 pointer-events-none" />
-                <input
-                  id="account-password"
-                  type={showPassword ? "text" : "password"}
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className={`${inputClass} pr-11`}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={
-                    showPassword
-                      ? isEn
-                        ? "Hide password"
-                        : "Ocultar contraseña"
-                      : isEn
-                      ? "Show password"
-                      : "Mostrar contraseña"
-                  }
-                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 opacity-60 hover:opacity-100 cursor-pointer"
-                >
-                  {showPassword ? (
-                    <EyeOff className="w-4 h-4" />
-                  ) : (
-                    <Eye className="w-4 h-4" />
-                  )}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {error && (
+        {user ? (
+          /* Vista de sesión iniciada */
+          <div className="flex flex-col items-center text-center py-2 space-y-5">
             <div
-              role="alert"
-              className="rounded-xl bg-red-500/15 border border-red-400/40 px-3.5 py-2.5 text-xs text-red-400"
-            >
-              {error}
-            </div>
-          )}
-
-          {notice && (
-            <div
-              role="status"
-              className={`rounded-xl px-3.5 py-3 text-xs leading-relaxed border flex items-start gap-2.5 ${
-                isLight
-                  ? "bg-[#8D996E]/12 border-[#8D996E]/35 text-[#1A2219]"
-                  : "bg-[#8D996E]/15 border-[#8D996E]/35 text-[#F5F2ED]"
+              className={`w-16 h-16 rounded-full flex items-center justify-center text-2xl font-bold border-2 ${
+                isRestaurante
+                  ? "bg-[#A45D41]/20 border-[#A45D41]/50 text-[#D48B6A]"
+                  : isLight
+                  ? "bg-[#5B6D49]/15 border-[#5B6D49]/40 text-[#5B6D49]"
+                  : "bg-[#8D996E]/20 border-[#8D996E]/50 text-[#8D996E]"
               }`}
             >
-              <ShieldCheck className={`w-4 h-4 shrink-0 mt-0.5 ${accentText}`} />
-              <span>{notice}</span>
+              {user.name.trim().charAt(0).toUpperCase()}
             </div>
-          )}
 
-          <button
-            type="submit"
-            className={`w-full py-3.5 rounded-2xl text-xs sm:text-sm font-semibold tracking-[0.16em] uppercase transition-all duration-300 shadow-lg hover:scale-[1.01] flex items-center justify-center gap-2 cursor-pointer ${primaryBtnClass}`}
-          >
-            {view === "forgot" ? (
-              <>
-                <KeyRound className="w-4 h-4" />
-                <span>{isEn ? "Send recovery link" : "Enviar enlace"}</span>
-              </>
-            ) : (
-              <>
-                <span>{isEn ? "Sign in" : "Ingresar"}</span>
-                <ArrowRight className="w-4 h-4" />
-              </>
-            )}
-          </button>
+            <div>
+              <span
+                className={`inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-[0.2em] mb-1 ${accentText}`}
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>{isEn ? "Active session" : "Sesión activa"}</span>
+              </span>
+              <h2
+                id="account-modal-title"
+                className="text-3xl sm:text-4xl font-normal leading-tight"
+              >
+                {isEn ? `Hello, ${user.name}` : `Hola, ${user.name}`}
+              </h2>
+              <p
+                className={`text-xs sm:text-sm mt-1 ${
+                  isLight ? "opacity-70" : "text-[#F5F2ED]/70"
+                }`}
+              >
+                {user.email}
+              </p>
+            </div>
 
-          {view === "forgot" && (
-            <button
-              type="button"
-              onClick={() => switchView("login")}
-              className="w-full text-center text-xs opacity-70 hover:opacity-100 underline cursor-pointer pt-1"
+            <div
+              className={`w-full rounded-2xl p-4 text-left text-xs space-y-2 border ${
+                isLight
+                  ? "bg-white/80 border-black/10"
+                  : "bg-black/25 border-white/10"
+              }`}
             >
-              {isEn ? "Back to sign in" : "Volver a iniciar sesión"}
-            </button>
-          )}
-        </form>
+              <div className="flex items-center justify-between">
+                <span className="opacity-65">{isEn ? "Account" : "Cuenta"}</span>
+                <span className="font-semibold">{user.name}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="opacity-65">{isEn ? "Role" : "Rol"}</span>
+                <span className={`font-mono uppercase tracking-wider font-semibold ${accentText}`}>
+                  {user.role === "admin"
+                    ? isEn
+                      ? "Administrator"
+                      : "Administrador"
+                    : user.role}
+                </span>
+              </div>
+            </div>
+
+            <div className="w-full flex flex-col gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={handleSignOutClick}
+                disabled={loggingOut}
+                className={`w-full py-3.5 rounded-2xl text-xs sm:text-sm font-semibold tracking-[0.14em] uppercase transition-all flex items-center justify-center gap-2 cursor-pointer border ${
+                  isLight
+                    ? "border-black/15 hover:bg-black/5 text-[#1A2219]"
+                    : "border-white/15 hover:bg-white/10 text-[#F5F2ED]"
+                }`}
+              >
+                {loggingOut ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <LogOut className="w-4 h-4" />
+                )}
+                <span>{isEn ? "Sign out" : "Cerrar sesión"}</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          /* Vista de inicio de sesión */
+          <>
+            <div className="flex flex-col items-center text-center mb-6">
+              <div
+                className={`w-12 h-12 rounded-2xl flex items-center justify-center mb-3 border ${
+                  isLight
+                    ? isRestaurante
+                      ? "bg-[#A45D41]/10 border-[#A45D41]/25"
+                      : "bg-[#8D996E]/15 border-[#8D996E]/30"
+                    : isRestaurante
+                    ? "bg-[#A45D41]/15 border-[#A45D41]/30"
+                    : "bg-[#8D996E]/15 border-[#8D996E]/25"
+                }`}
+              >
+                <div className="relative w-7 h-7">
+                  <Image
+                    src="/brand/simbolo-pazionart.svg"
+                    alt="Pazionart"
+                    fill
+                    className="object-contain"
+                  />
+                </div>
+              </div>
+
+              <span
+                className={`text-[11px] font-mono uppercase tracking-[0.22em] mb-1 ${accentText}`}
+              >
+                {isEn ? "Pazionart Account" : "Cuenta Pazionart"}
+              </span>
+
+              <h2
+                id="account-modal-title"
+                className="text-3xl sm:text-4xl font-normal leading-tight"
+              >
+                {view === "login"
+                  ? isEn
+                    ? "Sign in"
+                    : "Iniciar sesión"
+                  : isEn
+                  ? "Recover access"
+                  : "Recuperar acceso"}
+              </h2>
+
+              <p
+                className={`text-xs sm:text-sm font-light mt-1.5 max-w-xs ${
+                  isLight ? "opacity-70" : "text-[#F5F2ED]/65"
+                }`}
+              >
+                {view === "login"
+                  ? isEn
+                    ? "Enter your credentials to access your Pazionart account."
+                    : "Ingresa tus credenciales para acceder a tu cuenta Pazionart."
+                  : isEn
+                  ? "Enter your email to see how to reset your password."
+                  : "Ingresa tu correo para ver cómo restablecer tu contraseña."}
+              </p>
+            </div>
+
+            <form onSubmit={handleSubmit} noValidate className="space-y-4">
+              <div>
+                <label
+                  htmlFor="account-email"
+                  className="block text-xs font-medium mb-1.5 opacity-85"
+                >
+                  {isEn ? "Email address" : "Correo electrónico"}
+                </label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 opacity-50 pointer-events-none" />
+                  <input
+                    id="account-email"
+                    type="email"
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="usuario@pazionart.com"
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+
+              {view === "login" && (
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label
+                      htmlFor="account-password"
+                      className="block text-xs font-medium opacity-85"
+                    >
+                      {isEn ? "Password" : "Contraseña"}
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => switchView("forgot")}
+                      className={`text-xs hover:underline cursor-pointer ${accentText}`}
+                    >
+                      {isEn ? "Forgot password?" : "¿Olvidaste tu contraseña?"}
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 opacity-50 pointer-events-none" />
+                    <input
+                      id="account-password"
+                      type={showPassword ? "text" : "password"}
+                      autoComplete="current-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className={`${inputClass} pr-11`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={
+                        showPassword
+                          ? isEn
+                            ? "Hide password"
+                            : "Ocultar contraseña"
+                          : isEn
+                          ? "Show password"
+                          : "Mostrar contraseña"
+                      }
+                      className="absolute right-3 top-1/2 -translate-y-1/2 p-1 opacity-60 hover:opacity-100 cursor-pointer"
+                    >
+                      {showPassword ? (
+                        <EyeOff className="w-4 h-4" />
+                      ) : (
+                        <Eye className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {error && (
+                <div
+                  role="alert"
+                  className="rounded-xl bg-red-500/15 border border-red-400/40 px-3.5 py-2.5 text-xs text-red-400"
+                >
+                  {error}
+                </div>
+              )}
+
+              {notice && (
+                <div
+                  role="status"
+                  className={`rounded-xl px-3.5 py-3 text-xs leading-relaxed border flex items-start gap-2.5 ${
+                    isLight
+                      ? "bg-[#8D996E]/12 border-[#8D996E]/35 text-[#1A2219]"
+                      : "bg-[#8D996E]/15 border-[#8D996E]/35 text-[#F5F2ED]"
+                  }`}
+                >
+                  <ShieldCheck className={`w-4 h-4 shrink-0 mt-0.5 ${accentText}`} />
+                  <span>{notice}</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className={`w-full py-3.5 rounded-2xl text-xs sm:text-sm font-semibold tracking-[0.16em] uppercase transition-all duration-300 shadow-lg hover:scale-[1.01] disabled:opacity-60 flex items-center justify-center gap-2 cursor-pointer ${primaryBtnClass}`}
+              >
+                {submitting ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>{isEn ? "Signing in..." : "Ingresando..."}</span>
+                  </>
+                ) : view === "forgot" ? (
+                  <>
+                    <KeyRound className="w-4 h-4" />
+                    <span>{isEn ? "Continue" : "Continuar"}</span>
+                  </>
+                ) : (
+                  <>
+                    <span>{isEn ? "Sign in" : "Ingresar"}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
+              </button>
+
+              {view === "forgot" && (
+                <button
+                  type="button"
+                  onClick={() => switchView("login")}
+                  className="w-full text-center text-xs opacity-70 hover:opacity-100 underline cursor-pointer pt-1"
+                >
+                  {isEn ? "Back to sign in" : "Volver a iniciar sesión"}
+                </button>
+              )}
+            </form>
+          </>
+        )}
       </div>
     </div>
   );
