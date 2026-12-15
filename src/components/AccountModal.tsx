@@ -4,7 +4,10 @@ import { useEffect, useState } from "react";
 import Image from "next/image";
 import {
   ArrowRight,
+  Check,
   CheckCircle2,
+  Clock,
+  ExternalLink,
   Eye,
   EyeOff,
   KeyRound,
@@ -12,6 +15,7 @@ import {
   Lock,
   LogOut,
   Mail,
+  Pencil,
   ShieldCheck,
   X,
 } from "lucide-react";
@@ -22,6 +26,18 @@ export interface PazionartUser {
   email: string;
   name: string;
   role: string;
+  lastLoginAt?: string | null;
+  previousLoginAt?: string | null;
+}
+
+export interface UserChannel {
+  id: string;
+  slug: string;
+  name: string;
+  category: "social" | "booking" | string;
+  url: string;
+  handle: string;
+  lastAccessedAt: string | null;
 }
 
 export const AUTH_API_BASE =
@@ -35,18 +51,85 @@ interface AccountModalProps {
   onClose: () => void;
   activeWorld?: "chalets" | "restaurante";
   user: PazionartUser | null;
-  onAuthSuccess: (user: PazionartUser, token: string) => void;
+  channels: UserChannel[];
+  onAuthSuccess: (
+    user: PazionartUser,
+    token: string,
+    channels: UserChannel[]
+  ) => void;
+  onChannelsUpdate: (channels: UserChannel[]) => void;
   onLogout: () => Promise<void> | void;
 }
 
 type AuthView = "login" | "forgot";
+
+function formatAccessDateTime(iso: string | null | undefined, isEn: boolean): string {
+  if (!iso) return isEn ? "No access recorded yet" : "Sin accesos registrados";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return isEn ? "No access recorded yet" : "Sin accesos registrados";
+  }
+  return new Intl.DateTimeFormat(isEn ? "en-US" : "es-CO", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+    timeZone: "America/Bogota",
+  }).format(date);
+}
+
+function ChannelIcon({ slug }: { slug: string }) {
+  switch (slug) {
+    case "instagram":
+      return (
+        <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <rect x="2.5" y="2.5" width="19" height="19" rx="5" />
+          <circle cx="12" cy="12" r="4" />
+          <circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
+        </svg>
+      );
+    case "facebook":
+      return (
+        <svg viewBox="0 0 24 24" className="w-5 h-5" fill="currentColor" aria-hidden="true">
+          <path d="M13.5 21v-8h2.7l.4-3h-3.1V8.1c0-.9.3-1.5 1.6-1.5h1.6V3.9c-.3 0-1.3-.1-2.5-.1-2.5 0-4.2 1.5-4.2 4.3V10H7.3v3H10v8h3.5Z" />
+        </svg>
+      );
+    case "tiktok":
+      return (
+        <svg viewBox="0 0 24 24" className="w-5 h-5" fill="currentColor" aria-hidden="true">
+          <path d="M16.6 5.8A4.6 4.6 0 0 1 15.2 3h-2.8v11.6a2.4 2.4 0 1 1-1.7-2.3V9.5a5.2 5.2 0 1 0 4.5 5.1V8.7a7.3 7.3 0 0 0 4.3 1.4V7.3a4.6 4.6 0 0 1-2.9-1.5Z" />
+        </svg>
+      );
+    case "airbnb":
+      return (
+        <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M12 3.2c-1.8 0-3.2 2.2-5.4 6.5C4.5 13.8 3.6 15.7 3.6 17a3.8 3.8 0 0 0 6.5 2.7c.7-.7 1.3-1.5 1.9-2.5.6 1 1.2 1.8 1.9 2.5A3.8 3.8 0 0 0 20.4 17c0-1.3-.9-3.2-3-7.3-2.2-4.3-3.6-6.5-5.4-6.5Z" />
+          <circle cx="12" cy="14" r="2.2" />
+        </svg>
+      );
+    case "booking":
+      return (
+        <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="18" height="18" rx="4" />
+          <path d="M9 8h3.4a2 2 0 0 1 0 4H9V8Z" />
+          <path d="M9 12h4a2.2 2.2 0 0 1 0 4.4H9V12Z" />
+        </svg>
+      );
+    default:
+      return <ExternalLink className="w-4 h-4" />;
+  }
+}
 
 export default function AccountModal({
   isOpen,
   onClose,
   activeWorld = "chalets",
   user,
+  channels,
   onAuthSuccess,
+  onChannelsUpdate,
   onLogout,
 }: AccountModalProps) {
   const { theme, lang } = usePreferences();
@@ -62,6 +145,13 @@ export default function AccountModal({
   const [loggingOut, setLoggingOut] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  // Edición de enlace de un canal dentro del panel
+  const [editingSlug, setEditingSlug] = useState<string | null>(null);
+  const [editUrl, setEditUrl] = useState("");
+  const [editHandle, setEditHandle] = useState("");
+  const [savingSlug, setSavingSlug] = useState<string | null>(null);
+  const [panelError, setPanelError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -131,6 +221,7 @@ export default function AccountModal({
         error?: string;
         token?: string;
         user?: PazionartUser;
+        channels?: UserChannel[];
       };
 
       if (!res.ok || !data.ok || !data.token || !data.user) {
@@ -143,7 +234,7 @@ export default function AccountModal({
       }
 
       setPassword("");
-      onAuthSuccess(data.user, data.token);
+      onAuthSuccess(data.user, data.token, data.channels || []);
     } catch (err) {
       setError(
         err instanceof Error
@@ -154,6 +245,104 @@ export default function AccountModal({
       );
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleOpenChannel = (channel: UserChannel) => {
+    const token =
+      typeof window !== "undefined"
+        ? window.localStorage.getItem(SESSION_TOKEN_KEY)
+        : null;
+    const optimisticIso = new Date().toISOString();
+
+    onChannelsUpdate(
+      channels.map((c) =>
+        c.slug === channel.slug ? { ...c, lastAccessedAt: optimisticIso } : c
+      )
+    );
+
+    if (token) {
+      fetch(
+        `${AUTH_API_BASE.replace(/\/$/, "")}/api/channels/${encodeURIComponent(
+          channel.slug
+        )}/access`,
+        {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      )
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { ok?: boolean; lastAccessedAt?: string } | null) => {
+          if (data?.ok && data.lastAccessedAt) {
+            onChannelsUpdate(
+              channels.map((c) =>
+                c.slug === channel.slug
+                  ? { ...c, lastAccessedAt: data.lastAccessedAt || optimisticIso }
+                  : c
+              )
+            );
+          }
+        })
+        .catch(() => {});
+    }
+  };
+
+  const startEditChannel = (channel: UserChannel) => {
+    setPanelError(null);
+    setEditingSlug(channel.slug);
+    setEditUrl(channel.url);
+    setEditHandle(channel.handle || "");
+  };
+
+  const handleSaveChannel = async (slug: string) => {
+    setPanelError(null);
+    const trimmedUrl = editUrl.trim();
+    if (!/^https?:\/\//i.test(trimmedUrl)) {
+      setPanelError(
+        isEn
+          ? "Link must start with https://"
+          : "El enlace debe comenzar por https://"
+      );
+      return;
+    }
+
+    const token =
+      typeof window !== "undefined"
+        ? window.localStorage.getItem(SESSION_TOKEN_KEY)
+        : null;
+    if (!token) return;
+
+    setSavingSlug(slug);
+    try {
+      const res = await fetch(
+        `${AUTH_API_BASE.replace(/\/$/, "")}/api/channels/${encodeURIComponent(
+          slug
+        )}`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ url: trimmedUrl, handle: editHandle.trim() }),
+        }
+      );
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        channels?: UserChannel[];
+      };
+      if (!res.ok || !data.ok || !data.channels) {
+        throw new Error(data.error || "No se pudo actualizar el enlace.");
+      }
+      onChannelsUpdate(data.channels);
+      setEditingSlug(null);
+    } catch (err) {
+      setPanelError(
+        err instanceof Error ? err.message : "No se pudo guardar el enlace."
+      );
+    } finally {
+      setSavingSlug(null);
     }
   };
 
@@ -190,9 +379,158 @@ export default function AccountModal({
     ? "bg-[#5B6D49] hover:bg-[#4a5a3b] text-[#F5F2ED]"
     : "bg-[#8D996E] hover:bg-[#9eb07d] text-[#151D14]";
 
+  const socialChannels = channels.filter((c) => c.category === "social");
+  const bookingChannels = channels.filter((c) => c.category !== "social");
+
+  const renderChannelCard = (channel: UserChannel) => {
+    const isEditing = editingSlug === channel.slug;
+    return (
+      <div
+        key={channel.slug}
+        className={`rounded-2xl p-4 border transition-all ${
+          isLight
+            ? "bg-white/85 border-black/10 hover:border-[#8D996E]/50 shadow-sm"
+            : isRestaurante
+            ? "bg-[#140E0C]/80 border-[#A45D41]/20 hover:border-[#D48B6A]/45"
+            : "bg-[#131B12]/80 border-[#8D996E]/20 hover:border-[#8D996E]/45"
+        }`}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
+                isLight
+                  ? isRestaurante
+                    ? "bg-[#A45D41]/10 border-[#A45D41]/25 text-[#A45D41]"
+                    : "bg-[#8D996E]/15 border-[#8D996E]/30 text-[#5B6D49]"
+                  : isRestaurante
+                  ? "bg-[#A45D41]/15 border-[#A45D41]/30 text-[#D48B6A]"
+                  : "bg-[#8D996E]/15 border-[#8D996E]/25 text-[#8D996E]"
+              }`}
+            >
+              <ChannelIcon slug={channel.slug} />
+            </div>
+
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h4 className="font-body text-sm sm:text-base font-semibold leading-tight">
+                  {channel.name}
+                </h4>
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono uppercase tracking-wider ${
+                    isLight
+                      ? "bg-emerald-700/10 text-emerald-800"
+                      : "bg-emerald-400/15 text-emerald-300"
+                  }`}
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                  {isEn ? "Access" : "Activo"}
+                </span>
+              </div>
+              {channel.handle && (
+                <p className="text-xs opacity-65 truncate mt-0.5">
+                  {channel.handle}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() =>
+                isEditing ? setEditingSlug(null) : startEditChannel(channel)
+              }
+              title={isEn ? "Edit link" : "Editar enlace"}
+              aria-label={isEn ? `Edit ${channel.name} link` : `Editar enlace de ${channel.name}`}
+              className={`p-2 rounded-xl border transition-colors cursor-pointer ${
+                isLight
+                  ? "border-black/10 text-[#1A2219]/60 hover:text-[#1A2219] hover:bg-black/5"
+                  : "border-white/10 text-[#F5F2ED]/60 hover:text-[#F5F2ED] hover:bg-white/10"
+              }`}
+            >
+              <Pencil className="w-3.5 h-3.5" />
+            </button>
+
+            <a
+              href={channel.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => handleOpenChannel(channel)}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold tracking-wider uppercase transition-all cursor-pointer ${primaryBtnClass}`}
+            >
+              <span>{isEn ? "Open" : "Entrar"}</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          </div>
+        </div>
+
+        {/* Último acceso del canal */}
+        <div
+          className={`mt-3 pt-2.5 border-t flex items-center gap-1.5 text-[11px] ${
+            isLight
+              ? "border-black/8 text-[#1A2219]/65"
+              : "border-white/10 text-[#F5F2ED]/60"
+          }`}
+        >
+          <Clock className="w-3.5 h-3.5 shrink-0 opacity-75" />
+          <span>
+            {isEn ? "Last access:" : "Último acceso:"}{" "}
+            <strong className={isLight ? "text-[#1A2219]" : "text-[#F5F2ED]/90"}>
+              {formatAccessDateTime(channel.lastAccessedAt, isEn)}
+            </strong>
+          </span>
+        </div>
+
+        {/* Editor rápido de URL */}
+        {isEditing && (
+          <div className="mt-3 pt-3 border-t border-white/10 space-y-2.5">
+            <input
+              type="url"
+              value={editUrl}
+              onChange={(e) => setEditUrl(e.target.value)}
+              placeholder="https://..."
+              className={`w-full rounded-xl px-3 py-2 text-xs focus:outline-none ${
+                isLight
+                  ? "bg-[#F7F5EE] border border-black/15 text-[#1A2219]"
+                  : "bg-black/35 border border-white/15 text-[#F5F2ED]"
+              }`}
+            />
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={editHandle}
+                onChange={(e) => setEditHandle(e.target.value)}
+                placeholder={isEn ? "Label / @handle" : "Etiqueta / @usuario"}
+                className={`flex-1 rounded-xl px-3 py-2 text-xs focus:outline-none ${
+                  isLight
+                    ? "bg-[#F7F5EE] border border-black/15 text-[#1A2219]"
+                    : "bg-black/35 border border-white/15 text-[#F5F2ED]"
+                }`}
+              />
+              <button
+                type="button"
+                disabled={savingSlug === channel.slug}
+                onClick={() => handleSaveChannel(channel.slug)}
+                className={`inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer ${primaryBtnClass}`}
+              >
+                {savingSlug === channel.slug ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Check className="w-3.5 h-3.5" />
+                )}
+                <span>{isEn ? "Save" : "Guardar"}</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="account-modal-title"
@@ -211,7 +549,9 @@ export default function AccountModal({
 
       {/* Dialog */}
       <div
-        className={`relative w-full max-w-md rounded-3xl p-6 sm:p-8 shadow-2xl z-10 max-h-[92vh] overflow-y-auto backdrop-blur-xl transition-colors duration-300 my-auto ${
+        className={`relative w-full ${
+          user ? "max-w-2xl" : "max-w-md"
+        } rounded-3xl p-5 sm:p-8 shadow-2xl z-10 max-h-[92vh] overflow-y-auto backdrop-blur-xl transition-all duration-300 my-auto ${
           isLight
             ? isRestaurante
               ? "bg-[#FAF6F0] text-[#2A1B14] border border-[#A45D41]/30"
@@ -235,71 +575,148 @@ export default function AccountModal({
         </button>
 
         {user ? (
-          /* Vista de sesión iniciada */
-          <div className="flex flex-col items-center text-center py-2 space-y-5">
-            <div
-              className={`w-16 h-16 rounded-full flex items-center justify-center text-2xl font-bold border-2 ${
-                isRestaurante
-                  ? "bg-[#A45D41]/20 border-[#A45D41]/50 text-[#D48B6A]"
-                  : isLight
-                  ? "bg-[#5B6D49]/15 border-[#5B6D49]/40 text-[#5B6D49]"
-                  : "bg-[#8D996E]/20 border-[#8D996E]/50 text-[#8D996E]"
-              }`}
-            >
-              {user.name.trim().charAt(0).toUpperCase()}
-            </div>
-
-            <div>
-              <span
-                className={`inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-[0.2em] mb-1 ${accentText}`}
-              >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>{isEn ? "Active session" : "Sesión activa"}</span>
-              </span>
-              <h2
-                id="account-modal-title"
-                className="text-3xl sm:text-4xl font-normal leading-tight"
-              >
-                {isEn ? `Hello, ${user.name}` : `Hola, ${user.name}`}
-              </h2>
-              <p
-                className={`text-xs sm:text-sm mt-1 ${
-                  isLight ? "opacity-70" : "text-[#F5F2ED]/70"
-                }`}
-              >
-                {user.email}
-              </p>
-            </div>
-
-            <div
-              className={`w-full rounded-2xl p-4 text-left text-xs space-y-2 border ${
-                isLight
-                  ? "bg-white/80 border-black/10"
-                  : "bg-black/25 border-white/10"
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <span className="opacity-65">{isEn ? "Account" : "Cuenta"}</span>
-                <span className="font-semibold">{user.name}</span>
+          /* ================================================================
+             PANEL DE ACCESOS DEL USUARIO (Redes Sociales + Airbnb & Booking)
+             ================================================================ */
+          <div className="space-y-6">
+            {/* Cabecera del panel */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pr-10">
+              <div className="flex items-center gap-3.5">
+                <div
+                  className={`w-13 h-13 rounded-2xl flex items-center justify-center text-xl font-bold border-2 shrink-0 ${
+                    isRestaurante
+                      ? "bg-[#A45D41]/20 border-[#A45D41]/50 text-[#D48B6A]"
+                      : isLight
+                      ? "bg-[#5B6D49]/15 border-[#5B6D49]/40 text-[#5B6D49]"
+                      : "bg-[#8D996E]/20 border-[#8D996E]/50 text-[#8D996E]"
+                  }`}
+                >
+                  {user.name.trim().charAt(0).toUpperCase()}
+                </div>
+                <div>
+                  <span
+                    className={`inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-[0.18em] ${accentText}`}
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>{isEn ? "Access Panel" : "Panel de Accesos"}</span>
+                  </span>
+                  <h2
+                    id="account-modal-title"
+                    className="text-2xl sm:text-3xl font-normal leading-tight"
+                  >
+                    {isEn ? `Welcome, ${user.name}` : `Hola, ${user.name}`}
+                  </h2>
+                  <p className="text-xs opacity-70">{user.email}</p>
+                </div>
               </div>
+            </div>
+
+            {/* Indicador destacado de Último acceso (fecha y hora) */}
+            <div
+              className={`rounded-2xl p-4 border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                isLight
+                  ? isRestaurante
+                    ? "bg-[#A45D41]/8 border-[#A45D41]/25"
+                    : "bg-[#8D996E]/12 border-[#8D996E]/30"
+                  : isRestaurante
+                  ? "bg-[#A45D41]/12 border-[#A45D41]/30"
+                  : "bg-[#8D996E]/12 border-[#8D996E]/30"
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <div
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                    isLight ? "bg-white/80" : "bg-black/25"
+                  } ${accentText}`}
+                >
+                  <Clock className="w-4 h-4" />
+                </div>
+                <div>
+                  <span className="block text-[11px] font-mono uppercase tracking-wider opacity-70">
+                    {isEn ? "Last account access" : "Último acceso a la cuenta"}
+                  </span>
+                  <span className="text-sm font-semibold">
+                    {formatAccessDateTime(
+                      user.previousLoginAt || user.lastLoginAt,
+                      isEn
+                    )}
+                  </span>
+                </div>
+              </div>
+
+              {user.lastLoginAt && user.previousLoginAt && (
+                <div className="text-left sm:text-right text-[11px] opacity-70">
+                  <span className="block">
+                    {isEn ? "Current session:" : "Sesión actual:"}
+                  </span>
+                  <span className="font-medium">
+                    {formatAccessDateTime(user.lastLoginAt, isEn)}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {panelError && (
+              <div
+                role="alert"
+                className="rounded-xl bg-red-500/15 border border-red-400/40 px-3.5 py-2.5 text-xs text-red-400"
+              >
+                {panelError}
+              </div>
+            )}
+
+            {/* Redes Sociales */}
+            <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <span className="opacity-65">{isEn ? "Role" : "Rol"}</span>
-                <span className={`font-mono uppercase tracking-wider font-semibold ${accentText}`}>
-                  {user.role === "admin"
-                    ? isEn
-                      ? "Administrator"
-                      : "Administrador"
-                    : user.role}
+                <h3
+                  className={`font-body text-xs font-mono uppercase tracking-[0.2em] ${accentText}`}
+                >
+                  {isEn ? "Social Networks" : "Redes Sociales"}
+                </h3>
+                <span className="text-[11px] opacity-60">
+                  {socialChannels.length}{" "}
+                  {isEn ? "channels" : "canales habilitados"}
                 </span>
               </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {socialChannels.map(renderChannelCard)}
+              </div>
             </div>
 
-            <div className="w-full flex flex-col gap-2.5 pt-1">
+            {/* Plataformas de Alojamiento / Reservas */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h3
+                  className={`font-body text-xs font-mono uppercase tracking-[0.2em] ${accentText}`}
+                >
+                  {isEn ? "Booking Platforms" : "Plataformas de Reservas"}
+                </h3>
+                <span className="text-[11px] opacity-60">
+                  {bookingChannels.length}{" "}
+                  {isEn ? "channels" : "canales habilitados"}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {bookingChannels.map(renderChannelCard)}
+              </div>
+            </div>
+
+            {/* Footer del panel */}
+            <div
+              className={`pt-4 border-t flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                isLight ? "border-black/10" : "border-white/10"
+              }`}
+            >
+              <span className="text-xs opacity-65">
+                {isEn
+                  ? "Tip: use the pencil icon on any card to update its direct URL."
+                  : "Tip: usa el ícono de lápiz en cualquier tarjeta para guardar su URL directa."}
+              </span>
               <button
                 type="button"
                 onClick={handleSignOutClick}
                 disabled={loggingOut}
-                className={`w-full py-3.5 rounded-2xl text-xs sm:text-sm font-semibold tracking-[0.14em] uppercase transition-all flex items-center justify-center gap-2 cursor-pointer border ${
+                className={`inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs font-semibold tracking-[0.12em] uppercase transition-all cursor-pointer border ${
                   isLight
                     ? "border-black/15 hover:bg-black/5 text-[#1A2219]"
                     : "border-white/15 hover:bg-white/10 text-[#F5F2ED]"
@@ -315,7 +732,9 @@ export default function AccountModal({
             </div>
           </div>
         ) : (
-          /* Vista de inicio de sesión */
+          /* ================================================================
+             VISTA DE INICIO DE SESIÓN (SIN CREAR CUENTA)
+             ================================================================ */
           <>
             <div className="flex flex-col items-center text-center mb-6">
               <div

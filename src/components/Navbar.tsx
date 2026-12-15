@@ -10,6 +10,7 @@ import AccountModal, {
   AUTH_API_BASE,
   SESSION_TOKEN_KEY,
   type PazionartUser,
+  type UserChannel,
 } from "@/components/AccountModal";
 import WorldCrossPromo from "@/components/WorldCrossPromo";
 import { usePreferences } from "@/context/PreferencesContext";
@@ -33,6 +34,7 @@ export default function Navbar({
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState<PazionartUser | null>(null);
+  const [userChannels, setUserChannels] = useState<UserChannel[]>([]);
 
   useEffect(() => {
     let active = true;
@@ -46,10 +48,11 @@ export default function Navbar({
       headers: { Authorization: `Bearer ${token}` },
     })
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: { ok?: boolean; user?: PazionartUser } | null) => {
+      .then((data: { ok?: boolean; user?: PazionartUser; channels?: UserChannel[] } | null) => {
         if (!active) return;
         if (data?.ok && data.user) {
           setCurrentUser(data.user);
+          setUserChannels(data.channels || []);
         } else {
           window.localStorage.removeItem(SESSION_TOKEN_KEY);
         }
@@ -61,11 +64,12 @@ export default function Navbar({
     };
   }, []);
 
-  const handleAuthSuccess = (user: PazionartUser, token: string) => {
+  const handleAuthSuccess = (user: PazionartUser, token: string, channels: UserChannel[]) => {
     try {
       window.localStorage.setItem(SESSION_TOKEN_KEY, token);
     } catch {}
     setCurrentUser(user);
+    setUserChannels(channels);
   };
 
   const handleLogout = async () => {
@@ -85,6 +89,7 @@ export default function Navbar({
       window.localStorage.removeItem(SESSION_TOKEN_KEY);
     } catch {}
     setCurrentUser(null);
+    setUserChannels([]);
   };
   const { t, theme, lang } = usePreferences();
   const isLight = theme === "light";
@@ -502,7 +507,9 @@ export default function Navbar({
         onClose={() => setIsAccountModalOpen(false)}
         activeWorld={activeWorld}
         user={currentUser}
+        channels={userChannels}
         onAuthSuccess={handleAuthSuccess}
+        onChannelsUpdate={setUserChannels}
         onLogout={handleLogout}
       />
     </>
