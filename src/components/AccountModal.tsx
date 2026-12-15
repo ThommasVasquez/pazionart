@@ -11,12 +11,16 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  LayoutGrid,
   Loader2,
   Lock,
   LogOut,
   Mail,
   Pencil,
+  Power,
   ShieldCheck,
+  Trash2,
+  Users,
   X,
 } from "lucide-react";
 import { usePreferences } from "@/context/PreferencesContext";
@@ -26,7 +30,10 @@ export interface PazionartUser {
   email: string;
   name: string;
   role: string;
+  disabled?: boolean;
   avatarUrl?: string | null;
+  canChangeOwnPassword?: boolean;
+  canManageUsers?: boolean;
   lastLoginAt?: string | null;
   previousLoginAt?: string | null;
 }
@@ -64,6 +71,7 @@ interface AccountModalProps {
 }
 
 type AuthView = "login" | "forgot";
+type PanelTab = "channels" | "password" | "users";
 
 function formatAccessDateTime(iso: string | null | undefined, isEn: boolean): string {
   if (!iso) return isEn ? "No access recorded yet" : "Sin accesos registrados";
@@ -139,6 +147,7 @@ export default function AccountModal({
   const isEn = lang === "en";
   const isRestaurante = activeWorld === "restaurante";
 
+  // Login state
   const [view, setView] = useState<AuthView>("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -148,12 +157,41 @@ export default function AccountModal({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Edición de enlace de un canal dentro del panel
-  const [editingSlug, setEditingSlug] = useState<string | null>(null);
-  const [editUrl, setEditUrl] = useState("");
-  const [editHandle, setEditHandle] = useState("");
-  const [savingSlug, setSavingSlug] = useState<string | null>(null);
-  const [panelError, setPanelError] = useState<string | null>(null);
+  // Panel tab state
+  const [panelTab, setPanelTab] = useState<PanelTab>("channels");
+
+  // Self password change state (all users except Sandra)
+  const [currentPw, setCurrentPw] = useState("");
+  const [newPw, setNewPw] = useState("");
+  const [confirmPw, setConfirmPw] = useState("");
+  const [pwLoading, setPwLoading] = useState(false);
+  const [pwError, setPwError] = useState<string | null>(null);
+  const [pwSuccess, setPwSuccess] = useState<string | null>(null);
+
+  // Admin user management state (Sandra only)
+  const [adminUsers, setAdminUsers] = useState<PazionartUser[]>([]);
+  const [loadingUsers, setLoadingUsers] = useState(false);
+  const [adminError, setAdminError] = useState<string | null>(null);
+  const [adminSuccess, setAdminSuccess] = useState<string | null>(null);
+  const [busyUserId, setBusyUserId] = useState<string | null>(null);
+
+  // Per-user inline action mode for Sandra
+  const [editingUserId, setEditingUserId] = useState<string | null>(null);
+  const [editUserName, setEditUserName] = useState("");
+  const [editUserEmail, setEditUserEmail] = useState("");
+  const [editUserRole, setEditUserRole] = useState("user");
+
+  const [resetPwUserId, setResetPwUserId] = useState<string | null>(null);
+  const [resetPwValue, setResetPwValue] = useState("");
+
+  const [confirmDeleteUserId, setConfirmDeleteUserId] = useState<string | null>(null);
+
+  const apiBase = AUTH_API_BASE.replace(/\/$/, "");
+
+  const getToken = () =>
+    typeof window !== "undefined"
+      ? window.localStorage.getItem(SESSION_TOKEN_KEY)
+      : null;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -172,6 +210,40 @@ export default function AccountModal({
     };
   }, [isOpen, onClose]);
 
+  const loadAdminUsers = async () => {
+    const token = getToken();
+    if (!token) return;
+    setLoadingUsers(true);
+    setAdminError(null);
+    try {
+      const res = await fetch(`${apiBase}/api/admin/users`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        users?: PazionartUser[];
+      };
+      if (!res.ok || !data.ok || !data.users) {
+        throw new Error(data.error || "No se pudieron cargar los usuarios.");
+      }
+      setAdminUsers(data.users);
+    } catch (err) {
+      setAdminError(
+        err instanceof Error ? err.message : "Error cargando usuarios."
+      );
+    } finally {
+      setLoadingUsers(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isOpen && user?.canManageUsers && panelTab === "users") {
+      void loadAdminUsers();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, user?.id, user?.canManageUsers, panelTab]);
+
   if (!isOpen) return null;
 
   const switchView = (next: AuthView) => {
@@ -180,7 +252,7 @@ export default function AccountModal({
     setNotice(null);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmitLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setNotice(null);
@@ -198,8 +270,8 @@ export default function AccountModal({
     if (view === "forgot") {
       setNotice(
         isEn
-          ? "For security, password resets are handled directly by Pazionart administration (pazionartchalets@gmail.com)."
-          : "Por seguridad, el restablecimiento de contraseña se gestiona directamente con administración (pazionartchalets@gmail.com)."
+          ? "For security, password resets are handled directly by administration."
+          : "Por seguridad, el restablecimiento de contraseña se gestiona directamente con Sandra en administración."
       );
       return;
     }
@@ -213,7 +285,7 @@ export default function AccountModal({
 
     setSubmitting(true);
     try {
-      const res = await fetch(`${AUTH_API_BASE.replace(/\/$/, "")}/api/login`, {
+      const res = await fetch(`${apiBase}/api/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: normalizedEmail, password }),
@@ -236,6 +308,7 @@ export default function AccountModal({
       }
 
       setPassword("");
+      setPanelTab("channels");
       onAuthSuccess(data.user, data.token, data.channels || []);
     } catch (err) {
       setError(
@@ -251,10 +324,7 @@ export default function AccountModal({
   };
 
   const handleOpenChannel = (channel: UserChannel) => {
-    const token =
-      typeof window !== "undefined"
-        ? window.localStorage.getItem(SESSION_TOKEN_KEY)
-        : null;
+    const token = getToken();
     const optimisticIso = new Date().toISOString();
 
     onChannelsUpdate(
@@ -265,9 +335,7 @@ export default function AccountModal({
 
     if (token) {
       fetch(
-        `${AUTH_API_BASE.replace(/\/$/, "")}/api/channels/${encodeURIComponent(
-          channel.slug
-        )}/access`,
+        `${apiBase}/api/channels/${encodeURIComponent(channel.slug)}/access`,
         {
           method: "POST",
           headers: { Authorization: `Bearer ${token}` },
@@ -289,68 +357,247 @@ export default function AccountModal({
     }
   };
 
-  const startEditChannel = (channel: UserChannel) => {
-    setPanelError(null);
-    setEditingSlug(channel.slug);
-    setEditUrl(channel.url);
-    setEditHandle(channel.handle || "");
-  };
+  const handleSelfPasswordChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwError(null);
+    setPwSuccess(null);
 
-  const handleSaveChannel = async (slug: string) => {
-    setPanelError(null);
-    const trimmedUrl = editUrl.trim();
-    if (!/^https?:\/\//i.test(trimmedUrl)) {
-      setPanelError(
+    if (!currentPw || !newPw || !confirmPw) {
+      setPwError(
         isEn
-          ? "Link must start with https://"
-          : "El enlace debe comenzar por https://"
+          ? "Please complete all password fields."
+          : "Por favor completa todos los campos."
+      );
+      return;
+    }
+    if (newPw.length < 6) {
+      setPwError(
+        isEn
+          ? "New password must be at least 6 characters."
+          : "La nueva contraseña debe tener al menos 6 caracteres."
+      );
+      return;
+    }
+    if (newPw !== confirmPw) {
+      setPwError(
+        isEn
+          ? "New passwords do not match."
+          : "La nueva contraseña y la confirmación no coinciden."
       );
       return;
     }
 
-    const token =
-      typeof window !== "undefined"
-        ? window.localStorage.getItem(SESSION_TOKEN_KEY)
-        : null;
+    const token = getToken();
     if (!token) return;
 
-    setSavingSlug(slug);
+    setPwLoading(true);
+    try {
+      const res = await fetch(`${apiBase}/api/change-password`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ currentPassword: currentPw, newPassword: newPw }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "No se pudo cambiar la contraseña.");
+      }
+      setCurrentPw("");
+      setNewPw("");
+      setConfirmPw("");
+      setPwSuccess(
+        isEn
+          ? "Your password has been updated successfully."
+          : "Tu contraseña se actualizó correctamente."
+      );
+    } catch (err) {
+      setPwError(
+        err instanceof Error ? err.message : "Error cambiando la contraseña."
+      );
+    } finally {
+      setPwLoading(false);
+    }
+  };
+
+  // --- Acciones de administración exclusivas de Sandra ---
+  const handleToggleUserDisabled = async (target: PazionartUser) => {
+    const token = getToken();
+    if (!token) return;
+    setAdminError(null);
+    setAdminSuccess(null);
+    setBusyUserId(target.id);
     try {
       const res = await fetch(
-        `${AUTH_API_BASE.replace(/\/$/, "")}/api/channels/${encodeURIComponent(
-          slug
-        )}`,
+        `${apiBase}/api/admin/users/${encodeURIComponent(target.id)}`,
         {
           method: "PATCH",
           headers: {
             "Content-Type": "application/json",
             Authorization: `Bearer ${token}`,
           },
-          body: JSON.stringify({ url: trimmedUrl, handle: editHandle.trim() }),
+          body: JSON.stringify({ disabled: !target.disabled }),
         }
       );
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
         error?: string;
-        channels?: UserChannel[];
+        users?: PazionartUser[];
       };
-      if (!res.ok || !data.ok || !data.channels) {
-        throw new Error(data.error || "No se pudo actualizar el enlace.");
+      if (!res.ok || !data.ok || !data.users) {
+        throw new Error(data.error || "No se pudo actualizar el estado.");
       }
-      onChannelsUpdate(data.channels);
-      setEditingSlug(null);
+      setAdminUsers(data.users);
+      setAdminSuccess(
+        target.disabled
+          ? `${target.name} fue activado(a).`
+          : `${target.name} fue desactivado(a) y su sesión cerrada.`
+      );
     } catch (err) {
-      setPanelError(
-        err instanceof Error ? err.message : "No se pudo guardar el enlace."
+      setAdminError(
+        err instanceof Error ? err.message : "Error actualizando estado."
       );
     } finally {
-      setSavingSlug(null);
+      setBusyUserId(null);
+    }
+  };
+
+  const startEditUser = (target: PazionartUser) => {
+    setAdminError(null);
+    setAdminSuccess(null);
+    setResetPwUserId(null);
+    setConfirmDeleteUserId(null);
+    setEditingUserId(target.id);
+    setEditUserName(target.name);
+    setEditUserEmail(target.email);
+    setEditUserRole(target.role === "admin" ? "admin" : "user");
+  };
+
+  const handleSaveUserEdit = async (targetId: string) => {
+    const token = getToken();
+    if (!token) return;
+    setAdminError(null);
+    setAdminSuccess(null);
+    setBusyUserId(targetId);
+    try {
+      const res = await fetch(
+        `${apiBase}/api/admin/users/${encodeURIComponent(targetId)}`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            name: editUserName.trim(),
+            email: editUserEmail.trim().toLowerCase(),
+            role: editUserRole,
+          }),
+        }
+      );
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        users?: PazionartUser[];
+      };
+      if (!res.ok || !data.ok || !data.users) {
+        throw new Error(data.error || "No se pudo guardar el usuario.");
+      }
+      setAdminUsers(data.users);
+      setEditingUserId(null);
+      setAdminSuccess("Datos del usuario actualizados.");
+    } catch (err) {
+      setAdminError(
+        err instanceof Error ? err.message : "Error guardando cambios."
+      );
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
+  const handleAdminResetPassword = async (target: PazionartUser) => {
+    const token = getToken();
+    if (!token) return;
+    setAdminError(null);
+    setAdminSuccess(null);
+    if (resetPwValue.length < 6) {
+      setAdminError("La nueva contraseña debe tener al menos 6 caracteres.");
+      return;
+    }
+    setBusyUserId(target.id);
+    try {
+      const res = await fetch(
+        `${apiBase}/api/admin/users/${encodeURIComponent(target.id)}/password`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ newPassword: resetPwValue }),
+        }
+      );
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "No se pudo cambiar la contraseña.");
+      }
+      setResetPwUserId(null);
+      setResetPwValue("");
+      setAdminSuccess(`Contraseña actualizada para ${target.name}.`);
+    } catch (err) {
+      setAdminError(
+        err instanceof Error ? err.message : "Error cambiando contraseña."
+      );
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
+  const handleAdminDeleteUser = async (target: PazionartUser) => {
+    const token = getToken();
+    if (!token) return;
+    setAdminError(null);
+    setAdminSuccess(null);
+    setBusyUserId(target.id);
+    try {
+      const res = await fetch(
+        `${apiBase}/api/admin/users/${encodeURIComponent(target.id)}`,
+        {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        users?: PazionartUser[];
+      };
+      if (!res.ok || !data.ok || !data.users) {
+        throw new Error(data.error || "No se pudo eliminar el usuario.");
+      }
+      setAdminUsers(data.users);
+      setConfirmDeleteUserId(null);
+      setAdminSuccess(`${target.name} fue eliminado(a) definitivamente.`);
+    } catch (err) {
+      setAdminError(
+        err instanceof Error ? err.message : "Error eliminando usuario."
+      );
+    } finally {
+      setBusyUserId(null);
     }
   };
 
   const handleSignOutClick = async () => {
     setLoggingOut(true);
     try {
+      setPanelTab("channels");
       await onLogout();
     } finally {
       setLoggingOut(false);
@@ -375,6 +622,12 @@ export default function AccountModal({
       : "bg-[#121911]/80 border border-[#8D996E]/25 focus:border-[#8D996E] text-[#F5F2ED] placeholder:text-[#F5F2ED]/40"
   }`;
 
+  const compactInputClass = `w-full rounded-xl px-3 py-2.5 text-xs focus:outline-none ${
+    isLight
+      ? "bg-[#F7F5EE] border border-black/15 focus:border-[#5B6D49] text-[#1A2219]"
+      : "bg-black/35 border border-white/15 focus:border-[#8D996E] text-[#F5F2ED]"
+  }`;
+
   const primaryBtnClass = isRestaurante
     ? "bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED]"
     : isLight
@@ -384,8 +637,10 @@ export default function AccountModal({
   const socialChannels = channels.filter((c) => c.category === "social");
   const bookingChannels = channels.filter((c) => c.category !== "social");
 
+  const canChangeOwnPassword = Boolean(user?.canChangeOwnPassword);
+  const canManageUsers = Boolean(user?.canManageUsers);
+
   const renderChannelCard = (channel: UserChannel) => {
-    const isEditing = editingSlug === channel.slug;
     const isAssigned = channel.status === "active";
     return (
       <div
@@ -398,7 +653,7 @@ export default function AccountModal({
             : "bg-[#131B12]/85 border-[#8D996E]/25 hover:border-[#8D996E]/50"
         }`}
       >
-        {/* Fila 1: Ícono + Nombre/Handle + Badge Activo (sin colisiones) */}
+        {/* Fila 1: Ícono + Nombre/Handle + Estado */}
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div
@@ -474,86 +729,17 @@ export default function AccountModal({
           </span>
         </div>
 
-        {/* Fila 3: Acciones limpias y bien separadas */}
-        <div className="flex items-center gap-2">
-          <a
-            href={channel.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={() => handleOpenChannel(channel)}
-            className={`flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold tracking-wider uppercase whitespace-nowrap transition-all cursor-pointer ${primaryBtnClass}`}
-          >
-            <span>{isEn ? "Open" : "Entrar"}</span>
-            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-          </a>
-
-          <button
-            type="button"
-            onClick={() =>
-              isEditing ? setEditingSlug(null) : startEditChannel(channel)
-            }
-            title={isEn ? "Edit link" : "Editar enlace"}
-            aria-label={
-              isEn
-                ? `Edit ${channel.name} link`
-                : `Editar enlace de ${channel.name}`
-            }
-            className={`shrink-0 inline-flex items-center justify-center w-10 h-10 rounded-xl border transition-colors cursor-pointer ${
-              isEditing
-                ? isRestaurante
-                  ? "border-[#D48B6A] bg-[#A45D41]/20 text-[#F5F2ED]"
-                  : "border-[#8D996E] bg-[#8D996E]/20 text-[#8D996E]"
-                : isLight
-                ? "border-black/15 text-[#1A2219]/65 hover:text-[#1A2219] hover:bg-black/5"
-                : "border-white/15 text-[#F5F2ED]/65 hover:text-[#F5F2ED] hover:bg-white/10"
-            }`}
-          >
-            <Pencil className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Editor rápido de URL */}
-        {isEditing && (
-          <div className="pt-3 border-t border-white/10 space-y-2.5">
-            <input
-              type="url"
-              value={editUrl}
-              onChange={(e) => setEditUrl(e.target.value)}
-              placeholder="https://..."
-              className={`w-full rounded-xl px-3 py-2.5 text-xs focus:outline-none ${
-                isLight
-                  ? "bg-[#F7F5EE] border border-black/15 text-[#1A2219]"
-                  : "bg-black/35 border border-white/15 text-[#F5F2ED]"
-              }`}
-            />
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-              <input
-                type="text"
-                value={editHandle}
-                onChange={(e) => setEditHandle(e.target.value)}
-                placeholder={isEn ? "Label / @handle" : "Etiqueta / @usuario"}
-                className={`flex-1 rounded-xl px-3 py-2.5 text-xs focus:outline-none ${
-                  isLight
-                    ? "bg-[#F7F5EE] border border-black/15 text-[#1A2219]"
-                    : "bg-black/35 border border-white/15 text-[#F5F2ED]"
-                }`}
-              />
-              <button
-                type="button"
-                disabled={savingSlug === channel.slug}
-                onClick={() => handleSaveChannel(channel.slug)}
-                className={`inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap cursor-pointer ${primaryBtnClass}`}
-              >
-                {savingSlug === channel.slug ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Check className="w-3.5 h-3.5" />
-                )}
-                <span>{isEn ? "Save" : "Guardar"}</span>
-              </button>
-            </div>
-          </div>
-        )}
+        {/* Fila 3: Botón limpio sin lápiz */}
+        <a
+          href={channel.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={() => handleOpenChannel(channel)}
+          className={`w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold tracking-wider uppercase whitespace-nowrap transition-all cursor-pointer ${primaryBtnClass}`}
+        >
+          <span>{isEn ? "Open" : "Entrar"}</span>
+          <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+        </a>
       </div>
     );
   };
@@ -606,12 +792,12 @@ export default function AccountModal({
 
         {user ? (
           /* ================================================================
-             PANEL DE ACCESOS DEL USUARIO (Redes Sociales + Airbnb & Booking)
+             PANEL DE ACCESOS DEL USUARIO
              ================================================================ */
-          <div className="space-y-6">
+          <div className="space-y-5">
             {/* Cabecera del panel */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pr-10">
-              <div className="flex items-center gap-3.5">
+              <div className="flex items-center gap-3.5 min-w-0">
                 <div
                   className={`relative w-14 h-14 rounded-2xl overflow-hidden flex items-center justify-center text-xl font-bold border-2 shrink-0 ${
                     isRestaurante
@@ -632,25 +818,33 @@ export default function AccountModal({
                     user.name.trim().charAt(0).toUpperCase()
                   )}
                 </div>
-                <div>
+                <div className="min-w-0">
                   <span
                     className={`inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-[0.18em] ${accentText}`}
                   >
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>{isEn ? "Access Panel" : "Panel de Accesos"}</span>
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {canManageUsers
+                        ? isEn
+                          ? "Administration Panel"
+                          : "Panel de Administración"
+                        : isEn
+                        ? "Access Panel"
+                        : "Panel de Accesos"}
+                    </span>
                   </span>
                   <h2
                     id="account-modal-title"
-                    className="text-2xl sm:text-3xl font-normal leading-tight"
+                    className="text-2xl sm:text-3xl font-normal leading-tight truncate"
                   >
                     {isEn ? `Welcome, ${user.name}` : `Hola, ${user.name}`}
                   </h2>
-                  <p className="text-xs opacity-70">{user.email}</p>
+                  <p className="text-xs opacity-70 truncate">{user.email}</p>
                 </div>
               </div>
             </div>
 
-            {/* Indicador destacado de Último acceso (fecha y hora) */}
+            {/* Indicador de Último acceso (fecha y hora) */}
             <div
               className={`rounded-2xl p-4 border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
                 isLight
@@ -695,62 +889,575 @@ export default function AccountModal({
               )}
             </div>
 
-            {panelError && (
-              <div
-                role="alert"
-                className="rounded-xl bg-red-500/15 border border-red-400/40 px-3.5 py-2.5 text-xs text-red-400"
+            {/* Navegación interna del panel */}
+            <div
+              className={`flex flex-wrap gap-2 p-1 rounded-2xl border ${
+                isLight
+                  ? "bg-black/[0.04] border-black/10"
+                  : "bg-black/25 border-white/10"
+              }`}
+              role="tablist"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={panelTab === "channels"}
+                onClick={() => setPanelTab("channels")}
+                className={`flex-1 min-w-[130px] inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-semibold uppercase tracking-wider transition-all cursor-pointer ${
+                  panelTab === "channels"
+                    ? `${primaryBtnClass} shadow-sm`
+                    : isLight
+                    ? "text-[#1A2219]/70 hover:text-[#1A2219]"
+                    : "text-[#F5F2ED]/70 hover:text-[#F5F2ED]"
+                }`}
               >
-                {panelError}
+                <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+                <span>{isEn ? "Platforms" : "Plataformas"}</span>
+              </button>
+
+              {canManageUsers && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={panelTab === "users"}
+                  onClick={() => setPanelTab("users")}
+                  className={`flex-1 min-w-[150px] inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-semibold uppercase tracking-wider transition-all cursor-pointer ${
+                    panelTab === "users"
+                      ? `${primaryBtnClass} shadow-sm`
+                      : isLight
+                      ? "text-[#1A2219]/70 hover:text-[#1A2219]"
+                      : "text-[#F5F2ED]/70 hover:text-[#F5F2ED]"
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5 shrink-0" />
+                  <span>{isEn ? "Manage Users" : "Gestión de Usuarios"}</span>
+                </button>
+              )}
+
+              {canChangeOwnPassword && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={panelTab === "password"}
+                  onClick={() => {
+                    setPwError(null);
+                    setPwSuccess(null);
+                    setPanelTab("password");
+                  }}
+                  className={`flex-1 min-w-[150px] inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-semibold uppercase tracking-wider transition-all cursor-pointer ${
+                    panelTab === "password"
+                      ? `${primaryBtnClass} shadow-sm`
+                      : isLight
+                      ? "text-[#1A2219]/70 hover:text-[#1A2219]"
+                      : "text-[#F5F2ED]/70 hover:text-[#F5F2ED]"
+                  }`}
+                >
+                  <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                  <span>{isEn ? "Change Password" : "Cambiar Contraseña"}</span>
+                </button>
+              )}
+            </div>
+
+            {/* TAB 1: PLATAFORMAS */}
+            {panelTab === "channels" && (
+              <div className="space-y-5">
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p
+                      className={`text-xs font-mono font-semibold uppercase tracking-[0.2em] ${accentText}`}
+                    >
+                      {isEn ? "Social Networks" : "Redes Sociales"}
+                    </p>
+                    <span className="text-[11px] opacity-60 whitespace-nowrap">
+                      {socialChannels.length}{" "}
+                      {isEn ? "platforms" : "plataformas"}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                    {socialChannels.map(renderChannelCard)}
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p
+                      className={`text-xs font-mono font-semibold uppercase tracking-[0.2em] ${accentText}`}
+                    >
+                      {isEn ? "Booking Platforms" : "Plataformas de Reservas"}
+                    </p>
+                    <span className="text-[11px] opacity-60 whitespace-nowrap">
+                      {bookingChannels.length}{" "}
+                      {isEn ? "platforms" : "plataformas"}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                    {bookingChannels.map(renderChannelCard)}
+                  </div>
+                </div>
               </div>
             )}
 
-            {/* Redes Sociales */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <p
-                  className={`text-xs font-mono font-semibold uppercase tracking-[0.2em] ${accentText}`}
-                >
-                  {isEn ? "Social Networks" : "Redes Sociales"}
-                </p>
-                <span className="text-[11px] opacity-60 whitespace-nowrap">
-                  {socialChannels.length}{" "}
-                  {isEn ? "platforms" : "plataformas"}
-                </span>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                {socialChannels.map(renderChannelCard)}
-              </div>
-            </div>
+            {/* TAB 2: CAMBIAR MI CONTRASEÑA (Todos los usuarios excepto Sandra) */}
+            {panelTab === "password" && canChangeOwnPassword && (
+              <form
+                onSubmit={handleSelfPasswordChange}
+                noValidate
+                className={`rounded-2xl p-5 border space-y-4 ${
+                  isLight
+                    ? "bg-white/85 border-black/10"
+                    : "bg-black/20 border-white/10"
+                }`}
+              >
+                <div>
+                  <p className="text-sm font-semibold">
+                    {isEn ? "Update your password" : "Actualiza tu contraseña"}
+                  </p>
+                  <p className="text-xs opacity-65 mt-0.5">
+                    {isEn
+                      ? "Choose a new password with at least 6 characters."
+                      : "Elige una contraseña nueva de al menos 6 caracteres."}
+                  </p>
+                </div>
 
-            {/* Plataformas de Alojamiento / Reservas */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <p
-                  className={`text-xs font-mono font-semibold uppercase tracking-[0.2em] ${accentText}`}
+                <div className="space-y-3">
+                  <div>
+                    <label
+                      htmlFor="pw-current"
+                      className="block text-xs font-medium mb-1 opacity-85"
+                    >
+                      {isEn ? "Current password" : "Contraseña actual"}
+                    </label>
+                    <input
+                      id="pw-current"
+                      type="password"
+                      autoComplete="current-password"
+                      value={currentPw}
+                      onChange={(e) => setCurrentPw(e.target.value)}
+                      placeholder="••••••••"
+                      className={compactInputClass}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label
+                        htmlFor="pw-new"
+                        className="block text-xs font-medium mb-1 opacity-85"
+                      >
+                        {isEn ? "New password" : "Nueva contraseña"}
+                      </label>
+                      <input
+                        id="pw-new"
+                        type="password"
+                        autoComplete="new-password"
+                        value={newPw}
+                        onChange={(e) => setNewPw(e.target.value)}
+                        placeholder="Mínimo 6 caracteres"
+                        className={compactInputClass}
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="pw-confirm"
+                        className="block text-xs font-medium mb-1 opacity-85"
+                      >
+                        {isEn ? "Confirm new password" : "Confirmar contraseña"}
+                      </label>
+                      <input
+                        id="pw-confirm"
+                        type="password"
+                        autoComplete="new-password"
+                        value={confirmPw}
+                        onChange={(e) => setConfirmPw(e.target.value)}
+                        placeholder="Repite la contraseña"
+                        className={compactInputClass}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {pwError && (
+                  <div
+                    role="alert"
+                    className="rounded-xl bg-red-500/15 border border-red-400/40 px-3.5 py-2.5 text-xs text-red-400"
+                  >
+                    {pwError}
+                  </div>
+                )}
+
+                {pwSuccess && (
+                  <div
+                    role="status"
+                    className={`rounded-xl px-3.5 py-2.5 text-xs border flex items-center gap-2 ${
+                      isLight
+                        ? "bg-emerald-700/10 border-emerald-700/25 text-emerald-800"
+                        : "bg-emerald-400/15 border-emerald-400/30 text-emerald-300"
+                    }`}
+                  >
+                    <Check className="w-4 h-4 shrink-0" />
+                    <span>{pwSuccess}</span>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={pwLoading}
+                  className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs font-semibold uppercase tracking-wider cursor-pointer disabled:opacity-60 ${primaryBtnClass}`}
                 >
-                  {isEn ? "Booking Platforms" : "Plataformas de Reservas"}
-                </p>
-                <span className="text-[11px] opacity-60 whitespace-nowrap">
-                  {bookingChannels.length}{" "}
-                  {isEn ? "platforms" : "plataformas"}
-                </span>
+                  {pwLoading ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <KeyRound className="w-4 h-4" />
+                  )}
+                  <span>
+                    {pwLoading
+                      ? isEn
+                        ? "Saving..."
+                        : "Guardando..."
+                      : isEn
+                      ? "Save new password"
+                      : "Guardar nueva contraseña"}
+                  </span>
+                </button>
+              </form>
+            )}
+
+            {/* TAB 3: GESTIÓN DE USUARIOS (EXCLUSIVO PARA SANDRA) */}
+            {panelTab === "users" && canManageUsers && (
+              <div className="space-y-3.5">
+                {adminError && (
+                  <div
+                    role="alert"
+                    className="rounded-xl bg-red-500/15 border border-red-400/40 px-3.5 py-2.5 text-xs text-red-400"
+                  >
+                    {adminError}
+                  </div>
+                )}
+
+                {adminSuccess && (
+                  <div
+                    role="status"
+                    className={`rounded-xl px-3.5 py-2.5 text-xs border flex items-center gap-2 ${
+                      isLight
+                        ? "bg-emerald-700/10 border-emerald-700/25 text-emerald-800"
+                        : "bg-emerald-400/15 border-emerald-400/30 text-emerald-300"
+                    }`}
+                  >
+                    <Check className="w-4 h-4 shrink-0" />
+                    <span>{adminSuccess}</span>
+                  </div>
+                )}
+
+                {loadingUsers ? (
+                  <div className="py-10 flex items-center justify-center gap-2 text-xs opacity-70">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Cargando usuarios...</span>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {adminUsers.map((u) => {
+                      const isSelf = u.id === user.id || u.email === "sandra@pazionart.com";
+                      const isBusy = busyUserId === u.id;
+                      const isEditing = editingUserId === u.id;
+                      const isResettingPw = resetPwUserId === u.id;
+                      const isDeleting = confirmDeleteUserId === u.id;
+
+                      return (
+                        <div
+                          key={u.id}
+                          className={`rounded-2xl p-4 border space-y-3 ${
+                            isLight
+                              ? "bg-white/90 border-black/10"
+                              : isRestaurante
+                              ? "bg-[#140E0C]/85 border-[#A45D41]/25"
+                              : "bg-[#131B12]/85 border-[#8D996E]/25"
+                          }`}
+                        >
+                          {/* Fila superior del usuario */}
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div
+                                className={`relative w-10 h-10 rounded-xl overflow-hidden flex items-center justify-center text-sm font-bold border shrink-0 ${
+                                  isLight
+                                    ? "bg-[#8D996E]/15 border-[#8D996E]/30 text-[#5B6D49]"
+                                    : "bg-[#8D996E]/15 border-[#8D996E]/30 text-[#8D996E]"
+                                }`}
+                              >
+                                {u.avatarUrl ? (
+                                  <Image
+                                    src={u.avatarUrl}
+                                    alt={u.name}
+                                    fill
+                                    className="object-cover"
+                                  />
+                                ) : (
+                                  u.name.trim().charAt(0).toUpperCase()
+                                )}
+                              </div>
+
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <p className="text-sm font-semibold truncate">
+                                    {u.name}
+                                  </p>
+                                  <span className="text-[10px] font-mono uppercase tracking-wider opacity-60">
+                                    {u.role === "superadmin"
+                                      ? "Super Admin"
+                                      : u.role === "admin"
+                                      ? "Admin"
+                                      : "Usuario"}
+                                  </span>
+                                </div>
+                                <p className="text-xs opacity-65 truncate">
+                                  {u.email}
+                                </p>
+                              </div>
+                            </div>
+
+                            <span
+                              className={`self-start sm:self-center shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono font-semibold uppercase tracking-wider border whitespace-nowrap ${
+                                u.disabled
+                                  ? isLight
+                                    ? "bg-red-600/10 text-red-700 border-red-600/25"
+                                    : "bg-red-500/15 text-red-400 border-red-500/35"
+                                  : isLight
+                                  ? "bg-emerald-700/10 text-emerald-800 border-emerald-700/20"
+                                  : "bg-emerald-400/15 text-emerald-300 border-emerald-400/30"
+                              }`}
+                            >
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  u.disabled ? "bg-red-500" : "bg-emerald-400"
+                                }`}
+                              />
+                              {u.disabled ? "Desactivado" : "Activo"}
+                            </span>
+                          </div>
+
+                          {/* Último acceso del usuario */}
+                          <div className="flex items-center gap-1.5 text-[11px] opacity-65">
+                            <Clock className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              Último acceso:{" "}
+                              <strong>
+                                {formatAccessDateTime(u.lastLoginAt, isEn)}
+                              </strong>
+                            </span>
+                          </div>
+
+                          {/* Botones de acción de Sandra */}
+                          {!isSelf ? (
+                            <div className="pt-2.5 border-t border-white/10 flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleToggleUserDisabled(u)}
+                                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer disabled:opacity-50 ${
+                                  u.disabled
+                                    ? isLight
+                                      ? "border-emerald-700/30 bg-emerald-700/10 text-emerald-800 hover:bg-emerald-700/20"
+                                      : "border-emerald-400/35 bg-emerald-400/15 text-emerald-300 hover:bg-emerald-400/25"
+                                    : isLight
+                                    ? "border-amber-600/30 bg-amber-600/10 text-amber-800 hover:bg-amber-600/20"
+                                    : "border-amber-400/35 bg-amber-400/15 text-amber-300 hover:bg-amber-400/25"
+                                }`}
+                              >
+                                <Power className="w-3.5 h-3.5" />
+                                <span>{u.disabled ? "Activar" : "Desactivar"}</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  isEditing
+                                    ? setEditingUserId(null)
+                                    : startEditUser(u)
+                                }
+                                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+                                  isLight
+                                    ? "border-black/15 hover:bg-black/5 text-[#1A2219]"
+                                    : "border-white/15 hover:bg-white/10 text-[#F5F2ED]"
+                                }`}
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                                <span>Editar</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => {
+                                  setEditingUserId(null);
+                                  setConfirmDeleteUserId(null);
+                                  setAdminError(null);
+                                  setAdminSuccess(null);
+                                  setResetPwValue("");
+                                  setResetPwUserId(isResettingPw ? null : u.id);
+                                }}
+                                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+                                  isLight
+                                    ? "border-black/15 hover:bg-black/5 text-[#1A2219]"
+                                    : "border-white/15 hover:bg-white/10 text-[#F5F2ED]"
+                                }`}
+                              >
+                                <KeyRound className="w-3.5 h-3.5" />
+                                <span>Contraseña</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => {
+                                  setEditingUserId(null);
+                                  setResetPwUserId(null);
+                                  setAdminError(null);
+                                  setAdminSuccess(null);
+                                  setConfirmDeleteUserId(
+                                    isDeleting ? null : u.id
+                                  );
+                                }}
+                                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+                                  isLight
+                                    ? "border-red-600/30 bg-red-600/10 text-red-700 hover:bg-red-600/20"
+                                    : "border-red-500/35 bg-red-500/15 text-red-400 hover:bg-red-500/25"
+                                }`}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Borrar</span>
+                              </button>
+                            </div>
+                          ) : (
+                            <p className="text-[11px] opacity-60 pt-1">
+                              Cuenta administradora principal protegida.
+                            </p>
+                          )}
+
+                          {/* Formulario inline: Editar usuario */}
+                          {isEditing && (
+                            <div className="pt-3 border-t border-white/10 space-y-2.5">
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                <input
+                                  type="text"
+                                  value={editUserName}
+                                  onChange={(e) =>
+                                    setEditUserName(e.target.value)
+                                  }
+                                  placeholder="Nombre"
+                                  className={compactInputClass}
+                                />
+                                <input
+                                  type="email"
+                                  value={editUserEmail}
+                                  onChange={(e) =>
+                                    setEditUserEmail(e.target.value)
+                                  }
+                                  placeholder="correo@pazionart.com"
+                                  className={compactInputClass}
+                                />
+                              </div>
+                              <div className="flex flex-col sm:flex-row gap-2">
+                                <select
+                                  value={editUserRole}
+                                  onChange={(e) =>
+                                    setEditUserRole(e.target.value)
+                                  }
+                                  className={compactInputClass}
+                                >
+                                  <option value="user">Rol: Usuario</option>
+                                  <option value="admin">Rol: Admin</option>
+                                </select>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleSaveUserEdit(u.id)}
+                                  className={`inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap cursor-pointer ${primaryBtnClass}`}
+                                >
+                                  {isBusy ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : (
+                                    <Check className="w-3.5 h-3.5" />
+                                  )}
+                                  <span>Guardar cambios</span>
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Formulario inline: Cambiar contraseña de usuario */}
+                          {isResettingPw && (
+                            <div className="pt-3 border-t border-white/10 flex flex-col sm:flex-row gap-2">
+                              <input
+                                type="password"
+                                value={resetPwValue}
+                                onChange={(e) =>
+                                  setResetPwValue(e.target.value)
+                                }
+                                placeholder={`Nueva contraseña para ${u.name} (mín. 6)`}
+                                className={`flex-1 ${compactInputClass}`}
+                              />
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleAdminResetPassword(u)}
+                                className={`inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap cursor-pointer ${primaryBtnClass}`}
+                              >
+                                {isBusy ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <KeyRound className="w-3.5 h-3.5" />
+                                )}
+                                <span>Actualizar clave</span>
+                              </button>
+                            </div>
+                          )}
+
+                          {/* Confirmación inline: Borrar definitivamente */}
+                          {isDeleting && (
+                            <div className="pt-3 border-t border-red-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl bg-red-500/10 p-3">
+                              <span className="text-xs text-red-300">
+                                ¿Borrar definitivamente a{" "}
+                                <strong>{u.name}</strong>? Esta acción no se
+                                puede deshacer.
+                              </span>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteUserId(null)}
+                                  className="px-3 py-2 rounded-xl text-xs font-semibold border border-white/20 cursor-pointer"
+                                >
+                                  Cancelar
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleAdminDeleteUser(u)}
+                                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-red-600 hover:bg-red-500 text-white cursor-pointer"
+                                >
+                                  {isBusy ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : (
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  )}
+                                  <span>Eliminar definitivamente</span>
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                {bookingChannels.map(renderChannelCard)}
-              </div>
-            </div>
+            )}
 
             {/* Footer del panel */}
             <div
-              className={`pt-4 border-t flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+              className={`pt-4 border-t flex items-center justify-end ${
                 isLight ? "border-black/10" : "border-white/10"
               }`}
             >
-              <span className="text-xs opacity-65 leading-relaxed">
-                {isEn
-                  ? "Tip: use the pencil button on any card to update its direct URL."
-                  : "Tip: usa el botón de lápiz en cualquier tarjeta para guardar su URL directa."}
-              </span>
               <button
                 type="button"
                 onClick={handleSignOutClick}
@@ -831,7 +1538,7 @@ export default function AccountModal({
               </p>
             </div>
 
-            <form onSubmit={handleSubmit} noValidate className="space-y-4">
+            <form onSubmit={handleSubmitLogin} noValidate className="space-y-4">
               <div>
                 <label
                   htmlFor="account-email"
