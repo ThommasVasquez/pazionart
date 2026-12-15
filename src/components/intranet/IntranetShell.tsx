@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   CalendarDays,
   CheckSquare,
+  Clapperboard,
   Eye,
   EyeOff,
   FolderOpen,
@@ -22,6 +23,7 @@ import {
   Share2,
   Sparkles,
   Users,
+  UtensilsCrossed,
   X,
 } from "lucide-react";
 import LogoTexto from "@/components/LogoTexto";
@@ -39,6 +41,8 @@ import {
 } from "@/lib/intranet";
 import OverviewSection, { type IntranetSectionId } from "./OverviewSection";
 import AnnouncementsSection from "./AnnouncementsSection";
+import ContentBankSection from "./ContentBankSection";
+import RestaurantControlSection from "./RestaurantControlSection";
 import PlatformsSection from "./PlatformsSection";
 import OperationsSection from "./OperationsSection";
 import ReservationsSection from "./ReservationsSection";
@@ -384,6 +388,8 @@ export default function IntranetShell() {
   }> = [
     { id: "overview", label: "Resumen", icon: LayoutDashboard },
     { id: "announcements", label: "Anuncios", icon: Megaphone },
+    { id: "content", label: "Banco de contenido", icon: Clapperboard },
+    { id: "restaurant", label: "Control restaurante", icon: UtensilsCrossed },
     { id: "platforms", label: "Plataformas", icon: Share2 },
     { id: "operations", label: "Operación diaria", icon: CheckSquare },
     { id: "reservations", label: "Reservas", icon: CalendarDays },
@@ -596,6 +602,14 @@ export default function IntranetShell() {
               isLight={isLight}
               initialOpenComposer={openAnnComposer}
             />
+          )}
+
+          {activeSection === "content" && (
+            <ContentBankSection user={user} team={team} isLight={isLight} />
+          )}
+
+          {activeSection === "restaurant" && (
+            <RestaurantControlSection user={user} isLight={isLight} />
           )}
 
           {activeSection === "platforms" && (

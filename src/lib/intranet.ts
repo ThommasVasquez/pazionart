@@ -271,7 +271,272 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   reservation_deleted: "Reserva eliminada",
   file_uploaded: "Documento agregado",
   file_deleted: "Documento eliminado",
+  content_uploaded: "Pieza subida al Banco de Contenido",
+  content_planned: "Pieza editorial programada",
+  restaurant_purchase: "Mercado registrado en Restaurante",
+  restaurant_sale: "Venta registrada (descuento de inventario)",
+  restaurant_waste: "Salida / Merma registrada",
 };
+
+// =========================================================================
+// BANCO DE CONTENIDO
+// =========================================================================
+export interface ContentAssetItem {
+  id: string;
+  title: string;
+  description: string;
+  space: string;
+  format: string;
+  mood: string;
+  tags: string;
+  featured: number;
+  storage_type: "r2" | "link";
+  r2_key: string | null;
+  external_url: string | null;
+  file_name: string;
+  mime_type: string;
+  size_bytes: number;
+  uploaded_by: string;
+  uploaded_by_name: string;
+  created_at: string;
+}
+
+export interface ContentCalendarItem {
+  id: string;
+  title: string;
+  platform: string;
+  format: string;
+  scheduled_date: string | null;
+  status: "idea" | "produccion" | "revision" | "aprobado" | "publicado";
+  assignee_id: string | null;
+  assignee_name?: string | null;
+  copy_text: string;
+  asset_id: string | null;
+  asset_title?: string | null;
+  published_url: string;
+  review_notes: string;
+  created_by: string;
+  created_at: string;
+}
+
+export interface ContentCopyItem {
+  id: string;
+  title: string;
+  category: "caption" | "hashtags" | "whatsapp" | "historia" | "marca";
+  lang: "es" | "en" | "bilingue";
+  body: string;
+  created_by: string;
+  created_at: string;
+}
+
+export const CONTENT_SPACE_LABELS: Record<string, string> = {
+  susurros: "Chalet Susurros",
+  aroma: "Chalet Aroma",
+  bruma: "Chalet Bruma",
+  restaurante: "Restaurante a la Leña",
+  fogon: "Fogón y Gastronomía",
+  bosque: "Bosque y Santa Elena",
+  eventos: "Eventos y Experiencias",
+  general: "Marca General",
+};
+
+export const CONTENT_FORMAT_LABELS: Record<string, string> = {
+  reel_9_16: "Reel / Story (9:16)",
+  post_4_5: "Post Feed (4:5)",
+  web_16_9: "Horizontal / Web (16:9)",
+  audio: "Audio / Jingle",
+  diseno: "Arte / Plantilla / PDF",
+};
+
+export const CONTENT_MOOD_LABELS: Record<string, string> = {
+  romantico: "Romántico",
+  neblina: "Neblina y Lluvia",
+  amanecer: "Amanecer / Sol",
+  gastronomia: "Gastronomía",
+  temporada: "Temporada / Promo",
+  general: "General",
+};
+
+export const CONTENT_STATUS_LABELS: Record<string, string> = {
+  idea: "Idea",
+  produccion: "En producción",
+  revision: "Revisión Sandra",
+  aprobado: "Aprobado",
+  publicado: "Publicado",
+};
+
+// =========================================================================
+// CONTROL DE RESTAURANTE (ESTILO LOGGRO)
+// =========================================================================
+export interface RestSupplier {
+  id: string;
+  name: string;
+  category: string;
+  contact_name: string;
+  phone: string;
+  delivery_days: string;
+  notes: string;
+  created_at: string;
+}
+
+export interface RestIngredient {
+  id: string;
+  name: string;
+  category: string;
+  unit: string;
+  current_stock: number;
+  min_stock: number;
+  daily_usage: number;
+  measured_daily_usage: number;
+  effective_daily_usage: number;
+  avg_cost_cop: number;
+  supplier_id: string | null;
+  supplier_name: string;
+  last_purchase_at: string | null;
+  days_remaining: number | null;
+  depletion_date: string | null;
+  stock_status: "critico" | "atencion" | "optimo";
+  inventory_value_cop: number;
+  notes: string;
+}
+
+export interface RestPurchaseLine {
+  ingredientId: string;
+  ingredientName: string;
+  unit: string;
+  qty: number;
+  totalCop: number;
+  unitCostCop: number;
+}
+
+export interface RestPurchase {
+  id: string;
+  purchase_date: string;
+  supplier_id: string | null;
+  supplier_name: string;
+  payment_method: string;
+  invoice_ref: string;
+  total_cop: number;
+  items: RestPurchaseLine[];
+  notes: string;
+  created_by_name: string;
+  created_at: string;
+}
+
+export interface RestRecipeIngredientLine {
+  ingredientId: string;
+  ingredientName: string;
+  unit: string;
+  qty: number;
+  unitCostCop: number;
+  lineCostCop: number;
+  currentStock: number;
+}
+
+export interface RestRecipe {
+  id: string;
+  name: string;
+  category: string;
+  sale_price_cop: number;
+  ingredients: RestRecipeIngredientLine[];
+  recipe_cost_cop: number;
+  margin_cop: number;
+  food_cost_pct: number;
+  max_servings_available: number | null;
+  prep_notes: string;
+}
+
+export interface RestMovement {
+  id: string;
+  movement_type: "compra" | "venta_receta" | "merma" | "consumo_interno" | "ajuste";
+  ingredient_id: string | null;
+  ingredient_name: string;
+  recipe_id: string | null;
+  recipe_name: string;
+  qty_delta: number;
+  unit: string;
+  cost_cop: number;
+  revenue_cop: number;
+  reason: string;
+  actor_name: string;
+  created_at: string;
+}
+
+export interface RestaurantOverviewData {
+  summary: {
+    totalInventoryValueCop: number;
+    criticalCount: number;
+    attentionCount: number;
+    totalIngredients: number;
+    monthPurchasesCop: number;
+    monthRevenueCop: number;
+    monthWasteCop: number;
+    avgFoodCostPct: number;
+  };
+  ingredients: RestIngredient[];
+  suppliers: RestSupplier[];
+  purchases: RestPurchase[];
+  recipes: RestRecipe[];
+  movements: RestMovement[];
+}
+
+export const REST_CATEGORY_LABELS: Record<string, string> = {
+  carnes: "Carnes y Truchas",
+  verduras: "Verduras y Frutas",
+  abarrotes: "Abarrotes y Granos",
+  lacteos: "Lácteos y Quesos",
+  licores: "Vinos y Licores",
+  lena: "Leña y Carbón",
+  cafe: "Café y Bebidas",
+  aseo: "Empaques y Aseo",
+  otros: "Otros",
+};
+
+export const REST_RECIPE_CATEGORIES: Record<string, string> = {
+  entradas: "Entradas",
+  fuertes: "Fuertes a la Leña",
+  bebidas: "Bebidas y Vinos",
+  postres: "Postres",
+  desayunos: "Desayunos",
+  eventos: "Eventos / Grupos",
+};
+
+export async function fetchContentAssetBlobUrl(assetId: string): Promise<string> {
+  const token = getStoredToken();
+  if (!token) throw new Error("Sesión no disponible.");
+  const res = await fetch(
+    `${getApiBase()}/api/content/assets/${encodeURIComponent(assetId)}/media`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  if (!res.ok) throw new Error("No se pudo cargar el recurso.");
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}
+
+export async function downloadContentAsset(
+  asset: ContentAssetItem
+): Promise<void> {
+  if (asset.storage_type === "link" && asset.external_url) {
+    window.open(asset.external_url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  const token = getStoredToken();
+  if (!token) throw new Error("Sesión no disponible.");
+  const res = await fetch(
+    `${getApiBase()}/api/content/assets/${encodeURIComponent(asset.id)}/media?download=1`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  if (!res.ok) throw new Error("No se pudo descargar el recurso.");
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = asset.file_name || asset.title;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
 
 export function getApiBase(): string {
   return AUTH_API_BASE.replace(/\/$/, "");
