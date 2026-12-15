@@ -2,10 +2,11 @@
 
 import { useState, useEffect } from "react";
 import Image from "next/image";
-import { Menu, X, Compass, Sparkles, Home, UtensilsCrossed } from "lucide-react";
+import { Menu, X, Compass, Sparkles, Home, UtensilsCrossed, User } from "lucide-react";
 import LogoTexto from "@/components/LogoTexto";
 import ThemeSwitch from "@/components/ThemeSwitch";
 import LanguageSwitch from "@/components/LanguageSwitch";
+import AccountModal from "@/components/AccountModal";
 import WorldCrossPromo from "@/components/WorldCrossPromo";
 import { usePreferences } from "@/context/PreferencesContext";
 
@@ -26,8 +27,10 @@ export default function Navbar({
 }: NavbarProps) {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const { t, theme } = usePreferences();
+  const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
+  const { t, theme, lang } = usePreferences();
   const isLight = theme === "light";
+  const isEn = lang === "en";
 
   useEffect(() => {
     const handleScroll = () => {
@@ -148,6 +151,25 @@ export default function Navbar({
           <div className="flex items-center gap-1.5 sm:gap-2.5">
             {/* Selector de Idioma (ES / EN) */}
             <LanguageSwitch isRestaurante={isRestaurante} className="inline-flex" />
+
+            {/* Acceso a Cuenta de Usuario (entre Idioma y Modo Claro/Oscuro) */}
+            <button
+              type="button"
+              onClick={() => setIsAccountModalOpen(true)}
+              aria-label={isEn ? "User account" : "Cuenta de usuario"}
+              title={isEn ? "My account" : "Mi cuenta"}
+              className={`inline-flex items-center justify-center w-8 h-8 rounded-full border transition-all duration-300 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8D996E] hover:scale-105 ${
+                isLight
+                  ? isRestaurante
+                    ? "bg-[#D48B6A]/15 border-[#A45D41]/35 text-[#A45D41] hover:bg-[#A45D41] hover:text-[#F5F2ED]"
+                    : "bg-[#8D996E]/15 border-[#8D996E]/35 text-[#5B6D49] hover:bg-[#8D996E] hover:text-[#151D14]"
+                  : isRestaurante
+                  ? "bg-[#18110F]/90 border-[#A45D41]/35 text-[#D48B6A] hover:border-[#D48B6A] hover:text-[#F5F2ED] shadow-sm"
+                  : "bg-[#151D14]/90 border-[#8D996E]/30 text-[#8D996E] hover:border-[#8D996E] hover:text-[#F5F2ED] shadow-sm"
+              }`}
+            >
+              <User className="w-4 h-4" />
+            </button>
 
             {/* Switch de Modo Claro / Oscuro (en móvil vive dentro del menú desplegable) */}
             <div className="hidden md:inline-flex">
@@ -280,6 +302,26 @@ export default function Navbar({
             </span>
             <div className="flex items-center gap-2">
               <LanguageSwitch isRestaurante={isRestaurante} />
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMobileMenuOpen(false);
+                  setIsAccountModalOpen(true);
+                }}
+                aria-label={isEn ? "User account" : "Cuenta de usuario"}
+                title={isEn ? "My account" : "Mi cuenta"}
+                className={`inline-flex items-center justify-center w-8 h-8 rounded-full border transition-all duration-300 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8D996E] ${
+                  isLight
+                    ? isRestaurante
+                      ? "bg-[#D48B6A]/15 border-[#A45D41]/35 text-[#A45D41]"
+                      : "bg-[#8D996E]/15 border-[#8D996E]/35 text-[#5B6D49]"
+                    : isRestaurante
+                    ? "bg-[#18110F]/90 border-[#A45D41]/35 text-[#D48B6A]"
+                    : "bg-[#151D14]/90 border-[#8D996E]/30 text-[#8D996E]"
+                }`}
+              >
+                <User className="w-4 h-4" />
+              </button>
               <ThemeSwitch isRestaurante={isRestaurante} />
             </div>
           </div>
@@ -355,6 +397,13 @@ export default function Navbar({
           </button>
         </div>
       </div>
+
+      {/* Modal de Cuenta de Usuario */}
+      <AccountModal
+        isOpen={isAccountModalOpen}
+        onClose={() => setIsAccountModalOpen(false)}
+        activeWorld={activeWorld}
+      />
     </>
   );
 }
