@@ -276,6 +276,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   restaurant_purchase: "Mercado registrado en Restaurante",
   restaurant_sale: "Venta registrada (descuento de inventario)",
   restaurant_waste: "Salida / Merma registrada",
+  shop_sale: "Venta POS registrada",
+  shop_sale_voided: "Venta POS anulada",
 };
 
 // =========================================================================
@@ -536,6 +538,180 @@ export async function downloadContentAsset(
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+// =========================================================================
+// TIENDA, BOUTIQUE & PUNTO DE VENTA (POS) CENTRALIZADO
+// =========================================================================
+export interface ShopProduct {
+  id: string;
+  sku: string;
+  name: string;
+  category: string;
+  location: string;
+  ownership: "propio" | "consignacion";
+  supplier_name: string;
+  sale_price_cop: number;
+  cost_cop: number | null;
+  profit_unit_cop: number | null;
+  margin_pct: number | null;
+  stock: number;
+  min_stock: number;
+  is_low_stock: boolean;
+  has_photo: boolean;
+  description: string;
+  updated_at: string;
+}
+
+export interface ShopSaleItemLine {
+  productId: string;
+  sku: string;
+  productName: string;
+  qty: number;
+  unitPriceCop: number;
+  lineTotalCop: number;
+  unitCostCop?: number;
+  lineCostCop?: number;
+  ownership?: string;
+  supplierName?: string;
+}
+
+export interface ShopSaleRecord {
+  id: string;
+  receipt_no: string;
+  sale_date: string;
+  channel: string;
+  payment_method: string;
+  customer_name: string;
+  customer_contact: string;
+  subtotal_cop: number;
+  discount_cop: number;
+  total_cop: number;
+  cost_cop: number | null;
+  profit_cop: number | null;
+  items: ShopSaleItemLine[];
+  status: "completada" | "anulada";
+  notes: string;
+  seller_name: string;
+  created_at: string;
+}
+
+export interface ShopMovement {
+  id: string;
+  movement_type: "venta" | "reposicion" | "ajuste" | "anulacion";
+  product_id: string;
+  product_name: string;
+  qty_delta: number;
+  unit_cost_cop: number;
+  total_cop: number;
+  reason: string;
+  actor_name: string;
+  created_at: string;
+}
+
+export interface ShopOverviewData {
+  summary: {
+    todaySalesCop: number;
+    todayOrders: number;
+    monthSalesCop: number;
+    monthProfitCop: number | null;
+    monthOrders: number;
+    inventoryRetailValueCop: number;
+    inventoryCostValueCop: number | null;
+    lowStockCount: number;
+    totalProducts: number;
+    byPaymentMethod: Record<string, number>;
+    byChannel: Record<string, number>;
+    topProducts: Array<{ name: string; qty: number; revenue: number }>;
+    consignmentSummary: Array<{
+      supplier: string;
+      units: number;
+      salesCop: number;
+      payoutCop: number;
+    }>;
+  };
+  products: ShopProduct[];
+  sales: ShopSaleRecord[];
+  movements: ShopMovement[];
+}
+
+export const SHOP_CATEGORY_LABELS: Record<string, string> = {
+  bolsos: "Bolsos y Marroquinería",
+  colonias: "Colonias y Aromas",
+  decoracion: "Decoración y Hogar",
+  billeteras: "Billeteras y Accesorios",
+  gourmet: "Café y Gourmet",
+  textiles: "Textiles y Ropa",
+  amenidades: "Amenidades Chalets",
+  otros: "Otros",
+};
+
+export const SHOP_LOCATION_LABELS: Record<string, string> = {
+  restaurante: "Restaurante",
+  susurros: "Chalet Susurros",
+  aroma: "Chalet Aroma",
+  bruma: "Chalet Bruma",
+  bodega: "Bodega / General",
+  todos: "Todos los espacios",
+};
+
+export const SHOP_CHANNEL_LABELS: Record<string, string> = {
+  restaurante: "Restaurante",
+  susurros: "Chalet Susurros",
+  aroma: "Chalet Aroma",
+  bruma: "Chalet Bruma",
+  whatsapp: "WhatsApp",
+  redes: "Instagram / Redes",
+};
+
+export const SHOP_PAYMENT_LABELS: Record<string, string> = {
+  transferencia: "Transferencia / Nequi",
+  efectivo: "Efectivo",
+  tarjeta: "Datafono / Tarjeta",
+  wompi: "Link Wompi",
+  cargo_chalet: "Cargo a Chalet",
+};
+
+export async function shopFetch<T>(
+  path: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const token = getStoredToken();
+  const headers = new Headers(options.headers || {});
+  if (token && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  if (
+    options.body &&
+    !(options.body instanceof FormData) &&
+    !headers.has("Content-Type")
+  ) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  const res = await fetch(path, { ...options, headers });
+  const data = (await res.json().catch(() => ({}))) as T & {
+    ok?: boolean;
+    error?: string;
+  };
+  if (!res.ok || data.ok === false) {
+    throw new Error(data.error || "No se pudo completar la operación en tienda.");
+  }
+  return data;
+}
+
+export async function fetchShopProductPhotoUrl(
+  productId: string
+): Promise<string> {
+  const token = getStoredToken();
+  if (!token) throw new Error("Sesión no disponible.");
+  const res = await fetch(
+    `/api/shop/products/${encodeURIComponent(productId)}/photo`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  if (!res.ok) throw new Error("Sin foto");
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
 }
 
 export function getApiBase(): string {
