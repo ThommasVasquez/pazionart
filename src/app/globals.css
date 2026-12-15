@@ -512,3 +512,117 @@ html[data-menu-open] .floating-ui {
   opacity: 0;
   pointer-events: none;
 }
+
+/* ========================================================
+   TRANSICIÓN POÉTICA DÍA ↔ NOCHE (SOL / LUNA / BOSQUE)
+   ======================================================== */
+@keyframes pazionart-sky-veil {
+  0% {
+    opacity: 0;
+  }
+  32% {
+    opacity: 0.94;
+  }
+  62% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes pazionart-celestial-arc {
+  0% {
+    opacity: 0;
+    transform: translate(-34px, 76px) scale(0.62) rotate(-14deg);
+  }
+  26% {
+    opacity: 1;
+  }
+  52% {
+    opacity: 1;
+    transform: translate(0px, -18px) scale(1.06) rotate(4deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(32px, -58px) scale(0.9) rotate(12deg);
+  }
+}
+
+@keyframes pazionart-birds-flight {
+  0% {
+    opacity: 0;
+    transform: translate(-38px, 16px) scale(0.84);
+  }
+  28% {
+    opacity: 0.9;
+  }
+  72% {
+    opacity: 0.7;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(52px, -24px) scale(1.06);
+  }
+}
+
+@keyframes pazionart-star-glint {
+  0% {
+    opacity: 0;
+    transform: scale(0.45);
+  }
+  38% {
+    opacity: 0.95;
+    transform: scale(1.25);
+  }
+  74% {
+    opacity: 0.65;
+    transform: scale(0.95);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+
+.pazionart-sky-veil-dawn {
+  background: radial-gradient(
+    circle at 50% 82%,
+    rgba(245, 208, 138, 0.58) 0%,
+    rgba(247, 245, 238, 0.42) 48%,
+    rgba(141, 153, 110, 0.14) 100%
+  );
+  animation: pazionart-sky-veil 1.18s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.pazionart-sky-veil-dusk {
+  background: radial-gradient(
+    circle at 50% 18%,
+    rgba(21, 29, 20, 0.74) 0%,
+    rgba(33, 43, 32, 0.56) 52%,
+    rgba(164, 93, 65, 0.22) 100%
+  );
+  animation: pazionart-sky-veil 1.18s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.pazionart-celestial-rise {
+  animation: pazionart-celestial-arc 1.16s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.pazionart-birds-glide {
+  animation: pazionart-birds-flight 1.12s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.pazionart-star-twinkle {
+  opacity: 0;
+  animation: pazionart-star-glint 0.92s ease-in-out forwards;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pazionart-sky-overlay {
+    display: none !important;
+  }
+}
