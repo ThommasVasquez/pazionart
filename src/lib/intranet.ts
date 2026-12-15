@@ -1,0 +1,361 @@
+export const AUTH_API_BASE =
+  process.env.NEXT_PUBLIC_PAZIONART_AUTH_URL ||
+  "https://pazionart-auth.energysoftmedia.workers.dev";
+
+export const SESSION_TOKEN_KEY = "pazionart_session_token";
+
+export interface PazionartUser {
+  id: string;
+  email: string;
+  name: string;
+  role: "superadmin" | "admin" | "user" | string;
+  disabled?: boolean;
+  avatarUrl?: string | null;
+  canChangeOwnPassword?: boolean;
+  canManageUsers?: boolean;
+  canManagePlatforms?: boolean;
+  canManageOperations?: boolean;
+  canManageReservations?: boolean;
+  canManageLibrary?: boolean;
+  canViewFullAudit?: boolean;
+  canViewTeamAudit?: boolean;
+  lastLoginAt?: string | null;
+  previousLoginAt?: string | null;
+}
+
+export interface UserChannel {
+  id: string;
+  slug: string;
+  name: string;
+  category: "social" | "booking" | string;
+  url: string;
+  handle: string;
+  status?: "active" | "unassigned" | string;
+  lastAccessedAt: string | null;
+}
+
+export interface TeamMember {
+  id: string;
+  email: string;
+  name: string;
+  role: string;
+  avatarUrl?: string | null;
+}
+
+export interface AdminChannelRow {
+  user: PazionartUser;
+  channels: UserChannel[];
+}
+
+export interface TaskItem {
+  id: string;
+  title: string;
+  description: string;
+  area: "chalets" | "restaurante" | "recepcion" | "redes" | "mantenimiento" | "general";
+  priority: "alta" | "media" | "baja";
+  status: "pendiente" | "en_progreso" | "completada";
+  assignee_id: string | null;
+  assignee_name?: string | null;
+  due_date: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ShiftItem {
+  id: string;
+  user_id: string;
+  user_name?: string | null;
+  user_email?: string | null;
+  shift_date: string;
+  start_time: string;
+  end_time: string;
+  area: string;
+  notes: string;
+  created_at: string;
+}
+
+export interface AnnouncementItem {
+  id: string;
+  title: string;
+  body: string;
+  priority: "importante" | "normal";
+  pinned: number;
+  author_id: string;
+  author_name: string;
+  created_at: string;
+}
+
+export interface ReservationItem {
+  id: string;
+  type: "chalet" | "restaurante";
+  space_name: string;
+  guest_name: string;
+  guest_contact: string;
+  guests_count: number;
+  check_in: string;
+  check_out: string | null;
+  time_slot: string;
+  source: "directo" | "airbnb" | "booking" | "whatsapp" | "instagram";
+  status: "pendiente" | "confirmada" | "check_in" | "check_out" | "cancelada";
+  total_cop: number;
+  notes: string;
+  created_by: string;
+  created_at: string;
+}
+
+export interface LibraryFileItem {
+  id: string;
+  title: string;
+  description: string;
+  category: "manuales" | "brandbook" | "formatos" | "politicas" | "fotos";
+  storage_type: "r2" | "link";
+  r2_key: string | null;
+  external_url: string | null;
+  file_name: string;
+  mime_type: string;
+  size_bytes: number;
+  uploaded_by: string;
+  uploaded_by_name: string;
+  created_at: string;
+}
+
+export interface AuditLogItem {
+  id: string;
+  actor_id: string | null;
+  actor_name: string;
+  actor_email: string;
+  action: string;
+  category: string;
+  target_label: string;
+  details: string;
+  created_at: string;
+}
+
+export interface DashboardData {
+  today: string;
+  stats: {
+    activeChannels: number;
+    totalChannels: number;
+    pendingTasks: number;
+    upcomingReservations: number;
+    libraryFiles: number;
+  };
+  pendingTasks: TaskItem[];
+  upcomingShifts: ShiftItem[];
+  announcements: AnnouncementItem[];
+  upcomingReservations: ReservationItem[];
+}
+
+export const PAZIONART_SPACES = {
+  chalet: [
+    { name: "Chalet Susurros", rate: 280000 },
+    { name: "Chalet Aroma", rate: 200000 },
+    { name: "Chalet Bruma", rate: 220000 },
+  ],
+  restaurante: [
+    { name: "Mesa Restaurante", rate: 0 },
+    { name: "Cena Especial a la Leña", rate: 0 },
+    { name: "Evento Privado", rate: 0 },
+  ],
+} as const;
+
+export const ROLE_LABELS: Record<string, string> = {
+  superadmin: "Dirección General",
+  admin: "Administración Operativa",
+  user: "Equipo Pazionart",
+};
+
+export const AREA_LABELS: Record<string, string> = {
+  chalets: "Chalets",
+  restaurante: "Restaurante",
+  recepcion: "Recepción",
+  redes: "Redes y Reservas",
+  mantenimiento: "Mantenimiento",
+  general: "General",
+};
+
+export const LIBRARY_CATEGORIES: Record<string, string> = {
+  manuales: "Manuales",
+  brandbook: "Brandbook",
+  formatos: "Formatos",
+  politicas: "Políticas",
+  fotos: "Fotos y Medios",
+};
+
+export const RESERVATION_STATUS_LABELS: Record<string, string> = {
+  pendiente: "Pendiente",
+  confirmada: "Confirmada",
+  check_in: "En casa (Check-in)",
+  check_out: "Finalizada",
+  cancelada: "Cancelada",
+};
+
+export const AUDIT_ACTION_LABELS: Record<string, string> = {
+  login: "Inicio de sesión",
+  logout: "Cierre de sesión",
+  password_changed: "Cambio de contraseña propio",
+  password_reset: "Contraseña restablecida",
+  channel_access: "Acceso a plataforma",
+  channel_updated: "Asignación de plataforma",
+  user_created: "Usuario creado",
+  user_updated: "Usuario editado",
+  user_enabled: "Cuenta activada",
+  user_disabled: "Cuenta desactivada",
+  user_deleted: "Usuario eliminado",
+  task_created: "Tarea creada",
+  task_updated: "Tarea actualizada",
+  task_deleted: "Tarea eliminada",
+  shift_created: "Turno programado",
+  announcement_created: "Anuncio publicado",
+  reservation_created: "Reserva registrada",
+  reservation_updated: "Reserva actualizada",
+  reservation_deleted: "Reserva eliminada",
+  file_uploaded: "Documento agregado",
+  file_deleted: "Documento eliminado",
+};
+
+export function getApiBase(): string {
+  return AUTH_API_BASE.replace(/\/$/, "");
+}
+
+export function getStoredToken(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(SESSION_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredToken(token: string | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (token) window.localStorage.setItem(SESSION_TOKEN_KEY, token);
+    else window.localStorage.removeItem(SESSION_TOKEN_KEY);
+  } catch {}
+}
+
+export async function intranetFetch<T>(
+  path: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const token = getStoredToken();
+  const headers = new Headers(options.headers || {});
+  if (token && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  if (
+    options.body &&
+    !(options.body instanceof FormData) &&
+    !headers.has("Content-Type")
+  ) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  const res = await fetch(`${getApiBase()}${path}`, {
+    ...options,
+    headers,
+  });
+
+  const data = (await res.json().catch(() => ({}))) as T & {
+    ok?: boolean;
+    error?: string;
+  };
+
+  if (!res.ok || data.ok === false) {
+    throw new Error(data.error || "No se pudo completar la solicitud.");
+  }
+
+  return data;
+}
+
+export async function openOrDownloadLibraryFile(
+  file: LibraryFileItem,
+  forceDownload = false
+): Promise<void> {
+  if (file.storage_type === "link" && file.external_url) {
+    window.open(file.external_url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  const token = getStoredToken();
+  if (!token) throw new Error("Sesión no disponible.");
+
+  const res = await fetch(
+    `${getApiBase()}/api/library/${encodeURIComponent(file.id)}/download${forceDownload ? "?download=1" : ""}`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+  if (!res.ok) {
+    throw new Error("No se pudo descargar el archivo.");
+  }
+  const blob = await res.blob();
+  const blobUrl = URL.createObjectURL(blob);
+
+  if (
+    !forceDownload &&
+    (file.mime_type.startsWith("image/") || file.mime_type === "application/pdf")
+  ) {
+    window.open(blobUrl, "_blank", "noopener,noreferrer");
+  } else {
+    const a = document.createElement("a");
+    a.href = blobUrl;
+    a.download = file.file_name || `${file.title}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+}
+
+export function formatDateTimeBogota(iso: string | null | undefined): string {
+  if (!iso) return "Sin registro";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "Sin registro";
+  return new Intl.DateTimeFormat("es-CO", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+    timeZone: "America/Bogota",
+  }).format(d);
+}
+
+export function formatShortDate(dateStr: string | null | undefined): string {
+  if (!dateStr) return "—";
+  const parts = dateStr.split("-");
+  if (parts.length !== 3) return dateStr;
+  const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+  if (Number.isNaN(d.getTime())) return dateStr;
+  return new Intl.DateTimeFormat("es-CO", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  }).format(d);
+}
+
+export function formatCop(amount: number | null | undefined): string {
+  if (!amount) return "—";
+  return new Intl.NumberFormat("es-CO", {
+    style: "currency",
+    currency: "COP",
+    maximumFractionDigits: 0,
+  }).format(amount);
+}
+
+export function formatBytes(bytes: number): string {
+  if (!bytes) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function getTodayBogota(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Bogota",
+  }).format(new Date());
+}

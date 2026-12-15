@@ -1,0 +1,701 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Image from "next/image";
+import Link from "next/link";
+import {
+  ArrowLeft,
+  CalendarDays,
+  CheckSquare,
+  Eye,
+  EyeOff,
+  FolderOpen,
+  History,
+  KeyRound,
+  LayoutDashboard,
+  Loader2,
+  Lock,
+  LogOut,
+  Mail,
+  Menu,
+  Share2,
+  Users,
+  X,
+} from "lucide-react";
+import LogoTexto from "@/components/LogoTexto";
+import ThemeSwitch from "@/components/ThemeSwitch";
+import { usePreferences } from "@/context/PreferencesContext";
+import {
+  ROLE_LABELS,
+  getStoredToken,
+  intranetFetch,
+  setStoredToken,
+  type DashboardData,
+  type PazionartUser,
+  type TeamMember,
+  type UserChannel,
+} from "@/lib/intranet";
+import OverviewSection, { type IntranetSectionId } from "./OverviewSection";
+import PlatformsSection from "./PlatformsSection";
+import OperationsSection from "./OperationsSection";
+import ReservationsSection from "./ReservationsSection";
+import LibrarySection from "./LibrarySection";
+import AuditSection from "./AuditSection";
+import UsersSection from "./UsersSection";
+
+export default function IntranetShell() {
+  const { theme } = usePreferences();
+  const isLight = theme === "light";
+
+  const [checkingAuth, setCheckingAuth] = useState(true);
+  const [user, setUser] = useState<PazionartUser | null>(null);
+  const [channels, setChannels] = useState<UserChannel[]>([]);
+  const [team, setTeam] = useState<TeamMember[]>([]);
+  const [dashboard, setDashboard] = useState<DashboardData | null>(null);
+  const [loadingDash, setLoadingDash] = useState(false);
+
+  const [activeSection, setActiveSection] =
+    useState<IntranetSectionId>("overview");
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  // Login inline cuando se entra directo a /intranet sin sesión
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [loginLoading, setLoginLoading] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
+
+  // Modal cambio de contraseña propio (todos menos Sandra)
+  const [showPwModal, setShowPwModal] = useState(false);
+  const [currentPw, setCurrentPw] = useState("");
+  const [newPw, setNewPw] = useState("");
+  const [confirmPw, setConfirmPw] = useState("");
+  const [pwLoading, setPwLoading] = useState(false);
+  const [pwError, setPwError] = useState<string | null>(null);
+  const [pwSuccess, setPwSuccess] = useState<string | null>(null);
+
+  const loadWorkspaceData = async () => {
+    setLoadingDash(true);
+    try {
+      const [dashRes, teamRes] = await Promise.all([
+        intranetFetch<DashboardData & { ok: boolean }>("/api/dashboard"),
+        intranetFetch<{ ok: boolean; team: TeamMember[] }>("/api/team"),
+      ]);
+      setDashboard(dashRes);
+      setTeam(teamRes.team || []);
+    } catch {
+      // Silencioso; cada módulo recarga su propia vista
+    } finally {
+      setLoadingDash(false);
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const token = getStoredToken();
+      if (!token) {
+        if (active) setCheckingAuth(false);
+        return;
+      }
+      try {
+        const me = await intranetFetch<{
+          ok: boolean;
+          user: PazionartUser;
+          channels: UserChannel[];
+        }>("/api/me");
+        if (!active) return;
+        setUser(me.user);
+        setChannels(me.channels || []);
+        setCheckingAuth(false);
+        await loadWorkspaceData();
+      } catch {
+        setStoredToken(null);
+        if (active) {
+          setUser(null);
+          setCheckingAuth(false);
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginLoading(true);
+    setLoginError(null);
+    try {
+      const res = await intranetFetch<{
+        ok: boolean;
+        token: string;
+        user: PazionartUser;
+        channels: UserChannel[];
+      }>("/api/login", {
+        method: "POST",
+        body: JSON.stringify({
+          email: email.trim().toLowerCase(),
+          password,
+        }),
+      });
+      setStoredToken(res.token);
+      setUser(res.user);
+      setChannels(res.channels || []);
+      setPassword("");
+      await loadWorkspaceData();
+    } catch (err) {
+      setLoginError(
+        err instanceof Error ? err.message : "No se pudo iniciar sesión."
+      );
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await intranetFetch("/api/logout", { method: "POST" });
+    } catch {}
+    setStoredToken(null);
+    setUser(null);
+    setChannels([]);
+    setDashboard(null);
+    setActiveSection("overview");
+  };
+
+  const handleOpenChannel = (ch: UserChannel) => {
+    window.open(ch.url, "_blank", "noopener,noreferrer");
+    void intranetFetch<{ ok: boolean; lastAccessedAt: string }>(
+      `/api/channels/${encodeURIComponent(ch.slug)}/access`,
+      { method: "POST" }
+    )
+      .then((res) => {
+        if (res.lastAccessedAt) {
+          setChannels((prev) =>
+            prev.map((item) =>
+              item.slug === ch.slug
+                ? { ...item, lastAccessedAt: res.lastAccessedAt }
+                : item
+            )
+          );
+        }
+      })
+      .catch(() => {});
+  };
+
+  const handleRefreshMyChannels = async () => {
+    try {
+      const res = await intranetFetch<{
+        ok: boolean;
+        channels: UserChannel[];
+      }>("/api/channels");
+      setChannels(res.channels || []);
+    } catch {}
+  };
+
+  const handleChangeOwnPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwError(null);
+    setPwSuccess(null);
+    if (newPw.length < 6) {
+      setPwError("La nueva contraseña debe tener al menos 6 caracteres.");
+      return;
+    }
+    if (newPw !== confirmPw) {
+      setPwError("Las contraseñas nuevas no coinciden.");
+      return;
+    }
+    setPwLoading(true);
+    try {
+      await intranetFetch("/api/change-password", {
+        method: "POST",
+        body: JSON.stringify({
+          currentPassword: currentPw,
+          newPassword: newPw,
+        }),
+      });
+      setPwSuccess("Contraseña actualizada correctamente.");
+      setCurrentPw("");
+      setNewPw("");
+      setConfirmPw("");
+    } catch (err) {
+      setPwError(
+        err instanceof Error ? err.message : "No se pudo cambiar la contraseña."
+      );
+    } finally {
+      setPwLoading(false);
+    }
+  };
+
+  const canvasBg = isLight
+    ? "bg-[#F7F5EE] text-[#1A2219]"
+    : "bg-[#151D14] text-[#F5F2ED]";
+  const sidebarBg = isLight
+    ? "bg-white border-[#1A2219]/10"
+    : "bg-[#1B251A] border-[#8D996E]/15";
+  const muted = isLight ? "text-[#5A6258]" : "text-[#B8B3A8]";
+  const inputCls = isLight
+    ? "bg-white border-[#1A2219]/15 text-[#1A2219]"
+    : "bg-[#151D14] border-[#8D996E]/25 text-[#F5F2ED]";
+
+  if (checkingAuth) {
+    return (
+      <div className={`min-h-screen flex items-center justify-center ${canvasBg}`}>
+        <div className="flex flex-col items-center gap-3">
+          <Loader2 className="w-6 h-6 animate-spin text-[#8D996E]" />
+          <p className={`text-xs ${muted}`}>Cargando Intranet Pazionart...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Vista de acceso directo si no hay sesión iniciada
+  if (!user) {
+    return (
+      <div
+        className={`min-h-screen flex flex-col items-center justify-center px-4 py-12 ${canvasBg}`}
+      >
+        <div className="w-full max-w-md space-y-6">
+          <div className="flex flex-col items-center text-center gap-3">
+            <div className="flex items-center gap-3">
+              <div className="relative w-10 h-10">
+                <Image
+                  src="/brand/simbolo-pazionart.svg"
+                  alt="Pazionart"
+                  fill
+                  className="object-contain"
+                />
+              </div>
+              <div className="h-9 flex items-center">
+                <LogoTexto
+                  className="h-full w-auto"
+                  preserveAspectRatio="xMinYMid meet"
+                  fill={isLight ? "#1A2219" : "#F5F2ED"}
+                />
+              </div>
+            </div>
+            <p className={`text-xs ${muted}`}>
+              Acceso privado para el equipo de Pazionart
+            </p>
+          </div>
+
+          <form
+            onSubmit={handleLogin}
+            className={`rounded-3xl border p-6 sm:p-8 space-y-4 shadow-xl ${sidebarBg}`}
+          >
+            <div>
+              <h1 className="text-3xl">Iniciar sesión</h1>
+              <p className={`text-xs mt-1 ${muted}`}>
+                Ingresa con tu cuenta corporativa para acceder a la intranet.
+              </p>
+            </div>
+
+            {loginError && (
+              <div className="p-3 rounded-xl bg-red-500/12 border border-red-500/25 text-xs text-red-400">
+                {loginError}
+              </div>
+            )}
+
+            <div className="space-y-3">
+              <div>
+                <label className={`block text-xs font-medium mb-1.5 ${muted}`}>
+                  Correo electrónico
+                </label>
+                <div className="relative">
+                  <Mail
+                    className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 ${muted}`}
+                  />
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="nombre@pazionart.com"
+                    className={`w-full pl-10 pr-3.5 py-2.5 rounded-xl border text-sm focus:outline-none focus:border-[#8D996E] ${inputCls}`}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className={`block text-xs font-medium mb-1.5 ${muted}`}>
+                  Contraseña
+                </label>
+                <div className="relative">
+                  <Lock
+                    className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 ${muted}`}
+                  />
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className={`w-full pl-10 pr-10 py-2.5 rounded-xl border text-sm focus:outline-none focus:border-[#8D996E] ${inputCls}`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className={`absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer ${muted}`}
+                  >
+                    {showPassword ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={loginLoading}
+              className="w-full py-3 rounded-xl bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center justify-center gap-2"
+            >
+              {loginLoading && <Loader2 className="w-4 h-4 animate-spin" />}
+              {loginLoading ? "Ingresando..." : "Entrar a la Intranet"}
+            </button>
+
+            <div className="pt-2 text-center">
+              <Link
+                href="/"
+                className={`inline-flex items-center gap-1.5 text-xs hover:underline ${muted}`}
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Volver a pazionart.com
+              </Link>
+            </div>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  const navItems: Array<{
+    id: IntranetSectionId;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }> = [
+    { id: "overview", label: "Resumen", icon: LayoutDashboard },
+    { id: "platforms", label: "Plataformas", icon: Share2 },
+    { id: "operations", label: "Operación diaria", icon: CheckSquare },
+    { id: "reservations", label: "Reservas", icon: CalendarDays },
+    { id: "library", label: "Biblioteca", icon: FolderOpen },
+    { id: "audit", label: "Bitácora", icon: History },
+    ...(user.canManageUsers
+      ? [{ id: "users" as const, label: "Equipo y cuentas", icon: Users }]
+      : []),
+  ];
+
+  const handleSelectSection = (id: IntranetSectionId) => {
+    setActiveSection(id);
+    setMobileNavOpen(false);
+    if (id === "overview") {
+      void loadWorkspaceData();
+    }
+  };
+
+  const sidebarContent = (
+    <div className="flex flex-col h-full">
+      {/* Encabezado marca */}
+      <div className="px-5 py-5 border-b border-[#8D996E]/15 flex items-center justify-between gap-2">
+        <Link href="/" className="flex items-center gap-2.5 min-w-0">
+          <div className="relative w-8 h-8 shrink-0">
+            <Image
+              src="/brand/simbolo-pazionart.svg"
+              alt="Pazionart"
+              fill
+              className="object-contain"
+            />
+          </div>
+          <div className="min-w-0">
+            <div className="h-6 flex items-center">
+              <LogoTexto
+                className="h-full w-auto"
+                preserveAspectRatio="xMinYMid meet"
+                fill={isLight ? "#1A2219" : "#F5F2ED"}
+              />
+            </div>
+            <p className={`text-[11px] leading-none mt-1 ${muted}`}>Intranet</p>
+          </div>
+        </Link>
+        <button
+          type="button"
+          onClick={() => setMobileNavOpen(false)}
+          className={`lg:hidden p-1.5 rounded-lg cursor-pointer ${muted}`}
+          aria-label="Cerrar menú"
+        >
+          <X className="w-5 h-5" />
+        </button>
+      </div>
+
+      {/* Navegación principal */}
+      <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const isActive = activeSection === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => handleSelectSection(item.id)}
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors cursor-pointer ${
+                isActive
+                  ? "bg-[#8D996E] text-[#151D14] font-semibold"
+                  : isLight
+                  ? "text-[#1A2219]/75 hover:bg-[#F7F5EE] hover:text-[#1A2219]"
+                  : "text-[#F5F2ED]/75 hover:bg-[#222E21] hover:text-[#F5F2ED]"
+              }`}
+            >
+              <Icon className="w-4 h-4 shrink-0" />
+              <span className="truncate">{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Perfil y controles inferiores */}
+      <div className="p-4 border-t border-[#8D996E]/15 space-y-3">
+        <div className="flex items-center gap-3">
+          <div className="relative w-10 h-10 rounded-full overflow-hidden bg-[#8D996E]/20 text-[#8D996E] flex items-center justify-center font-semibold text-sm shrink-0">
+            {user.avatarUrl ? (
+              <Image
+                src={user.avatarUrl}
+                alt={user.name}
+                fill
+                className="object-cover"
+              />
+            ) : (
+              user.name.charAt(0).toUpperCase()
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold truncate">{user.name}</p>
+            <p className={`text-[11px] truncate ${muted}`}>
+              {ROLE_LABELS[user.role] || user.role}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 pt-1">
+          <Link
+            href="/"
+            className={`inline-flex items-center gap-1.5 text-xs hover:underline ${muted}`}
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Sitio web
+          </Link>
+          <ThemeSwitch isRestaurante={false} />
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          {user.canChangeOwnPassword && (
+            <button
+              type="button"
+              onClick={() => {
+                setPwError(null);
+                setPwSuccess(null);
+                setShowPwModal(true);
+                setMobileNavOpen(false);
+              }}
+              className={`w-full inline-flex items-center justify-center gap-2 py-2 px-3 rounded-xl border text-xs font-medium cursor-pointer transition-colors ${
+                isLight
+                  ? "border-[#1A2219]/12 hover:bg-[#F7F5EE]"
+                  : "border-[#8D996E]/20 hover:bg-[#222E21]"
+              }`}
+            >
+              <KeyRound className="w-3.5 h-3.5 text-[#8D996E]" />
+              Cambiar contraseña
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="w-full inline-flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-red-500/25 bg-red-500/10 hover:bg-red-500/18 text-red-400 text-xs font-semibold cursor-pointer transition-colors"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            Cerrar sesión
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className={`min-h-screen flex ${canvasBg}`}>
+      {/* Sidebar escritorio */}
+      <aside
+        className={`hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 border-r z-30 ${sidebarBg}`}
+      >
+        {sidebarContent}
+      </aside>
+
+      {/* Drawer móvil */}
+      {mobileNavOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div
+            className="fixed inset-0 bg-black/60 backdrop-blur-sm"
+            onClick={() => setMobileNavOpen(false)}
+          />
+          <div className={`relative w-72 max-w-[85vw] h-full border-r z-10 ${sidebarBg}`}>
+            {sidebarContent}
+          </div>
+        </div>
+      )}
+
+      {/* Contenido principal */}
+      <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
+        {/* Barra superior móvil */}
+        <header
+          className={`lg:hidden sticky top-0 z-20 px-4 h-14 border-b flex items-center justify-between gap-3 ${sidebarBg}`}
+        >
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(true)}
+            className="p-2 -ml-2 rounded-lg cursor-pointer"
+            aria-label="Abrir menú"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+          <p className="text-sm font-semibold truncate">
+            {navItems.find((n) => n.id === activeSection)?.label || "Intranet"}
+          </p>
+          <ThemeSwitch isRestaurante={false} />
+        </header>
+
+        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+          {activeSection === "overview" && (
+            <OverviewSection
+              user={user}
+              channels={channels}
+              dashboard={dashboard}
+              loading={loadingDash}
+              isLight={isLight}
+              onNavigate={handleSelectSection}
+              onOpenChannel={handleOpenChannel}
+            />
+          )}
+
+          {activeSection === "platforms" && (
+            <PlatformsSection
+              user={user}
+              channels={channels}
+              isLight={isLight}
+              onOpenChannel={handleOpenChannel}
+              onRefreshMyChannels={handleRefreshMyChannels}
+            />
+          )}
+
+          {activeSection === "operations" && (
+            <OperationsSection user={user} team={team} isLight={isLight} />
+          )}
+
+          {activeSection === "reservations" && (
+            <ReservationsSection user={user} isLight={isLight} />
+          )}
+
+          {activeSection === "library" && (
+            <LibrarySection user={user} isLight={isLight} />
+          )}
+
+          {activeSection === "audit" && (
+            <AuditSection user={user} isLight={isLight} />
+          )}
+
+          {activeSection === "users" && user.canManageUsers && (
+            <UsersSection
+              currentUser={user}
+              isLight={isLight}
+              onTeamChanged={() => {
+                void loadWorkspaceData();
+              }}
+            />
+          )}
+        </main>
+      </div>
+
+      {/* Modal cambio de contraseña propio (todos excepto Sandra) */}
+      {showPwModal && user.canChangeOwnPassword && (
+        <div
+          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setShowPwModal(false)}
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleChangeOwnPassword}
+            className={`w-full max-w-md rounded-2xl border p-6 space-y-4 shadow-2xl ${sidebarBg}`}
+          >
+            <div className="flex items-center justify-between">
+              <p className="text-base font-semibold">Cambiar mi contraseña</p>
+              <button
+                type="button"
+                onClick={() => setShowPwModal(false)}
+                className={`p-1 cursor-pointer ${muted}`}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {pwError && (
+              <div className="p-3 rounded-xl bg-red-500/12 border border-red-500/25 text-xs text-red-400">
+                {pwError}
+              </div>
+            )}
+            {pwSuccess && (
+              <div className="p-3 rounded-xl bg-emerald-500/12 border border-emerald-500/25 text-xs text-emerald-500">
+                {pwSuccess}
+              </div>
+            )}
+
+            <div className="space-y-3">
+              <input
+                type="password"
+                required
+                value={currentPw}
+                onChange={(e) => setCurrentPw(e.target.value)}
+                placeholder="Contraseña actual"
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
+              />
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={newPw}
+                onChange={(e) => setNewPw(e.target.value)}
+                placeholder="Nueva contraseña (mín. 6 caracteres)"
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
+              />
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={confirmPw}
+                onChange={(e) => setConfirmPw(e.target.value)}
+                placeholder="Confirmar nueva contraseña"
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowPwModal(false)}
+                className={`px-4 py-2 rounded-xl border text-xs cursor-pointer ${muted}`}
+              >
+                Cerrar
+              </button>
+              <button
+                type="submit"
+                disabled={pwLoading}
+                className="px-4 py-2 rounded-xl bg-[#8D996E] text-[#151D14] text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {pwLoading ? "Guardando..." : "Actualizar contraseña"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
