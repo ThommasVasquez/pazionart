@@ -20,6 +20,7 @@ import {
   Megaphone,
   Menu,
   Share2,
+  Sparkles,
   Users,
   X,
 } from "lucide-react";
@@ -42,6 +43,7 @@ import PlatformsSection from "./PlatformsSection";
 import OperationsSection from "./OperationsSection";
 import ReservationsSection from "./ReservationsSection";
 import LibrarySection from "./LibrarySection";
+import CenaSection from "./CenaSection";
 import AuditSection from "./AuditSection";
 import UsersSection from "./UsersSection";
 
@@ -386,6 +388,7 @@ export default function IntranetShell() {
     { id: "operations", label: "Operación diaria", icon: CheckSquare },
     { id: "reservations", label: "Reservas", icon: CalendarDays },
     { id: "library", label: "Biblioteca", icon: FolderOpen },
+    { id: "cena", label: "Cena: inscritos", icon: Sparkles },
     { id: "audit", label: "Bitácora", icon: History },
     ...(user.canManageUsers
       ? [{ id: "users" as const, label: "Equipo y cuentas", icon: Users }]
@@ -615,6 +618,10 @@ export default function IntranetShell() {
 
           {activeSection === "library" && (
             <LibrarySection user={user} isLight={isLight} />
+          )}
+
+          {activeSection === "cena" && (
+            <CenaSection user={user} isLight={isLight} />
           )}
 
           {activeSection === "audit" && (

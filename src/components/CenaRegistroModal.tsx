@@ -20,21 +20,15 @@ import {
   X,
 } from "lucide-react";
 import WhatsAppIcon from "@/components/WhatsAppIcon";
+import { CENA_API_BASE, CENA_GALLERY_PATH } from "@/lib/cena";
 
 interface CenaRegistroModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
-/**
- * Portal público conectado directamente a Powermail Drive
- * (carpeta "Cena bajo las estrellas — Fotos" en powermail.energysoftmedia.com).
- */
-const PHOTOS_DRIVE_URL =
-  process.env.NEXT_PUBLIC_CENA_DRIVE_PHOTOS_URL ||
-  "https://cena-estrellas-drive.energysoftmedia.workers.dev";
-
-const PHOTOS_API_BASE = PHOTOS_DRIVE_URL.replace(/\/$/, "");
+/** Worker de la Cena (subidas y registro); ver workers/cena-estrellas-drive. */
+const PHOTOS_API_BASE = CENA_API_BASE;
 
 /**
  * Cada registro se guarda en D1 a través del mismo Worker que usa
@@ -706,13 +700,13 @@ export default function CenaRegistroModal({
                 </a>
 
                     <a
-                      href={PHOTOS_DRIVE_URL}
+                      href={CENA_GALLERY_PATH}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl bg-[#FBF6EC]/5 hover:bg-[#FBF6EC]/10 border border-[#FBF6EC]/20 text-[#FBF6EC] font-semibold text-xs sm:text-sm transition-all cursor-pointer"
                     >
                       <Camera className="w-4 h-4 text-[#F2B544]" />
-                      <span>Abrir carpeta de fotos</span>
+                      <span>Ver galería de fotos</span>
                       <ExternalLink className="w-3.5 h-3.5 opacity-75" />
                     </a>
               </div>
@@ -1216,16 +1210,8 @@ export default function CenaRegistroModal({
 
                     <p className="text-sm text-[#C9D0DE] leading-relaxed">
                       Sube aquí todas tus fotos y videos del evento sin iniciar
-                      sesión. Se guardan directamente en nuestra carpeta oficial
-                      de Powermail Drive:{" "}
-                      <a
-                        href={PHOTOS_DRIVE_URL}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-[#F2B544] underline font-semibold break-all"
-                      >
-                        {PHOTOS_DRIVE_URL}
-                      </a>
+                      sesión. Aparecen en la galería pública de la Cena, donde
+                      cualquiera puede verlas en línea.
                     </p>
 
                     {/* Subida directa integrada + acceso externo a la carpeta */}
@@ -1246,12 +1232,12 @@ export default function CenaRegistroModal({
                       </label>
 
                       <a
-                        href={PHOTOS_DRIVE_URL}
+                        href={CENA_GALLERY_PATH}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#FBF6EC]/5 hover:bg-[#FBF6EC]/10 border border-[#FBF6EC]/20 text-[#FBF6EC] font-semibold text-xs sm:text-sm transition-all cursor-pointer"
                       >
-                        <span>Abrir enlace de la carpeta</span>
+                        <span>Ver galería</span>
                         <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-80" />
                       </a>
                     </div>

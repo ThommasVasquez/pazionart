@@ -39,3 +39,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# wrangler (caché local con datos de la conexión: no versionar)
+.wrangler/

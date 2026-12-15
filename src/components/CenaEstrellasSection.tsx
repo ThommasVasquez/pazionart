@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import Image from "next/image";
-import { ArrowRight, ClipboardList, ExternalLink, Heart, Sparkles } from "lucide-react";
+import Link from "next/link";
+import { ArrowRight, ClipboardList, ExternalLink, Heart, Images, Sparkles } from "lucide-react";
+import { CENA_GALLERY_PATH } from "@/lib/cena";
 import CenaRegistroModal from "@/components/CenaRegistroModal";
 import { usePreferences } from "@/context/PreferencesContext";
 
@@ -145,6 +147,14 @@ export default function CenaEstrellasSection({
                 <span>{isEn ? "Donate via Wompi" : "Donar con Wompi"}</span>
                 <ExternalLink className="w-3.5 h-3.5 opacity-70 shrink-0" />
               </a>
+
+              <Link
+                href={CENA_GALLERY_PATH}
+                className="w-full py-3.5 px-6 rounded-2xl bg-[#FBF6EC]/[0.05] hover:bg-[#FBF6EC]/[0.1] border border-[#FBF6EC]/20 hover:border-[#F2B544]/50 text-[#FBF6EC] font-semibold text-xs sm:text-sm tracking-[0.1em] uppercase transition-all duration-300 flex items-center justify-center gap-2.5"
+              >
+                <Images className="w-4 h-4 text-[#F2B544] shrink-0" />
+                <span>{isEn ? "See the photos" : "Ver fotos de la Cena"}</span>
+              </Link>
 
               <p className="text-xs text-[#9BA7BF] text-center lg:text-left font-light pt-0.5">
                 {isEn

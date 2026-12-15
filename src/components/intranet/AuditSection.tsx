@@ -23,6 +23,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   operations: "Operación",
   reservations: "Reservas",
   library: "Biblioteca",
+  cena: "Cena",
 };
 
 export default function AuditSection({ user, isLight }: AuditSectionProps) {
