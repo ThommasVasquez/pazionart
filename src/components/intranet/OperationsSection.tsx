@@ -8,18 +8,14 @@ import {
   Circle,
   Clock,
   Loader2,
-  Megaphone,
-  Pin,
   Plus,
   Trash2,
 } from "lucide-react";
 import {
   AREA_LABELS,
-  formatDateTimeBogota,
   formatShortDate,
   getTodayBogota,
   intranetFetch,
-  type AnnouncementItem,
   type PazionartUser,
   type ShiftItem,
   type TaskItem,
@@ -32,7 +28,7 @@ interface OperationsSectionProps {
   isLight: boolean;
 }
 
-type OpsSubTab = "tasks" | "shifts" | "announcements";
+type OpsSubTab = "tasks" | "shifts";
 
 export default function OperationsSection({
   user,
@@ -42,7 +38,6 @@ export default function OperationsSection({
   const [subTab, setSubTab] = useState<OpsSubTab>("tasks");
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [shifts, setShifts] = useState<ShiftItem[]>([]);
-  const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -65,13 +60,6 @@ export default function OperationsSection({
   const [shiftArea, setShiftArea] = useState("chalets");
   const [shiftNotes, setShiftNotes] = useState("");
 
-  // Form Anuncios
-  const [showAnnForm, setShowAnnForm] = useState(false);
-  const [annTitle, setAnnTitle] = useState("");
-  const [annBody, setAnnBody] = useState("");
-  const [annPriority, setAnnPriority] = useState<"normal" | "importante">("normal");
-  const [annPinned, setAnnPinned] = useState(false);
-
   const surface = isLight
     ? "bg-white border-[#1A2219]/10 text-[#1A2219]"
     : "bg-[#1B251A] border-[#8D996E]/15 text-[#F5F2ED]";
@@ -89,11 +77,9 @@ export default function OperationsSection({
         ok: boolean;
         tasks: TaskItem[];
         shifts: ShiftItem[];
-        announcements: AnnouncementItem[];
       }>("/api/operations");
       setTasks(data.tasks || []);
       setShifts(data.shifts || []);
-      setAnnouncements(data.announcements || []);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Error cargando operación diaria."
@@ -111,12 +97,10 @@ export default function OperationsSection({
           ok: boolean;
           tasks: TaskItem[];
           shifts: ShiftItem[];
-          announcements: AnnouncementItem[];
         }>("/api/operations");
         if (active) {
           setTasks(data.tasks || []);
           setShifts(data.shifts || []);
-          setAnnouncements(data.announcements || []);
         }
       } catch (err) {
         if (active) {
@@ -228,50 +212,13 @@ export default function OperationsSection({
     }
   };
 
-  const handleCreateAnnouncement = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    setError(null);
-    try {
-      await intranetFetch("/api/announcements", {
-        method: "POST",
-        body: JSON.stringify({
-          title: annTitle,
-          body: annBody,
-          priority: annPriority,
-          pinned: annPinned,
-        }),
-      });
-      setAnnTitle("");
-      setAnnBody("");
-      setAnnPinned(false);
-      setShowAnnForm(false);
-      await fetchOperations();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo publicar el anuncio.");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleDeleteAnnouncement = async (id: string) => {
-    try {
-      await intranetFetch(`/api/announcements/${encodeURIComponent(id)}`, {
-        method: "DELETE",
-      });
-      await fetchOperations();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo eliminar el anuncio.");
-    }
-  };
-
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h1 className="text-3xl sm:text-4xl">Operación diaria</h1>
           <p className={`text-sm mt-1 ${muted}`}>
-            Tareas del equipo, turnos programados y avisos internos de Santa Elena.
+            Tareas del equipo y turnos programados en Santa Elena.
           </p>
         </div>
 
@@ -282,7 +229,6 @@ export default function OperationsSection({
           {[
             { id: "tasks" as const, label: "Tareas", icon: CheckSquare, count: tasks.filter((t) => t.status !== "completada").length },
             { id: "shifts" as const, label: "Turnos", icon: CalendarClock, count: shifts.length },
-            { id: "announcements" as const, label: "Anuncios", icon: Megaphone, count: announcements.length },
           ].map((tab) => {
             const Icon = tab.icon;
             const active = subTab === tab.id;
@@ -667,131 +613,6 @@ export default function OperationsSection({
                   })}
                 </div>
               )}
-            </div>
-          )}
-
-          {/* ANUNCIOS */}
-          {subTab === "announcements" && (
-            <div className="space-y-4">
-              {user.canManageOperations && (
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    onClick={() => setShowAnnForm(!showAnnForm)}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] text-xs font-semibold cursor-pointer"
-                  >
-                    <Plus className="w-4 h-4" />
-                    {showAnnForm ? "Cerrar formulario" : "Publicar anuncio"}
-                  </button>
-                </div>
-              )}
-
-              {showAnnForm && user.canManageOperations && (
-                <form
-                  onSubmit={handleCreateAnnouncement}
-                  className={`rounded-2xl border p-5 space-y-4 ${surface}`}
-                >
-                  <p className="text-sm font-semibold">Nuevo anuncio interno</p>
-                  <input
-                    type="text"
-                    required
-                    value={annTitle}
-                    onChange={(e) => setAnnTitle(e.target.value)}
-                    placeholder="Título del anuncio"
-                    className={`w-full px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
-                  />
-                  <textarea
-                    rows={3}
-                    required
-                    value={annBody}
-                    onChange={(e) => setAnnBody(e.target.value)}
-                    placeholder="Escribe el comunicado para todo el equipo..."
-                    className={`w-full px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
-                  />
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-4">
-                      <select
-                        value={annPriority}
-                        onChange={(e) =>
-                          setAnnPriority(
-                            e.target.value as "normal" | "importante"
-                          )
-                        }
-                        className={`px-3 py-2 rounded-xl border text-xs ${inputCls}`}
-                      >
-                        <option value="normal">Prioridad normal</option>
-                        <option value="importante">Importante</option>
-                      </select>
-                      <label className="inline-flex items-center gap-2 text-xs cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={annPinned}
-                          onChange={(e) => setAnnPinned(e.target.checked)}
-                          className="accent-[#8D996E]"
-                        />
-                        <span>Fijar arriba</span>
-                      </label>
-                    </div>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setShowAnnForm(false)}
-                        className={`px-4 py-2 rounded-xl border text-xs cursor-pointer ${subSurface}`}
-                      >
-                        Cancelar
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={saving}
-                        className="px-4 py-2 rounded-xl bg-[#8D996E] text-[#151D14] text-xs font-semibold cursor-pointer disabled:opacity-50"
-                      >
-                        {saving ? "Publicando..." : "Publicar"}
-                      </button>
-                    </div>
-                  </div>
-                </form>
-              )}
-
-              <div className="space-y-3">
-                {announcements.map((ann) => (
-                  <div
-                    key={ann.id}
-                    className={`rounded-2xl border p-5 space-y-2 ${surface}`}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <p className="text-sm font-semibold">{ann.title}</p>
-                        {ann.pinned === 1 && (
-                          <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-[#A45D41]/15 text-[#A45D41]">
-                            <Pin className="w-3 h-3" /> Fijado
-                          </span>
-                        )}
-                        {ann.priority === "importante" && (
-                          <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-500">
-                            Importante
-                          </span>
-                        )}
-                      </div>
-                      {user.canManageOperations && (
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteAnnouncement(ann.id)}
-                          className="p-1.5 rounded-lg text-red-400 hover:bg-red-500/12 cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
-                    </div>
-                    <p className={`text-xs leading-relaxed ${muted}`}>
-                      {ann.body}
-                    </p>
-                    <p className={`text-[11px] pt-1 ${muted}`}>
-                      Publicado por {ann.author_name} ·{" "}
-                      {formatDateTimeBogota(ann.created_at)}
-                    </p>
-                  </div>
-                ))}
-              </div>
             </div>
           )}
         </>

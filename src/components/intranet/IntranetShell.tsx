@@ -17,6 +17,7 @@ import {
   Lock,
   LogOut,
   Mail,
+  Megaphone,
   Menu,
   Share2,
   Users,
@@ -36,6 +37,7 @@ import {
   type UserChannel,
 } from "@/lib/intranet";
 import OverviewSection, { type IntranetSectionId } from "./OverviewSection";
+import AnnouncementsSection from "./AnnouncementsSection";
 import PlatformsSection from "./PlatformsSection";
 import OperationsSection from "./OperationsSection";
 import ReservationsSection from "./ReservationsSection";
@@ -56,6 +58,7 @@ export default function IntranetShell() {
 
   const [activeSection, setActiveSection] =
     useState<IntranetSectionId>("overview");
+  const [openAnnComposer, setOpenAnnComposer] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   // Login inline cuando se entra directo a /intranet sin sesión
@@ -378,6 +381,7 @@ export default function IntranetShell() {
     icon: React.ComponentType<{ className?: string }>;
   }> = [
     { id: "overview", label: "Resumen", icon: LayoutDashboard },
+    { id: "announcements", label: "Anuncios", icon: Megaphone },
     { id: "platforms", label: "Plataformas", icon: Share2 },
     { id: "operations", label: "Operación diaria", icon: CheckSquare },
     { id: "reservations", label: "Reservas", icon: CalendarDays },
@@ -388,7 +392,11 @@ export default function IntranetShell() {
       : []),
   ];
 
-  const handleSelectSection = (id: IntranetSectionId) => {
+  const handleSelectSection = (
+    id: IntranetSectionId,
+    options?: { openComposer?: boolean }
+  ) => {
+    setOpenAnnComposer(Boolean(options?.openComposer));
     setActiveSection(id);
     setMobileNavOpen(false);
     if (id === "overview") {
@@ -574,6 +582,16 @@ export default function IntranetShell() {
               isLight={isLight}
               onNavigate={handleSelectSection}
               onOpenChannel={handleOpenChannel}
+            />
+          )}
+
+          {activeSection === "announcements" && (
+            <AnnouncementsSection
+              key={openAnnComposer ? "ann-compose" : "ann-feed"}
+              user={user}
+              team={team}
+              isLight={isLight}
+              initialOpenComposer={openAnnComposer}
             />
           )}
 
