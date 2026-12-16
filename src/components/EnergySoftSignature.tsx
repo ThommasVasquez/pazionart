@@ -7,12 +7,16 @@ interface EnergySoftSignatureProps {
   className?: string;
   /** Fuerza el tono cuando el fondo no sigue el tema (p. ej. una página siempre oscura). */
   tone?: "light" | "dark";
+  /** "sm" = versión discreta (intranet). */
+  size?: "md" | "sm";
 }
 
 export default function EnergySoftSignature({
   className = "",
   tone,
+  size = "md",
 }: EnergySoftSignatureProps) {
+  const sm = size === "sm";
   const { theme, lang } = usePreferences();
   const isLight = tone ? tone === "light" : theme === "light";
   const isEn = lang === "en";
@@ -23,7 +27,7 @@ export default function EnergySoftSignature({
       target="_blank"
       rel="noopener noreferrer"
       title="www.energysoftmedia.com"
-      className={`group inline-flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 py-2 px-3.5 rounded-2xl transition-all duration-300 cursor-pointer hover:scale-[1.01] ${
+      className={`group inline-flex flex-wrap items-center justify-center ${sm ? "gap-1.5 py-1 px-2 opacity-80 hover:opacity-100" : "gap-2.5 sm:gap-3 py-2 px-3.5"} rounded-2xl transition-all duration-300 cursor-pointer hover:scale-[1.01] ${
         isLight
           ? "text-[#2A1B14]/85 hover:text-[#000]"
           : "text-[#F5F2ED]/85 hover:text-[#FFF]"
@@ -32,17 +36,17 @@ export default function EnergySoftSignature({
       {/* Logotipo Oficial ENERGY SOFT MEDIA® */}
       <div className="relative flex flex-col items-center shrink-0 transition-transform duration-300 group-hover:scale-105">
         <div className="relative flex items-start">
-          <div className="relative h-5 sm:h-6 w-auto aspect-[612/188] drop-shadow-sm">
+          <div className={`relative ${sm ? "h-3.5" : "h-5 sm:h-6"} w-auto aspect-[612/188] drop-shadow-sm`}>
             <Image
               src="/brand/energysoft-logo.png"
               alt="ENERGYSOFT"
               fill
               className="object-contain"
-              sizes="(max-width: 768px) 70px, 85px"
+              sizes={sm ? "50px" : "(max-width: 768px) 70px, 85px"}
             />
           </div>
           <span
-            className={`text-[8px] font-mono font-bold leading-none -ml-0.5 -mt-0.5 ${
+            className={`${sm ? "text-[6px]" : "text-[8px]"} font-mono font-bold leading-none -ml-0.5 -mt-0.5 ${
               isLight ? "text-black" : "text-[#F5F2ED]"
             }`}
           >
@@ -50,7 +54,7 @@ export default function EnergySoftSignature({
           </span>
         </div>
         <span
-          className={`text-[6.5px] sm:text-[7px] font-mono tracking-[0.38em] uppercase block text-center font-medium leading-none mt-0.5 ${
+          className={`${sm ? "text-[5px]" : "text-[6.5px] sm:text-[7px]"} font-mono tracking-[0.38em] uppercase block text-center font-medium leading-none mt-0.5 ${
             isLight ? "text-black/80" : "text-[#F5F2ED]/80"
           }`}
         >
@@ -59,7 +63,7 @@ export default function EnergySoftSignature({
       </div>
 
       {/* Lema Oficial de Firma */}
-      <span className="text-xs sm:text-sm font-light tracking-wide leading-snug text-center sm:text-left select-none">
+      <span className={`${sm ? "text-[10.5px]" : "text-xs sm:text-sm"} font-light tracking-wide leading-snug text-center sm:text-left select-none`}>
         {isEn ? "Powered by" : "Desarrollado con todo el poder de"}{" "}
         <strong
           className={`font-semibold underline-offset-4 group-hover:underline ${

@@ -442,7 +442,7 @@ export default function IntranetShell() {
           </form>
         </div>
         <div className="mt-10 flex justify-center">
-          <EnergySoftSignature />
+          <EnergySoftSignature size="sm" />
         </div>
       </div>
     );
@@ -793,8 +793,8 @@ export default function IntranetShell() {
           )}
 
           {/* Firma del desarrollador, igual que en el sitio */}
-          <footer className="mt-14 pt-6 border-t border-[#8D996E]/15 flex justify-center">
-            <EnergySoftSignature />
+          <footer className="mt-12 pt-4 border-t border-[#8D996E]/10 flex justify-center">
+            <EnergySoftSignature size="sm" />
           </footer>
         </main>
       </div>
