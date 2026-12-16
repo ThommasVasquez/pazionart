@@ -110,6 +110,7 @@ function formatUser(row, fallbackLastLoginIso = null) {
   const email = String(row.email || "").toLowerCase();
   const isSandra = email === SUPERADMIN_EMAIL && row.role === "superadmin";
   const isAdminOrSuper = isSandra || row.role === "admin";
+  const isSergio = email === EXCLUSIVE_AVATAR_EMAIL && row.role === "admin";
   return {
     id: row.id,
     email,
@@ -119,6 +120,7 @@ function formatUser(row, fallbackLastLoginIso = null) {
     avatarUrl: email === EXCLUSIVE_AVATAR_EMAIL ? row.avatar_url || null : null,
     canChangeOwnPassword: email !== SUPERADMIN_EMAIL,
     canManageUsers: isSandra,
+    canManageTeam: isSandra || isSergio,
     canManagePlatforms: isSandra,
     canManageOperations: isAdminOrSuper,
     canManageReservations: isAdminOrSuper,
@@ -622,7 +624,7 @@ var worker_default = {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
-        if (!authUser.canManageUsers) return json({ ok: false, error: "No autorizado." }, 403, cors);
+        if (!authUser.canManageTeam) return json({ ok: false, error: "No autorizado." }, 403, cors);
         const users = await listAllUsersForAdmin(env);
         return json({ ok: true, users }, 200, cors);
       } catch (err) {
@@ -634,7 +636,7 @@ var worker_default = {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
-        if (!authUser.canManageUsers) return json({ ok: false, error: "No autorizado." }, 403, cors);
+        if (!authUser.canManageTeam) return json({ ok: false, error: "No autorizado." }, 403, cors);
         const body = await request.json().catch(() => null);
         const name = String(body?.name || "").trim().slice(0, 100);
         const email = String(body?.email || "").trim().toLowerCase().slice(0, 160);
@@ -673,10 +675,13 @@ var worker_default = {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
-        if (!authUser.canManageUsers) return json({ ok: false, error: "No autorizado." }, 403, cors);
+        if (!authUser.canManageTeam) return json({ ok: false, error: "No autorizado." }, 403, cors);
         const targetId = adminUserMatch[1];
         const target = await env.DB.prepare("SELECT id, email, name, role, disabled FROM users WHERE id = ? LIMIT 1").bind(targetId).first();
         if (!target) return json({ ok: false, error: "Usuario no encontrado." }, 404, cors);
+        if (!authUser.canManageUsers && (target.email === SUPERADMIN_EMAIL || target.role === "superadmin")) {
+          return json({ ok: false, error: "Solo Sandra puede modificar la cuenta de Direcci\xF3n General." }, 403, cors);
+        }
         const body = await request.json().catch(() => null);
         const nextName = body?.name !== void 0 ? String(body.name).trim().slice(0, 100) : target.name;
         const nextEmail = body?.email !== void 0 ? String(body.email).trim().toLowerCase().slice(0, 160) : target.email;
@@ -689,6 +694,10 @@ var worker_default = {
           nextRole = "superadmin";
         } else if (!["user", "admin"].includes(nextRole)) {
           nextRole = "user";
+        }
+        if (target.id === authUser.id && !authUser.canManageUsers) {
+          nextRole = target.role;
+          if (nextDisabled === 1) return json({ ok: false, error: "No puedes desactivar tu propia cuenta." }, 400, cors);
         }
         try {
           await env.DB.prepare("UPDATE users SET name = ?, email = ?, role = ?, disabled = ? WHERE id = ?").bind(nextName, nextEmail, nextRole, nextDisabled, targetId).run();
@@ -715,10 +724,13 @@ var worker_default = {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
-        if (!authUser.canManageUsers) return json({ ok: false, error: "No autorizado." }, 403, cors);
+        if (!authUser.canManageTeam) return json({ ok: false, error: "No autorizado." }, 403, cors);
         const targetId = adminPassMatch[1];
-        const target = await env.DB.prepare("SELECT id, email, name FROM users WHERE id = ? LIMIT 1").bind(targetId).first();
+        const target = await env.DB.prepare("SELECT id, email, name, role FROM users WHERE id = ? LIMIT 1").bind(targetId).first();
         if (!target) return json({ ok: false, error: "Usuario no encontrado." }, 404, cors);
+        if (!authUser.canManageUsers && (target.email === SUPERADMIN_EMAIL || target.role === "superadmin")) {
+          return json({ ok: false, error: "Solo Sandra puede cambiar la clave de Direcci\xF3n General." }, 403, cors);
+        }
         const body = await request.json().catch(() => null);
         const newPassword = String(body?.newPassword || "");
         if (newPassword.length < 6) return json({ ok: false, error: "La nueva contrase\xF1a debe tener al menos 6 caracteres." }, 400, cors);

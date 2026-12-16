@@ -318,6 +318,8 @@ export default function UsersSection({
             const isEditing = editingId === u.id;
             const isResetting = resetId === u.id;
             const isConfirmDelete = deleteId === u.id;
+            const isFullAdmin = Boolean(currentUser.canManageUsers);
+            const isProtected = !isFullAdmin && u.role === "superadmin";
 
             return (
               <div
@@ -363,6 +365,11 @@ export default function UsersSection({
                     </div>
                   </div>
 
+                  {isProtected ? (
+                    <span className={`text-[11px] shrink-0 ${muted}`}>
+                      Solo Sandra gestiona esta cuenta
+                    </span>
+                  ) : (
                   <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                     <button
                       type="button"
@@ -414,6 +421,7 @@ export default function UsersSection({
                           {u.disabled ? "Activar" : "Desactivar"}
                         </button>
 
+                        {isFullAdmin && (
                         <button
                           type="button"
                           disabled={isBusy}
@@ -426,9 +434,11 @@ export default function UsersSection({
                         >
                           <Trash2 className="w-3.5 h-3.5" /> Borrar
                         </button>
+                        )}
                       </>
                     )}
                   </div>
+                  )}
                 </div>
 
                 {isEditing && (
@@ -451,7 +461,7 @@ export default function UsersSection({
                       onChange={(e) => setEditRole(e.target.value)}
                       className={`px-3 py-2 rounded-lg border text-xs disabled:opacity-50 ${inputCls}`}
                     >
-                      {isSelf && <option value="superadmin">Dirección General</option>}
+                      {isSelf && u.role === "superadmin" && <option value="superadmin">Dirección General</option>}
                       <option value="admin">Administración Operativa</option>
                       <option value="user">Equipo Pazionart</option>
                     </select>
