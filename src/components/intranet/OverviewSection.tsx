@@ -15,6 +15,7 @@ import {
   RESERVATION_STATUS_LABELS,
   formatDateTimeBogota,
   formatShortDate,
+  greetingName,
   type DashboardData,
   type PazionartUser,
   type UserChannel,
@@ -78,7 +79,7 @@ export default function OverviewSection({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-[#8D996E]/15">
         <div>
           <h1 className="text-3xl sm:text-4xl leading-tight">
-            Hola, {user.name.split(" ")[0]}
+            Hola, {greetingName(user.name)}
           </h1>
           <p className={`text-sm mt-1.5 ${muted}`}>
             Santa Elena · Resumen operativo de Pazionart

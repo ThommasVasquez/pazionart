@@ -1100,6 +1100,14 @@ export function formatShortDate(dateStr: string | null | undefined): string {
   }).format(d);
 }
 
+/** Primer nombre para saludar, conservando los emojis del nombre (ej. «ThommyEnergy! ⚡️»). */
+export function greetingName(name: string): string {
+  const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "";
+  const emojis = parts.slice(1).filter((p) => /^[\p{Extended_Pictographic}\uFE0F\u200D]+$/u.test(p));
+  return [parts[0], ...emojis].join(" ");
+}
+
 export function formatCop(amount: number | null | undefined): string {
   if (!amount) return "—";
   return new Intl.NumberFormat("es-CO", {
