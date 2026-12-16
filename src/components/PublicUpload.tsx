@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, FolderOpen, Loader2, UploadCloud, X } from "lucide-react";
 import { formatBytes, getApiBase, uploadContentFileChunked } from "@/lib/intranet";
+import EnergySoftSignature from "@/components/EnergySoftSignature";
 
 type ItemStatus = "pending" | "uploading" | "done" | "error";
 
@@ -262,6 +263,9 @@ export default function PublicUpload() {
             )}
           </>
         )}
+      </div>
+      <div className="pb-10 flex justify-center">
+        <EnergySoftSignature tone="dark" />
       </div>
     </main>
   );

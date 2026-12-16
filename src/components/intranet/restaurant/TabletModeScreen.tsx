@@ -7,6 +7,7 @@ import { restStyles } from "@/lib/restaurantChef";
 import { formatTimeBogota, useWakeLock, type TabletMode } from "@/lib/restaurantService";
 import KitchenTab from "./KitchenTab";
 import TakeOrderTab from "./TakeOrderTab";
+import EnergySoftSignature from "@/components/EnergySoftSignature";
 
 interface Props {
   mode: TabletMode;
@@ -87,6 +88,9 @@ export default function TabletModeScreen({ mode, user, isLight, onExit }: Props)
       <main className="p-3 sm:p-5">
         {mode === "pedido" ? <TakeOrderTab user={user} styles={styles} kiosk /> : <KitchenTab styles={styles} kiosk />}
       </main>
+      <footer className="pb-6 pt-2 flex justify-center">
+        <EnergySoftSignature />
+      </footer>
     </div>
   );
 }
