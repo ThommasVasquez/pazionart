@@ -1186,7 +1186,7 @@ h1{font-size:20px;margin:0 0 8px}p{margin:4px 0;font-size:14px}.v{font-size:18px
 <body><div class="l"><h1>${esc(l.data.product)}</h1>
 <p>Elaborado: <b>${esc(l.data.preparedOn)}</b></p><p class="v">Vence: ${esc(l.data.expiresOn)}</p>
 ${l.data.qty ? `<p>Cantidad: ${esc(l.data.qty)}</p>` : ""}${l.data.storage ? `<p>Conservación: ${esc(l.data.storage)}</p>` : ""}
-<p>Responsable: ${esc(l.actor_name)}</p><p style="font-size:11px">Pazionart · Restaurante a la Leña</p></div>
+<p>Responsable: ${esc(l.actor_name)}</p><p style="font-size:11px">Restaurante Pazionart</p></div>
 <script>window.onload=function(){window.print()}</script></body></html>`);
   w.document.close();
 }

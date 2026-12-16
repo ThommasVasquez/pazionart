@@ -212,7 +212,7 @@ export const PAZIONART_SPACES = {
   ],
   restaurante: [
     { name: "Mesa Restaurante", rate: 0 },
-    { name: "Cena Especial a la Leña", rate: 0 },
+    { name: "Cena Especial", rate: 0 },
     { name: "Evento Privado", rate: 0 },
   ],
 } as const;
@@ -557,7 +557,7 @@ export const CONTENT_SPACE_LABELS: Record<string, string> = {
   susurros: "Chalet Susurros",
   aroma: "Chalet Aroma",
   bruma: "Chalet Bruma",
-  restaurante: "Restaurante a la Leña",
+  restaurante: "Restaurante Pazionart",
   fogon: "Fogón y Gastronomía",
   bosque: "Bosque y Santa Elena",
   eventos: "Eventos y Experiencias",
@@ -718,7 +718,7 @@ export const REST_CATEGORY_LABELS: Record<string, string> = {
 
 export const REST_RECIPE_CATEGORIES: Record<string, string> = {
   entradas: "Entradas",
-  fuertes: "Fuertes a la Leña",
+  fuertes: "Platos Fuertes",
   bebidas: "Bebidas y Vinos",
   postres: "Postres",
   desayunos: "Desayunos",

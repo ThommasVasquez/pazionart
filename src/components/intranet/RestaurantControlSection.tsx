@@ -626,7 +626,7 @@ export default function RestaurantControlSection({
               <div className="space-y-1">
                 <p className="text-sm font-semibold flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-[#A45D41]" />
-                  ¿Quieres arrancar con un catálogo base para el Restaurante a la Leña?
+                  ¿Quieres arrancar con un catálogo base para Restaurante Pazionart?
                 </p>
                 <p className={`text-xs ${muted}`}>
                   Carga 8 insumos esenciales (leña, trucha, punta de anca, papa criolla, café, vino, queso), 2 proveedores y 2 recetas de ejemplo para probar las proyecciones al instante.
@@ -1284,7 +1284,7 @@ export default function RestaurantControlSection({
                       required
                       value={recName}
                       onChange={(e) => setRecName(e.target.value)}
-                      placeholder="Nombre del plato (ej. Costillas a la Leña)"
+                      placeholder="Nombre del plato (ej. Punta de Anca Pazionart)"
                       className={`px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
                     />
                     <select

@@ -166,7 +166,7 @@ function suggestedQty(ing: RestIngredient, days: number) {
 
 function orderText(supplierName: string, lines: { ing: RestIngredient; qty: number }[], expected: string) {
   return [
-    `Hola${supplierName ? " " + supplierName : ""}, les escribimos de Pazionart (Restaurante a la Leña, Santa Elena).`,
+    `Hola${supplierName ? " " + supplierName : ""}, les escribimos de Restaurante Pazionart (Santa Elena).`,
     "Queremos hacer este pedido:",
     "",
     ...lines.map((l) => `• ${l.ing.name}: ${fmtQty(l.qty)} ${l.ing.unit}`),
