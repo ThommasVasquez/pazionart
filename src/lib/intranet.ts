@@ -1104,7 +1104,7 @@ export function formatShortDate(dateStr: string | null | undefined): string {
 export function greetingName(name: string): string {
   const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
   if (!parts.length) return "";
-  const emojis = parts.slice(1).filter((p) => /^[\p{Extended_Pictographic}\uFE0F\u200D]+$/u.test(p));
+  const emojis = parts.slice(1).filter((p) => /^[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\uFE0F\u200D\u20E3]+$/u.test(p));
   return [parts[0], ...emojis].join(" ");
 }
 
