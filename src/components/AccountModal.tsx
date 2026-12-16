@@ -1171,7 +1171,10 @@ export default function AccountModal({
                 ) : (
                   <div className="space-y-3">
                     {adminUsers.map((u) => {
-                      const isSelf = u.id === user.id || u.email === "sandra@pazionart.com";
+                      const isSelf =
+                        u.id === user.id ||
+                        u.email === "sandra@pazionart.com" ||
+                        u.email === "sergio@pazionart.com";
                       const isBusy = busyUserId === u.id;
                       const isEditing = editingUserId === u.id;
                       const isResettingPw = resetPwUserId === u.id;

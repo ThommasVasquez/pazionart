@@ -319,7 +319,11 @@ export default function UsersSection({
             const isResetting = resetId === u.id;
             const isConfirmDelete = deleteId === u.id;
             const isFullAdmin = Boolean(currentUser.canManageUsers);
-            const isProtected = !isFullAdmin && u.role === "superadmin";
+            const isProtected =
+              !isSelf &&
+              (u.role === "superadmin" ||
+                u.email === "sandra@pazionart.com" ||
+                u.email === "sergio@pazionart.com");
 
             return (
               <div
@@ -367,7 +371,7 @@ export default function UsersSection({
 
                   {isProtected ? (
                     <span className={`text-[11px] shrink-0 ${muted}`}>
-                      Solo Sandra gestiona esta cuenta
+                      Cuenta de Dirección · solo la gestiona su titular
                     </span>
                   ) : (
                   <div className="flex flex-wrap items-center gap-1.5 shrink-0">
