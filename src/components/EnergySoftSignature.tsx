@@ -5,13 +5,16 @@ import { usePreferences } from "@/context/PreferencesContext";
 
 interface EnergySoftSignatureProps {
   className?: string;
+  /** Fuerza el tono cuando el fondo no sigue el tema (p. ej. una página siempre oscura). */
+  tone?: "light" | "dark";
 }
 
 export default function EnergySoftSignature({
   className = "",
+  tone,
 }: EnergySoftSignatureProps) {
   const { theme, lang } = usePreferences();
-  const isLight = theme === "light";
+  const isLight = tone ? tone === "light" : theme === "light";
   const isEn = lang === "en";
 
   return (

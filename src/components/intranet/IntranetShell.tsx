@@ -48,6 +48,7 @@ import OverviewSection, { type IntranetSectionId } from "./OverviewSection";
 import AnnouncementsSection from "./AnnouncementsSection";
 import ContentBankSection from "./ContentBankSection";
 import RestaurantControlSection from "./RestaurantControlSection";
+import EnergySoftSignature from "@/components/EnergySoftSignature";
 import TabletModeScreen from "./restaurant/TabletModeScreen";
 import { readTabletMode, saveTabletMode, type TabletMode } from "@/lib/restaurantService";
 import ShopPosSection from "./ShopPosSection";
@@ -440,6 +441,9 @@ export default function IntranetShell() {
             </div>
           </form>
         </div>
+        <div className="mt-10 flex justify-center">
+          <EnergySoftSignature />
+        </div>
       </div>
     );
   }
@@ -787,6 +791,11 @@ export default function IntranetShell() {
               }}
             />
           )}
+
+          {/* Firma del desarrollador, igual que en el sitio */}
+          <footer className="mt-14 pt-6 border-t border-[#8D996E]/15 flex justify-center">
+            <EnergySoftSignature />
+          </footer>
         </main>
       </div>
 
