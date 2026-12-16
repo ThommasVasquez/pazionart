@@ -48,6 +48,8 @@ import OverviewSection, { type IntranetSectionId } from "./OverviewSection";
 import AnnouncementsSection from "./AnnouncementsSection";
 import ContentBankSection from "./ContentBankSection";
 import RestaurantControlSection from "./RestaurantControlSection";
+import TabletModeScreen from "./restaurant/TabletModeScreen";
+import { readTabletMode, saveTabletMode, type TabletMode } from "@/lib/restaurantService";
 import ShopPosSection from "./ShopPosSection";
 import PlatformsSection from "./PlatformsSection";
 import OperationsSection from "./OperationsSection";
@@ -95,6 +97,27 @@ export default function IntranetShell() {
       return {};
     }
   });
+
+  // Tablet fija del restaurante (Tomar pedido o Comandas); se recuerda en este navegador.
+  const [tabletMode, setTabletMode] = useState<TabletMode | null>(() => readTabletMode());
+
+  const enterTabletMode = (mode: TabletMode) => {
+    saveTabletMode(mode);
+    setTabletMode(mode);
+    try {
+      void document.documentElement.requestFullscreen?.().catch(() => {});
+    } catch {}
+    window.scrollTo(0, 0);
+  };
+
+  const exitTabletMode = () => {
+    saveTabletMode(null);
+    setTabletMode(null);
+    try {
+      if (document.fullscreenElement) void document.exitFullscreen();
+    } catch {}
+    setActiveSection("restaurant");
+  };
 
   const setGroupCollapsed = (groupId: string, collapsed: boolean) => {
     setCollapsedGroups((prev) => {
@@ -636,6 +659,10 @@ export default function IntranetShell() {
     </div>
   );
 
+  if (tabletMode) {
+    return <TabletModeScreen mode={tabletMode} user={user} isLight={isLight} onExit={exitTabletMode} />;
+  }
+
   return (
     <div className={`min-h-screen flex ${canvasBg}`}>
       {/* Sidebar escritorio */}
@@ -706,7 +733,7 @@ export default function IntranetShell() {
           )}
 
           {activeSection === "restaurant" && (
-            <RestaurantControlSection user={user} isLight={isLight} />
+            <RestaurantControlSection user={user} isLight={isLight} onEnterTabletMode={enterTabletMode} />
           )}
 
           {activeSection === "shop" && (

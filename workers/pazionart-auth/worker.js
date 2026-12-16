@@ -138,6 +138,66 @@ function isTopAccount(row) {
   return email === SUPERADMIN_EMAIL || email === EXCLUSIVE_AVATAR_EMAIL;
 }
 __name(isTopAccount, "isTopAccount");
+// Registra la venta de un plato: descuenta insumos, escribe el Kardex
+// (rest_movements 'venta_receta') y devuelve ingreso y costo.
+async function registerRecipeSale(env, authUser, recipe, quantity, notes = "", revenueOverrideCop = null, reasonPrefix = "Venta registrada") {
+  const recipeIngs = safeJsonParse(recipe.ingredients_json, []);
+  const nowIso = new Date().toISOString();
+  let totalCost = 0;
+
+  for (const item of Array.isArray(recipeIngs) ? recipeIngs : []) {
+    const ing = await env.DB.prepare("SELECT * FROM rest_ingredients WHERE id = ? LIMIT 1").bind(item.ingredientId).first();
+    if (!ing) continue;
+    const usedQty = Number((Number(item.qty || 0) * quantity).toFixed(3));
+    const nextStock = Math.max(0, Number((Number(ing.current_stock || 0) - usedQty).toFixed(3)));
+    const lineCost = Math.round(usedQty * Number(ing.avg_cost_cop || 0));
+    totalCost += lineCost;
+
+    await env.DB.prepare("UPDATE rest_ingredients SET current_stock = ?, updated_at = ? WHERE id = ?")
+      .bind(nextStock, nowIso, ing.id)
+      .run();
+
+    await env.DB.prepare(
+      "INSERT INTO rest_movements (id, movement_type, ingredient_id, ingredient_name, recipe_id, recipe_name, qty_delta, unit, cost_cop, revenue_cop, reason, actor_id, actor_name, created_at) VALUES (?, 'venta_receta', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)"
+    )
+      .bind(
+        makeId("mov"),
+        ing.id,
+        ing.name,
+        recipe.id,
+        recipe.name,
+        -usedQty,
+        ing.unit,
+        lineCost,
+        quantity + "x " + recipe.name + (notes ? " · " + notes : ""),
+        authUser.id,
+        authUser.name,
+        nowIso
+      )
+      .run();
+  }
+
+  const revenueCop = revenueOverrideCop !== null && revenueOverrideCop !== undefined ? Math.round(revenueOverrideCop) : Math.round(Number(recipe.sale_price_cop || 0) * quantity);
+  await env.DB.prepare(
+    "INSERT INTO rest_movements (id, movement_type, ingredient_id, ingredient_name, recipe_id, recipe_name, qty_delta, unit, cost_cop, revenue_cop, reason, actor_id, actor_name, created_at) VALUES (?, 'venta_receta', NULL, ?, ?, ?, ?, 'plato', ?, ?, ?, ?, ?, ?)"
+  )
+    .bind(
+      makeId("mov"),
+      recipe.name,
+      recipe.id,
+      recipe.name,
+      -quantity,
+      totalCost,
+      revenueCop,
+      reasonPrefix + (notes ? " · " + notes : ""),
+      authUser.id,
+      authUser.name,
+      nowIso
+    )
+    .run();
+  return { revenueCop, totalCost };
+}
+__name(registerRecipeSale, "registerRecipeSale");
 async function authenticate(request, env) {
   const token = extractBearer(request);
   if (!token) return null;
@@ -2452,6 +2512,218 @@ var worker_default = {
     }
 
     // =========================================================================
+    // SERVICIO DE SALA · Tomar pedido (mesero) y Comandas (cocina).
+    // Tablas: migrations/2026-12-16-servicio-comandas.sql
+    // =========================================================================
+    if (url.pathname.startsWith("/api/restaurant/service/")) {
+      const SERVICE_TABLES = [1, 2, 3, 4, 5];
+      const PAYMENT_METHODS = ["efectivo", "tarjeta", "transferencia", "mixto"];
+      const stationFor = (category) => category === "bebidas" ? "bar" : "cocina";
+      const authUser = await authenticate(request, env);
+      if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+      const nowIso = new Date().toISOString();
+      const bogotaDayStartIso = () => {
+        const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
+        return new Date(day + "T00:00:00-05:00").toISOString();
+      };
+      const loadTicket = (id) => env.DB.prepare("SELECT * FROM rest_tickets WHERE id = ? LIMIT 1").bind(id).first();
+      try {
+        // ------------------------------------------------ estado (polling)
+        if (request.method === "GET" && url.pathname === "/api/restaurant/service/state") {
+          const dayStart = bogotaDayStartIso();
+          const [ticketsRes, itemsRes, menuRes, closedRes] = await Promise.all([
+            env.DB.prepare("SELECT * FROM rest_tickets WHERE status = 'abierta' ORDER BY table_no ASC").all(),
+            env.DB.prepare("SELECT i.* FROM rest_ticket_items i JOIN rest_tickets t ON t.id = i.ticket_id WHERE t.status = 'abierta' ORDER BY i.sent_at ASC").all(),
+            env.DB.prepare("SELECT id, name, category, sale_price_cop, available FROM rest_recipes WHERE active = 1 ORDER BY category ASC, name ASC").all(),
+            env.DB.prepare("SELECT id, table_no, waiter_name, subtotal_cop, tip_cop, total_cop, payment_method, closed_by_name, closed_at FROM rest_tickets WHERE status = 'cerrada' AND closed_at >= ? ORDER BY closed_at DESC").bind(dayStart).all(),
+          ]);
+          const itemsByTicket = {};
+          for (const it of itemsRes.results || []) (itemsByTicket[it.ticket_id] ||= []).push(it);
+          const tickets = (ticketsRes.results || []).map((t) => ({ ...t, items: itemsByTicket[t.id] || [] }));
+          const closed = closedRes.results || [];
+          const byMethod = {};
+          let revenue = 0;
+          let tips = 0;
+          for (const c of closed) {
+            revenue += Number(c.subtotal_cop || 0);
+            tips += Number(c.tip_cop || 0);
+            byMethod[c.payment_method] = (byMethod[c.payment_method] || 0) + Number(c.total_cop || 0);
+          }
+          return json({
+            ok: true,
+            serverTime: nowIso,
+            tables: SERVICE_TABLES,
+            tickets,
+            menu: (menuRes.results || []).map((r) => ({
+              id: r.id,
+              name: r.name,
+              category: r.category,
+              price_cop: Number(r.sale_price_cop || 0),
+              available: Number(r.available ?? 1) === 1,
+              station: stationFor(r.category),
+            })),
+            today: { closedCount: closed.length, revenueCop: revenue, tipsCop: tips, byMethod, closed },
+          }, 200, cors);
+        }
+
+        // ------------------------------------------------ abrir mesa
+        if (request.method === "POST" && url.pathname === "/api/restaurant/service/tickets") {
+          const body = await request.json().catch(() => null);
+          const tableNo = Number(body?.tableNo);
+          if (!SERVICE_TABLES.includes(tableNo)) return json({ ok: false, error: "Mesa no válida." }, 400, cors);
+          const guests = Math.max(0, Math.min(30, Number(body?.guests) || 0));
+          const existing = await env.DB.prepare("SELECT * FROM rest_tickets WHERE status = 'abierta' AND table_no = ? LIMIT 1").bind(tableNo).first();
+          if (existing) return json({ ok: true, ticket: existing, existed: true }, 200, cors);
+          const id = makeId("tkt");
+          await env.DB.prepare(
+            "INSERT INTO rest_tickets (id, table_no, guests, status, notes, waiter_id, waiter_name, opened_at, updated_at) VALUES (?, ?, ?, 'abierta', '', ?, ?, ?, ?)"
+          ).bind(id, tableNo, guests, authUser.id, authUser.name, nowIso, nowIso).run();
+          return json({ ok: true, ticket: await loadTicket(id) }, 201, cors);
+        }
+
+        const ticketItemsMatch = url.pathname.match(/^\/api\/restaurant\/service\/tickets\/([A-Za-z0-9_-]+)\/items$/);
+        // ------------------------------------------------ enviar a cocina
+        if (request.method === "POST" && ticketItemsMatch) {
+          const ticket = await loadTicket(ticketItemsMatch[1]);
+          if (!ticket || ticket.status !== "abierta") return json({ ok: false, error: "La mesa no está abierta." }, 409, cors);
+          const body = await request.json().catch(() => null);
+          const lines = Array.isArray(body?.items) ? body.items.slice(0, 60) : [];
+          if (!lines.length) return json({ ok: false, error: "Agrega al menos un plato." }, 400, cors);
+          const batchRow = await env.DB.prepare("SELECT COALESCE(MAX(batch_no), 0) AS b FROM rest_ticket_items WHERE ticket_id = ?").bind(ticket.id).first();
+          const batchNo = Number(batchRow?.b || 0) + 1;
+          const stmts = [];
+          const unavailable = [];
+          for (const line of lines) {
+            const recipe = await env.DB.prepare("SELECT id, name, category, sale_price_cop, available, active FROM rest_recipes WHERE id = ? LIMIT 1").bind(String(line?.recipeId || "")).first();
+            if (!recipe || !recipe.active) continue;
+            if (Number(recipe.available ?? 1) !== 1) { unavailable.push(recipe.name); continue; }
+            const qty = Math.max(1, Math.min(50, Math.round(Number(line?.qty) || 1)));
+            stmts.push(env.DB.prepare(
+              "INSERT INTO rest_ticket_items (id, ticket_id, recipe_id, name, category, station, unit_price_cop, qty, notes, status, batch_no, created_by_name, sent_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'en_cocina', ?, ?, ?, ?)"
+            ).bind(makeId("tki"), ticket.id, recipe.id, recipe.name, recipe.category, stationFor(recipe.category), Number(recipe.sale_price_cop || 0), qty, String(line?.notes || "").trim().slice(0, 160), batchNo, authUser.name, nowIso, nowIso));
+          }
+          if (unavailable.length) return json({ ok: false, error: "Agotado: " + unavailable.join(", ") + ". Quítalo del pedido." }, 409, cors);
+          if (!stmts.length) return json({ ok: false, error: "Ninguno de esos platos está en el menú." }, 400, cors);
+          stmts.push(env.DB.prepare("UPDATE rest_tickets SET updated_at = ? WHERE id = ?").bind(nowIso, ticket.id));
+          await env.DB.batch(stmts);
+          return json({ ok: true, batchNo }, 201, cors);
+        }
+
+        // ------------------------------------------------ estado de un plato
+        const itemMatch = url.pathname.match(/^\/api\/restaurant\/service\/items\/([A-Za-z0-9_-]+)$/);
+        if (request.method === "PATCH" && itemMatch) {
+          const item = await env.DB.prepare("SELECT i.*, t.status AS ticket_status FROM rest_ticket_items i JOIN rest_tickets t ON t.id = i.ticket_id WHERE i.id = ? LIMIT 1").bind(itemMatch[1]).first();
+          if (!item || item.ticket_status !== "abierta") return json({ ok: false, error: "Plato no encontrado en una mesa abierta." }, 404, cors);
+          const body = await request.json().catch(() => null);
+          const next = String(body?.status || "");
+          if (!["en_cocina", "preparando", "listo", "entregado", "anulado"].includes(next)) return json({ ok: false, error: "Estado no válido." }, 400, cors);
+          if (next === "anulado" && ["listo", "entregado"].includes(item.status) && !authUser.canManageOperations) {
+            return json({ ok: false, error: "Ese plato ya salió de cocina: solo Sandra o Sergio pueden anularlo." }, 403, cors);
+          }
+          await env.DB.prepare(
+            "UPDATE rest_ticket_items SET status = ?, ready_at = CASE WHEN ? = 'listo' THEN ? WHEN ? IN ('en_cocina','preparando') THEN NULL ELSE ready_at END, delivered_at = CASE WHEN ? = 'entregado' THEN ? ELSE delivered_at END, updated_at = ? WHERE id = ?"
+          ).bind(next, next, nowIso, next, next, nowIso, nowIso, item.id).run();
+          if (next === "anulado") {
+            await logAudit(env, authUser, { action: "service_item_void", category: "operations", targetLabel: item.qty + "x " + item.name, details: "Plato anulado de una mesa abierta" });
+          }
+          return json({ ok: true }, 200, cors);
+        }
+
+        // ------------------------------------------------ estado de una comanda completa
+        if (request.method === "POST" && url.pathname === "/api/restaurant/service/batch") {
+          const body = await request.json().catch(() => null);
+          const ticketId = String(body?.ticketId || "");
+          const batchNo = Number(body?.batchNo) || 0;
+          const next = String(body?.status || "");
+          const from = { preparando: ["en_cocina"], listo: ["en_cocina", "preparando"], entregado: ["listo"] }[next];
+          if (!from) return json({ ok: false, error: "Estado no válido." }, 400, cors);
+          const ticket = await loadTicket(ticketId);
+          if (!ticket || ticket.status !== "abierta") return json({ ok: false, error: "La mesa no está abierta." }, 409, cors);
+          const station = ["cocina", "bar"].includes(body?.station) ? body.station : null;
+          const placeholders = from.map(() => "?").join(",");
+          await env.DB.prepare(
+            "UPDATE rest_ticket_items SET status = ?, ready_at = CASE WHEN ? = 'listo' THEN ? ELSE ready_at END, delivered_at = CASE WHEN ? = 'entregado' THEN ? ELSE delivered_at END, updated_at = ? WHERE ticket_id = ? AND batch_no = ? AND status IN (" + placeholders + ")" + (station ? " AND station = ?" : "")
+          ).bind(next, next, nowIso, next, nowIso, nowIso, ticketId, batchNo, ...from, ...(station ? [station] : [])).run();
+          return json({ ok: true }, 200, cors);
+        }
+
+        // ------------------------------------------------ agotado / disponible
+        const menuMatch = url.pathname.match(/^\/api\/restaurant\/service\/menu\/([A-Za-z0-9_-]+)$/);
+        if (request.method === "PATCH" && menuMatch) {
+          const body = await request.json().catch(() => null);
+          const available = body?.available ? 1 : 0;
+          const recipe = await env.DB.prepare("SELECT id, name FROM rest_recipes WHERE id = ? LIMIT 1").bind(menuMatch[1]).first();
+          if (!recipe) return json({ ok: false, error: "Plato no encontrado." }, 404, cors);
+          await env.DB.prepare("UPDATE rest_recipes SET available = ?, updated_at = ? WHERE id = ?").bind(available, nowIso, recipe.id).run();
+          await logAudit(env, authUser, { action: available ? "service_dish_available" : "service_dish_soldout", category: "operations", targetLabel: recipe.name, details: available ? "Disponible de nuevo" : "Marcado como agotado" });
+          return json({ ok: true }, 200, cors);
+        }
+
+        // ------------------------------------------------ cobrar mesa
+        const closeMatch = url.pathname.match(/^\/api\/restaurant\/service\/tickets\/([A-Za-z0-9_-]+)\/close$/);
+        if (request.method === "POST" && closeMatch) {
+          const body = await request.json().catch(() => null);
+          const paymentMethod = PAYMENT_METHODS.includes(body?.paymentMethod) ? body.paymentMethod : null;
+          if (!paymentMethod) return json({ ok: false, error: "Elige el medio de pago." }, 400, cors);
+          const tipCop = Math.max(0, Math.min(5e6, Math.round(Number(body?.tipCop) || 0)));
+          const ticket = await loadTicket(closeMatch[1]);
+          if (!ticket) return json({ ok: false, error: "Mesa no encontrada." }, 404, cors);
+          const itemsRes = await env.DB.prepare("SELECT * FROM rest_ticket_items WHERE ticket_id = ? AND status != 'anulado'").bind(ticket.id).all();
+          const items = itemsRes.results || [];
+          if (!items.length) return json({ ok: false, error: "La mesa no tiene platos para cobrar. Anúlala si se fue sin pedir." }, 400, cors);
+          // Reclamar la mesa primero: si dos tablets cobran a la vez, solo una registra la venta.
+          const claim = await env.DB.prepare("UPDATE rest_tickets SET status = 'cerrada', closed_at = ?, closed_by_name = ?, payment_method = ?, tip_cop = ?, updated_at = ? WHERE id = ? AND status = 'abierta'")
+            .bind(nowIso, authUser.name, paymentMethod, tipCop, nowIso, ticket.id).run();
+          if (!claim.meta || claim.meta.changes !== 1) return json({ ok: false, error: "Esta mesa ya fue cobrada o anulada." }, 409, cors);
+          let subtotal = 0;
+          let cost = 0;
+          for (const it of items) {
+            const lineRevenue = Number(it.unit_price_cop || 0) * Number(it.qty || 1);
+            subtotal += lineRevenue;
+            const recipe = await env.DB.prepare("SELECT * FROM rest_recipes WHERE id = ? LIMIT 1").bind(it.recipe_id).first();
+            if (!recipe) continue;
+            const r = await registerRecipeSale(env, authUser, recipe, Number(it.qty || 1), it.notes || "", lineRevenue, "Mesa " + ticket.table_no);
+            cost += r.totalCost;
+          }
+          const total = subtotal + tipCop;
+          await env.DB.batch([
+            env.DB.prepare("UPDATE rest_tickets SET subtotal_cop = ?, total_cop = ?, cost_cop = ? WHERE id = ?").bind(subtotal, total, cost, ticket.id),
+            env.DB.prepare("UPDATE rest_ticket_items SET status = 'entregado', delivered_at = COALESCE(delivered_at, ?), updated_at = ? WHERE ticket_id = ? AND status != 'anulado'").bind(nowIso, nowIso, ticket.id),
+          ]);
+          await logAudit(env, authUser, {
+            action: "service_ticket_closed",
+            category: "operations",
+            targetLabel: "Mesa " + ticket.table_no,
+            details: "Total: $" + total.toLocaleString("es-CO") + " (" + paymentMethod + (tipCop ? ", propina $" + tipCop.toLocaleString("es-CO") : "") + ") · " + items.length + " líneas",
+          });
+          return json({ ok: true, subtotalCop: subtotal, tipCop, totalCop: total, costCop: cost }, 200, cors);
+        }
+
+        // ------------------------------------------------ anular mesa
+        const voidMatch = url.pathname.match(/^\/api\/restaurant\/service\/tickets\/([A-Za-z0-9_-]+)\/void$/);
+        if (request.method === "POST" && voidMatch) {
+          const ticket = await loadTicket(voidMatch[1]);
+          if (!ticket || ticket.status !== "abierta") return json({ ok: false, error: "La mesa no está abierta." }, 409, cors);
+          const live = await env.DB.prepare("SELECT COUNT(*) AS n FROM rest_ticket_items WHERE ticket_id = ? AND status != 'anulado'").bind(ticket.id).first();
+          if (Number(live?.n || 0) > 0 && !authUser.canManageOperations) {
+            return json({ ok: false, error: "La mesa tiene platos pedidos: anula los platos primero o pídele a Sandra o Sergio." }, 403, cors);
+          }
+          await env.DB.batch([
+            env.DB.prepare("UPDATE rest_tickets SET status = 'anulada', closed_at = ?, closed_by_name = ?, updated_at = ? WHERE id = ?").bind(nowIso, authUser.name, nowIso, ticket.id),
+            env.DB.prepare("UPDATE rest_ticket_items SET status = 'anulado', updated_at = ? WHERE ticket_id = ? AND status != 'anulado'").bind(nowIso, ticket.id),
+          ]);
+          await logAudit(env, authUser, { action: "service_ticket_void", category: "operations", targetLabel: "Mesa " + ticket.table_no, details: Number(live?.n || 0) + " platos anulados" });
+          return json({ ok: true }, 200, cors);
+        }
+
+        return json({ ok: false, error: "Ruta no encontrada." }, 404, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "rest_service_error", path: url.pathname, message: String(err) }));
+        return json({ ok: false, error: "Error en el servicio de sala." }, 500, cors);
+      }
+    }
+
+    // =========================================================================
     // CONTROL DE RESTAURANTE TIPO LOGGRO (/api/restaurant/*)
     // =========================================================================
     if (request.method === "GET" && url.pathname === "/api/restaurant/overview") {
@@ -2959,60 +3231,7 @@ var worker_default = {
         const recipe = await env.DB.prepare("SELECT * FROM rest_recipes WHERE id = ? LIMIT 1").bind(recipeId).first();
         if (!recipe) return json({ ok: false, error: "Receta no encontrada." }, 404, cors);
 
-        const recipeIngs = safeJsonParse(recipe.ingredients_json, []);
-        const nowIso = new Date().toISOString();
-        let totalCost = 0;
-
-        for (const item of Array.isArray(recipeIngs) ? recipeIngs : []) {
-          const ing = await env.DB.prepare("SELECT * FROM rest_ingredients WHERE id = ? LIMIT 1").bind(item.ingredientId).first();
-          if (!ing) continue;
-          const usedQty = Number((Number(item.qty || 0) * quantity).toFixed(3));
-          const nextStock = Math.max(0, Number((Number(ing.current_stock || 0) - usedQty).toFixed(3)));
-          const lineCost = Math.round(usedQty * Number(ing.avg_cost_cop || 0));
-          totalCost += lineCost;
-
-          await env.DB.prepare("UPDATE rest_ingredients SET current_stock = ?, updated_at = ? WHERE id = ?")
-            .bind(nextStock, nowIso, ing.id)
-            .run();
-
-          await env.DB.prepare(
-            "INSERT INTO rest_movements (id, movement_type, ingredient_id, ingredient_name, recipe_id, recipe_name, qty_delta, unit, cost_cop, revenue_cop, reason, actor_id, actor_name, created_at) VALUES (?, 'venta_receta', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)"
-          )
-            .bind(
-              makeId("mov"),
-              ing.id,
-              ing.name,
-              recipe.id,
-              recipe.name,
-              -usedQty,
-              ing.unit,
-              lineCost,
-              quantity + "x " + recipe.name + (notes ? " · " + notes : ""),
-              authUser.id,
-              authUser.name,
-              nowIso
-            )
-            .run();
-        }
-
-        const revenueCop = Math.round(Number(recipe.sale_price_cop || 0) * quantity);
-        await env.DB.prepare(
-          "INSERT INTO rest_movements (id, movement_type, ingredient_id, ingredient_name, recipe_id, recipe_name, qty_delta, unit, cost_cop, revenue_cop, reason, actor_id, actor_name, created_at) VALUES (?, 'venta_receta', NULL, ?, ?, ?, ?, 'plato', ?, ?, ?, ?, ?, ?)"
-        )
-          .bind(
-            makeId("mov"),
-            recipe.name,
-            recipe.id,
-            recipe.name,
-            -quantity,
-            totalCost,
-            revenueCop,
-            "Venta registrada" + (notes ? " · " + notes : ""),
-            authUser.id,
-            authUser.name,
-            nowIso
-          )
-          .run();
+        const { revenueCop, totalCost } = await registerRecipeSale(env, authUser, recipe, quantity, notes);
 
         await logAudit(env, authUser, {
           action: "restaurant_sale",
