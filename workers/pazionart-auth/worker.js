@@ -1,22 +1,23 @@
-const ALLOWED_ORIGIN_PATTERNS = [
+var __defProp = Object.defineProperty;
+var __name = (target, value) => __defProp(target, "name", { value, configurable: true });
+
+// worker.js
+var ALLOWED_ORIGIN_PATTERNS = [
   /^https:\/\/(www\.)?pazionart\.com$/,
   /^https:\/\/([a-z0-9-]+\.)?pazionart\.pages\.dev$/,
-  /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/,
+  /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/
 ];
-
-const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
-const SUPERADMIN_EMAIL = "sandra@pazionart.com";
-const EXCLUSIVE_AVATAR_EMAIL = "sergio@pazionart.com";
-const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
-
-const DEFAULT_CHANNELS = [
+var SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
+var SUPERADMIN_EMAIL = "sandra@pazionart.com";
+var EXCLUSIVE_AVATAR_EMAIL = "sergio@pazionart.com";
+var MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+var DEFAULT_CHANNELS = [
   { slug: "instagram", name: "Instagram", category: "social", url: "https://www.instagram.com/", handle: "@pazionart", sort: 1 },
   { slug: "facebook", name: "Facebook", category: "social", url: "https://business.facebook.com/", handle: "Meta Business", sort: 2 },
   { slug: "tiktok", name: "TikTok", category: "social", url: "https://www.tiktok.com/", handle: "@pazionart", sort: 3 },
-  { slug: "airbnb", name: "Airbnb", category: "booking", url: "https://www.airbnb.com/hosting", handle: "Panel anfitrión", sort: 4 },
-  { slug: "booking", name: "Booking", category: "booking", url: "https://admin.booking.com/", handle: "Extranet", sort: 5 },
+  { slug: "airbnb", name: "Airbnb", category: "booking", url: "https://www.airbnb.com/hosting", handle: "Panel anfitri\xF3n", sort: 4 },
+  { slug: "booking", name: "Booking", category: "booking", url: "https://admin.booking.com/", handle: "Extranet", sort: 5 }
 ];
-
 function corsHeaders(request) {
   const origin = request.headers.get("Origin") || "";
   const allowed = ALLOWED_ORIGIN_PATTERNS.some((re) => re.test(origin));
@@ -25,37 +26,37 @@ function corsHeaders(request) {
     "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
     "Access-Control-Expose-Headers": "Content-Disposition, Content-Type",
-    "Vary": "Origin",
+    "Vary": "Origin"
   };
 }
-
+__name(corsHeaders, "corsHeaders");
 function json(data, status, headers = {}) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": "no-store",
-      ...headers,
-    },
+      ...headers
+    }
   });
 }
-
+__name(json, "json");
 function toHex(u8) {
   return Array.from(u8).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
-
+__name(toHex, "toHex");
 function fromHex(hex) {
   const out = new Uint8Array(hex.length / 2);
   for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
   return out;
 }
-
+__name(fromHex, "fromHex");
 function makeId(prefix) {
   const bytes = new Uint8Array(8);
   crypto.getRandomValues(bytes);
   return prefix + "_" + toHex(bytes);
 }
-
+__name(makeId, "makeId");
 function safeJsonParse(raw, fallback) {
   try {
     const parsed = JSON.parse(String(raw || ""));
@@ -64,32 +65,32 @@ function safeJsonParse(raw, fallback) {
     return fallback;
   }
 }
-
+__name(safeJsonParse, "safeJsonParse");
 function constantTimeEqual(a, b) {
   if (a.length !== b.length) return false;
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
   return diff === 0;
 }
-
+__name(constantTimeEqual, "constantTimeEqual");
 async function sha256Hex(text) {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return toHex(new Uint8Array(buf));
 }
-
+__name(sha256Hex, "sha256Hex");
 async function hashPassword(password) {
   const salt = new Uint8Array(16);
   crypto.getRandomValues(salt);
   const keyMat = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 100000, hash: "SHA-256" }, keyMat, 256);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 1e5, hash: "SHA-256" }, keyMat, 256);
   return "pbkdf2_sha256$100000$" + toHex(salt) + "$" + toHex(new Uint8Array(bits));
 }
-
+__name(hashPassword, "hashPassword");
 async function verifyPassword(password, storedHash) {
   const parts = String(storedHash || "").split("$");
   if (parts.length !== 4 || parts[0] !== "pbkdf2_sha256") return false;
   const iterations = Number(parts[1]);
-  if (!Number.isFinite(iterations) || iterations < 10000 || iterations > 500000) return false;
+  if (!Number.isFinite(iterations) || iterations < 1e4 || iterations > 5e5) return false;
   const salt = fromHex(parts[2]);
   const expected = fromHex(parts[3]);
   const keyMat = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
@@ -98,13 +99,13 @@ async function verifyPassword(password, storedHash) {
   );
   return constantTimeEqual(derived, expected);
 }
-
+__name(verifyPassword, "verifyPassword");
 function extractBearer(request) {
   const auth = request.headers.get("Authorization") || "";
   if (!auth.startsWith("Bearer ")) return null;
   return auth.slice(7).trim() || null;
 }
-
+__name(extractBearer, "extractBearer");
 function formatUser(row, fallbackLastLoginIso = null) {
   const email = String(row.email || "").toLowerCase();
   const isSandra = email === SUPERADMIN_EMAIL && row.role === "superadmin";
@@ -115,7 +116,7 @@ function formatUser(row, fallbackLastLoginIso = null) {
     name: row.name,
     role: row.role,
     disabled: Boolean(row.disabled),
-    avatarUrl: email === EXCLUSIVE_AVATAR_EMAIL ? (row.avatar_url || null) : null,
+    avatarUrl: email === EXCLUSIVE_AVATAR_EMAIL ? row.avatar_url || null : null,
     canChangeOwnPassword: email !== SUPERADMIN_EMAIL,
     canManageUsers: isSandra,
     canManagePlatforms: isSandra,
@@ -125,68 +126,59 @@ function formatUser(row, fallbackLastLoginIso = null) {
     canViewFullAudit: isSandra,
     canViewTeamAudit: isAdminOrSuper,
     lastLoginAt: row.last_login_at || fallbackLastLoginIso || null,
-    previousLoginAt: row.previous_login_at || null,
+    previousLoginAt: row.previous_login_at || null
   };
 }
-
+__name(formatUser, "formatUser");
 async function authenticate(request, env) {
   const token = extractBearer(request);
   if (!token) return null;
   const tokenHash = await sha256Hex(token);
-  const now = Math.floor(Date.now() / 1000);
+  const now = Math.floor(Date.now() / 1e3);
   const row = await env.DB.prepare(
     "SELECT u.id, u.email, u.name, u.role, u.avatar_url, u.disabled, u.password_hash, u.last_login_at, u.previous_login_at, s.expires_at, s.created_at AS session_created_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND u.disabled = 0 LIMIT 1"
-  )
-    .bind(tokenHash)
-    .first();
-
+  ).bind(tokenHash).first();
   if (!row || row.expires_at < now) {
     if (row) await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(tokenHash).run();
     return null;
   }
-
-  const fallbackIso = row.session_created_at ? new Date(row.session_created_at * 1000).toISOString() : null;
+  const fallbackIso = row.session_created_at ? new Date(row.session_created_at * 1e3).toISOString() : null;
   return {
     ...formatUser(row, fallbackIso),
     _passwordHash: row.password_hash,
-    _tokenHash: tokenHash,
+    _tokenHash: tokenHash
   };
 }
-
+__name(authenticate, "authenticate");
 function publicUser(authUser) {
   const { _passwordHash, _tokenHash, ...rest } = authUser;
   return rest;
 }
-
+__name(publicUser, "publicUser");
 async function logAudit(env, actor, { action, category, targetLabel = "", details = "" }) {
   try {
     await env.DB.prepare(
       "INSERT INTO audit_logs (id, actor_id, actor_name, actor_email, action, category, target_label, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
-    )
-      .bind(
-        makeId("aud"),
-        actor?.id || null,
-        String(actor?.name || "Sistema"),
-        String(actor?.email || "sistema@pazionart.com"),
-        action,
-        category,
-        String(targetLabel || "").slice(0, 180),
-        String(details || "").slice(0, 400),
-        new Date().toISOString()
-      )
-      .run();
+    ).bind(
+      makeId("aud"),
+      actor?.id || null,
+      String(actor?.name || "Sistema"),
+      String(actor?.email || "sistema@pazionart.com"),
+      action,
+      category,
+      String(targetLabel || "").slice(0, 180),
+      String(details || "").slice(0, 400),
+      (/* @__PURE__ */ new Date()).toISOString()
+    ).run();
   } catch (err) {
     console.error(JSON.stringify({ event: "audit_log_write_failed", message: String(err) }));
   }
 }
-
+__name(logAudit, "logAudit");
 async function getUserChannels(env, userId) {
   const res = await env.DB.prepare(
     "SELECT id, slug, name, category, url, handle, status, last_accessed_at FROM user_channels WHERE user_id = ? ORDER BY sort_order ASC"
-  )
-    .bind(userId)
-    .all();
-
+  ).bind(userId).all();
   return (res.results || []).map((c) => ({
     id: c.id,
     slug: c.slug,
@@ -195,53 +187,44 @@ async function getUserChannels(env, userId) {
     url: c.url,
     handle: c.handle || "",
     status: c.status || "unassigned",
-    lastAccessedAt: c.last_accessed_at || null,
+    lastAccessedAt: c.last_accessed_at || null
   }));
 }
-
+__name(getUserChannels, "getUserChannels");
 async function seedDefaultChannels(env, userId) {
   for (const ch of DEFAULT_CHANNELS) {
     await env.DB.prepare(
       "INSERT OR IGNORE INTO user_channels (id, user_id, slug, name, category, url, handle, status, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, 'unassigned', ?)"
-    )
-      .bind(makeId("ch"), userId, ch.slug, ch.name, ch.category, ch.url, ch.handle, ch.sort)
-      .run();
+    ).bind(makeId("ch"), userId, ch.slug, ch.name, ch.category, ch.url, ch.handle, ch.sort).run();
   }
 }
-
+__name(seedDefaultChannels, "seedDefaultChannels");
 async function listAllUsersForAdmin(env) {
   const res = await env.DB.prepare(
     "SELECT id, email, name, role, avatar_url, disabled, last_login_at, previous_login_at, created_at FROM users ORDER BY CASE WHEN email = ? THEN 0 ELSE 1 END, created_at ASC"
-  )
-    .bind(SUPERADMIN_EMAIL)
-    .all();
-
+  ).bind(SUPERADMIN_EMAIL).all();
   return (res.results || []).map((u) => formatUser(u));
 }
-
+__name(listAllUsersForAdmin, "listAllUsersForAdmin");
 async function listTeamDirectory(env) {
   const res = await env.DB.prepare(
     "SELECT id, email, name, role, avatar_url, disabled FROM users WHERE disabled = 0 ORDER BY CASE WHEN email = ? THEN 0 ELSE 1 END, created_at ASC"
-  )
-    .bind(SUPERADMIN_EMAIL)
-    .all();
-
+  ).bind(SUPERADMIN_EMAIL).all();
   return (res.results || []).map((u) => ({
     id: u.id,
     email: String(u.email || "").toLowerCase(),
     name: u.name,
     role: u.role,
-    avatarUrl: String(u.email || "").toLowerCase() === EXCLUSIVE_AVATAR_EMAIL ? (u.avatar_url || null) : null,
+    avatarUrl: String(u.email || "").toLowerCase() === EXCLUSIVE_AVATAR_EMAIL ? u.avatar_url || null : null
   }));
 }
-
+__name(listTeamDirectory, "listTeamDirectory");
 async function listAdminChannelMatrix(env) {
   const users = await listAllUsersForAdmin(env);
   const res = await env.DB.prepare(
     "SELECT id, user_id, slug, name, category, url, handle, status, last_accessed_at, sort_order FROM user_channels ORDER BY sort_order ASC"
   ).all();
-
-  const byUser = new Map();
+  const byUser = /* @__PURE__ */ new Map();
   for (const c of res.results || []) {
     if (!byUser.has(c.user_id)) byUser.set(c.user_id, []);
     byUser.get(c.user_id).push({
@@ -252,25 +235,20 @@ async function listAdminChannelMatrix(env) {
       url: c.url,
       handle: c.handle || "",
       status: c.status || "unassigned",
-      lastAccessedAt: c.last_accessed_at || null,
+      lastAccessedAt: c.last_accessed_at || null
     });
   }
-
   return users.map((u) => ({
     user: u,
-    channels: byUser.get(u.id) || [],
+    channels: byUser.get(u.id) || []
   }));
 }
-
+__name(listAdminChannelMatrix, "listAdminChannelMatrix");
 function sanitizeFileName(name) {
-  const clean = String(name || "archivo")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-zA-Z0-9._-]+/g, "_")
-    .replace(/^_+|_+$/g, "");
+  const clean = String(name || "archivo").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9._-]+/g, "_").replace(/^_+|_+$/g, "");
   return clean.slice(0, 120) || "archivo";
 }
-
+__name(sanitizeFileName, "sanitizeFileName");
 function isSafeHttpUrl(value) {
   try {
     const parsed = new URL(String(value || "").trim());
@@ -279,7 +257,51 @@ function isSafeHttpUrl(value) {
     return false;
   }
 }
-
+__name(isSafeHttpUrl, "isSafeHttpUrl");
+// --- Banco de contenido: carpetas y subidas por partes (link público) ---
+var CONTENT_PART_SIZE = 50 * 1024 * 1024;
+var CONTENT_MAX_FILE_BYTES = 2 * 1024 * 1024 * 1024;
+var R2_FREE_TIER_BYTES = 10 * 1024 * 1024 * 1024;
+var CONTENT_KEY_RE = /^content\/cnt_[0-9a-f]{16}\/[A-Za-z0-9._-]{1,120}$/;
+async function resolveContentFolderId(env, raw) {
+  const folderId = String(raw || "").trim();
+  if (!folderId) return null;
+  const row = await env.DB.prepare("SELECT id FROM content_folders WHERE id = ? LIMIT 1").bind(folderId).first();
+  return row ? row.id : null;
+}
+__name(resolveContentFolderId, "resolveContentFolderId");
+function makeUploadToken() {
+  const bytes = new Uint8Array(18);
+  crypto.getRandomValues(bytes);
+  return toHex(bytes);
+}
+__name(makeUploadToken, "makeUploadToken");
+function guessContentFormat(mime) {
+  if (mime.startsWith("video/")) return "reel_9_16";
+  if (mime.startsWith("audio/")) return "audio";
+  if (mime.startsWith("image/")) return "post_4_5";
+  return "diseno";
+}
+__name(guessContentFormat, "guessContentFormat");
+function isPublicUploadMime(mime) {
+  return /^(image|video|audio)\//.test(mime) || mime === "application/pdf";
+}
+__name(isPublicUploadMime, "isPublicUploadMime");
+// Quién sube: una persona del equipo con permiso de biblioteca, o cualquiera con el link (?t=token) de una carpeta.
+async function resolveContentUploader(request, env, url) {
+  const token = String(url.searchParams.get("t") || "").trim();
+  if (token) {
+    if (!/^[0-9a-f]{36}$/.test(token)) return { error: "Link de subida inválido.", status: 404 };
+    const folder = await env.DB.prepare("SELECT id, name FROM content_folders WHERE upload_token = ? AND upload_enabled = 1 LIMIT 1").bind(token).first();
+    if (!folder) return { error: "Este link de subida ya no está activo.", status: 404 };
+    return { kind: "public", folder };
+  }
+  const authUser = await authenticate(request, env);
+  if (!authUser) return { error: "No autenticado.", status: 401 };
+  if (!authUser.canManageLibrary) return { error: "Solo Sandra o Sergio pueden subir piezas al banco.", status: 403 };
+  return { kind: "user", user: authUser };
+}
+__name(resolveContentUploader, "resolveContentUploader");
 function normalizeOptionalIso(value) {
   const raw = String(value || "").trim();
   if (!raw) return null;
@@ -287,44 +309,36 @@ function normalizeOptionalIso(value) {
   if (Number.isNaN(d.getTime())) return null;
   return d.toISOString();
 }
-
+__name(normalizeOptionalIso, "normalizeOptionalIso");
 async function enrichAnnouncements(env, rows, authUser, includeScheduledAndExpired = false) {
   const nowMs = Date.now();
   const [team, votesRes, readsRes] = await Promise.all([
     listTeamDirectory(env),
     env.DB.prepare("SELECT announcement_id, option_id, user_id, user_name, voted_at FROM announcement_poll_votes").all(),
-    env.DB.prepare("SELECT announcement_id, user_id, user_name, read_at FROM announcement_reads ORDER BY read_at ASC").all(),
+    env.DB.prepare("SELECT announcement_id, user_id, user_name, read_at FROM announcement_reads ORDER BY read_at ASC").all()
   ]);
-
   const teamById = new Map(team.map((m) => [m.id, m]));
-  const votesByAnn = new Map();
+  const votesByAnn = /* @__PURE__ */ new Map();
   for (const v of votesRes.results || []) {
     if (!votesByAnn.has(v.announcement_id)) votesByAnn.set(v.announcement_id, []);
     votesByAnn.get(v.announcement_id).push(v);
   }
-
-  const readsByAnn = new Map();
+  const readsByAnn = /* @__PURE__ */ new Map();
   for (const r of readsRes.results || []) {
     if (!readsByAnn.has(r.announcement_id)) readsByAnn.set(r.announcement_id, []);
     readsByAnn.get(r.announcement_id).push(r);
   }
-
   const enriched = [];
   for (const row of rows || []) {
     const publishMs = row.publish_at ? Date.parse(row.publish_at) : null;
     const expiresMs = row.expires_at ? Date.parse(row.expires_at) : null;
     const isScheduled = Boolean(publishMs && !Number.isNaN(publishMs) && publishMs > nowMs);
     const isExpired = Boolean(expiresMs && !Number.isNaN(expiresMs) && expiresMs < nowMs);
-
     if (!includeScheduledAndExpired && (isScheduled || isExpired)) {
       continue;
     }
-
     const rawLinks = safeJsonParse(row.links_json, []);
-    const links = Array.isArray(rawLinks)
-      ? rawLinks.filter((l) => l && isSafeHttpUrl(l.url)).map((l) => ({ label: String(l.label || l.url).slice(0, 80), url: String(l.url) }))
-      : [];
-
+    const links = Array.isArray(rawLinks) ? rawLinks.filter((l) => l && isSafeHttpUrl(l.url)).map((l) => ({ label: String(l.label || l.url).slice(0, 80), url: String(l.url) })) : [];
     const rawMentions = safeJsonParse(row.mentions_json, []);
     const mentionIds = Array.isArray(rawMentions) ? rawMentions.map((x) => String(x)) : [];
     const mentions = mentionIds.map((id) => {
@@ -333,15 +347,11 @@ async function enrichAnnouncements(env, rows, authUser, includeScheduledAndExpir
       return { id, name: m ? m.name : "Equipo" };
     });
     const mentionsMe = mentionIds.includes("all") || mentionIds.includes(authUser.id);
-
-    const media = row.media_r2_key
-      ? {
-          name: row.media_name || "adjunto",
-          mime: row.media_mime || "application/octet-stream",
-          size: Number(row.media_size || 0),
-        }
-      : null;
-
+    const media = row.media_r2_key ? {
+      name: row.media_name || "adjunto",
+      mime: row.media_mime || "application/octet-stream",
+      size: Number(row.media_size || 0)
+    } : null;
     const pollQuestion = String(row.poll_question || "").trim();
     const rawOptions = safeJsonParse(row.poll_options_json, []);
     let poll = null;
@@ -352,27 +362,25 @@ async function enrichAnnouncements(env, rows, authUser, includeScheduledAndExpir
       const options = rawOptions.map((opt) => {
         const optVotes = annVotes.filter((v) => v.option_id === opt.id);
         const denom = row.poll_multi ? Math.max(uniqueVoters.size, 1) : Math.max(totalVotes, 1);
-        const percent = optVotes.length > 0 ? Math.round((optVotes.length / denom) * 100) : 0;
+        const percent = optVotes.length > 0 ? Math.round(optVotes.length / denom * 100) : 0;
         return {
           id: String(opt.id),
           text: String(opt.text || ""),
           count: optVotes.length,
           percent,
           voters: optVotes.map((v) => v.user_name),
-          votedByMe: optVotes.some((v) => v.user_id === authUser.id),
+          votedByMe: optVotes.some((v) => v.user_id === authUser.id)
         };
       });
       poll = {
         question: pollQuestion,
         allowMultiple: Boolean(row.poll_multi),
         totalVoters: uniqueVoters.size,
-        options,
+        options
       };
     }
-
     const annReads = readsByAnn.get(row.id) || [];
     const authorMember = teamById.get(row.author_id);
-
     enriched.push({
       id: row.id,
       title: row.title,
@@ -401,82 +409,61 @@ async function enrichAnnouncements(env, rows, authUser, includeScheduledAndExpir
         readers: annReads.map((r) => ({
           userId: r.user_id,
           userName: r.user_name,
-          readAt: r.read_at,
-        })),
-      },
+          readAt: r.read_at
+        }))
+      }
     });
   }
-
   return { announcements: enriched, teamCount: team.length };
 }
-
-export default {
+__name(enrichAnnouncements, "enrichAnnouncements");
+var worker_default = {
   async fetch(request, env) {
     const url = new URL(request.url);
     const cors = corsHeaders(request);
-
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: cors });
     }
-
     if (request.method === "GET" && url.pathname === "/health") {
       return json({ ok: true, version: "intranet-v2-announcements" }, 200, cors);
     }
-
     if (request.method === "POST" && url.pathname === "/api/login") {
       try {
         const body = await request.json().catch(() => null);
         const email = String(body?.email || "").trim().toLowerCase();
         const password = String(body?.password || "");
-
-        if (!email || !password) return json({ ok: false, error: "Ingresa tu correo y contraseña." }, 400, cors);
-
+        if (!email || !password) return json({ ok: false, error: "Ingresa tu correo y contrase\xF1a." }, 400, cors);
         const user = await env.DB.prepare(
           "SELECT id, email, name, role, avatar_url, password_hash, disabled, last_login_at FROM users WHERE email = ? LIMIT 1"
-        )
-          .bind(email)
-          .first();
-
-        if (!user) return json({ ok: false, error: "Correo o contraseña incorrectos." }, 401, cors);
-        if (user.disabled) return json({ ok: false, error: "Esta cuenta está desactivada. Comunícate con administración." }, 403, cors);
-
+        ).bind(email).first();
+        if (!user) return json({ ok: false, error: "Correo o contrase\xF1a incorrectos." }, 401, cors);
+        if (user.disabled) return json({ ok: false, error: "Esta cuenta est\xE1 desactivada. Comun\xEDcate con administraci\xF3n." }, 403, cors);
         const valid = await verifyPassword(password, user.password_hash);
-        if (!valid) return json({ ok: false, error: "Correo o contraseña incorrectos." }, 401, cors);
-
+        if (!valid) return json({ ok: false, error: "Correo o contrase\xF1a incorrectos." }, 401, cors);
         const rawTokenBytes = new Uint8Array(32);
         crypto.getRandomValues(rawTokenBytes);
         const token = toHex(rawTokenBytes);
         const tokenHash = await sha256Hex(token);
-        const nowSec = Math.floor(Date.now() / 1000);
-        const nowIso = new Date().toISOString();
+        const nowSec = Math.floor(Date.now() / 1e3);
+        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
         const expiresAt = nowSec + SESSION_TTL_SECONDS;
         const previousLoginAt = user.last_login_at || null;
-
-        await env.DB.prepare("INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)")
-          .bind(tokenHash, user.id, expiresAt, nowSec)
-          .run();
-
-        await env.DB.prepare("UPDATE users SET previous_login_at = ?, last_login_at = ? WHERE id = ?")
-          .bind(previousLoginAt, nowIso, user.id)
-          .run();
-
+        await env.DB.prepare("INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)").bind(tokenHash, user.id, expiresAt, nowSec).run();
+        await env.DB.prepare("UPDATE users SET previous_login_at = ?, last_login_at = ? WHERE id = ?").bind(previousLoginAt, nowIso, user.id).run();
         const channels = await getUserChannels(env, user.id);
         const formatted = formatUser({ ...user, last_login_at: nowIso, previous_login_at: previousLoginAt });
-
         await logAudit(env, formatted, {
           action: "login",
           category: "auth",
           targetLabel: "Intranet Pazionart",
-          details: "Inicio de sesión exitoso",
+          details: "Inicio de sesi\xF3n exitoso"
         });
-
         return json({ ok: true, token, expiresAt, user: formatted, channels }, 200, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_login_error", message: String(err) }));
-        return json({ ok: false, error: "No se pudo iniciar sesión. Intenta nuevamente." }, 500, cors);
+        return json({ ok: false, error: "No se pudo iniciar sesi\xF3n. Intenta nuevamente." }, 500, cors);
       }
     }
-
     if (request.method === "GET" && (url.pathname === "/api/me" || url.pathname === "/api/channels")) {
       try {
         const authUser = await authenticate(request, env);
@@ -485,10 +472,9 @@ export default {
         return json({ ok: true, user: publicUser(authUser), channels }, 200, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_me_error", message: String(err) }));
-        return json({ ok: false, error: "Error verificando sesión." }, 500, cors);
+        return json({ ok: false, error: "Error verificando sesi\xF3n." }, 500, cors);
       }
     }
-
     if (request.method === "GET" && url.pathname === "/api/team") {
       try {
         const authUser = await authenticate(request, env);
@@ -500,32 +486,25 @@ export default {
         return json({ ok: false, error: "Error cargando el equipo." }, 500, cors);
       }
     }
-
     if (request.method === "GET" && url.pathname === "/api/dashboard") {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
-
-        const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
-
+        const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(/* @__PURE__ */ new Date());
         const [channels, tasksRes, shiftsRes, annRes, reservationsRes, filesCountRes] = await Promise.all([
           getUserChannels(env, authUser.id),
-          authUser.canManageOperations
-            ? env.DB.prepare("SELECT id, title, area, priority, status, assignee_id, due_date FROM tasks WHERE status != 'completada' ORDER BY CASE priority WHEN 'alta' THEN 0 WHEN 'media' THEN 1 ELSE 2 END, due_date ASC LIMIT 8").all()
-            : env.DB.prepare("SELECT id, title, area, priority, status, assignee_id, due_date FROM tasks WHERE status != 'completada' AND (assignee_id = ? OR assignee_id IS NULL) ORDER BY CASE priority WHEN 'alta' THEN 0 WHEN 'media' THEN 1 ELSE 2 END, due_date ASC LIMIT 8").bind(authUser.id).all(),
+          authUser.canManageOperations ? env.DB.prepare("SELECT id, title, area, priority, status, assignee_id, due_date FROM tasks WHERE status != 'completada' ORDER BY CASE priority WHEN 'alta' THEN 0 WHEN 'media' THEN 1 ELSE 2 END, due_date ASC LIMIT 8").all() : env.DB.prepare("SELECT id, title, area, priority, status, assignee_id, due_date FROM tasks WHERE status != 'completada' AND (assignee_id = ? OR assignee_id IS NULL) ORDER BY CASE priority WHEN 'alta' THEN 0 WHEN 'media' THEN 1 ELSE 2 END, due_date ASC LIMIT 8").bind(authUser.id).all(),
           env.DB.prepare(
             "SELECT s.id, s.user_id, u.name AS user_name, s.shift_date, s.start_time, s.end_time, s.area, s.notes FROM shifts s LEFT JOIN users u ON u.id = s.user_id WHERE s.shift_date >= ? ORDER BY s.shift_date ASC, s.start_time ASC LIMIT 6"
           ).bind(today).all(),
           env.DB.prepare("SELECT * FROM announcements ORDER BY pinned DESC, created_at DESC LIMIT 12").all(),
           env.DB.prepare("SELECT id, type, space_name, guest_name, guests_count, check_in, check_out, time_slot, status FROM reservations WHERE status != 'cancelada' AND check_in >= ? ORDER BY check_in ASC LIMIT 6").bind(today).all(),
-          env.DB.prepare("SELECT COUNT(*) AS total FROM library_files").first(),
+          env.DB.prepare("SELECT COUNT(*) AS total FROM library_files").first()
         ]);
-
         const { announcements } = await enrichAnnouncements(env, annRes.results || [], authUser, false);
         const activeChannelsCount = channels.filter((c) => c.status === "active").length;
         const pendingTasks = tasksRes.results || [];
         const upcomingReservations = reservationsRes.results || [];
-
         return json({
           ok: true,
           today,
@@ -534,85 +513,68 @@ export default {
             totalChannels: channels.length,
             pendingTasks: pendingTasks.length,
             upcomingReservations: upcomingReservations.length,
-            libraryFiles: Number(filesCountRes?.total || 0),
+            libraryFiles: Number(filesCountRes?.total || 0)
           },
           pendingTasks,
           upcomingShifts: shiftsRes.results || [],
           announcements: announcements.slice(0, 4),
-          upcomingReservations,
+          upcomingReservations
         }, 200, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_dashboard_error", message: String(err) }));
         return json({ ok: false, error: "Error cargando el resumen." }, 500, cors);
       }
     }
-
     if (request.method === "POST" && url.pathname === "/api/change-password") {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
         if (!authUser.canChangeOwnPassword) {
-          return json({ ok: false, error: "Esta cuenta no tiene habilitado el cambio de contraseña propio." }, 403, cors);
+          return json({ ok: false, error: "Esta cuenta no tiene habilitado el cambio de contrase\xF1a propio." }, 403, cors);
         }
-
         const body = await request.json().catch(() => null);
         const currentPassword = String(body?.currentPassword || "");
         const newPassword = String(body?.newPassword || "");
-
-        if (!currentPassword || !newPassword) return json({ ok: false, error: "Completa tu contraseña actual y la nueva contraseña." }, 400, cors);
-        if (newPassword.length < 6) return json({ ok: false, error: "La nueva contraseña debe tener al menos 6 caracteres." }, 400, cors);
-
+        if (!currentPassword || !newPassword) return json({ ok: false, error: "Completa tu contrase\xF1a actual y la nueva contrase\xF1a." }, 400, cors);
+        if (newPassword.length < 6) return json({ ok: false, error: "La nueva contrase\xF1a debe tener al menos 6 caracteres." }, 400, cors);
         const ok = await verifyPassword(currentPassword, authUser._passwordHash);
-        if (!ok) return json({ ok: false, error: "La contraseña actual es incorrecta." }, 400, cors);
-
+        if (!ok) return json({ ok: false, error: "La contrase\xF1a actual es incorrecta." }, 400, cors);
         const newHash = await hashPassword(newPassword);
         await env.DB.prepare("UPDATE users SET password_hash = ? WHERE id = ?").bind(newHash, authUser.id).run();
-
         await logAudit(env, authUser, {
           action: "password_changed",
           category: "auth",
           targetLabel: authUser.email,
-          details: "Actualizó su propia contraseña",
+          details: "Actualiz\xF3 su propia contrase\xF1a"
         });
-
         return json({ ok: true }, 200, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_change_password_error", message: String(err) }));
-        return json({ ok: false, error: "No se pudo cambiar la contraseña." }, 500, cors);
+        return json({ ok: false, error: "No se pudo cambiar la contrase\xF1a." }, 500, cors);
       }
     }
-
     const accessMatch = url.pathname.match(/^\/api\/channels\/([a-z0-9_-]+)\/access$/);
     if (request.method === "POST" && accessMatch) {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
         const slug = accessMatch[1];
-        const nowIso = new Date().toISOString();
-
-        const ch = await env.DB.prepare("SELECT name, status FROM user_channels WHERE user_id = ? AND slug = ? LIMIT 1")
-          .bind(authUser.id, slug)
-          .first();
+        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+        const ch = await env.DB.prepare("SELECT name, status FROM user_channels WHERE user_id = ? AND slug = ? LIMIT 1").bind(authUser.id, slug).first();
         if (!ch) return json({ ok: false, error: "Canal no encontrado." }, 404, cors);
-
-        await env.DB.prepare("UPDATE user_channels SET last_accessed_at = ? WHERE user_id = ? AND slug = ?")
-          .bind(nowIso, authUser.id, slug)
-          .run();
-
+        await env.DB.prepare("UPDATE user_channels SET last_accessed_at = ? WHERE user_id = ? AND slug = ?").bind(nowIso, authUser.id, slug).run();
         await logAudit(env, authUser, {
           action: "channel_access",
           category: "channels",
           targetLabel: ch.name,
-          details: "Ingresó a " + ch.name + " (" + (ch.status === "active" ? "Asignado" : "Sin asignar") + ")",
+          details: "Ingres\xF3 a " + ch.name + " (" + (ch.status === "active" ? "Asignado" : "Sin asignar") + ")"
         });
-
         return json({ ok: true, slug, lastAccessedAt: nowIso }, 200, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_channel_access_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo registrar el acceso." }, 500, cors);
       }
     }
-
     if (request.method === "GET" && url.pathname === "/api/admin/channels") {
       try {
         const authUser = await authenticate(request, env);
@@ -625,41 +587,30 @@ export default {
         return json({ ok: false, error: "No se pudo cargar la matriz de plataformas." }, 500, cors);
       }
     }
-
     const adminChannelMatch = url.pathname.match(/^\/api\/admin\/users\/([A-Za-z0-9_-]+)\/channels\/([a-z0-9_-]+)$/);
     if (request.method === "PATCH" && adminChannelMatch) {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
         if (!authUser.canManagePlatforms) return json({ ok: false, error: "No autorizado." }, 403, cors);
-
         const targetUserId = adminChannelMatch[1];
         const slug = adminChannelMatch[2];
         const existing = await env.DB.prepare(
           "SELECT uc.id, uc.name, uc.url, uc.handle, uc.status, u.name AS user_name, u.email AS user_email FROM user_channels uc JOIN users u ON u.id = uc.user_id WHERE uc.user_id = ? AND uc.slug = ? LIMIT 1"
-        )
-          .bind(targetUserId, slug)
-          .first();
+        ).bind(targetUserId, slug).first();
         if (!existing) return json({ ok: false, error: "Plataforma no encontrada para este usuario." }, 404, cors);
-
         const body = await request.json().catch(() => null);
         const nextStatus = body?.status === "active" ? "active" : body?.status === "unassigned" ? "unassigned" : existing.status;
-        const nextUrl = body?.url !== undefined ? String(body.url).trim() : existing.url;
-        const nextHandle = body?.handle !== undefined ? String(body.handle).trim().slice(0, 80) : existing.handle;
-
+        const nextUrl = body?.url !== void 0 ? String(body.url).trim() : existing.url;
+        const nextHandle = body?.handle !== void 0 ? String(body.handle).trim().slice(0, 80) : existing.handle;
         if (nextUrl && !isSafeHttpUrl(nextUrl)) return json({ ok: false, error: "La URL debe comenzar por https:// o http://." }, 400, cors);
-
-        await env.DB.prepare("UPDATE user_channels SET status = ?, url = ?, handle = ? WHERE id = ?")
-          .bind(nextStatus, nextUrl || existing.url, nextHandle, existing.id)
-          .run();
-
+        await env.DB.prepare("UPDATE user_channels SET status = ?, url = ?, handle = ? WHERE id = ?").bind(nextStatus, nextUrl || existing.url, nextHandle, existing.id).run();
         await logAudit(env, authUser, {
           action: "channel_updated",
           category: "channels",
-          targetLabel: existing.name + " · " + existing.user_name,
-          details: "Estado: " + (nextStatus === "active" ? "Asignado" : "Sin asignar") + (nextHandle ? " · " + nextHandle : ""),
+          targetLabel: existing.name + " \xB7 " + existing.user_name,
+          details: "Estado: " + (nextStatus === "active" ? "Asignado" : "Sin asignar") + (nextHandle ? " \xB7 " + nextHandle : "")
         });
-
         const matrix = await listAdminChannelMatrix(env);
         return json({ ok: true, matrix }, 200, cors);
       } catch (err) {
@@ -667,7 +618,6 @@ export default {
         return json({ ok: false, error: "No se pudo actualizar la plataforma." }, 500, cors);
       }
     }
-
     if (request.method === "GET" && url.pathname === "/api/admin/users") {
       try {
         const authUser = await authenticate(request, env);
@@ -680,47 +630,37 @@ export default {
         return json({ ok: false, error: "No se pudieron cargar los usuarios." }, 500, cors);
       }
     }
-
     if (request.method === "POST" && url.pathname === "/api/admin/users") {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
         if (!authUser.canManageUsers) return json({ ok: false, error: "No autorizado." }, 403, cors);
-
         const body = await request.json().catch(() => null);
         const name = String(body?.name || "").trim().slice(0, 100);
         const email = String(body?.email || "").trim().toLowerCase().slice(0, 160);
         const password = String(body?.password || "");
         const role = ["user", "admin"].includes(String(body?.role || "")) ? String(body.role) : "user";
-
         if (!name) return json({ ok: false, error: "Ingresa el nombre del integrante." }, 400, cors);
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ ok: false, error: "Correo electrónico inválido." }, 400, cors);
-        if (password.length < 6) return json({ ok: false, error: "La contraseña debe tener al menos 6 caracteres." }, 400, cors);
-
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ ok: false, error: "Correo electr\xF3nico inv\xE1lido." }, 400, cors);
+        if (password.length < 6) return json({ ok: false, error: "La contrase\xF1a debe tener al menos 6 caracteres." }, 400, cors);
         const userId = makeId("usr_paz");
         const passwordHash = await hashPassword(password);
-        const nowSec = Math.floor(Date.now() / 1000);
-
+        const nowSec = Math.floor(Date.now() / 1e3);
         try {
           await env.DB.prepare(
             "INSERT INTO users (id, email, name, role, password_hash, disabled, created_at, avatar_url) VALUES (?, ?, ?, ?, ?, 0, ?, NULL)"
-          )
-            .bind(userId, email, name, role, passwordHash, nowSec)
-            .run();
+          ).bind(userId, email, name, role, passwordHash, nowSec).run();
         } catch (dbErr) {
           if (String(dbErr).includes("UNIQUE")) return json({ ok: false, error: "Ya existe un usuario con ese correo." }, 409, cors);
           throw dbErr;
         }
-
         await seedDefaultChannels(env, userId);
-
         await logAudit(env, authUser, {
           action: "user_created",
           category: "users",
           targetLabel: name + " (" + email + ")",
-          details: "Rol asignado: " + role,
+          details: "Rol asignado: " + role
         });
-
         const users = await listAllUsersForAdmin(env);
         return json({ ok: true, users }, 201, cors);
       } catch (err) {
@@ -728,52 +668,41 @@ export default {
         return json({ ok: false, error: "No se pudo crear el usuario." }, 500, cors);
       }
     }
-
     const adminUserMatch = url.pathname.match(/^\/api\/admin\/users\/([A-Za-z0-9_-]+)$/);
     if (request.method === "PATCH" && adminUserMatch) {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
         if (!authUser.canManageUsers) return json({ ok: false, error: "No autorizado." }, 403, cors);
-
         const targetId = adminUserMatch[1];
         const target = await env.DB.prepare("SELECT id, email, name, role, disabled FROM users WHERE id = ? LIMIT 1").bind(targetId).first();
         if (!target) return json({ ok: false, error: "Usuario no encontrado." }, 404, cors);
-
         const body = await request.json().catch(() => null);
-        const nextName = body?.name !== undefined ? String(body.name).trim().slice(0, 100) : target.name;
-        const nextEmail = body?.email !== undefined ? String(body.email).trim().toLowerCase().slice(0, 160) : target.email;
-        const nextDisabled = body?.disabled !== undefined ? (body.disabled ? 1 : 0) : target.disabled;
-        let nextRole = body?.role !== undefined ? String(body.role).trim() : target.role;
-
-        if (!nextName) return json({ ok: false, error: "El nombre no puede estar vacío." }, 400, cors);
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) return json({ ok: false, error: "Correo electrónico inválido." }, 400, cors);
-
+        const nextName = body?.name !== void 0 ? String(body.name).trim().slice(0, 100) : target.name;
+        const nextEmail = body?.email !== void 0 ? String(body.email).trim().toLowerCase().slice(0, 160) : target.email;
+        const nextDisabled = body?.disabled !== void 0 ? body.disabled ? 1 : 0 : target.disabled;
+        let nextRole = body?.role !== void 0 ? String(body.role).trim() : target.role;
+        if (!nextName) return json({ ok: false, error: "El nombre no puede estar vac\xEDo." }, 400, cors);
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) return json({ ok: false, error: "Correo electr\xF3nico inv\xE1lido." }, 400, cors);
         if (target.email === SUPERADMIN_EMAIL) {
           if (nextDisabled === 1) return json({ ok: false, error: "No puedes desactivar tu propia cuenta administradora." }, 400, cors);
           nextRole = "superadmin";
         } else if (!["user", "admin"].includes(nextRole)) {
           nextRole = "user";
         }
-
         try {
-          await env.DB.prepare("UPDATE users SET name = ?, email = ?, role = ?, disabled = ? WHERE id = ?")
-            .bind(nextName, nextEmail, nextRole, nextDisabled, targetId)
-            .run();
+          await env.DB.prepare("UPDATE users SET name = ?, email = ?, role = ?, disabled = ? WHERE id = ?").bind(nextName, nextEmail, nextRole, nextDisabled, targetId).run();
         } catch (dbErr) {
-          if (String(dbErr).includes("UNIQUE")) return json({ ok: false, error: "Ese correo ya está en uso por otro usuario." }, 409, cors);
+          if (String(dbErr).includes("UNIQUE")) return json({ ok: false, error: "Ese correo ya est\xE1 en uso por otro usuario." }, 409, cors);
           throw dbErr;
         }
-
         if (nextDisabled === 1) await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(targetId).run();
-
         await logAudit(env, authUser, {
-          action: nextDisabled !== target.disabled ? (nextDisabled ? "user_disabled" : "user_enabled") : "user_updated",
+          action: nextDisabled !== target.disabled ? nextDisabled ? "user_disabled" : "user_enabled" : "user_updated",
           category: "users",
           targetLabel: nextName + " (" + nextEmail + ")",
-          details: "Rol: " + nextRole + " · Estado: " + (nextDisabled ? "Desactivado" : "Activo"),
+          details: "Rol: " + nextRole + " \xB7 Estado: " + (nextDisabled ? "Desactivado" : "Activo")
         });
-
         const users = await listAllUsersForAdmin(env);
         return json({ ok: true, users }, 200, cors);
       } catch (err) {
@@ -781,65 +710,53 @@ export default {
         return json({ ok: false, error: "No se pudo actualizar el usuario." }, 500, cors);
       }
     }
-
     const adminPassMatch = url.pathname.match(/^\/api\/admin\/users\/([A-Za-z0-9_-]+)\/password$/);
     if (request.method === "POST" && adminPassMatch) {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
         if (!authUser.canManageUsers) return json({ ok: false, error: "No autorizado." }, 403, cors);
-
         const targetId = adminPassMatch[1];
         const target = await env.DB.prepare("SELECT id, email, name FROM users WHERE id = ? LIMIT 1").bind(targetId).first();
         if (!target) return json({ ok: false, error: "Usuario no encontrado." }, 404, cors);
-
         const body = await request.json().catch(() => null);
         const newPassword = String(body?.newPassword || "");
-        if (newPassword.length < 6) return json({ ok: false, error: "La nueva contraseña debe tener al menos 6 caracteres." }, 400, cors);
-
+        if (newPassword.length < 6) return json({ ok: false, error: "La nueva contrase\xF1a debe tener al menos 6 caracteres." }, 400, cors);
         const newHash = await hashPassword(newPassword);
         await env.DB.prepare("UPDATE users SET password_hash = ? WHERE id = ?").bind(newHash, targetId).run();
-
         if (targetId !== authUser.id) await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(targetId).run();
-
         await logAudit(env, authUser, {
           action: "password_reset",
           category: "users",
           targetLabel: target.name + " (" + target.email + ")",
-          details: "Contraseña restablecida desde administración",
+          details: "Contrase\xF1a restablecida desde administraci\xF3n"
         });
-
         return json({ ok: true }, 200, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_admin_password_error", message: String(err) }));
-        return json({ ok: false, error: "No se pudo cambiar la contraseña." }, 500, cors);
+        return json({ ok: false, error: "No se pudo cambiar la contrase\xF1a." }, 500, cors);
       }
     }
-
     if (request.method === "DELETE" && adminUserMatch) {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
         if (!authUser.canManageUsers) return json({ ok: false, error: "No autorizado." }, 403, cors);
-
         const targetId = adminUserMatch[1];
         const target = await env.DB.prepare("SELECT id, email, name FROM users WHERE id = ? LIMIT 1").bind(targetId).first();
         if (!target) return json({ ok: false, error: "Usuario no encontrado." }, 404, cors);
         if (target.email === SUPERADMIN_EMAIL || target.id === authUser.id) {
           return json({ ok: false, error: "No puedes borrar tu propia cuenta administradora." }, 400, cors);
         }
-
         await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(targetId).run();
         await env.DB.prepare("DELETE FROM user_channels WHERE user_id = ?").bind(targetId).run();
         await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(targetId).run();
-
         await logAudit(env, authUser, {
           action: "user_deleted",
           category: "users",
           targetLabel: target.name + " (" + target.email + ")",
-          details: "Usuario eliminado definitivamente",
+          details: "Usuario eliminado definitivamente"
         });
-
         const users = await listAllUsersForAdmin(env);
         return json({ ok: true, users }, 200, cors);
       } catch (err) {
@@ -847,15 +764,10 @@ export default {
         return json({ ok: false, error: "No se pudo eliminar el usuario." }, 500, cors);
       }
     }
-
-    // =========================================================================
-    // RICH ANNOUNCEMENTS (Multimedia R2, Links, Polls, Mentions, Deadlines, Scheduling, Read Receipts)
-    // =========================================================================
     if (request.method === "GET" && url.pathname === "/api/announcements") {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
-
         const res = await env.DB.prepare("SELECT * FROM announcements ORDER BY pinned DESC, created_at DESC LIMIT 100").all();
         const { announcements, teamCount } = await enrichAnnouncements(
           env,
@@ -869,13 +781,11 @@ export default {
         return json({ ok: false, error: "Error cargando anuncios." }, 500, cors);
       }
     }
-
     if (request.method === "POST" && url.pathname === "/api/announcements") {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
         if (!authUser.canManageOperations) return json({ ok: false, error: "Solo Sandra o Sergio pueden publicar anuncios." }, 403, cors);
-
         const contentType = request.headers.get("Content-Type") || "";
         let title = "";
         let text = "";
@@ -890,11 +800,10 @@ export default {
         let pollMulti = 0;
         let pollOptionsRaw = [];
         let mediaFile = null;
-
         if (contentType.includes("multipart/form-data")) {
           const form = await request.formData();
           title = String(form.get("title") || "").trim().slice(0, 140);
-          text = String(form.get("body") || "").trim().slice(0, 2000);
+          text = String(form.get("body") || "").trim().slice(0, 2e3);
           priority = form.get("priority") === "importante" ? "importante" : "normal";
           pinned = form.get("pinned") === "true" || form.get("pinned") === "1" ? 1 : 0;
           linksRaw = safeJsonParse(form.get("links"), []);
@@ -910,7 +819,7 @@ export default {
         } else {
           const body = await request.json().catch(() => null);
           title = String(body?.title || "").trim().slice(0, 140);
-          text = String(body?.body || "").trim().slice(0, 2000);
+          text = String(body?.body || "").trim().slice(0, 2e3);
           priority = body?.priority === "importante" ? "importante" : "normal";
           pinned = body?.pinned ? 1 : 0;
           linksRaw = Array.isArray(body?.links) ? body.links : [];
@@ -922,42 +831,29 @@ export default {
           pollMulti = body?.pollMulti ? 1 : 0;
           pollOptionsRaw = Array.isArray(body?.pollOptions) ? body.pollOptions : [];
         }
-
-        if (!title || !text) return json({ ok: false, error: "Completa el título y el mensaje del anuncio." }, 400, cors);
-
-        const cleanLinks = (Array.isArray(linksRaw) ? linksRaw : [])
-          .filter((l) => l && isSafeHttpUrl(l.url))
-          .slice(0, 6)
-          .map((l) => ({
-            label: String(l.label || l.url).trim().slice(0, 80) || String(l.url),
-            url: String(l.url).trim().slice(0, 500),
-          }));
-
+        if (!title || !text) return json({ ok: false, error: "Completa el t\xEDtulo y el mensaje del anuncio." }, 400, cors);
+        const cleanLinks = (Array.isArray(linksRaw) ? linksRaw : []).filter((l) => l && isSafeHttpUrl(l.url)).slice(0, 6).map((l) => ({
+          label: String(l.label || l.url).trim().slice(0, 80) || String(l.url),
+          url: String(l.url).trim().slice(0, 500)
+        }));
         const cleanMentions = Array.from(
           new Set((Array.isArray(mentionsRaw) ? mentionsRaw : []).map((m) => String(m).trim()).filter(Boolean))
         ).slice(0, 20);
-
         let cleanPollOptions = [];
         if (pollQuestion) {
-          cleanPollOptions = (Array.isArray(pollOptionsRaw) ? pollOptionsRaw : [])
-            .map((o) => (typeof o === "string" ? o.trim() : String(o?.text || "").trim()))
-            .filter(Boolean)
-            .slice(0, 8)
-            .map((optText, idx) => ({ id: "opt_" + (idx + 1), text: optText.slice(0, 120) }));
+          cleanPollOptions = (Array.isArray(pollOptionsRaw) ? pollOptionsRaw : []).map((o) => typeof o === "string" ? o.trim() : String(o?.text || "").trim()).filter(Boolean).slice(0, 8).map((optText, idx) => ({ id: "opt_" + (idx + 1), text: optText.slice(0, 120) }));
           if (cleanPollOptions.length < 2) {
-            return json({ ok: false, error: "La encuesta necesita al menos 2 opciones válidas." }, 400, cors);
+            return json({ ok: false, error: "La encuesta necesita al menos 2 opciones v\xE1lidas." }, 400, cors);
           }
         }
-
         const id = makeId("ann");
         let mediaR2Key = null;
         let mediaName = "";
         let mediaMime = "";
         let mediaSize = 0;
-
         if (mediaFile) {
           if (mediaFile.size > MAX_UPLOAD_BYTES) {
-            return json({ ok: false, error: "El archivo multimedia supera el límite de 25 MB." }, 400, cors);
+            return json({ ok: false, error: "El archivo multimedia supera el l\xEDmite de 25 MB." }, 400, cors);
           }
           const safeName = sanitizeFileName(mediaFile.name);
           mediaR2Key = "announcements/" + id + "/" + safeName;
@@ -966,154 +862,118 @@ export default {
           mediaSize = mediaFile.size;
           await env.FILES.put(mediaR2Key, await mediaFile.arrayBuffer(), {
             httpMetadata: { contentType: mediaMime },
-            customMetadata: { uploadedBy: authUser.email, announcementId: id },
+            customMetadata: { uploadedBy: authUser.email, announcementId: id }
           });
         }
-
-        const nowIso = new Date().toISOString();
+        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
         await env.DB.prepare(
           "INSERT INTO announcements (id, title, body, priority, pinned, author_id, author_name, created_at, links_json, mentions_json, media_r2_key, media_name, media_mime, media_size, deadline_at, publish_at, expires_at, poll_question, poll_multi, poll_options_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-        )
-          .bind(
-            id,
-            title,
-            text,
-            priority,
-            pinned,
-            authUser.id,
-            authUser.name,
-            nowIso,
-            JSON.stringify(cleanLinks),
-            JSON.stringify(cleanMentions),
-            mediaR2Key,
-            mediaName,
-            mediaMime,
-            mediaSize,
-            deadlineAt,
-            publishAt,
-            expiresAt,
-            pollQuestion,
-            pollMulti,
-            JSON.stringify(cleanPollOptions)
-          )
-          .run();
-
-        // El autor lo marca automáticamente como leído
+        ).bind(
+          id,
+          title,
+          text,
+          priority,
+          pinned,
+          authUser.id,
+          authUser.name,
+          nowIso,
+          JSON.stringify(cleanLinks),
+          JSON.stringify(cleanMentions),
+          mediaR2Key,
+          mediaName,
+          mediaMime,
+          mediaSize,
+          deadlineAt,
+          publishAt,
+          expiresAt,
+          pollQuestion,
+          pollMulti,
+          JSON.stringify(cleanPollOptions)
+        ).run();
         await env.DB.prepare(
           "INSERT OR IGNORE INTO announcement_reads (announcement_id, user_id, user_name, read_at) VALUES (?, ?, ?, ?)"
-        )
-          .bind(id, authUser.id, authUser.name, nowIso)
-          .run();
-
+        ).bind(id, authUser.id, authUser.name, nowIso).run();
         const features = [];
         if (mediaR2Key) features.push("multimedia");
         if (cleanLinks.length) features.push(cleanLinks.length + " enlace(s)");
         if (cleanPollOptions.length) features.push("encuesta");
         if (deadlineAt) features.push("deadline");
         if (publishAt) features.push("programado");
-
         await logAudit(env, authUser, {
           action: "announcement_created",
           category: "operations",
           targetLabel: title,
-          details: features.length ? "Incluye: " + features.join(", ") : "Anuncio publicado",
+          details: features.length ? "Incluye: " + features.join(", ") : "Anuncio publicado"
         });
-
         return json({ ok: true, id }, 201, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_ann_create_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo publicar el anuncio." }, 500, cors);
       }
     }
-
     const annMediaMatch = url.pathname.match(/^\/api\/announcements\/([A-Za-z0-9_-]+)\/media$/);
     if (request.method === "GET" && annMediaMatch) {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
-
-        const row = await env.DB.prepare("SELECT media_r2_key, media_name, media_mime FROM announcements WHERE id = ? LIMIT 1")
-          .bind(annMediaMatch[1])
-          .first();
+        const row = await env.DB.prepare("SELECT media_r2_key, media_name, media_mime FROM announcements WHERE id = ? LIMIT 1").bind(annMediaMatch[1]).first();
         if (!row || !row.media_r2_key) return json({ ok: false, error: "Multimedia no encontrado." }, 404, cors);
-
         const obj = await env.FILES.get(row.media_r2_key);
         if (!obj) return json({ ok: false, error: "Archivo no disponible." }, 404, cors);
-
         const asDownload = url.searchParams.get("download") === "1";
         const disposition = asDownload ? "attachment" : "inline";
         const safeName = sanitizeFileName(row.media_name || "adjunto");
-
         return new Response(obj.body, {
           status: 200,
           headers: {
             ...cors,
             "Content-Type": row.media_mime || obj.httpMetadata?.contentType || "application/octet-stream",
             "Content-Disposition": disposition + '; filename="' + safeName + '"',
-            "Cache-Control": "private, max-age=300",
-          },
+            "Cache-Control": "private, max-age=300"
+          }
         });
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_ann_media_error", message: String(err) }));
         return json({ ok: false, error: "Error cargando multimedia." }, 500, cors);
       }
     }
-
     const annVoteMatch = url.pathname.match(/^\/api\/announcements\/([A-Za-z0-9_-]+)\/vote$/);
     if (request.method === "POST" && annVoteMatch) {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
-
         const annId = annVoteMatch[1];
         const row = await env.DB.prepare("SELECT * FROM announcements WHERE id = ? LIMIT 1").bind(annId).first();
         if (!row) return json({ ok: false, error: "Anuncio no encontrado." }, 404, cors);
-
         const options = safeJsonParse(row.poll_options_json, []);
         const body = await request.json().catch(() => null);
         const optionId = String(body?.optionId || "").trim();
         if (!Array.isArray(options) || !options.some((o) => o.id === optionId)) {
-          return json({ ok: false, error: "Opción de encuesta inválida." }, 400, cors);
+          return json({ ok: false, error: "Opci\xF3n de encuesta inv\xE1lida." }, 400, cors);
         }
-
-        const nowIso = new Date().toISOString();
+        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
         if (row.poll_multi) {
           const exists = await env.DB.prepare(
             "SELECT 1 FROM announcement_poll_votes WHERE announcement_id = ? AND option_id = ? AND user_id = ? LIMIT 1"
-          )
-            .bind(annId, optionId, authUser.id)
-            .first();
+          ).bind(annId, optionId, authUser.id).first();
           if (exists) {
             await env.DB.prepare(
               "DELETE FROM announcement_poll_votes WHERE announcement_id = ? AND option_id = ? AND user_id = ?"
-            )
-              .bind(annId, optionId, authUser.id)
-              .run();
+            ).bind(annId, optionId, authUser.id).run();
           } else {
             await env.DB.prepare(
               "INSERT INTO announcement_poll_votes (announcement_id, option_id, user_id, user_name, voted_at) VALUES (?, ?, ?, ?, ?)"
-            )
-              .bind(annId, optionId, authUser.id, authUser.name, nowIso)
-              .run();
+            ).bind(annId, optionId, authUser.id, authUser.name, nowIso).run();
           }
         } else {
-          await env.DB.prepare("DELETE FROM announcement_poll_votes WHERE announcement_id = ? AND user_id = ?")
-            .bind(annId, authUser.id)
-            .run();
+          await env.DB.prepare("DELETE FROM announcement_poll_votes WHERE announcement_id = ? AND user_id = ?").bind(annId, authUser.id).run();
           await env.DB.prepare(
             "INSERT INTO announcement_poll_votes (announcement_id, option_id, user_id, user_name, voted_at) VALUES (?, ?, ?, ?, ?)"
-          )
-            .bind(annId, optionId, authUser.id, authUser.name, nowIso)
-            .run();
+          ).bind(annId, optionId, authUser.id, authUser.name, nowIso).run();
         }
-
-        // También marca como leído automáticamente al votar
         await env.DB.prepare(
           "INSERT OR IGNORE INTO announcement_reads (announcement_id, user_id, user_name, read_at) VALUES (?, ?, ?, ?)"
-        )
-          .bind(annId, authUser.id, authUser.name, nowIso)
-          .run();
-
+        ).bind(annId, authUser.id, authUser.name, nowIso).run();
         const { announcements } = await enrichAnnouncements(env, [row], authUser, true);
         return json({ ok: true, announcement: announcements[0] || null }, 200, cors);
       } catch (err) {
@@ -1121,23 +981,17 @@ export default {
         return json({ ok: false, error: "No se pudo registrar tu voto." }, 500, cors);
       }
     }
-
     const annReadMatch = url.pathname.match(/^\/api\/announcements\/([A-Za-z0-9_-]+)\/read$/);
     if (request.method === "POST" && annReadMatch) {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
-
         const annId = annReadMatch[1];
         const row = await env.DB.prepare("SELECT * FROM announcements WHERE id = ? LIMIT 1").bind(annId).first();
         if (!row) return json({ ok: false, error: "Anuncio no encontrado." }, 404, cors);
-
         await env.DB.prepare(
           "INSERT OR IGNORE INTO announcement_reads (announcement_id, user_id, user_name, read_at) VALUES (?, ?, ?, ?)"
-        )
-          .bind(annId, authUser.id, authUser.name, new Date().toISOString())
-          .run();
-
+        ).bind(annId, authUser.id, authUser.name, (/* @__PURE__ */ new Date()).toISOString()).run();
         const { announcements } = await enrichAnnouncements(env, [row], authUser, true);
         return json({ ok: true, announcement: announcements[0] || null }, 200, cors);
       } catch (err) {
@@ -1145,102 +999,90 @@ export default {
         return json({ ok: false, error: "No se pudo confirmar lectura." }, 500, cors);
       }
     }
-
     const annMatch = url.pathname.match(/^\/api\/announcements\/([A-Za-z0-9_-]+)$/);
     if (request.method === "PATCH" && annMatch) {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
-
         const annId = annMatch[1];
         const existing = await env.DB.prepare("SELECT * FROM announcements WHERE id = ? LIMIT 1").bind(annId).first();
         if (!existing) return json({ ok: false, error: "Anuncio no encontrado." }, 404, cors);
-
         const contentType = request.headers.get("Content-Type") || "";
-
-        // Quick pin-only toggle (allowed for Sandra & Sergio)
         if (!contentType.includes("multipart/form-data")) {
           const body = await request.json().catch(() => null);
           const keys = body && typeof body === "object" ? Object.keys(body) : [];
           if (keys.length === 1 && keys[0] === "pinned") {
             if (!authUser.canManageOperations) return json({ ok: false, error: "No autorizado." }, 403, cors);
-            await env.DB.prepare("UPDATE announcements SET pinned = ? WHERE id = ?")
-              .bind(body.pinned ? 1 : 0, annId)
-              .run();
+            await env.DB.prepare("UPDATE announcements SET pinned = ? WHERE id = ?").bind(body.pinned ? 1 : 0, annId).run();
             return json({ ok: true }, 200, cors);
           }
-
-          // Full JSON edit: author or superadmin (Sandra)
-          const canEdit = existing.author_id === authUser.id || authUser.canManageUsers;
-          if (!canEdit) return json({ ok: false, error: "Solo el autor del anuncio o Dirección General puede editarlo." }, 403, cors);
-
-          const nextTitle = body?.title !== undefined ? String(body.title).trim().slice(0, 140) : existing.title;
-          const nextBody = body?.body !== undefined ? String(body.body).trim().slice(0, 2000) : existing.body;
-          if (!nextTitle || !nextBody) return json({ ok: false, error: "Completa el título y el mensaje del anuncio." }, 400, cors);
-
-          const nextPriority = body?.priority === "importante" ? "importante" : body?.priority === "normal" ? "normal" : existing.priority;
-          const nextPinned = body?.pinned !== undefined ? (body.pinned ? 1 : 0) : existing.pinned;
-          const cleanLinks = Array.isArray(body?.links)
-            ? body.links.filter((l) => l && isSafeHttpUrl(l.url)).slice(0, 6).map((l) => ({
-                label: String(l.label || l.url).trim().slice(0, 80) || String(l.url),
-                url: String(l.url).trim().slice(0, 500),
-              }))
-            : safeJsonParse(existing.links_json, []);
-          const cleanMentions = Array.isArray(body?.mentions)
-            ? Array.from(new Set(body.mentions.map((m) => String(m).trim()).filter(Boolean))).slice(0, 20)
-            : safeJsonParse(existing.mentions_json, []);
-          const nextDeadline = body?.deadlineAt !== undefined ? normalizeOptionalIso(body.deadlineAt) : existing.deadline_at;
-          const nextPublish = body?.publishAt !== undefined ? normalizeOptionalIso(body.publishAt) : existing.publish_at;
-          const nextExpires = body?.expiresAt !== undefined ? normalizeOptionalIso(body.expiresAt) : existing.expires_at;
-          const nextPollQuestion = body?.pollQuestion !== undefined ? String(body.pollQuestion || "").trim().slice(0, 200) : existing.poll_question;
-          const nextPollMulti = body?.pollMulti !== undefined ? (body.pollMulti ? 1 : 0) : existing.poll_multi;
-
-          let nextPollOptions = safeJsonParse(existing.poll_options_json, []);
-          if (body?.pollOptions !== undefined || body?.pollQuestion !== undefined) {
-            if (nextPollQuestion) {
-              nextPollOptions = (Array.isArray(body?.pollOptions) ? body.pollOptions : [])
-                .map((o) => (typeof o === "string" ? o.trim() : String(o?.text || "").trim()))
-                .filter(Boolean)
-                .slice(0, 8)
-                .map((optText, idx) => ({ id: "opt_" + (idx + 1), text: optText.slice(0, 120) }));
-              if (nextPollOptions.length < 2) {
-                return json({ ok: false, error: "La encuesta necesita al menos 2 opciones válidas." }, 400, cors);
+          const canEdit2 = existing.author_id === authUser.id || authUser.canManageUsers;
+          if (!canEdit2) return json({ ok: false, error: "Solo el autor del anuncio o Direcci\xF3n General puede editarlo." }, 403, cors);
+          const nextTitle2 = body?.title !== void 0 ? String(body.title).trim().slice(0, 140) : existing.title;
+          const nextBody2 = body?.body !== void 0 ? String(body.body).trim().slice(0, 2e3) : existing.body;
+          if (!nextTitle2 || !nextBody2) return json({ ok: false, error: "Completa el t\xEDtulo y el mensaje del anuncio." }, 400, cors);
+          const nextPriority2 = body?.priority === "importante" ? "importante" : body?.priority === "normal" ? "normal" : existing.priority;
+          const nextPinned2 = body?.pinned !== void 0 ? body.pinned ? 1 : 0 : existing.pinned;
+          const cleanLinks2 = Array.isArray(body?.links) ? body.links.filter((l) => l && isSafeHttpUrl(l.url)).slice(0, 6).map((l) => ({
+            label: String(l.label || l.url).trim().slice(0, 80) || String(l.url),
+            url: String(l.url).trim().slice(0, 500)
+          })) : safeJsonParse(existing.links_json, []);
+          const cleanMentions2 = Array.isArray(body?.mentions) ? Array.from(new Set(body.mentions.map((m) => String(m).trim()).filter(Boolean))).slice(0, 20) : safeJsonParse(existing.mentions_json, []);
+          const nextDeadline2 = body?.deadlineAt !== void 0 ? normalizeOptionalIso(body.deadlineAt) : existing.deadline_at;
+          const nextPublish2 = body?.publishAt !== void 0 ? normalizeOptionalIso(body.publishAt) : existing.publish_at;
+          const nextExpires2 = body?.expiresAt !== void 0 ? normalizeOptionalIso(body.expiresAt) : existing.expires_at;
+          const nextPollQuestion2 = body?.pollQuestion !== void 0 ? String(body.pollQuestion || "").trim().slice(0, 200) : existing.poll_question;
+          const nextPollMulti2 = body?.pollMulti !== void 0 ? body.pollMulti ? 1 : 0 : existing.poll_multi;
+          let nextPollOptions2 = safeJsonParse(existing.poll_options_json, []);
+          if (body?.pollOptions !== void 0 || body?.pollQuestion !== void 0) {
+            if (nextPollQuestion2) {
+              nextPollOptions2 = (Array.isArray(body?.pollOptions) ? body.pollOptions : []).map((o) => typeof o === "string" ? o.trim() : String(o?.text || "").trim()).filter(Boolean).slice(0, 8).map((optText, idx) => ({ id: "opt_" + (idx + 1), text: optText.slice(0, 120) }));
+              if (nextPollOptions2.length < 2) {
+                return json({ ok: false, error: "La encuesta necesita al menos 2 opciones v\xE1lidas." }, 400, cors);
               }
             } else {
-              nextPollOptions = [];
+              nextPollOptions2 = [];
             }
           }
-
-          let mediaR2Key = existing.media_r2_key;
-          let mediaName = existing.media_name || "";
-          let mediaMime = existing.media_mime || "";
-          let mediaSize = existing.media_size || 0;
+          let mediaR2Key2 = existing.media_r2_key;
+          let mediaName2 = existing.media_name || "";
+          let mediaMime2 = existing.media_mime || "";
+          let mediaSize2 = existing.media_size || 0;
           if (body?.removeMedia && existing.media_r2_key) {
-            await env.FILES.delete(existing.media_r2_key).catch(() => {});
-            mediaR2Key = null;
-            mediaName = "";
-            mediaMime = "";
-            mediaSize = 0;
+            await env.FILES.delete(existing.media_r2_key).catch(() => {
+            });
+            mediaR2Key2 = null;
+            mediaName2 = "";
+            mediaMime2 = "";
+            mediaSize2 = 0;
           }
-
-          const nowIso = new Date().toISOString();
+          const nowIso2 = (/* @__PURE__ */ new Date()).toISOString();
           await env.DB.prepare(
             "UPDATE announcements SET title = ?, body = ?, priority = ?, pinned = ?, links_json = ?, mentions_json = ?, media_r2_key = ?, media_name = ?, media_mime = ?, media_size = ?, deadline_at = ?, publish_at = ?, expires_at = ?, poll_question = ?, poll_multi = ?, poll_options_json = ?, updated_at = ? WHERE id = ?"
-          )
-            .bind(
-              nextTitle, nextBody, nextPriority, nextPinned,
-              JSON.stringify(cleanLinks), JSON.stringify(cleanMentions),
-              mediaR2Key, mediaName, mediaMime, mediaSize,
-              nextDeadline, nextPublish, nextExpires,
-              nextPollQuestion, nextPollMulti, JSON.stringify(nextPollOptions),
-              nowIso, annId
-            )
-            .run();
-
-          if (!nextPollQuestion) {
+          ).bind(
+            nextTitle2,
+            nextBody2,
+            nextPriority2,
+            nextPinned2,
+            JSON.stringify(cleanLinks2),
+            JSON.stringify(cleanMentions2),
+            mediaR2Key2,
+            mediaName2,
+            mediaMime2,
+            mediaSize2,
+            nextDeadline2,
+            nextPublish2,
+            nextExpires2,
+            nextPollQuestion2,
+            nextPollMulti2,
+            JSON.stringify(nextPollOptions2),
+            nowIso2,
+            annId
+          ).run();
+          if (!nextPollQuestion2) {
             await env.DB.prepare("DELETE FROM announcement_poll_votes WHERE announcement_id = ?").bind(annId).run();
           } else {
-            const validIds = new Set(nextPollOptions.map((o) => o.id));
+            const validIds = new Set(nextPollOptions2.map((o) => o.id));
             const curVotes = await env.DB.prepare("SELECT DISTINCT option_id FROM announcement_poll_votes WHERE announcement_id = ?").bind(annId).all();
             for (const v of curVotes.results || []) {
               if (!validIds.has(v.option_id)) {
@@ -1248,38 +1090,29 @@ export default {
               }
             }
           }
-
           await logAudit(env, authUser, {
             action: "announcement_updated",
             category: "operations",
-            targetLabel: nextTitle,
-            details: "Anuncio editado",
+            targetLabel: nextTitle2,
+            details: "Anuncio editado"
           });
-
-          const updatedRow = await env.DB.prepare("SELECT * FROM announcements WHERE id = ? LIMIT 1").bind(annId).first();
-          const { announcements } = await enrichAnnouncements(env, [updatedRow], authUser, true);
-          return json({ ok: true, announcement: announcements[0] || null }, 200, cors);
+          const updatedRow2 = await env.DB.prepare("SELECT * FROM announcements WHERE id = ? LIMIT 1").bind(annId).first();
+          const { announcements: announcements2 } = await enrichAnnouncements(env, [updatedRow2], authUser, true);
+          return json({ ok: true, announcement: announcements2[0] || null }, 200, cors);
         }
-
-        // Full multipart/form-data edit (supports uploading/replacing/removing media)
         const canEdit = existing.author_id === authUser.id || authUser.canManageUsers;
-        if (!canEdit) return json({ ok: false, error: "Solo el autor del anuncio o Dirección General puede editarlo." }, 403, cors);
-
+        if (!canEdit) return json({ ok: false, error: "Solo el autor del anuncio o Direcci\xF3n General puede editarlo." }, 403, cors);
         const form = await request.formData();
         const nextTitle = String(form.get("title") || "").trim().slice(0, 140);
-        const nextBody = String(form.get("body") || "").trim().slice(0, 2000);
-        if (!nextTitle || !nextBody) return json({ ok: false, error: "Completa el título y el mensaje del anuncio." }, 400, cors);
-
+        const nextBody = String(form.get("body") || "").trim().slice(0, 2e3);
+        if (!nextTitle || !nextBody) return json({ ok: false, error: "Completa el t\xEDtulo y el mensaje del anuncio." }, 400, cors);
         const nextPriority = form.get("priority") === "importante" ? "importante" : "normal";
         const nextPinned = form.get("pinned") === "true" || form.get("pinned") === "1" ? 1 : 0;
         const linksRaw = safeJsonParse(form.get("links"), []);
-        const cleanLinks = (Array.isArray(linksRaw) ? linksRaw : [])
-          .filter((l) => l && isSafeHttpUrl(l.url))
-          .slice(0, 6)
-          .map((l) => ({
-            label: String(l.label || l.url).trim().slice(0, 80) || String(l.url),
-            url: String(l.url).trim().slice(0, 500),
-          }));
+        const cleanLinks = (Array.isArray(linksRaw) ? linksRaw : []).filter((l) => l && isSafeHttpUrl(l.url)).slice(0, 6).map((l) => ({
+          label: String(l.label || l.url).trim().slice(0, 80) || String(l.url),
+          url: String(l.url).trim().slice(0, 500)
+        }));
         const mentionsRaw = safeJsonParse(form.get("mentions"), []);
         const cleanMentions = Array.from(
           new Set((Array.isArray(mentionsRaw) ? mentionsRaw : []).map((m) => String(m).trim()).filter(Boolean))
@@ -1292,36 +1125,29 @@ export default {
         const pollOptionsRaw = safeJsonParse(form.get("pollOptions"), []);
         let nextPollOptions = [];
         if (nextPollQuestion) {
-          nextPollOptions = (Array.isArray(pollOptionsRaw) ? pollOptionsRaw : [])
-            .map((o) => (typeof o === "string" ? o.trim() : String(o?.text || "").trim()))
-            .filter(Boolean)
-            .slice(0, 8)
-            .map((optText, idx) => ({ id: "opt_" + (idx + 1), text: optText.slice(0, 120) }));
+          nextPollOptions = (Array.isArray(pollOptionsRaw) ? pollOptionsRaw : []).map((o) => typeof o === "string" ? o.trim() : String(o?.text || "").trim()).filter(Boolean).slice(0, 8).map((optText, idx) => ({ id: "opt_" + (idx + 1), text: optText.slice(0, 120) }));
           if (nextPollOptions.length < 2) {
-            return json({ ok: false, error: "La encuesta necesita al menos 2 opciones válidas." }, 400, cors);
+            return json({ ok: false, error: "La encuesta necesita al menos 2 opciones v\xE1lidas." }, 400, cors);
           }
         }
-
         let mediaR2Key = existing.media_r2_key;
         let mediaName = existing.media_name || "";
         let mediaMime = existing.media_mime || "";
         let mediaSize = existing.media_size || 0;
-
         const removeMedia = form.get("removeMedia") === "true" || form.get("removeMedia") === "1";
         const newMediaFile = form.get("media");
         const hasNewFile = newMediaFile && typeof newMediaFile !== "string" && newMediaFile.size > 0;
-
         if ((removeMedia || hasNewFile) && existing.media_r2_key) {
-          await env.FILES.delete(existing.media_r2_key).catch(() => {});
+          await env.FILES.delete(existing.media_r2_key).catch(() => {
+          });
           mediaR2Key = null;
           mediaName = "";
           mediaMime = "";
           mediaSize = 0;
         }
-
         if (hasNewFile) {
           if (newMediaFile.size > MAX_UPLOAD_BYTES) {
-            return json({ ok: false, error: "El archivo multimedia supera el límite de 25 MB." }, 400, cors);
+            return json({ ok: false, error: "El archivo multimedia supera el l\xEDmite de 25 MB." }, 400, cors);
           }
           const safeName = sanitizeFileName(newMediaFile.name);
           mediaR2Key = "announcements/" + annId + "/" + Date.now() + "_" + safeName;
@@ -1330,24 +1156,32 @@ export default {
           mediaSize = newMediaFile.size;
           await env.FILES.put(mediaR2Key, await newMediaFile.arrayBuffer(), {
             httpMetadata: { contentType: mediaMime },
-            customMetadata: { uploadedBy: authUser.email, announcementId: annId },
+            customMetadata: { uploadedBy: authUser.email, announcementId: annId }
           });
         }
-
-        const nowIso = new Date().toISOString();
+        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
         await env.DB.prepare(
           "UPDATE announcements SET title = ?, body = ?, priority = ?, pinned = ?, links_json = ?, mentions_json = ?, media_r2_key = ?, media_name = ?, media_mime = ?, media_size = ?, deadline_at = ?, publish_at = ?, expires_at = ?, poll_question = ?, poll_multi = ?, poll_options_json = ?, updated_at = ? WHERE id = ?"
-        )
-          .bind(
-            nextTitle, nextBody, nextPriority, nextPinned,
-            JSON.stringify(cleanLinks), JSON.stringify(cleanMentions),
-            mediaR2Key, mediaName, mediaMime, mediaSize,
-            nextDeadline, nextPublish, nextExpires,
-            nextPollQuestion, nextPollMulti, JSON.stringify(nextPollOptions),
-            nowIso, annId
-          )
-          .run();
-
+        ).bind(
+          nextTitle,
+          nextBody,
+          nextPriority,
+          nextPinned,
+          JSON.stringify(cleanLinks),
+          JSON.stringify(cleanMentions),
+          mediaR2Key,
+          mediaName,
+          mediaMime,
+          mediaSize,
+          nextDeadline,
+          nextPublish,
+          nextExpires,
+          nextPollQuestion,
+          nextPollMulti,
+          JSON.stringify(nextPollOptions),
+          nowIso,
+          annId
+        ).run();
         if (!nextPollQuestion) {
           await env.DB.prepare("DELETE FROM announcement_poll_votes WHERE announcement_id = ?").bind(annId).run();
         } else {
@@ -1359,14 +1193,12 @@ export default {
             }
           }
         }
-
         await logAudit(env, authUser, {
           action: "announcement_updated",
           category: "operations",
           targetLabel: nextTitle,
-          details: "Anuncio editado",
+          details: "Anuncio editado"
         });
-
         const updatedRow = await env.DB.prepare("SELECT * FROM announcements WHERE id = ? LIMIT 1").bind(annId).first();
         const { announcements } = await enrichAnnouncements(env, [updatedRow], authUser, true);
         return json({ ok: true, announcement: announcements[0] || null }, 200, cors);
@@ -1375,29 +1207,25 @@ export default {
         return json({ ok: false, error: "No se pudo actualizar el anuncio." }, 500, cors);
       }
     }
-
     if (request.method === "DELETE" && annMatch) {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
         if (!authUser.canManageOperations) return json({ ok: false, error: "No autorizado." }, 403, cors);
-
-        const existing = await env.DB.prepare("SELECT title, media_r2_key FROM announcements WHERE id = ? LIMIT 1")
-          .bind(annMatch[1])
-          .first();
+        const existing = await env.DB.prepare("SELECT title, media_r2_key FROM announcements WHERE id = ? LIMIT 1").bind(annMatch[1]).first();
         if (existing?.media_r2_key) {
-          await env.FILES.delete(existing.media_r2_key).catch(() => {});
+          await env.FILES.delete(existing.media_r2_key).catch(() => {
+          });
         }
         await env.DB.prepare("DELETE FROM announcement_poll_votes WHERE announcement_id = ?").bind(annMatch[1]).run();
         await env.DB.prepare("DELETE FROM announcement_reads WHERE announcement_id = ?").bind(annMatch[1]).run();
         await env.DB.prepare("DELETE FROM announcements WHERE id = ?").bind(annMatch[1]).run();
-
         if (existing) {
           await logAudit(env, authUser, {
             action: "announcement_deleted",
             category: "operations",
             targetLabel: existing.title,
-            details: "Anuncio eliminado",
+            details: "Anuncio eliminado"
           });
         }
         return json({ ok: true }, 200, cors);
@@ -1406,48 +1234,37 @@ export default {
         return json({ ok: false, error: "No se pudo eliminar el anuncio." }, 500, cors);
       }
     }
-
-    // =========================================================================
-    // OPERATIONS (Tasks & Shifts)
-    // =========================================================================
     if (request.method === "GET" && url.pathname === "/api/operations") {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
-
         const [tasksRes, shiftsRes, annRes] = await Promise.all([
-          authUser.canManageOperations
-            ? env.DB.prepare("SELECT t.*, u.name AS assignee_name FROM tasks t LEFT JOIN users u ON u.id = t.assignee_id ORDER BY CASE t.status WHEN 'en_progreso' THEN 0 WHEN 'pendiente' THEN 1 ELSE 2 END, CASE t.priority WHEN 'alta' THEN 0 WHEN 'media' THEN 1 ELSE 2 END, t.created_at DESC").all()
-            : env.DB.prepare("SELECT t.*, u.name AS assignee_name FROM tasks t LEFT JOIN users u ON u.id = t.assignee_id WHERE t.assignee_id = ? OR t.assignee_id IS NULL ORDER BY CASE t.status WHEN 'en_progreso' THEN 0 WHEN 'pendiente' THEN 1 ELSE 2 END, CASE t.priority WHEN 'alta' THEN 0 WHEN 'media' THEN 1 ELSE 2 END, t.created_at DESC").bind(authUser.id).all(),
+          authUser.canManageOperations ? env.DB.prepare("SELECT t.*, u.name AS assignee_name FROM tasks t LEFT JOIN users u ON u.id = t.assignee_id ORDER BY CASE t.status WHEN 'en_progreso' THEN 0 WHEN 'pendiente' THEN 1 ELSE 2 END, CASE t.priority WHEN 'alta' THEN 0 WHEN 'media' THEN 1 ELSE 2 END, t.created_at DESC").all() : env.DB.prepare("SELECT t.*, u.name AS assignee_name FROM tasks t LEFT JOIN users u ON u.id = t.assignee_id WHERE t.assignee_id = ? OR t.assignee_id IS NULL ORDER BY CASE t.status WHEN 'en_progreso' THEN 0 WHEN 'pendiente' THEN 1 ELSE 2 END, CASE t.priority WHEN 'alta' THEN 0 WHEN 'media' THEN 1 ELSE 2 END, t.created_at DESC").bind(authUser.id).all(),
           env.DB.prepare("SELECT s.*, u.name AS user_name, u.email AS user_email FROM shifts s LEFT JOIN users u ON u.id = s.user_id ORDER BY s.shift_date ASC, s.start_time ASC").all(),
-          env.DB.prepare("SELECT * FROM announcements ORDER BY pinned DESC, created_at DESC LIMIT 40").all(),
+          env.DB.prepare("SELECT * FROM announcements ORDER BY pinned DESC, created_at DESC LIMIT 40").all()
         ]);
-
         const { announcements } = await enrichAnnouncements(
           env,
           annRes.results || [],
           authUser,
           Boolean(authUser.canManageOperations)
         );
-
         return json({
           ok: true,
           tasks: tasksRes.results || [],
           shifts: shiftsRes.results || [],
-          announcements,
+          announcements
         }, 200, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_ops_get_error", message: String(err) }));
-        return json({ ok: false, error: "Error cargando operación diaria." }, 500, cors);
+        return json({ ok: false, error: "Error cargando operaci\xF3n diaria." }, 500, cors);
       }
     }
-
     if (request.method === "POST" && url.pathname === "/api/tasks") {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
         if (!authUser.canManageOperations) return json({ ok: false, error: "Solo Sandra o Sergio pueden crear tareas." }, 403, cors);
-
         const body = await request.json().catch(() => null);
         const title = String(body?.title || "").trim().slice(0, 140);
         const description = String(body?.description || "").trim().slice(0, 600);
@@ -1455,111 +1272,88 @@ export default {
         const priority = ["alta", "media", "baja"].includes(body?.priority) ? body.priority : "media";
         const assigneeId = body?.assigneeId ? String(body.assigneeId).trim() : null;
         const dueDate = body?.dueDate ? String(body.dueDate).trim().slice(0, 20) : null;
-
-        if (!title) return json({ ok: false, error: "Escribe el título de la tarea." }, 400, cors);
-
-        const nowIso = new Date().toISOString();
+        if (!title) return json({ ok: false, error: "Escribe el t\xEDtulo de la tarea." }, 400, cors);
+        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
         const id = makeId("tsk");
         await env.DB.prepare(
           "INSERT INTO tasks (id, title, description, area, priority, status, assignee_id, due_date, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'pendiente', ?, ?, ?, ?, ?)"
-        )
-          .bind(id, title, description, area, priority, assigneeId, dueDate, authUser.id, nowIso, nowIso)
-          .run();
-
+        ).bind(id, title, description, area, priority, assigneeId, dueDate, authUser.id, nowIso, nowIso).run();
         await logAudit(env, authUser, {
           action: "task_created",
           category: "operations",
           targetLabel: title,
-          details: "Área: " + area + " · Prioridad: " + priority,
+          details: "\xC1rea: " + area + " \xB7 Prioridad: " + priority
         });
-
         return json({ ok: true, id }, 201, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_task_create_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo crear la tarea." }, 500, cors);
       }
     }
-
     const taskMatch = url.pathname.match(/^\/api\/tasks\/([A-Za-z0-9_-]+)$/);
     if (request.method === "PATCH" && taskMatch) {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
-
         const taskId = taskMatch[1];
         const existing = await env.DB.prepare("SELECT * FROM tasks WHERE id = ? LIMIT 1").bind(taskId).first();
         if (!existing) return json({ ok: false, error: "Tarea no encontrada." }, 404, cors);
-
         const body = await request.json().catch(() => null);
         const nextStatus = ["pendiente", "en_progreso", "completada"].includes(body?.status) ? body.status : existing.status;
-
         if (!authUser.canManageOperations) {
           if (existing.assignee_id && existing.assignee_id !== authUser.id) {
             return json({ ok: false, error: "Solo puedes actualizar tus tareas asignadas." }, 403, cors);
           }
-          await env.DB.prepare("UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?")
-            .bind(nextStatus, new Date().toISOString(), taskId)
-            .run();
+          await env.DB.prepare("UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?").bind(nextStatus, (/* @__PURE__ */ new Date()).toISOString(), taskId).run();
         } else {
-          const nextTitle = body?.title !== undefined ? String(body.title).trim().slice(0, 140) : existing.title;
-          const nextDesc = body?.description !== undefined ? String(body.description).trim().slice(0, 600) : existing.description;
+          const nextTitle = body?.title !== void 0 ? String(body.title).trim().slice(0, 140) : existing.title;
+          const nextDesc = body?.description !== void 0 ? String(body.description).trim().slice(0, 600) : existing.description;
           const nextArea = ["chalets", "restaurante", "recepcion", "redes", "mantenimiento", "general"].includes(body?.area) ? body.area : existing.area;
           const nextPriority = ["alta", "media", "baja"].includes(body?.priority) ? body.priority : existing.priority;
-          const nextAssignee = body?.assigneeId !== undefined ? (body.assigneeId || null) : existing.assignee_id;
-          const nextDue = body?.dueDate !== undefined ? (body.dueDate || null) : existing.due_date;
-
+          const nextAssignee = body?.assigneeId !== void 0 ? body.assigneeId || null : existing.assignee_id;
+          const nextDue = body?.dueDate !== void 0 ? body.dueDate || null : existing.due_date;
           await env.DB.prepare(
             "UPDATE tasks SET title = ?, description = ?, area = ?, priority = ?, status = ?, assignee_id = ?, due_date = ?, updated_at = ? WHERE id = ?"
-          )
-            .bind(nextTitle || existing.title, nextDesc, nextArea, nextPriority, nextStatus, nextAssignee, nextDue, new Date().toISOString(), taskId)
-            .run();
+          ).bind(nextTitle || existing.title, nextDesc, nextArea, nextPriority, nextStatus, nextAssignee, nextDue, (/* @__PURE__ */ new Date()).toISOString(), taskId).run();
         }
-
         await logAudit(env, authUser, {
           action: "task_updated",
           category: "operations",
           targetLabel: existing.title,
-          details: "Estado: " + nextStatus,
+          details: "Estado: " + nextStatus
         });
-
         return json({ ok: true }, 200, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_task_patch_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo actualizar la tarea." }, 500, cors);
       }
     }
-
     if (request.method === "DELETE" && taskMatch) {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
         if (!authUser.canManageOperations) return json({ ok: false, error: "No autorizado." }, 403, cors);
-
         const taskId = taskMatch[1];
         const existing = await env.DB.prepare("SELECT title FROM tasks WHERE id = ? LIMIT 1").bind(taskId).first();
         if (!existing) return json({ ok: false, error: "Tarea no encontrada." }, 404, cors);
-
         await env.DB.prepare("DELETE FROM tasks WHERE id = ?").bind(taskId).run();
         await logAudit(env, authUser, {
           action: "task_deleted",
           category: "operations",
           targetLabel: existing.title,
-          details: "Tarea eliminada",
+          details: "Tarea eliminada"
         });
-
         return json({ ok: true }, 200, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_task_delete_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo eliminar la tarea." }, 500, cors);
       }
     }
-
     if (request.method === "POST" && url.pathname === "/api/shifts") {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
         if (!authUser.canManageOperations) return json({ ok: false, error: "Solo Sandra o Sergio pueden programar turnos." }, 403, cors);
-
         const body = await request.json().catch(() => null);
         const userId = String(body?.userId || "").trim();
         const shiftDate = String(body?.shiftDate || "").trim().slice(0, 20);
@@ -1567,40 +1361,31 @@ export default {
         const endTime = String(body?.endTime || "17:00").trim().slice(0, 10);
         const area = ["chalets", "restaurante", "recepcion", "redes", "general"].includes(body?.area) ? body.area : "general";
         const notes = String(body?.notes || "").trim().slice(0, 300);
-
         if (!userId || !shiftDate) return json({ ok: false, error: "Selecciona integrante y fecha del turno." }, 400, cors);
-
         const member = await env.DB.prepare("SELECT name FROM users WHERE id = ? LIMIT 1").bind(userId).first();
         if (!member) return json({ ok: false, error: "Integrante no encontrado." }, 404, cors);
-
         const id = makeId("shf");
         await env.DB.prepare(
           "INSERT INTO shifts (id, user_id, shift_date, start_time, end_time, area, notes, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
-        )
-          .bind(id, userId, shiftDate, startTime, endTime, area, notes, authUser.id, new Date().toISOString())
-          .run();
-
+        ).bind(id, userId, shiftDate, startTime, endTime, area, notes, authUser.id, (/* @__PURE__ */ new Date()).toISOString()).run();
         await logAudit(env, authUser, {
           action: "shift_created",
           category: "operations",
-          targetLabel: member.name + " · " + shiftDate,
-          details: startTime + "–" + endTime + " (" + area + ")",
+          targetLabel: member.name + " \xB7 " + shiftDate,
+          details: startTime + "\u2013" + endTime + " (" + area + ")"
         });
-
         return json({ ok: true, id }, 201, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_shift_create_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo crear el turno." }, 500, cors);
       }
     }
-
     const shiftMatch = url.pathname.match(/^\/api\/shifts\/([A-Za-z0-9_-]+)$/);
     if (request.method === "DELETE" && shiftMatch) {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
         if (!authUser.canManageOperations) return json({ ok: false, error: "No autorizado." }, 403, cors);
-
         await env.DB.prepare("DELETE FROM shifts WHERE id = ?").bind(shiftMatch[1]).run();
         return json({ ok: true }, 200, cors);
       } catch (err) {
@@ -1608,8 +1393,6 @@ export default {
         return json({ ok: false, error: "No se pudo eliminar el turno." }, 500, cors);
       }
     }
-
-    // RESERVATIONS
     if (request.method === "GET" && url.pathname === "/api/reservations") {
       try {
         const authUser = await authenticate(request, env);
@@ -1621,13 +1404,11 @@ export default {
         return json({ ok: false, error: "Error cargando reservas." }, 500, cors);
       }
     }
-
     if (request.method === "POST" && url.pathname === "/api/reservations") {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
         if (!authUser.canManageReservations) return json({ ok: false, error: "Solo Sandra o Sergio pueden registrar reservas." }, 403, cors);
-
         const body = await request.json().catch(() => null);
         const type = body?.type === "restaurante" ? "restaurante" : "chalet";
         const spaceName = String(body?.spaceName || "").trim().slice(0, 80);
@@ -1641,100 +1422,80 @@ export default {
         const status = ["pendiente", "confirmada", "check_in", "check_out", "cancelada"].includes(body?.status) ? body.status : "confirmada";
         const totalCop = Math.max(0, Math.round(Number(body?.totalCop) || 0));
         const notes = String(body?.notes || "").trim().slice(0, 600);
-
-        if (!spaceName || !guestName || !checkIn) return json({ ok: false, error: "Completa espacio, nombre del huésped y fecha." }, 400, cors);
-
-        const nowIso = new Date().toISOString();
+        if (!spaceName || !guestName || !checkIn) return json({ ok: false, error: "Completa espacio, nombre del hu\xE9sped y fecha." }, 400, cors);
+        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
         const id = makeId("rsv");
         await env.DB.prepare(
           "INSERT INTO reservations (id, type, space_name, guest_name, guest_contact, guests_count, check_in, check_out, time_slot, source, status, total_cop, notes, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-        )
-          .bind(id, type, spaceName, guestName, guestContact, guestsCount, checkIn, checkOut, timeSlot, source, status, totalCop, notes, authUser.id, nowIso, nowIso)
-          .run();
-
+        ).bind(id, type, spaceName, guestName, guestContact, guestsCount, checkIn, checkOut, timeSlot, source, status, totalCop, notes, authUser.id, nowIso, nowIso).run();
         await logAudit(env, authUser, {
           action: "reservation_created",
           category: "reservations",
-          targetLabel: spaceName + " · " + guestName,
-          details: checkIn + (checkOut ? " a " + checkOut : "") + (timeSlot ? " (" + timeSlot + ")" : "") + " · " + source,
+          targetLabel: spaceName + " \xB7 " + guestName,
+          details: checkIn + (checkOut ? " a " + checkOut : "") + (timeSlot ? " (" + timeSlot + ")" : "") + " \xB7 " + source
         });
-
         return json({ ok: true, id }, 201, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_res_create_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo guardar la reserva." }, 500, cors);
       }
     }
-
     const resMatch = url.pathname.match(/^\/api\/reservations\/([A-Za-z0-9_-]+)$/);
     if (request.method === "PATCH" && resMatch) {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
         if (!authUser.canManageReservations) return json({ ok: false, error: "No autorizado." }, 403, cors);
-
         const id = resMatch[1];
         const existing = await env.DB.prepare("SELECT * FROM reservations WHERE id = ? LIMIT 1").bind(id).first();
         if (!existing) return json({ ok: false, error: "Reserva no encontrada." }, 404, cors);
-
         const body = await request.json().catch(() => null);
         const nextStatus = ["pendiente", "confirmada", "check_in", "check_out", "cancelada"].includes(body?.status) ? body.status : existing.status;
-        const nextSpace = body?.spaceName !== undefined ? String(body.spaceName).trim().slice(0, 80) : existing.space_name;
-        const nextGuest = body?.guestName !== undefined ? String(body.guestName).trim().slice(0, 120) : existing.guest_name;
-        const nextContact = body?.guestContact !== undefined ? String(body.guestContact).trim().slice(0, 120) : existing.guest_contact;
-        const nextGuests = body?.guestsCount !== undefined ? Math.max(1, Math.min(80, Number(body.guestsCount) || existing.guests_count)) : existing.guests_count;
-        const nextCheckIn = body?.checkIn !== undefined ? String(body.checkIn).trim().slice(0, 20) : existing.check_in;
-        const nextCheckOut = body?.checkOut !== undefined ? (body.checkOut || null) : existing.check_out;
-        const nextTimeSlot = body?.timeSlot !== undefined ? String(body.timeSlot).trim().slice(0, 40) : existing.time_slot;
+        const nextSpace = body?.spaceName !== void 0 ? String(body.spaceName).trim().slice(0, 80) : existing.space_name;
+        const nextGuest = body?.guestName !== void 0 ? String(body.guestName).trim().slice(0, 120) : existing.guest_name;
+        const nextContact = body?.guestContact !== void 0 ? String(body.guestContact).trim().slice(0, 120) : existing.guest_contact;
+        const nextGuests = body?.guestsCount !== void 0 ? Math.max(1, Math.min(80, Number(body.guestsCount) || existing.guests_count)) : existing.guests_count;
+        const nextCheckIn = body?.checkIn !== void 0 ? String(body.checkIn).trim().slice(0, 20) : existing.check_in;
+        const nextCheckOut = body?.checkOut !== void 0 ? body.checkOut || null : existing.check_out;
+        const nextTimeSlot = body?.timeSlot !== void 0 ? String(body.timeSlot).trim().slice(0, 40) : existing.time_slot;
         const nextSource = ["directo", "airbnb", "booking", "whatsapp", "instagram"].includes(body?.source) ? body.source : existing.source;
-        const nextTotal = body?.totalCop !== undefined ? Math.max(0, Math.round(Number(body.totalCop) || 0)) : existing.total_cop;
-        const nextNotes = body?.notes !== undefined ? String(body.notes).trim().slice(0, 600) : existing.notes;
-
+        const nextTotal = body?.totalCop !== void 0 ? Math.max(0, Math.round(Number(body.totalCop) || 0)) : existing.total_cop;
+        const nextNotes = body?.notes !== void 0 ? String(body.notes).trim().slice(0, 600) : existing.notes;
         await env.DB.prepare(
           "UPDATE reservations SET space_name = ?, guest_name = ?, guest_contact = ?, guests_count = ?, check_in = ?, check_out = ?, time_slot = ?, source = ?, status = ?, total_cop = ?, notes = ?, updated_at = ? WHERE id = ?"
-        )
-          .bind(nextSpace, nextGuest, nextContact, nextGuests, nextCheckIn, nextCheckOut, nextTimeSlot, nextSource, nextStatus, nextTotal, nextNotes, new Date().toISOString(), id)
-          .run();
-
+        ).bind(nextSpace, nextGuest, nextContact, nextGuests, nextCheckIn, nextCheckOut, nextTimeSlot, nextSource, nextStatus, nextTotal, nextNotes, (/* @__PURE__ */ new Date()).toISOString(), id).run();
         await logAudit(env, authUser, {
           action: "reservation_updated",
           category: "reservations",
-          targetLabel: nextSpace + " · " + nextGuest,
-          details: "Estado: " + nextStatus,
+          targetLabel: nextSpace + " \xB7 " + nextGuest,
+          details: "Estado: " + nextStatus
         });
-
         return json({ ok: true }, 200, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_res_patch_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo actualizar la reserva." }, 500, cors);
       }
     }
-
     if (request.method === "DELETE" && resMatch) {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
         if (!authUser.canManageReservations) return json({ ok: false, error: "No autorizado." }, 403, cors);
-
         const existing = await env.DB.prepare("SELECT space_name, guest_name FROM reservations WHERE id = ? LIMIT 1").bind(resMatch[1]).first();
         if (!existing) return json({ ok: false, error: "Reserva no encontrada." }, 404, cors);
-
         await env.DB.prepare("DELETE FROM reservations WHERE id = ?").bind(resMatch[1]).run();
         await logAudit(env, authUser, {
           action: "reservation_deleted",
           category: "reservations",
-          targetLabel: existing.space_name + " · " + existing.guest_name,
-          details: "Reserva eliminada",
+          targetLabel: existing.space_name + " \xB7 " + existing.guest_name,
+          details: "Reserva eliminada"
         });
-
         return json({ ok: true }, 200, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_res_delete_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo eliminar la reserva." }, 500, cors);
       }
     }
-
-    // LIBRARY
     if (request.method === "GET" && url.pathname === "/api/library") {
       try {
         const authUser = await authenticate(request, env);
@@ -1746,146 +1507,116 @@ export default {
         return json({ ok: false, error: "Error cargando la biblioteca." }, 500, cors);
       }
     }
-
     if (request.method === "POST" && url.pathname === "/api/library") {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
         if (!authUser.canManageLibrary) return json({ ok: false, error: "Solo Sandra o Sergio pueden subir archivos." }, 403, cors);
-
         const contentType = request.headers.get("Content-Type") || "";
         const id = makeId("lib");
-        const nowIso = new Date().toISOString();
-
+        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
         if (contentType.includes("multipart/form-data")) {
           const form = await request.formData();
           const file = form.get("file");
-          const title = String(form.get("title") || "").trim().slice(0, 140);
-          const description = String(form.get("description") || "").trim().slice(0, 500);
+          const title2 = String(form.get("title") || "").trim().slice(0, 140);
+          const description2 = String(form.get("description") || "").trim().slice(0, 500);
           const rawCategory = String(form.get("category") || "manuales");
-          const category = ["manuales", "brandbook", "formatos", "politicas", "fotos"].includes(rawCategory) ? rawCategory : "manuales";
-
+          const category2 = ["manuales", "brandbook", "formatos", "politicas", "fotos"].includes(rawCategory) ? rawCategory : "manuales";
           if (!file || typeof file === "string") return json({ ok: false, error: "Adjunta un archivo para subir." }, 400, cors);
-          if (file.size > MAX_UPLOAD_BYTES) return json({ ok: false, error: "El archivo supera el límite de 25 MB." }, 400, cors);
-
+          if (file.size > MAX_UPLOAD_BYTES) return json({ ok: false, error: "El archivo supera el l\xEDmite de 25 MB." }, 400, cors);
           const safeName = sanitizeFileName(file.name);
           const r2Key = "library/" + id + "/" + safeName;
           const mimeType = file.type || "application/octet-stream";
-
           await env.FILES.put(r2Key, await file.arrayBuffer(), {
             httpMetadata: { contentType: mimeType },
-            customMetadata: { uploadedBy: authUser.email, originalName: safeName },
+            customMetadata: { uploadedBy: authUser.email, originalName: safeName }
           });
-
-          const finalTitle = title || file.name.slice(0, 140);
+          const finalTitle = title2 || file.name.slice(0, 140);
           await env.DB.prepare(
             "INSERT INTO library_files (id, title, description, category, storage_type, r2_key, external_url, file_name, mime_type, size_bytes, uploaded_by, uploaded_by_name, created_at) VALUES (?, ?, ?, ?, 'r2', ?, NULL, ?, ?, ?, ?, ?, ?)"
-          )
-            .bind(id, finalTitle, description, category, r2Key, safeName, mimeType, file.size, authUser.id, authUser.name, nowIso)
-            .run();
-
+          ).bind(id, finalTitle, description2, category2, r2Key, safeName, mimeType, file.size, authUser.id, authUser.name, nowIso).run();
           await logAudit(env, authUser, {
             action: "file_uploaded",
             category: "library",
             targetLabel: finalTitle,
-            details: category + " · " + Math.round(file.size / 1024) + " KB",
+            details: category2 + " \xB7 " + Math.round(file.size / 1024) + " KB"
           });
-
           return json({ ok: true, id }, 201, cors);
         }
-
         const body = await request.json().catch(() => null);
         const title = String(body?.title || "").trim().slice(0, 140);
         const description = String(body?.description || "").trim().slice(0, 500);
         const category = ["manuales", "brandbook", "formatos", "politicas", "fotos"].includes(body?.category) ? body.category : "manuales";
         const externalUrl = String(body?.externalUrl || "").trim();
-
-        if (!title || !isSafeHttpUrl(externalUrl)) return json({ ok: false, error: "Ingresa un título y un enlace válido (https://)." }, 400, cors);
-
+        if (!title || !isSafeHttpUrl(externalUrl)) return json({ ok: false, error: "Ingresa un t\xEDtulo y un enlace v\xE1lido (https://)." }, 400, cors);
         await env.DB.prepare(
           "INSERT INTO library_files (id, title, description, category, storage_type, r2_key, external_url, file_name, mime_type, size_bytes, uploaded_by, uploaded_by_name, created_at) VALUES (?, ?, ?, ?, 'link', NULL, ?, '', 'text/uri-list', 0, ?, ?, ?)"
-        )
-          .bind(id, title, description, category, externalUrl, authUser.id, authUser.name, nowIso)
-          .run();
-
+        ).bind(id, title, description, category, externalUrl, authUser.id, authUser.name, nowIso).run();
         await logAudit(env, authUser, {
           action: "file_uploaded",
           category: "library",
           targetLabel: title,
-          details: "Enlace externo · " + category,
+          details: "Enlace externo \xB7 " + category
         });
-
         return json({ ok: true, id }, 201, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_lib_upload_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo guardar el documento." }, 500, cors);
       }
     }
-
     const libDownloadMatch = url.pathname.match(/^\/api\/library\/([A-Za-z0-9_-]+)\/download$/);
     if (request.method === "GET" && libDownloadMatch) {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
-
         const row = await env.DB.prepare("SELECT * FROM library_files WHERE id = ? LIMIT 1").bind(libDownloadMatch[1]).first();
         if (!row || row.storage_type !== "r2" || !row.r2_key) return json({ ok: false, error: "Archivo no encontrado." }, 404, cors);
-
         const obj = await env.FILES.get(row.r2_key);
         if (!obj) return json({ ok: false, error: "Archivo no disponible en almacenamiento." }, 404, cors);
-
         const asDownload = url.searchParams.get("download") === "1";
         const disposition = asDownload ? "attachment" : "inline";
         const safeName = sanitizeFileName(row.file_name || "documento");
-
         return new Response(obj.body, {
           status: 200,
           headers: {
             ...cors,
             "Content-Type": row.mime_type || obj.httpMetadata?.contentType || "application/octet-stream",
             "Content-Disposition": disposition + '; filename="' + safeName + '"',
-            "Cache-Control": "private, max-age=300",
-          },
+            "Cache-Control": "private, max-age=300"
+          }
         });
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_lib_download_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo descargar el archivo." }, 500, cors);
       }
     }
-
     const libMatch = url.pathname.match(/^\/api\/library\/([A-Za-z0-9_-]+)$/);
     if (request.method === "DELETE" && libMatch) {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
         if (!authUser.canManageLibrary) return json({ ok: false, error: "No autorizado." }, 403, cors);
-
         const row = await env.DB.prepare("SELECT * FROM library_files WHERE id = ? LIMIT 1").bind(libMatch[1]).first();
         if (!row) return json({ ok: false, error: "Documento no encontrado." }, 404, cors);
-
-        if (row.r2_key) await env.FILES.delete(row.r2_key).catch(() => {});
+        if (row.r2_key) await env.FILES.delete(row.r2_key).catch(() => {
+        });
         await env.DB.prepare("DELETE FROM library_files WHERE id = ?").bind(libMatch[1]).run();
-
         await logAudit(env, authUser, {
           action: "file_deleted",
           category: "library",
           targetLabel: row.title,
-          details: "Documento eliminado de la biblioteca",
+          details: "Documento eliminado de la biblioteca"
         });
-
         return json({ ok: true }, 200, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_lib_delete_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo eliminar el documento." }, 500, cors);
       }
     }
-
-    // AUDIT
     if (request.method === "GET" && url.pathname === "/api/audit") {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
-
         const category = url.searchParams.get("category");
         let res;
         if (authUser.canViewFullAudit) {
@@ -1897,34 +1628,27 @@ export default {
         } else if (authUser.canViewTeamAudit) {
           if (category && category !== "all") {
             res = await env.DB.prepare(
-              "SELECT * FROM audit_logs WHERE category = ? AND (category IN ('operations', 'reservations', 'library') OR actor_id = ?) ORDER BY created_at DESC LIMIT 150"
+              "SELECT * FROM audit_logs WHERE category = ? AND (category IN ('operations', 'reservations', 'library', 'phones') OR actor_id = ?) ORDER BY created_at DESC LIMIT 150"
             ).bind(category, authUser.id).all();
           } else {
             res = await env.DB.prepare(
-              "SELECT * FROM audit_logs WHERE category IN ('operations', 'reservations', 'library') OR actor_id = ? ORDER BY created_at DESC LIMIT 150"
+              "SELECT * FROM audit_logs WHERE category IN ('operations', 'reservations', 'library', 'phones') OR actor_id = ? ORDER BY created_at DESC LIMIT 150"
             ).bind(authUser.id).all();
           }
         } else {
-          res = await env.DB.prepare("SELECT * FROM audit_logs WHERE actor_id = ? ORDER BY created_at DESC LIMIT 100")
-            .bind(authUser.id)
-            .all();
+          res = await env.DB.prepare("SELECT * FROM audit_logs WHERE actor_id = ? ORDER BY created_at DESC LIMIT 100").bind(authUser.id).all();
         }
-
         return json({ ok: true, logs: res.results || [] }, 200, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_audit_error", message: String(err) }));
-        return json({ ok: false, error: "Error cargando la bitácora." }, 500, cors);
+        return json({ ok: false, error: "Error cargando la bit\xE1cora." }, 500, cors);
       }
     }
-
-    // Inscritos de la Cena bajo las estrellas: solo el equipo (sesión iniciada).
-    // Los datos viven en la D1 "cena-estrellas-registros" (binding REGISTROS_DB, solo lectura aquí).
     if (request.method === "GET" && url.pathname === "/api/cena/registros") {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
-        if (!env.REGISTROS_DB) return json({ ok: false, error: "La base de inscritos no está conectada." }, 503, cors);
-
+        if (!env.REGISTROS_DB) return json({ ok: false, error: "La base de inscritos no est\xE1 conectada." }, 503, cors);
         const res = await env.REGISTROS_DB.prepare(
           `SELECT id, created_at, full_name, phone, email, city, participation_types, participation_other,
                   company_name, company_role, company_supports, company_support_other,
@@ -1935,23 +1659,20 @@ export default {
         const registros = (res.results || []).map((r) => ({
           ...r,
           data_consent: Boolean(r.data_consent),
-          photo_consent: Boolean(r.photo_consent),
+          photo_consent: Boolean(r.photo_consent)
         }));
-
         await logAudit(env, authUser, {
           action: "cena_registros_view",
           category: "cena",
           targetLabel: "Inscritos Cena bajo las estrellas",
-          details: `Consultó ${registros.length} inscritos`,
+          details: `Consult\xF3 ${registros.length} inscritos`
         });
-
         return json({ ok: true, registros }, 200, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_cena_registros_error", message: String(err) }));
         return json({ ok: false, error: "Error cargando los inscritos." }, 500, cors);
       }
     }
-
     if (request.method === "POST" && url.pathname === "/api/logout") {
       try {
         const authUser = await authenticate(request, env);
@@ -1961,7 +1682,7 @@ export default {
             action: "logout",
             category: "auth",
             targetLabel: "Intranet Pazionart",
-            details: "Cerró sesión",
+            details: "Cerr\xF3 sesi\xF3n"
           });
         }
         if (token) {
@@ -1973,7 +1694,1801 @@ export default {
         return json({ ok: true }, 200, cors);
       }
     }
+// === CONTENT_BANK_AND_RESTAURANT_START ===
+    // =========================================================================
+    // BANCO DE CONTENIDO & ESTUDIO SOCIAL (/api/content/*)
+    // =========================================================================
+    if (request.method === "GET" && url.pathname === "/api/content/overview") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
 
+        const [assetsRes, calRes, copysRes, foldersRes] = await Promise.all([
+          env.DB.prepare("SELECT * FROM content_assets ORDER BY featured DESC, created_at DESC LIMIT 2000").all(),
+          env.DB.prepare(
+            "SELECT c.*, u.name AS assignee_name, a.title AS asset_title FROM content_calendar c LEFT JOIN users u ON u.id = c.assignee_id LEFT JOIN content_assets a ON a.id = c.asset_id ORDER BY CASE WHEN c.scheduled_date IS NULL OR c.scheduled_date = '' THEN 1 ELSE 0 END, c.scheduled_date ASC, c.created_at DESC LIMIT 150"
+          ).all(),
+          env.DB.prepare("SELECT * FROM content_copys ORDER BY created_at DESC LIMIT 100").all(),
+          env.DB.prepare("SELECT * FROM content_folders ORDER BY name COLLATE NOCASE ASC").all(),
+        ]);
+
+        return json({
+          ok: true,
+          assets: assetsRes.results || [],
+          calendar: calRes.results || [],
+          copys: copysRes.results || [],
+          folders: (foldersRes.results || []).map((f) => ({
+            ...f,
+            upload_token: authUser.canManageLibrary ? f.upload_token : null,
+          })),
+        }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "content_overview_error", message: String(err) }));
+        return json({ ok: false, error: "Error cargando el banco de contenido." }, 500, cors);
+      }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/content/assets") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageLibrary) return json({ ok: false, error: "Solo Sandra o Sergio pueden subir piezas al banco." }, 403, cors);
+
+        const contentType = request.headers.get("Content-Type") || "";
+        const id = makeId("cnt");
+        const nowIso = new Date().toISOString();
+        const validSpaces = ["susurros", "aroma", "bruma", "restaurante", "fogon", "bosque", "eventos", "general"];
+        const validFormats = ["reel_9_16", "post_4_5", "web_16_9", "audio", "diseno"];
+        const validMoods = ["romantico", "neblina", "amanecer", "gastronomia", "temporada", "general"];
+
+        if (contentType.includes("multipart/form-data")) {
+          const form = await request.formData();
+          const file = form.get("file");
+          const title = String(form.get("title") || "").trim().slice(0, 140);
+          const description = String(form.get("description") || "").trim().slice(0, 500);
+          const space = validSpaces.includes(String(form.get("space"))) ? String(form.get("space")) : "general";
+          const format = validFormats.includes(String(form.get("format"))) ? String(form.get("format")) : "post_4_5";
+          const mood = validMoods.includes(String(form.get("mood"))) ? String(form.get("mood")) : "general";
+          const tags = String(form.get("tags") || "").trim().slice(0, 200);
+          const featured = form.get("featured") === "true" || form.get("featured") === "1" ? 1 : 0;
+          const formFolderId = await resolveContentFolderId(env, form.get("folderId"));
+
+          if (!file || typeof file === "string") return json({ ok: false, error: "Selecciona una foto, video, audio o arte." }, 400, cors);
+          if (file.size > MAX_UPLOAD_BYTES) return json({ ok: false, error: "El archivo supera el límite de 25 MB." }, 400, cors);
+
+          const safeName = sanitizeFileName(file.name);
+          const r2Key = "content/" + id + "/" + safeName;
+          const mimeType = file.type || "application/octet-stream";
+
+          await env.FILES.put(r2Key, await file.arrayBuffer(), {
+            httpMetadata: { contentType: mimeType },
+            customMetadata: { uploadedBy: authUser.email, space, format },
+          });
+
+          const finalTitle = title || file.name.slice(0, 140);
+          await env.DB.prepare(
+            "INSERT INTO content_assets (id, title, description, space, format, mood, tags, featured, storage_type, r2_key, external_url, file_name, mime_type, size_bytes, uploaded_by, uploaded_by_name, created_at, folder_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'r2', ?, NULL, ?, ?, ?, ?, ?, ?, ?)"
+          )
+            .bind(id, finalTitle, description, space, format, mood, tags, featured, r2Key, safeName, mimeType, file.size, authUser.id, authUser.name, nowIso, formFolderId)
+            .run();
+
+          await logAudit(env, authUser, {
+            action: "content_uploaded",
+            category: "library",
+            targetLabel: finalTitle,
+            details: "Banco de contenido · " + space + " · " + format,
+          });
+          return json({ ok: true, id }, 201, cors);
+        }
+
+        const body = await request.json().catch(() => null);
+        const title = String(body?.title || "").trim().slice(0, 140);
+        const description = String(body?.description || "").trim().slice(0, 500);
+        const space = validSpaces.includes(body?.space) ? body.space : "general";
+        const format = validFormats.includes(body?.format) ? body.format : "post_4_5";
+        const mood = validMoods.includes(body?.mood) ? body.mood : "general";
+        const tags = String(body?.tags || "").trim().slice(0, 200);
+        const featured = body?.featured ? 1 : 0;
+        const externalUrl = String(body?.externalUrl || "").trim();
+        const linkFolderId = await resolveContentFolderId(env, body?.folderId);
+
+        if (!title || !isSafeHttpUrl(externalUrl)) return json({ ok: false, error: "Ingresa título y URL válida (https://)." }, 400, cors);
+
+        await env.DB.prepare(
+          "INSERT INTO content_assets (id, title, description, space, format, mood, tags, featured, storage_type, r2_key, external_url, file_name, mime_type, size_bytes, uploaded_by, uploaded_by_name, created_at, folder_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'link', NULL, ?, '', 'text/uri-list', 0, ?, ?, ?, ?)"
+        )
+          .bind(id, title, description, space, format, mood, tags, featured, externalUrl, authUser.id, authUser.name, nowIso, linkFolderId)
+          .run();
+
+        await logAudit(env, authUser, {
+          action: "content_uploaded",
+          category: "library",
+          targetLabel: title,
+          details: "Enlace creativo · " + space,
+        });
+        return json({ ok: true, id }, 201, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "content_asset_create_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo guardar el recurso." }, 500, cors);
+      }
+    }
+
+    const contentMediaMatch = url.pathname.match(/^\/api\/content\/assets\/([A-Za-z0-9_-]+)\/media$/);
+    if (request.method === "GET" && contentMediaMatch) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        const row = await env.DB.prepare("SELECT * FROM content_assets WHERE id = ? LIMIT 1").bind(contentMediaMatch[1]).first();
+        if (!row || !row.r2_key) return json({ ok: false, error: "Recurso no encontrado." }, 404, cors);
+        const obj = await env.FILES.get(row.r2_key);
+        if (!obj) return json({ ok: false, error: "Archivo no disponible." }, 404, cors);
+        const asDownload = url.searchParams.get("download") === "1";
+        const safeName = sanitizeFileName(row.file_name || "recurso");
+        return new Response(obj.body, {
+          status: 200,
+          headers: {
+            ...cors,
+            "Content-Type": row.mime_type || obj.httpMetadata?.contentType || "application/octet-stream",
+            "Content-Disposition": (asDownload ? "attachment" : "inline") + '; filename="' + safeName + '"',
+            "Cache-Control": "private, max-age=300",
+          },
+        });
+      } catch (err) {
+        console.error(JSON.stringify({ event: "content_media_error", message: String(err) }));
+        return json({ ok: false, error: "Error cargando recurso." }, 500, cors);
+      }
+    }
+
+    const contentAssetMatch = url.pathname.match(/^\/api\/content\/assets\/([A-Za-z0-9_-]+)$/);
+    if (request.method === "PATCH" && contentAssetMatch) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageLibrary) return json({ ok: false, error: "No autorizado." }, 403, cors);
+        const body = await request.json().catch(() => null);
+        if (body?.featured !== undefined) {
+          await env.DB.prepare("UPDATE content_assets SET featured = ? WHERE id = ?").bind(body.featured ? 1 : 0, contentAssetMatch[1]).run();
+        }
+        if (body?.folderId !== undefined) {
+          const folderId = body.folderId ? String(body.folderId) : null;
+          if (folderId) {
+            const folder = await env.DB.prepare("SELECT id FROM content_folders WHERE id = ? LIMIT 1").bind(folderId).first();
+            if (!folder) return json({ ok: false, error: "La carpeta no existe." }, 404, cors);
+          }
+          await env.DB.prepare("UPDATE content_assets SET folder_id = ? WHERE id = ?").bind(folderId, contentAssetMatch[1]).run();
+        }
+        return json({ ok: true }, 200, cors);
+      } catch {
+        return json({ ok: false, error: "No se pudo actualizar." }, 500, cors);
+      }
+    }
+
+    if (request.method === "DELETE" && contentAssetMatch) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageLibrary) return json({ ok: false, error: "No autorizado." }, 403, cors);
+        const row = await env.DB.prepare("SELECT title, r2_key FROM content_assets WHERE id = ? LIMIT 1").bind(contentAssetMatch[1]).first();
+        if (row?.r2_key) await env.FILES.delete(row.r2_key).catch(() => {});
+        await env.DB.prepare("DELETE FROM content_assets WHERE id = ?").bind(contentAssetMatch[1]).run();
+        return json({ ok: true }, 200, cors);
+      } catch {
+        return json({ ok: false, error: "No se pudo eliminar el recurso." }, 500, cors);
+      }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/content/calendar") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        const body = await request.json().catch(() => null);
+        const title = String(body?.title || "").trim().slice(0, 140);
+        if (!title) return json({ ok: false, error: "Escribe el título de la pieza." }, 400, cors);
+        const platform = ["instagram", "tiktok", "facebook", "airbnb", "booking", "whatsapp"].includes(body?.platform) ? body.platform : "instagram";
+        const format = ["reel_9_16", "post_4_5", "web_16_9", "audio", "diseno"].includes(body?.format) ? body.format : "reel_9_16";
+        const scheduledDate = body?.scheduledDate ? String(body.scheduledDate).trim().slice(0, 20) : null;
+        const allowedInitial = authUser.canManageOperations ? ["idea", "produccion", "revision", "aprobado", "publicado"] : ["idea", "produccion", "revision"];
+        const status = allowedInitial.includes(body?.status) ? body.status : "idea";
+        const assigneeId = body?.assigneeId ? String(body.assigneeId).trim() : authUser.id;
+        const copyText = String(body?.copyText || "").trim().slice(0, 2000);
+        const assetId = body?.assetId ? String(body.assetId).trim() : null;
+        const publishedUrl = isSafeHttpUrl(body?.publishedUrl) ? String(body.publishedUrl).trim() : "";
+
+        const id = makeId("cal");
+        const nowIso = new Date().toISOString();
+        await env.DB.prepare(
+          "INSERT INTO content_calendar (id, title, platform, format, scheduled_date, status, assignee_id, copy_text, asset_id, published_url, review_notes, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)"
+        )
+          .bind(id, title, platform, format, scheduledDate, status, assigneeId, copyText, assetId, publishedUrl, authUser.id, nowIso, nowIso)
+          .run();
+
+        await logAudit(env, authUser, {
+          action: "content_planned",
+          category: "operations",
+          targetLabel: title,
+          details: platform + " · " + status,
+        });
+        return json({ ok: true, id }, 201, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "content_cal_create_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo guardar la pieza editorial." }, 500, cors);
+      }
+    }
+
+    const contentCalMatch = url.pathname.match(/^\/api\/content\/calendar\/([A-Za-z0-9_-]+)$/);
+    if (request.method === "PATCH" && contentCalMatch) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        const existing = await env.DB.prepare("SELECT * FROM content_calendar WHERE id = ? LIMIT 1").bind(contentCalMatch[1]).first();
+        if (!existing) return json({ ok: false, error: "Pieza no encontrada." }, 404, cors);
+
+        const body = await request.json().catch(() => null);
+        const nextStatus = String(body?.status || existing.status);
+        if (nextStatus === "aprobado" && !authUser.canManageUsers) {
+          return json({ ok: false, error: "Solo Sandra (Dirección General) puede aprobar piezas." }, 403, cors);
+        }
+        const validStatuses = ["idea", "produccion", "revision", "aprobado", "publicado"];
+        const finalStatus = validStatuses.includes(nextStatus) ? nextStatus : existing.status;
+        const nextCopy = body?.copyText !== undefined ? String(body.copyText).trim().slice(0, 2000) : existing.copy_text;
+        const nextDate = body?.scheduledDate !== undefined ? (body.scheduledDate || null) : existing.scheduled_date;
+        const nextUrl = body?.publishedUrl !== undefined ? (isSafeHttpUrl(body.publishedUrl) ? String(body.publishedUrl).trim() : "") : existing.published_url;
+        const nextReview = body?.reviewNotes !== undefined && authUser.canManageOperations ? String(body.reviewNotes).trim().slice(0, 500) : existing.review_notes;
+
+        await env.DB.prepare(
+          "UPDATE content_calendar SET status = ?, copy_text = ?, scheduled_date = ?, published_url = ?, review_notes = ?, updated_at = ? WHERE id = ?"
+        )
+          .bind(finalStatus, nextCopy, nextDate, nextUrl, nextReview, new Date().toISOString(), contentCalMatch[1])
+          .run();
+
+        return json({ ok: true }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "content_cal_patch_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo actualizar la pieza." }, 500, cors);
+      }
+    }
+
+    if (request.method === "DELETE" && contentCalMatch) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageOperations) return json({ ok: false, error: "No autorizado." }, 403, cors);
+        await env.DB.prepare("DELETE FROM content_calendar WHERE id = ?").bind(contentCalMatch[1]).run();
+        return json({ ok: true }, 200, cors);
+      } catch {
+        return json({ ok: false, error: "No se pudo eliminar." }, 500, cors);
+      }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/content/copys") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageOperations) return json({ ok: false, error: "Solo Sandra o Sergio pueden crear plantillas." }, 403, cors);
+        const body = await request.json().catch(() => null);
+        const title = String(body?.title || "").trim().slice(0, 120);
+        const text = String(body?.body || "").trim().slice(0, 2000);
+        const category = ["caption", "hashtags", "whatsapp", "historia", "marca"].includes(body?.category) ? body.category : "caption";
+        const lang = ["es", "en", "bilingue"].includes(body?.lang) ? body.lang : "es";
+        if (!title || !text) return json({ ok: false, error: "Completa título y texto." }, 400, cors);
+        const id = makeId("cpy");
+        await env.DB.prepare("INSERT INTO content_copys (id, title, category, lang, body, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+          .bind(id, title, category, lang, text, authUser.id, new Date().toISOString())
+          .run();
+        return json({ ok: true, id }, 201, cors);
+      } catch {
+        return json({ ok: false, error: "No se pudo guardar el copy." }, 500, cors);
+      }
+    }
+
+    const contentCopyMatch = url.pathname.match(/^\/api\/content\/copys\/([A-Za-z0-9_-]+)$/);
+    if (request.method === "DELETE" && contentCopyMatch) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageOperations) return json({ ok: false, error: "No autorizado." }, 403, cors);
+        await env.DB.prepare("DELETE FROM content_copys WHERE id = ?").bind(contentCopyMatch[1]).run();
+        return json({ ok: true }, 200, cors);
+      } catch {
+        return json({ ok: false, error: "No se pudo eliminar." }, 500, cors);
+      }
+    }
+
+    // =========================================================================
+    // BANCO DE CONTENIDO · CARPETAS, LINK PÚBLICO DE SUBIDA Y ESPACIO
+    // =========================================================================
+    if (request.method === "POST" && url.pathname === "/api/content/folders") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageLibrary) return json({ ok: false, error: "No autorizado." }, 403, cors);
+        const body = await request.json().catch(() => null);
+        const name = String(body?.name || "").trim().slice(0, 80);
+        if (!name) return json({ ok: false, error: "Escribe el nombre de la carpeta." }, 400, cors);
+        const parentId = await resolveContentFolderId(env, body?.parentId);
+        const id = makeId("fld");
+        await env.DB.prepare(
+          "INSERT INTO content_folders (id, name, parent_id, upload_token, upload_enabled, created_by, created_by_name, created_at) VALUES (?, ?, ?, NULL, 0, ?, ?, ?)"
+        ).bind(id, name, parentId, authUser.id, authUser.name, new Date().toISOString()).run();
+        await logAudit(env, authUser, { action: "content_folder_created", category: "library", targetLabel: name, details: "Banco de contenido · carpeta" });
+        return json({ ok: true, id }, 201, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "content_folder_create_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo crear la carpeta." }, 500, cors);
+      }
+    }
+
+    const contentFolderMatch = url.pathname.match(/^\/api\/content\/folders\/([A-Za-z0-9_-]+)$/);
+    if (request.method === "PATCH" && contentFolderMatch) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageLibrary) return json({ ok: false, error: "No autorizado." }, 403, cors);
+        const folderId = contentFolderMatch[1];
+        const folder = await env.DB.prepare("SELECT * FROM content_folders WHERE id = ? LIMIT 1").bind(folderId).first();
+        if (!folder) return json({ ok: false, error: "La carpeta no existe." }, 404, cors);
+        const body = await request.json().catch(() => null);
+
+        if (body?.name !== undefined) {
+          const name = String(body.name || "").trim().slice(0, 80);
+          if (!name) return json({ ok: false, error: "El nombre no puede quedar vacío." }, 400, cors);
+          await env.DB.prepare("UPDATE content_folders SET name = ? WHERE id = ?").bind(name, folderId).run();
+        }
+
+        if (body?.parentId !== undefined) {
+          const parentId = await resolveContentFolderId(env, body.parentId);
+          // Evita ciclos: el nuevo padre no puede ser la carpeta ni una de sus subcarpetas.
+          let cursor = parentId;
+          for (let depth = 0; cursor && depth < 50; depth++) {
+            if (cursor === folderId) return json({ ok: false, error: "No puedes mover una carpeta dentro de sí misma." }, 400, cors);
+            const row = await env.DB.prepare("SELECT parent_id FROM content_folders WHERE id = ? LIMIT 1").bind(cursor).first();
+            cursor = row?.parent_id || null;
+          }
+          await env.DB.prepare("UPDATE content_folders SET parent_id = ? WHERE id = ?").bind(parentId, folderId).run();
+        }
+
+        if (body?.uploadLink === "enable" || body?.uploadLink === "regenerate") {
+          const token = body.uploadLink === "regenerate" || !folder.upload_token ? makeUploadToken() : folder.upload_token;
+          await env.DB.prepare("UPDATE content_folders SET upload_token = ?, upload_enabled = 1 WHERE id = ?").bind(token, folderId).run();
+          await logAudit(env, authUser, {
+            action: "content_upload_link",
+            category: "library",
+            targetLabel: folder.name,
+            details: body.uploadLink === "regenerate" ? "Link público regenerado (el anterior dejó de funcionar)" : "Link público de subida activado",
+          });
+        } else if (body?.uploadLink === "disable") {
+          await env.DB.prepare("UPDATE content_folders SET upload_enabled = 0 WHERE id = ?").bind(folderId).run();
+          await logAudit(env, authUser, { action: "content_upload_link", category: "library", targetLabel: folder.name, details: "Link público de subida desactivado" });
+        }
+
+        const updated = await env.DB.prepare("SELECT * FROM content_folders WHERE id = ? LIMIT 1").bind(folderId).first();
+        return json({ ok: true, folder: updated }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "content_folder_patch_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo actualizar la carpeta." }, 500, cors);
+      }
+    }
+
+    if (request.method === "DELETE" && contentFolderMatch) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageLibrary) return json({ ok: false, error: "No autorizado." }, 403, cors);
+        const folderId = contentFolderMatch[1];
+        const folder = await env.DB.prepare("SELECT * FROM content_folders WHERE id = ? LIMIT 1").bind(folderId).first();
+        if (!folder) return json({ ok: false, error: "La carpeta no existe." }, 404, cors);
+        // No se borra ningún archivo: lo que había adentro sube a la carpeta padre.
+        await env.DB.batch([
+          env.DB.prepare("UPDATE content_assets SET folder_id = ? WHERE folder_id = ?").bind(folder.parent_id || null, folderId),
+          env.DB.prepare("UPDATE content_folders SET parent_id = ? WHERE parent_id = ?").bind(folder.parent_id || null, folderId),
+          env.DB.prepare("DELETE FROM content_folders WHERE id = ?").bind(folderId),
+        ]);
+        await logAudit(env, authUser, { action: "content_folder_deleted", category: "library", targetLabel: folder.name, details: "Su contenido pasó a la carpeta superior" });
+        return json({ ok: true }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "content_folder_delete_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo eliminar la carpeta." }, 500, cors);
+      }
+    }
+
+    // Página pública /subir: valida el link y devuelve el nombre de la carpeta.
+    if (request.method === "GET" && url.pathname === "/api/public/upload-link") {
+      const token = String(url.searchParams.get("t") || "").trim();
+      if (!/^[0-9a-f]{36}$/.test(token)) return json({ ok: false, error: "Link de subida inválido." }, 404, cors);
+      const folder = await env.DB.prepare("SELECT name FROM content_folders WHERE upload_token = ? AND upload_enabled = 1 LIMIT 1").bind(token).first();
+      if (!folder) return json({ ok: false, error: "Este link de subida ya no está activo." }, 404, cors);
+      return json({ ok: true, folderName: folder.name, maxFileBytes: CONTENT_MAX_FILE_BYTES }, 200, cors);
+    }
+
+    // Subida por partes directo a R2 (sirve para videos grandes): start → part × N → complete.
+    if (request.method === "POST" && url.pathname === "/api/content/uploads/start") {
+      try {
+        const who = await resolveContentUploader(request, env, url);
+        if (who.error) return json({ ok: false, error: who.error }, who.status, cors);
+        const body = await request.json().catch(() => null);
+        const fileName = String(body?.fileName || "archivo");
+        const size = Number(body?.size || 0);
+        const mimeType = String(body?.mimeType || "").slice(0, 120) || "application/octet-stream";
+        if (!Number.isFinite(size) || size <= 0) return json({ ok: false, error: "El archivo está vacío." }, 400, cors);
+        if (size > CONTENT_MAX_FILE_BYTES) return json({ ok: false, error: "Cada archivo puede pesar hasta 2 GB." }, 400, cors);
+        if (who.kind === "public" && !isPublicUploadMime(mimeType)) {
+          return json({ ok: false, error: "Solo se aceptan fotos, videos, audios o PDF." }, 400, cors);
+        }
+        const id = makeId("cnt");
+        const key = "content/" + id + "/" + sanitizeFileName(fileName);
+        const mpu = await env.FILES.createMultipartUpload(key, {
+          httpMetadata: { contentType: mimeType },
+          customMetadata: { uploadedBy: who.kind === "public" ? "link-publico" : who.user.email },
+        });
+        return json({ ok: true, key, uploadId: mpu.uploadId, partSize: CONTENT_PART_SIZE }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "content_upload_start_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo iniciar la subida." }, 500, cors);
+      }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/content/uploads/part") {
+      try {
+        const who = await resolveContentUploader(request, env, url);
+        if (who.error) return json({ ok: false, error: who.error }, who.status, cors);
+        const key = String(url.searchParams.get("key") || "");
+        const uploadId = String(url.searchParams.get("uploadId") || "");
+        const partNumber = Number(url.searchParams.get("part") || 0);
+        const length = Number(request.headers.get("Content-Length") || 0);
+        if (!CONTENT_KEY_RE.test(key) || !uploadId) return json({ ok: false, error: "Subida inválida." }, 400, cors);
+        if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > Math.ceil(CONTENT_MAX_FILE_BYTES / CONTENT_PART_SIZE)) {
+          return json({ ok: false, error: "Parte inválida." }, 400, cors);
+        }
+        if (!request.body || length <= 0 || length > CONTENT_PART_SIZE) return json({ ok: false, error: "Parte inválida." }, 400, cors);
+        const mpu = env.FILES.resumeMultipartUpload(key, uploadId);
+        const part = await mpu.uploadPart(partNumber, request.body);
+        return json({ ok: true, partNumber: part.partNumber, etag: part.etag }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "content_upload_part_error", message: String(err) }));
+        return json({ ok: false, error: "Se cortó la subida de una parte. Intenta de nuevo." }, 500, cors);
+      }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/content/uploads/complete") {
+      try {
+        const who = await resolveContentUploader(request, env, url);
+        if (who.error) return json({ ok: false, error: who.error }, who.status, cors);
+        const body = await request.json().catch(() => null);
+        const key = String(body?.key || "");
+        const uploadId = String(body?.uploadId || "");
+        const parts = Array.isArray(body?.parts) ? body.parts : [];
+        if (!CONTENT_KEY_RE.test(key) || !uploadId || parts.length === 0) return json({ ok: false, error: "Subida inválida." }, 400, cors);
+        const cleanParts = parts
+          .map((p) => ({ partNumber: Number(p?.partNumber), etag: String(p?.etag || "") }))
+          .filter((p) => Number.isInteger(p.partNumber) && p.partNumber > 0 && p.etag);
+        const mpu = env.FILES.resumeMultipartUpload(key, uploadId);
+        const obj = await mpu.complete(cleanParts);
+        if (obj.size > CONTENT_MAX_FILE_BYTES) {
+          await env.FILES.delete(key).catch(() => {});
+          return json({ ok: false, error: "Cada archivo puede pesar hasta 2 GB." }, 400, cors);
+        }
+
+        const id = key.split("/")[1];
+        const safeName = key.split("/").slice(2).join("/");
+        const mimeType = obj.httpMetadata?.contentType || "application/octet-stream";
+        const originalName = String(body?.fileName || safeName);
+        const baseTitle = originalName.replace(/\.[A-Za-z0-9]{1,5}$/, "").slice(0, 140) || safeName;
+        const validSpaces = ["susurros", "aroma", "bruma", "restaurante", "fogon", "bosque", "eventos", "general"];
+        const validFormats = ["reel_9_16", "post_4_5", "web_16_9", "audio", "diseno"];
+        const validMoods = ["romantico", "neblina", "amanecer", "gastronomia", "temporada", "general"];
+        const nowIso = new Date().toISOString();
+
+        let title, description, space, format, mood, tags, folderId, uploadedBy, uploadedByName, auditActor;
+        if (who.kind === "public") {
+          const guest = String(body?.uploaderName || "").trim().slice(0, 60);
+          title = baseTitle;
+          description = String(body?.note || "").trim().slice(0, 500);
+          space = "general";
+          format = guessContentFormat(mimeType);
+          mood = "general";
+          tags = "link-publico";
+          folderId = who.folder.id;
+          uploadedBy = "public";
+          uploadedByName = guest ? "Invitado · " + guest : "Invitado (link público)";
+          auditActor = { id: null, name: uploadedByName, email: "link-publico@pazionart.com" };
+        } else {
+          title = String(body?.title || "").trim().slice(0, 140) || baseTitle;
+          description = String(body?.description || "").trim().slice(0, 500);
+          space = validSpaces.includes(body?.space) ? body.space : "general";
+          format = validFormats.includes(body?.format) ? body.format : guessContentFormat(mimeType);
+          mood = validMoods.includes(body?.mood) ? body.mood : "general";
+          tags = String(body?.tags || "").trim().slice(0, 200);
+          folderId = await resolveContentFolderId(env, body?.folderId);
+          uploadedBy = who.user.id;
+          uploadedByName = who.user.name;
+          auditActor = who.user;
+        }
+
+        await env.DB.prepare(
+          "INSERT INTO content_assets (id, title, description, space, format, mood, tags, featured, storage_type, r2_key, external_url, file_name, mime_type, size_bytes, uploaded_by, uploaded_by_name, created_at, folder_id) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 'r2', ?, NULL, ?, ?, ?, ?, ?, ?, ?)"
+        ).bind(id, title, description, space, format, mood, tags, key, safeName, mimeType, obj.size, uploadedBy, uploadedByName, nowIso, folderId).run();
+
+        await logAudit(env, auditActor, {
+          action: "content_uploaded",
+          category: "library",
+          targetLabel: title,
+          details: who.kind === "public" ? "Link público · carpeta " + who.folder.name : "Banco de contenido · " + space + " · " + format,
+        });
+        return json({ ok: true, id }, 201, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "content_upload_complete_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo terminar la subida." }, 500, cors);
+      }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/content/uploads/abort") {
+      try {
+        const who = await resolveContentUploader(request, env, url);
+        if (who.error) return json({ ok: false, error: who.error }, who.status, cors);
+        const body = await request.json().catch(() => null);
+        const key = String(body?.key || "");
+        const uploadId = String(body?.uploadId || "");
+        if (CONTENT_KEY_RE.test(key) && uploadId) await env.FILES.resumeMultipartUpload(key, uploadId).abort().catch(() => {});
+        return json({ ok: true }, 200, cors);
+      } catch {
+        return json({ ok: true }, 200, cors);
+      }
+    }
+
+    // Espacio usado en R2 (todo el bucket de la intranet, no solo el banco).
+    if (request.method === "GET" && url.pathname === "/api/content/storage") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        let usedBytes = 0;
+        let objectCount = 0;
+        let contentBytes = 0;
+        let cursor;
+        for (let page = 0; page < 50; page++) {
+          const listed = await env.FILES.list({ cursor, limit: 1000 });
+          for (const o of listed.objects) {
+            usedBytes += o.size;
+            objectCount++;
+            if (o.key.startsWith("content/")) contentBytes += o.size;
+          }
+          if (!listed.truncated) break;
+          cursor = listed.cursor;
+        }
+        return json({ ok: true, usedBytes, contentBytes, objectCount, freeTierBytes: R2_FREE_TIER_BYTES }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "content_storage_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo calcular el espacio." }, 500, cors);
+      }
+    }
+
+    // =========================================================================
+    // NÚMEROS Y WHATSAPP (/api/phones*)
+    // =========================================================================
+    const phoneLineMatch = url.pathname.match(/^\/api\/phones\/([A-Za-z0-9_-]+)$/);
+    if (url.pathname === "/api/phones" || phoneLineMatch) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        const validTypes = ["whatsapp_business", "whatsapp", "llamadas"];
+        const validStatus = ["activo", "sin_asignar", "suspendido", "baja"];
+        const validPlans = ["", "prepago", "pospago"];
+        const todayBogota = new Date(Date.now() - 5 * 3600 * 1000).toISOString().slice(0, 10);
+        const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ""));
+
+        if (request.method === "GET" && !phoneLineMatch) {
+          const [linesRes, histRes] = await Promise.all([
+            env.DB.prepare(
+              "SELECT p.*, u.name AS assignee_user_name, u.email AS assignee_user_email FROM phone_lines p LEFT JOIN users u ON u.id = p.assignee_user_id ORDER BY CASE p.status WHEN 'baja' THEN 1 ELSE 0 END, p.area ASC, p.label COLLATE NOCASE ASC"
+            ).all(),
+            env.DB.prepare("SELECT * FROM phone_line_assignments ORDER BY created_at DESC LIMIT 500").all(),
+          ]);
+          // El IMEI completo solo lo ve administración; el resto del equipo ve los últimos 4 dígitos.
+          const lines = (linesRes.results || []).map((l) =>
+            authUser.canManageOperations || !l.device_imei ? l : { ...l, device_imei: "•••••••••••" + String(l.device_imei).slice(-4) }
+          );
+          return json({ ok: true, lines, history: histRes.results || [] }, 200, cors);
+        }
+
+        if (!authUser.canManageOperations) return json({ ok: false, error: "Solo administración puede cambiar las líneas." }, 403, cors);
+
+        // Lee y valida los campos comunes de alta/edición.
+        const readFields = async (body, existing) => {
+          const pick = (k, fallback) => (body?.[k] !== undefined ? body[k] : fallback);
+          const number = String(pick("number", existing?.number || "")).replace(/[^\d+\s()-]/g, "").trim().slice(0, 30);
+          const digits = number.replace(/\D/g, "");
+          if (digits.length < 7) return { error: "Escribe un número válido." };
+          let assigneeUserId = pick("assigneeUserId", existing?.assignee_user_id || null);
+          assigneeUserId = assigneeUserId ? String(assigneeUserId) : null;
+          let assigneeName = String(pick("assigneeName", existing?.assignee_name || "")).trim().slice(0, 80);
+          if (assigneeUserId) {
+            const u = await env.DB.prepare("SELECT name FROM users WHERE id = ? LIMIT 1").bind(assigneeUserId).first();
+            if (!u) return { error: "Esa persona no existe en el equipo." };
+            assigneeName = u.name;
+          }
+          const deviceAssigned = Boolean(Number(pick("deviceAssigned", existing?.device_assigned || 0)));
+          const imei = deviceAssigned ? String(pick("deviceImei", existing?.device_imei || "")).replace(/\D/g, "") : "";
+          if (imei) {
+            let sum = 0;
+            for (let i = 0; i < imei.length; i++) {
+              let d = Number(imei[imei.length - 1 - i]);
+              if (i % 2 === 1) {
+                d *= 2;
+                if (d > 9) d -= 9;
+              }
+              sum += d;
+            }
+            if (imei.length !== 15 || sum % 10 !== 0) return { error: "El IMEI debe tener 15 dígitos válidos (márcalo con *#06# en el celular)." };
+          }
+          const type = pick("lineType", existing?.line_type);
+          const plan = pick("plan", existing?.plan || "");
+          let status = pick("status", existing?.status || "activo");
+          if (!validStatus.includes(status)) status = "activo";
+          if (!assigneeName && status === "activo") status = "sin_asignar";
+          if (assigneeName && status === "sin_asignar") status = "activo";
+          return {
+            number,
+            label: String(pick("label", existing?.label || "")).trim().slice(0, 80),
+            lineType: validTypes.includes(type) ? type : "whatsapp_business",
+            area: String(pick("area", existing?.area || "general")).trim().slice(0, 40) || "general",
+            carrier: String(pick("carrier", existing?.carrier || "")).trim().slice(0, 40),
+            plan: validPlans.includes(plan) ? plan : "",
+            deviceAssigned: deviceAssigned ? 1 : 0,
+            deviceBrand: deviceAssigned ? String(pick("deviceBrand", existing?.device_brand || "")).trim().slice(0, 40) : "",
+            deviceModel: deviceAssigned ? String(pick("deviceModel", existing?.device_model || "")).trim().slice(0, 60) : "",
+            deviceImei: imei,
+            assigneeUserId,
+            assigneeName,
+            assignedSince: isDate(pick("assignedSince", existing?.assigned_since)) ? pick("assignedSince", existing?.assigned_since) : null,
+            status,
+            notes: String(pick("notes", existing?.notes || "")).trim().slice(0, 600),
+          };
+        };
+
+        if (request.method === "POST" && !phoneLineMatch) {
+          const body = await request.json().catch(() => null);
+          const f = await readFields(body, null);
+          if (f.error) return json({ ok: false, error: f.error }, 400, cors);
+          const id = makeId("tel");
+          const nowIso = new Date().toISOString();
+          const since = f.assigneeName ? f.assignedSince || todayBogota : null;
+          const stmts = [
+            env.DB.prepare(
+              "INSERT INTO phone_lines (id, number, label, line_type, area, carrier, plan, device_assigned, device_brand, device_model, device_imei, assignee_user_id, assignee_name, assigned_since, status, notes, created_at, updated_at, updated_by_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            ).bind(id, f.number, f.label, f.lineType, f.area, f.carrier, f.plan, f.deviceAssigned, f.deviceBrand, f.deviceModel, f.deviceImei, f.assigneeUserId, f.assigneeName, since, f.status, f.notes, nowIso, nowIso, authUser.name),
+          ];
+          if (f.assigneeName) {
+            stmts.push(
+              env.DB.prepare(
+                "INSERT INTO phone_line_assignments (id, line_id, assignee_name, started_on, ended_on, changed_by_name, created_at) VALUES (?, ?, ?, ?, NULL, ?, ?)"
+              ).bind(makeId("tla"), id, f.assigneeName, since, authUser.name, nowIso)
+            );
+          }
+          await env.DB.batch(stmts);
+          await logAudit(env, authUser, {
+            action: "phone_line_created",
+            category: "phones",
+            targetLabel: f.number + (f.label ? " · " + f.label : ""),
+            details: f.assigneeName ? "Asignada a " + f.assigneeName : "Sin asignar",
+          });
+          return json({ ok: true, id }, 201, cors);
+        }
+
+        if (phoneLineMatch) {
+          const lineId = phoneLineMatch[1];
+          const existing = await env.DB.prepare("SELECT * FROM phone_lines WHERE id = ? LIMIT 1").bind(lineId).first();
+          if (!existing) return json({ ok: false, error: "La línea no existe." }, 404, cors);
+
+          if (request.method === "DELETE") {
+            await env.DB.batch([
+              env.DB.prepare("DELETE FROM phone_line_assignments WHERE line_id = ?").bind(lineId),
+              env.DB.prepare("DELETE FROM phone_lines WHERE id = ?").bind(lineId),
+            ]);
+            await logAudit(env, authUser, { action: "phone_line_deleted", category: "phones", targetLabel: existing.number + (existing.label ? " · " + existing.label : "") });
+            return json({ ok: true }, 200, cors);
+          }
+
+          if (request.method === "PATCH") {
+            const body = await request.json().catch(() => null);
+            const f = await readFields(body, existing);
+            if (f.error) return json({ ok: false, error: f.error }, 400, cors);
+            const nowIso = new Date().toISOString();
+            const changedHolder =
+              (existing.assignee_user_id || null) !== f.assigneeUserId || String(existing.assignee_name || "") !== f.assigneeName;
+            let since = f.assignedSince || existing.assigned_since || null;
+            const stmts = [];
+            if (changedHolder) {
+              since = f.assigneeName ? (body?.assignedSince && isDate(body.assignedSince) ? body.assignedSince : todayBogota) : null;
+              stmts.push(
+                env.DB.prepare("UPDATE phone_line_assignments SET ended_on = ? WHERE line_id = ? AND ended_on IS NULL").bind(since || todayBogota, lineId)
+              );
+              if (f.assigneeName) {
+                stmts.push(
+                  env.DB.prepare(
+                    "INSERT INTO phone_line_assignments (id, line_id, assignee_name, started_on, ended_on, changed_by_name, created_at) VALUES (?, ?, ?, ?, NULL, ?, ?)"
+                  ).bind(makeId("tla"), lineId, f.assigneeName, since, authUser.name, nowIso)
+                );
+              }
+            }
+            stmts.unshift(
+              env.DB.prepare(
+                "UPDATE phone_lines SET number = ?, label = ?, line_type = ?, area = ?, carrier = ?, plan = ?, device_assigned = ?, device_brand = ?, device_model = ?, device_imei = ?, assignee_user_id = ?, assignee_name = ?, assigned_since = ?, status = ?, notes = ?, updated_at = ?, updated_by_name = ? WHERE id = ?"
+              ).bind(f.number, f.label, f.lineType, f.area, f.carrier, f.plan, f.deviceAssigned, f.deviceBrand, f.deviceModel, f.deviceImei, f.assigneeUserId, f.assigneeName, f.assigneeName ? since : null, f.status, f.notes, nowIso, authUser.name, lineId)
+            );
+            await env.DB.batch(stmts);
+            await logAudit(env, authUser, {
+              action: changedHolder ? "phone_line_reassigned" : "phone_line_updated",
+              category: "phones",
+              targetLabel: f.number + (f.label ? " · " + f.label : ""),
+              details: changedHolder
+                ? (existing.assignee_name || "Sin asignar") + " → " + (f.assigneeName || "Sin asignar")
+                : "Datos de la línea actualizados",
+            });
+            return json({ ok: true }, 200, cors);
+          }
+        }
+        return json({ ok: false, error: "Método no permitido." }, 405, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "phones_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo procesar la línea." }, 500, cors);
+      }
+    }
+
+    // =========================================================================
+    // CONTROL DE RESTAURANTE TIPO LOGGRO (/api/restaurant/*)
+    // =========================================================================
+    if (request.method === "GET" && url.pathname === "/api/restaurant/overview") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+
+        const [ingRes, supRes, purchRes, recRes, movRes] = await Promise.all([
+          env.DB.prepare("SELECT * FROM rest_ingredients ORDER BY category ASC, name ASC").all(),
+          env.DB.prepare("SELECT * FROM rest_suppliers ORDER BY name ASC").all(),
+          env.DB.prepare("SELECT * FROM rest_purchases ORDER BY purchase_date DESC, created_at DESC LIMIT 80").all(),
+          env.DB.prepare("SELECT * FROM rest_recipes ORDER BY category ASC, name ASC").all(),
+          env.DB.prepare("SELECT * FROM rest_movements ORDER BY created_at DESC LIMIT 120").all(),
+        ]);
+
+        const suppliers = supRes.results || [];
+        const supById = new Map(suppliers.map((s) => [s.id, s]));
+        const rawMovements = movRes.results || [];
+
+        const fourteenDaysAgoMs = Date.now() - 14 * 24 * 60 * 60 * 1000;
+        const recentOutByIng = new Map();
+        for (const m of rawMovements) {
+          if (m.ingredient_id && m.qty_delta < 0 && Date.parse(m.created_at) >= fourteenDaysAgoMs) {
+            recentOutByIng.set(m.ingredient_id, (recentOutByIng.get(m.ingredient_id) || 0) + Math.abs(Number(m.qty_delta)));
+          }
+        }
+
+        const todayMs = Date.now();
+        let totalInventoryValueCop = 0;
+        let criticalCount = 0;
+        let attentionCount = 0;
+
+        const ingredients = (ingRes.results || []).map((ing) => {
+          const stock = Number(ing.current_stock || 0);
+          const minStock = Number(ing.min_stock || 0);
+          const manualDaily = Number(ing.daily_usage || 0);
+          const measuredDaily = Number(((recentOutByIng.get(ing.id) || 0) / 14).toFixed(3));
+          const effectiveDaily = manualDaily > 0 ? manualDaily : measuredDaily;
+          const daysRemaining = effectiveDaily > 0 ? Number((stock / effectiveDaily).toFixed(1)) : null;
+          let depletionDate = null;
+          if (daysRemaining !== null) {
+            const dep = new Date(todayMs + Math.floor(daysRemaining) * 24 * 60 * 60 * 1000);
+            depletionDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(dep);
+          }
+
+          let stockStatus = "optimo";
+          if (stock <= minStock || (daysRemaining !== null && daysRemaining <= 2)) {
+            stockStatus = "critico";
+            criticalCount++;
+          } else if (daysRemaining !== null && daysRemaining <= 5) {
+            stockStatus = "atencion";
+            attentionCount++;
+          }
+
+          const avgCost = Number(ing.avg_cost_cop || 0);
+          const invVal = Math.round(stock * avgCost);
+          totalInventoryValueCop += invVal;
+
+          return {
+            ...ing,
+            current_stock: stock,
+            min_stock: minStock,
+            daily_usage: manualDaily,
+            measured_daily_usage: measuredDaily,
+            effective_daily_usage: effectiveDaily,
+            avg_cost_cop: avgCost,
+            days_remaining: daysRemaining,
+            depletion_date: depletionDate,
+            stock_status: stockStatus,
+            inventory_value_cop: invVal,
+            supplier_name: ing.supplier_id ? (supById.get(ing.supplier_id)?.name || "") : "",
+          };
+        });
+
+        const ingById = new Map(ingredients.map((i) => [i.id, i]));
+
+        const recipes = (recRes.results || []).map((rec) => {
+          const rawIngs = safeJsonParse(rec.ingredients_json, []);
+          let recipeCost = 0;
+          const items = (Array.isArray(rawIngs) ? rawIngs : []).map((it) => {
+            const ing = ingById.get(it.ingredientId);
+            const qty = Number(it.qty || 0);
+            const lineCost = ing ? qty * ing.avg_cost_cop : 0;
+            recipeCost += lineCost;
+            return {
+              ingredientId: it.ingredientId,
+              ingredientName: ing ? ing.name : "Insumo eliminado",
+              unit: ing ? ing.unit : "",
+              qty,
+              unitCostCop: ing ? ing.avg_cost_cop : 0,
+              lineCostCop: Math.round(lineCost),
+              currentStock: ing ? ing.current_stock : 0,
+            };
+          });
+          const costRounded = Math.round(recipeCost);
+          const salePrice = Number(rec.sale_price_cop || 0);
+          const marginCop = salePrice - costRounded;
+          const foodCostPct = salePrice > 0 ? Number(((costRounded / salePrice) * 100).toFixed(1)) : 0;
+          const maxServingsAvailable = items.length > 0
+            ? Math.min(...items.map((it) => (it.qty > 0 ? Math.floor(it.currentStock / it.qty) : 999)))
+            : null;
+          return {
+            ...rec,
+            sale_price_cop: salePrice,
+            ingredients: items,
+            recipe_cost_cop: costRounded,
+            margin_cop: marginCop,
+            food_cost_pct: foodCostPct,
+            max_servings_available: maxServingsAvailable,
+          };
+        });
+
+        const purchases = (purchRes.results || []).map((p) => ({
+          ...p,
+          items: safeJsonParse(p.items_json, []),
+        }));
+
+        const monthPrefix = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date()).slice(0, 7);
+        const monthPurchasesCop = purchases
+          .filter((p) => String(p.purchase_date || "").startsWith(monthPrefix))
+          .reduce((acc, p) => acc + Number(p.total_cop || 0), 0);
+
+        let monthRevenueCop = 0;
+        let monthWasteCop = 0;
+        for (const m of rawMovements) {
+          if (String(m.created_at || "").startsWith(monthPrefix)) {
+            if (m.movement_type === "venta_receta") monthRevenueCop += Number(m.revenue_cop || 0);
+            if (m.movement_type === "merma") monthWasteCop += Number(m.cost_cop || 0);
+          }
+        }
+
+        const pricedRecipes = recipes.filter((r) => r.sale_price_cop > 0 && r.recipe_cost_cop > 0);
+        const avgFoodCostPct = pricedRecipes.length > 0
+          ? Number((pricedRecipes.reduce((a, r) => a + r.food_cost_pct, 0) / pricedRecipes.length).toFixed(1))
+          : 0;
+
+        return json({
+          ok: true,
+          summary: {
+            totalInventoryValueCop,
+            criticalCount,
+            attentionCount,
+            totalIngredients: ingredients.length,
+            monthPurchasesCop,
+            monthRevenueCop,
+            monthWasteCop,
+            avgFoodCostPct,
+          },
+          ingredients,
+          suppliers,
+          purchases,
+          recipes,
+          movements: rawMovements,
+        }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "rest_overview_error", message: String(err) }));
+        return json({ ok: false, error: "Error cargando control del restaurante." }, 500, cors);
+      }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/restaurant/seed-starter") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageOperations) return json({ ok: false, error: "Solo Sandra o Sergio." }, 403, cors);
+
+        const existingCount = await env.DB.prepare("SELECT COUNT(*) AS c FROM rest_ingredients").first();
+        if (Number(existingCount?.c || 0) > 0) {
+          return json({ ok: false, error: "Ya tienes insumos cargados en tu inventario." }, 400, cors);
+        }
+
+        const nowIso = new Date().toISOString();
+        await env.DB.prepare(
+          "INSERT OR IGNORE INTO rest_suppliers (id, name, category, contact_name, phone, delivery_days, notes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?)"
+        )
+          .bind(
+            "sup_plaza_se", "Mercado Campesino Santa Elena", "verduras", "Proveedor Local", "", "Miércoles y Sábado", "Verduras frescas, hierbas y papa criolla", nowIso,
+            "sup_carnes_med", "Carnes & Truchas de Montaña", "carnes", "Pedidos", "", "Jueves", "Trucha fresca y cortes madurados para fogón", nowIso
+          )
+          .run();
+
+        const starterIngs = [
+          ["ing_lena", "Leña de roble seca", "lena", "bulto", 12, 4, 1.5, 28000, "sup_plaza_se"],
+          ["ing_trucha", "Trucha arcoíris fresca", "carnes", "kg", 6, 2.5, 1.2, 34000, "sup_carnes_med"],
+          ["ing_punta", "Punta de anca madurada", "carnes", "kg", 5, 2, 1.0, 56000, "sup_carnes_med"],
+          ["ing_papa", "Papa criolla lavada", "verduras", "kg", 8, 3, 1.4, 7500, "sup_plaza_se"],
+          ["ing_tomate", "Tomate chonto orgánico", "verduras", "kg", 4, 2, 0.9, 6500, "sup_plaza_se"],
+          ["ing_cafe", "Café de origen Santa Elena", "cafe", "kg", 3, 1, 0.35, 62000, "sup_plaza_se"],
+          ["ing_vino", "Vino tinto reserva", "licores", "botella", 14, 5, 1.8, 52000, ""],
+          ["ing_queso", "Queso campesino artesanal", "lacteos", "kg", 3.5, 1.5, 0.6, 26000, "sup_plaza_se"],
+        ];
+
+        for (const [id, name, cat, unit, stock, minS, daily, cost, supId] of starterIngs) {
+          await env.DB.prepare(
+            "INSERT INTO rest_ingredients (id, name, category, unit, current_stock, min_stock, daily_usage, avg_cost_cop, supplier_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+          )
+            .bind(id, name, cat, unit, stock, minS, daily, cost, supId || null, nowIso, nowIso)
+            .run();
+        }
+
+        await env.DB.prepare(
+          "INSERT INTO rest_recipes (id, name, category, sale_price_cop, servings, ingredients_json, prep_notes, active, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?, 1, ?, ?), (?, ?, ?, ?, 1, ?, ?, 1, ?, ?)"
+        )
+          .bind(
+            "rec_trucha_lena", "Trucha a la Leña con Papa Criolla", "fuertes", 54000,
+            JSON.stringify([{ ingredientId: "ing_trucha", qty: 0.35 }, { ingredientId: "ing_papa", qty: 0.25 }, { ingredientId: "ing_tomate", qty: 0.1 }]),
+            "Asada en fogón de leña con finas hierbas de Santa Elena.", nowIso, nowIso,
+            "rec_punta_fogon", "Punta de Anca al Fogón (300g)", "fuertes", 68000,
+            JSON.stringify([{ ingredientId: "ing_punta", qty: 0.32 }, { ingredientId: "ing_papa", qty: 0.25 }]),
+            "Sellada a la brasa de roble, término sugerido tres cuartos.", nowIso, nowIso
+          )
+          .run();
+
+        return json({ ok: true }, 201, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "rest_seed_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo cargar el catálogo base." }, 500, cors);
+      }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/restaurant/ingredients") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageOperations) return json({ ok: false, error: "Solo Sandra o Sergio pueden crear insumos." }, 403, cors);
+
+        const body = await request.json().catch(() => null);
+        const name = String(body?.name || "").trim().slice(0, 120);
+        if (!name) return json({ ok: false, error: "Escribe el nombre del insumo." }, 400, cors);
+        const category = ["carnes", "verduras", "abarrotes", "lacteos", "licores", "lena", "cafe", "aseo", "otros"].includes(body?.category) ? body.category : "verduras";
+        const unit = ["kg", "g", "L", "ml", "und", "bulto", "botella", "paq"].includes(body?.unit) ? body.unit : "kg";
+        const currentStock = Math.max(0, Number(body?.currentStock) || 0);
+        const minStock = Math.max(0, Number(body?.minStock) || 0);
+        const dailyUsage = Math.max(0, Number(body?.dailyUsage) || 0);
+        const avgCostCop = Math.max(0, Number(body?.avgCostCop) || 0);
+        const supplierId = body?.supplierId ? String(body.supplierId).trim() : null;
+        const notes = String(body?.notes || "").trim().slice(0, 300);
+
+        const id = makeId("ing");
+        const nowIso = new Date().toISOString();
+        await env.DB.prepare(
+          "INSERT INTO rest_ingredients (id, name, category, unit, current_stock, min_stock, daily_usage, avg_cost_cop, supplier_id, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        )
+          .bind(id, name, category, unit, currentStock, minStock, dailyUsage, avgCostCop, supplierId, notes, nowIso, nowIso)
+          .run();
+
+        if (currentStock > 0) {
+          await env.DB.prepare(
+            "INSERT INTO rest_movements (id, movement_type, ingredient_id, ingredient_name, qty_delta, unit, cost_cop, revenue_cop, reason, actor_id, actor_name, created_at) VALUES (?, 'ajuste', ?, ?, ?, ?, ?, 0, 'Inventario inicial', ?, ?, ?)"
+          )
+            .bind(makeId("mov"), id, name, currentStock, unit, Math.round(currentStock * avgCostCop), authUser.id, authUser.name, nowIso)
+            .run();
+        }
+        return json({ ok: true, id }, 201, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "rest_ing_create_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo crear el insumo." }, 500, cors);
+      }
+    }
+
+    const restIngMatch = url.pathname.match(/^\/api\/restaurant\/ingredients\/([A-Za-z0-9_-]+)$/);
+    if (request.method === "PATCH" && restIngMatch) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageOperations) return json({ ok: false, error: "No autorizado." }, 403, cors);
+        const existing = await env.DB.prepare("SELECT * FROM rest_ingredients WHERE id = ? LIMIT 1").bind(restIngMatch[1]).first();
+        if (!existing) return json({ ok: false, error: "Insumo no encontrado." }, 404, cors);
+
+        const body = await request.json().catch(() => null);
+        const nextName = body?.name !== undefined ? String(body.name).trim().slice(0, 120) : existing.name;
+        const nextCat = ["carnes", "verduras", "abarrotes", "lacteos", "licores", "lena", "cafe", "aseo", "otros"].includes(body?.category) ? body.category : existing.category;
+        const nextUnit = ["kg", "g", "L", "ml", "und", "bulto", "botella", "paq"].includes(body?.unit) ? body.unit : existing.unit;
+        const nextStock = body?.currentStock !== undefined ? Math.max(0, Number(body.currentStock) || 0) : Number(existing.current_stock);
+        const nextMin = body?.minStock !== undefined ? Math.max(0, Number(body.minStock) || 0) : Number(existing.min_stock);
+        const nextDaily = body?.dailyUsage !== undefined ? Math.max(0, Number(body.dailyUsage) || 0) : Number(existing.daily_usage);
+        const nextCost = body?.avgCostCop !== undefined ? Math.max(0, Number(body.avgCostCop) || 0) : Number(existing.avg_cost_cop);
+        const nextSupplier = body?.supplierId !== undefined ? (body.supplierId || null) : existing.supplier_id;
+        const nowIso = new Date().toISOString();
+
+        await env.DB.prepare(
+          "UPDATE rest_ingredients SET name = ?, category = ?, unit = ?, current_stock = ?, min_stock = ?, daily_usage = ?, avg_cost_cop = ?, supplier_id = ?, updated_at = ? WHERE id = ?"
+        )
+          .bind(nextName || existing.name, nextCat, nextUnit, nextStock, nextMin, nextDaily, nextCost, nextSupplier, nowIso, restIngMatch[1])
+          .run();
+
+        const delta = Number((nextStock - Number(existing.current_stock)).toFixed(3));
+        if (Math.abs(delta) > 0.0001) {
+          await env.DB.prepare(
+            "INSERT INTO rest_movements (id, movement_type, ingredient_id, ingredient_name, qty_delta, unit, cost_cop, revenue_cop, reason, actor_id, actor_name, created_at) VALUES (?, 'ajuste', ?, ?, ?, ?, ?, 0, 'Conteo físico / ajuste manual', ?, ?, ?)"
+          )
+            .bind(makeId("mov"), restIngMatch[1], nextName || existing.name, delta, nextUnit, Math.round(Math.abs(delta) * nextCost), authUser.id, authUser.name, nowIso)
+            .run();
+        }
+        return json({ ok: true }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "rest_ing_patch_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo actualizar el insumo." }, 500, cors);
+      }
+    }
+
+    if (request.method === "DELETE" && restIngMatch) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageOperations) return json({ ok: false, error: "No autorizado." }, 403, cors);
+        await env.DB.prepare("DELETE FROM rest_ingredients WHERE id = ?").bind(restIngMatch[1]).run();
+        return json({ ok: true }, 200, cors);
+      } catch {
+        return json({ ok: false, error: "No se pudo eliminar el insumo." }, 500, cors);
+      }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/restaurant/suppliers") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageOperations) return json({ ok: false, error: "No autorizado." }, 403, cors);
+        const body = await request.json().catch(() => null);
+        const name = String(body?.name || "").trim().slice(0, 120);
+        if (!name) return json({ ok: false, error: "Escribe el nombre del proveedor." }, 400, cors);
+        const id = makeId("sup");
+        await env.DB.prepare(
+          "INSERT INTO rest_suppliers (id, name, category, contact_name, phone, delivery_days, notes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+        )
+          .bind(
+            id,
+            name,
+            String(body?.category || "mercado").slice(0, 40),
+            String(body?.contactName || "").trim().slice(0, 100),
+            String(body?.phone || "").trim().slice(0, 40),
+            String(body?.deliveryDays || "").trim().slice(0, 100),
+            String(body?.notes || "").trim().slice(0, 300),
+            new Date().toISOString()
+          )
+          .run();
+        return json({ ok: true, id }, 201, cors);
+      } catch {
+        return json({ ok: false, error: "No se pudo guardar el proveedor." }, 500, cors);
+      }
+    }
+
+    const restSupMatch = url.pathname.match(/^\/api\/restaurant\/suppliers\/([A-Za-z0-9_-]+)$/);
+    if (request.method === "DELETE" && restSupMatch) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageOperations) return json({ ok: false, error: "No autorizado." }, 403, cors);
+        await env.DB.prepare("DELETE FROM rest_suppliers WHERE id = ?").bind(restSupMatch[1]).run();
+        return json({ ok: true }, 200, cors);
+      } catch {
+        return json({ ok: false, error: "No se pudo eliminar el proveedor." }, 500, cors);
+      }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/restaurant/purchases") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageOperations) return json({ ok: false, error: "Solo Sandra o Sergio pueden registrar compras de mercado." }, 403, cors);
+
+        const body = await request.json().catch(() => null);
+        const purchaseDate = String(body?.purchaseDate || "").trim().slice(0, 20) || new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
+        const supplierId = body?.supplierId ? String(body.supplierId).trim() : null;
+        let supplierName = String(body?.supplierName || "").trim().slice(0, 120);
+        if (supplierId && !supplierName) {
+          const s = await env.DB.prepare("SELECT name FROM rest_suppliers WHERE id = ? LIMIT 1").bind(supplierId).first();
+          if (s) supplierName = s.name;
+        }
+        const paymentMethod = ["transferencia", "efectivo", "tarjeta", "credito"].includes(body?.paymentMethod) ? body.paymentMethod : "transferencia";
+        const invoiceRef = String(body?.invoiceRef || "").trim().slice(0, 80);
+        const notes = String(body?.notes || "").trim().slice(0, 400);
+        const rawItems = Array.isArray(body?.items) ? body.items : [];
+        if (rawItems.length === 0) return json({ ok: false, error: "Agrega al menos un insumo a la orden de mercado." }, 400, cors);
+
+        const nowIso = new Date().toISOString();
+        const processedItems = [];
+        let grandTotal = 0;
+
+        for (const it of rawItems) {
+          const ingId = String(it?.ingredientId || "").trim();
+          const qty = Number(it?.qty || 0);
+          const totalCop = Math.max(0, Math.round(Number(it?.totalCop || 0)));
+          if (!ingId || qty <= 0) continue;
+
+          const ing = await env.DB.prepare("SELECT * FROM rest_ingredients WHERE id = ? LIMIT 1").bind(ingId).first();
+          if (!ing) continue;
+
+          const oldStock = Math.max(0, Number(ing.current_stock || 0));
+          const oldAvg = Math.max(0, Number(ing.avg_cost_cop || 0));
+          const newStock = Number((oldStock + qty).toFixed(3));
+          const unitCost = qty > 0 ? totalCop / qty : 0;
+          const newAvg = newStock > 0 ? Math.round(((oldStock * oldAvg) + totalCop) / newStock) : Math.round(unitCost);
+
+          await env.DB.prepare(
+            "UPDATE rest_ingredients SET current_stock = ?, avg_cost_cop = ?, last_purchase_at = ?, updated_at = ? WHERE id = ?"
+          )
+            .bind(newStock, newAvg, nowIso, nowIso, ingId)
+            .run();
+
+          await env.DB.prepare(
+            "INSERT INTO rest_movements (id, movement_type, ingredient_id, ingredient_name, qty_delta, unit, cost_cop, revenue_cop, reason, actor_id, actor_name, created_at) VALUES (?, 'compra', ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)"
+          )
+            .bind(
+              makeId("mov"),
+              ingId,
+              ing.name,
+              qty,
+              ing.unit,
+              totalCop,
+              "Mercado" + (supplierName ? " · " + supplierName : "") + (invoiceRef ? " (" + invoiceRef + ")" : ""),
+              authUser.id,
+              authUser.name,
+              nowIso
+            )
+            .run();
+
+          processedItems.push({
+            ingredientId: ingId,
+            ingredientName: ing.name,
+            unit: ing.unit,
+            qty,
+            totalCop,
+            unitCostCop: Math.round(unitCost),
+          });
+          grandTotal += totalCop;
+        }
+
+        if (processedItems.length === 0) return json({ ok: false, error: "Ningún insumo válido en la orden." }, 400, cors);
+
+        const id = makeId("mrc");
+        await env.DB.prepare(
+          "INSERT INTO rest_purchases (id, purchase_date, supplier_id, supplier_name, payment_method, invoice_ref, total_cop, items_json, notes, created_by, created_by_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        )
+          .bind(id, purchaseDate, supplierId, supplierName || "Mercado general", paymentMethod, invoiceRef, grandTotal, JSON.stringify(processedItems), notes, authUser.id, authUser.name, nowIso)
+          .run();
+
+        await logAudit(env, authUser, {
+          action: "restaurant_purchase",
+          category: "operations",
+          targetLabel: (supplierName || "Mercado") + " · $" + grandTotal.toLocaleString("es-CO"),
+          details: processedItems.length + " insumo(s) ingresados a inventario",
+        });
+
+        return json({ ok: true, id, totalCop: grandTotal }, 201, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "rest_purchase_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo registrar el mercado." }, 500, cors);
+      }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/restaurant/recipes") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageOperations) return json({ ok: false, error: "Solo Sandra o Sergio pueden crear recetas." }, 403, cors);
+
+        const body = await request.json().catch(() => null);
+        const name = String(body?.name || "").trim().slice(0, 120);
+        if (!name) return json({ ok: false, error: "Escribe el nombre del plato o bebida." }, 400, cors);
+        const category = ["entradas", "fuertes", "bebidas", "postres", "desayunos", "eventos"].includes(body?.category) ? body.category : "fuertes";
+        const salePriceCop = Math.max(0, Math.round(Number(body?.salePriceCop) || 0));
+        const prepNotes = String(body?.prepNotes || "").trim().slice(0, 500);
+        const cleanIngs = (Array.isArray(body?.ingredients) ? body.ingredients : [])
+          .filter((i) => i && i.ingredientId && Number(i.qty) > 0)
+          .map((i) => ({ ingredientId: String(i.ingredientId), qty: Number(i.qty) }));
+
+        const id = makeId("rec");
+        const nowIso = new Date().toISOString();
+        await env.DB.prepare(
+          "INSERT INTO rest_recipes (id, name, category, sale_price_cop, servings, ingredients_json, prep_notes, active, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?, 1, ?, ?)"
+        )
+          .bind(id, name, category, salePriceCop, JSON.stringify(cleanIngs), prepNotes, nowIso, nowIso)
+          .run();
+
+        return json({ ok: true, id }, 201, cors);
+      } catch {
+        return json({ ok: false, error: "No se pudo guardar la receta." }, 500, cors);
+      }
+    }
+
+    const restRecMatch = url.pathname.match(/^\/api\/restaurant\/recipes\/([A-Za-z0-9_-]+)$/);
+    if (request.method === "DELETE" && restRecMatch) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageOperations) return json({ ok: false, error: "No autorizado." }, 403, cors);
+        await env.DB.prepare("DELETE FROM rest_recipes WHERE id = ?").bind(restRecMatch[1]).run();
+        return json({ ok: true }, 200, cors);
+      } catch {
+        return json({ ok: false, error: "No se pudo eliminar la receta." }, 500, cors);
+      }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/restaurant/sales") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+
+        const body = await request.json().catch(() => null);
+        const recipeId = String(body?.recipeId || "").trim();
+        const quantity = Math.max(1, Math.min(200, Number(body?.quantity) || 1));
+        const notes = String(body?.notes || "").trim().slice(0, 250);
+
+        const recipe = await env.DB.prepare("SELECT * FROM rest_recipes WHERE id = ? LIMIT 1").bind(recipeId).first();
+        if (!recipe) return json({ ok: false, error: "Receta no encontrada." }, 404, cors);
+
+        const recipeIngs = safeJsonParse(recipe.ingredients_json, []);
+        const nowIso = new Date().toISOString();
+        let totalCost = 0;
+
+        for (const item of Array.isArray(recipeIngs) ? recipeIngs : []) {
+          const ing = await env.DB.prepare("SELECT * FROM rest_ingredients WHERE id = ? LIMIT 1").bind(item.ingredientId).first();
+          if (!ing) continue;
+          const usedQty = Number((Number(item.qty || 0) * quantity).toFixed(3));
+          const nextStock = Math.max(0, Number((Number(ing.current_stock || 0) - usedQty).toFixed(3)));
+          const lineCost = Math.round(usedQty * Number(ing.avg_cost_cop || 0));
+          totalCost += lineCost;
+
+          await env.DB.prepare("UPDATE rest_ingredients SET current_stock = ?, updated_at = ? WHERE id = ?")
+            .bind(nextStock, nowIso, ing.id)
+            .run();
+
+          await env.DB.prepare(
+            "INSERT INTO rest_movements (id, movement_type, ingredient_id, ingredient_name, recipe_id, recipe_name, qty_delta, unit, cost_cop, revenue_cop, reason, actor_id, actor_name, created_at) VALUES (?, 'venta_receta', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)"
+          )
+            .bind(
+              makeId("mov"),
+              ing.id,
+              ing.name,
+              recipe.id,
+              recipe.name,
+              -usedQty,
+              ing.unit,
+              lineCost,
+              quantity + "x " + recipe.name + (notes ? " · " + notes : ""),
+              authUser.id,
+              authUser.name,
+              nowIso
+            )
+            .run();
+        }
+
+        const revenueCop = Math.round(Number(recipe.sale_price_cop || 0) * quantity);
+        await env.DB.prepare(
+          "INSERT INTO rest_movements (id, movement_type, ingredient_id, ingredient_name, recipe_id, recipe_name, qty_delta, unit, cost_cop, revenue_cop, reason, actor_id, actor_name, created_at) VALUES (?, 'venta_receta', NULL, ?, ?, ?, ?, 'plato', ?, ?, ?, ?, ?, ?)"
+        )
+          .bind(
+            makeId("mov"),
+            recipe.name,
+            recipe.id,
+            recipe.name,
+            -quantity,
+            totalCost,
+            revenueCop,
+            "Venta registrada" + (notes ? " · " + notes : ""),
+            authUser.id,
+            authUser.name,
+            nowIso
+          )
+          .run();
+
+        await logAudit(env, authUser, {
+          action: "restaurant_sale",
+          category: "operations",
+          targetLabel: quantity + "x " + recipe.name,
+          details: "Ingreso: $" + revenueCop.toLocaleString("es-CO") + " · Costo: $" + totalCost.toLocaleString("es-CO"),
+        });
+
+        return json({ ok: true, revenueCop, totalCost }, 201, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "rest_sale_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo registrar la venta." }, 500, cors);
+      }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/restaurant/waste") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+
+        const body = await request.json().catch(() => null);
+        const ingredientId = String(body?.ingredientId || "").trim();
+        const qty = Math.max(0.001, Number(body?.qty) || 0);
+        const movementType = ["merma", "consumo_interno", "ajuste"].includes(body?.movementType) ? body.movementType : "merma";
+        const reason = String(body?.reason || "").trim().slice(0, 250) || (movementType === "merma" ? "Merma en cocina" : "Consumo del equipo");
+
+        const ing = await env.DB.prepare("SELECT * FROM rest_ingredients WHERE id = ? LIMIT 1").bind(ingredientId).first();
+        if (!ing) return json({ ok: false, error: "Insumo no encontrado." }, 404, cors);
+
+        const nextStock = Math.max(0, Number((Number(ing.current_stock || 0) - qty).toFixed(3)));
+        const costCop = Math.round(qty * Number(ing.avg_cost_cop || 0));
+        const nowIso = new Date().toISOString();
+
+        await env.DB.prepare("UPDATE rest_ingredients SET current_stock = ?, updated_at = ? WHERE id = ?")
+          .bind(nextStock, nowIso, ing.id)
+          .run();
+
+        await env.DB.prepare(
+          "INSERT INTO rest_movements (id, movement_type, ingredient_id, ingredient_name, qty_delta, unit, cost_cop, revenue_cop, reason, actor_id, actor_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)"
+        )
+          .bind(makeId("mov"), movementType, ing.id, ing.name, -qty, ing.unit, costCop, reason, authUser.id, authUser.name, nowIso)
+          .run();
+
+        await logAudit(env, authUser, {
+          action: "restaurant_waste",
+          category: "operations",
+          targetLabel: ing.name + " (-" + qty + " " + ing.unit + ")",
+          details: movementType + " · " + reason,
+        });
+
+        return json({ ok: true, nextStock, costCop }, 201, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "rest_waste_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo registrar la salida." }, 500, cors);
+      }
+    }
+    // =========================================================================
+    // RESTAURANTE · MÓDULOS DE CHEF (Sanidad BPM, pedidos, toma física,
+    // ingeniería de menú). Tablas: migrations/2026-12-15-restaurante-chef.sql
+    // =========================================================================
+    if (url.pathname.startsWith("/api/restaurant/bpm") || url.pathname.startsWith("/api/restaurant/orders") || url.pathname.startsWith("/api/restaurant/counts") || url.pathname === "/api/restaurant/menu-engineering") {
+      const chefToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
+      const chefDaysAgo = (n) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date(Date.now() - n * 864e5));
+      const chefStr = (v, max = 200) => String(v ?? "").trim().slice(0, max);
+      const chefNum = (v) => {
+        if (v === null || v === undefined || v === "") return null;
+        const n = Number(v);
+        return Number.isFinite(n) ? n : null;
+      };
+      const chefDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? String(v) : "";
+      const chefBool = (v) => v === true || v === "true" || v === 1 || v === "1";
+      const BPM_ITEM_KINDS = ["equipo", "limpieza", "manipulador"];
+      const BPM_LOG_KINDS = ["temperatura", "recepcion", "limpieza", "lote", "plagas"];
+      const EQUIPO_DEFAULTS = { refrigeracion: [0, 4], congelacion: [-25, -18], caliente: [60, 100] };
+
+      const authUser = await authenticate(request, env);
+      if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+
+      try {
+        // ---------------------------------------------------------- BPM: leer
+        if (request.method === "GET" && url.pathname === "/api/restaurant/bpm") {
+          const days = Math.max(7, Math.min(400, Number(url.searchParams.get("days")) || 45));
+          const since = chefDaysAgo(days);
+          const [itemsRes, logsRes] = await Promise.all([
+            env.DB.prepare("SELECT * FROM rest_bpm_items WHERE active = 1 ORDER BY kind ASC, name ASC").all(),
+            env.DB.prepare(
+              "SELECT * FROM rest_bpm_logs WHERE log_date >= ? OR (kind = 'lote' AND status = 'vigente') OR kind = 'plagas' ORDER BY log_date DESC, created_at DESC LIMIT 3000"
+            ).bind(since).all(),
+          ]);
+          const items = (itemsRes.results || []).map((r) => ({ ...r, data: safeJsonParse(r.data_json, {}), data_json: undefined }));
+          const logs = (logsRes.results || []).map((r) => ({ ...r, alert: Boolean(r.alert), data: safeJsonParse(r.data_json, {}), data_json: undefined }));
+          return json({ ok: true, today: chefToday(), since, items, logs }, 200, cors);
+        }
+
+        // ------------------------------------------- BPM: catálogo (gerencia)
+        if (request.method === "POST" && url.pathname === "/api/restaurant/bpm/items") {
+          if (!authUser.canManageOperations) return json({ ok: false, error: "Solo Sandra o Sergio configuran equipos, tareas y manipuladores." }, 403, cors);
+          const body = await request.json().catch(() => null);
+          const kind = BPM_ITEM_KINDS.includes(body?.kind) ? body.kind : null;
+          const name = chefStr(body?.name, 120);
+          if (!kind || !name) return json({ ok: false, error: "Falta el tipo o el nombre." }, 400, cors);
+          const data = cleanBpmItemData(kind, body?.data || {});
+          const id = makeId("bpi");
+          const nowIso = new Date().toISOString();
+          await env.DB.prepare("INSERT INTO rest_bpm_items (id, kind, name, data_json, active, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)")
+            .bind(id, kind, name, JSON.stringify(data), nowIso, nowIso).run();
+          return json({ ok: true, id }, 201, cors);
+        }
+        const bpmItemMatch = url.pathname.match(/^\/api\/restaurant\/bpm\/items\/([A-Za-z0-9_-]+)$/);
+        if (bpmItemMatch && (request.method === "PATCH" || request.method === "DELETE")) {
+          if (!authUser.canManageOperations) return json({ ok: false, error: "No autorizado." }, 403, cors);
+          const existing = await env.DB.prepare("SELECT * FROM rest_bpm_items WHERE id = ? LIMIT 1").bind(bpmItemMatch[1]).first();
+          if (!existing) return json({ ok: false, error: "No encontrado." }, 404, cors);
+          const nowIso = new Date().toISOString();
+          if (request.method === "DELETE") {
+            // Se desactiva (no se borra) para no perder la trazabilidad de los registros.
+            await env.DB.prepare("UPDATE rest_bpm_items SET active = 0, updated_at = ? WHERE id = ?").bind(nowIso, existing.id).run();
+            return json({ ok: true }, 200, cors);
+          }
+          const body = await request.json().catch(() => null);
+          const name = body?.name !== undefined ? chefStr(body.name, 120) || existing.name : existing.name;
+          const data = body?.data !== undefined
+            ? cleanBpmItemData(existing.kind, { ...safeJsonParse(existing.data_json, {}), ...body.data })
+            : safeJsonParse(existing.data_json, {});
+          await env.DB.prepare("UPDATE rest_bpm_items SET name = ?, data_json = ?, updated_at = ? WHERE id = ?")
+            .bind(name, JSON.stringify(data), nowIso, existing.id).run();
+          return json({ ok: true }, 200, cors);
+        }
+
+        // ------------------------------------------- BPM: registros (equipo)
+        if (request.method === "POST" && url.pathname === "/api/restaurant/bpm/logs") {
+          const body = await request.json().catch(() => null);
+          const kind = BPM_LOG_KINDS.includes(body?.kind) ? body.kind : null;
+          if (!kind) return json({ ok: false, error: "Tipo de registro inválido." }, 400, cors);
+          const logDate = chefDate(body?.logDate) || chefToday();
+          if (logDate > chefToday()) return json({ ok: false, error: "No se pueden hacer registros con fecha futura." }, 400, cors);
+          let item = null;
+          if (kind === "temperatura" || kind === "limpieza") {
+            item = await env.DB.prepare("SELECT * FROM rest_bpm_items WHERE id = ? AND kind = ? LIMIT 1")
+              .bind(chefStr(body?.itemId, 60), kind === "temperatura" ? "equipo" : "limpieza").first();
+            if (!item) return json({ ok: false, error: kind === "temperatura" ? "Elige el equipo." : "Elige la tarea de limpieza." }, 400, cors);
+          }
+          const raw = body?.data || {};
+          let data = {};
+          let alert = 0;
+          let status = "ok";
+          let itemName = item ? item.name : "";
+          if (kind === "temperatura") {
+            const value = chefNum(raw.value);
+            if (value === null || value < -60 || value > 300) return json({ ok: false, error: "Escribe la temperatura en °C." }, 400, cors);
+            const cfg = safeJsonParse(item.data_json, {});
+            const min = chefNum(cfg.min);
+            const max = chefNum(cfg.max);
+            const out = (min !== null && value < min) || (max !== null && value > max);
+            const action = chefStr(raw.action, 300);
+            if (out && !action) return json({ ok: false, error: "La temperatura está fuera de rango: escribe la acción correctiva." }, 400, cors);
+            data = { value, shift: raw.shift === "pm" ? "pm" : "am", min, max, action };
+            alert = out ? 1 : 0;
+          } else if (kind === "limpieza") {
+            data = { product: chefStr(raw.product, 120), notes: chefStr(raw.notes, 300) };
+          } else if (kind === "recepcion") {
+            const product = chefStr(raw.product, 120);
+            if (!product) return json({ ok: false, error: "Escribe el producto recibido." }, 400, cors);
+            const tempC = chefNum(raw.tempC);
+            const accepted = raw.accepted === undefined ? true : chefBool(raw.accepted);
+            data = {
+              supplier: chefStr(raw.supplier, 120),
+              product,
+              tempC,
+              packagingOk: chefBool(raw.packagingOk),
+              sensoryOk: chefBool(raw.sensoryOk),
+              transportOk: chefBool(raw.transportOk),
+              lot: chefStr(raw.lot, 60),
+              expiry: chefDate(raw.expiry),
+              accepted,
+              notes: chefStr(raw.notes, 300),
+            };
+            itemName = product;
+            alert = !accepted || !data.packagingOk || !data.sensoryOk || !data.transportOk ? 1 : 0;
+            status = accepted ? "aceptado" : "rechazado";
+          } else if (kind === "lote") {
+            const product = chefStr(raw.product, 120);
+            const expiresOn = chefDate(raw.expiresOn);
+            if (!product || !expiresOn) return json({ ok: false, error: "Escribe el producto y la fecha de vencimiento." }, 400, cors);
+            data = {
+              product,
+              preparedOn: chefDate(raw.preparedOn) || logDate,
+              expiresOn,
+              qty: chefStr(raw.qty, 40),
+              storage: chefStr(raw.storage, 80),
+              notes: chefStr(raw.notes, 300),
+            };
+            itemName = product;
+            status = "vigente";
+          } else if (kind === "plagas") {
+            const company = chefStr(raw.company, 120);
+            if (!company) return json({ ok: false, error: "Escribe la empresa o responsable del servicio." }, 400, cors);
+            data = {
+              company,
+              service: chefStr(raw.service, 120) || "Fumigación / control integrado de plagas",
+              products: chefStr(raw.products, 200),
+              certificate: chefStr(raw.certificate, 80),
+              nextDate: chefDate(raw.nextDate),
+              findings: chefStr(raw.findings, 300),
+            };
+            itemName = company;
+          }
+          const id = makeId("bpl");
+          const nowIso = new Date().toISOString();
+          await env.DB.prepare(
+            "INSERT INTO rest_bpm_logs (id, kind, item_id, item_name, log_date, data_json, alert, status, actor_id, actor_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+          ).bind(id, kind, item ? item.id : null, itemName, logDate, JSON.stringify(data), alert, status, authUser.id, authUser.name, nowIso, nowIso).run();
+          if (alert) {
+            await logAudit(env, authUser, {
+              action: "restaurant_bpm_alert",
+              category: "operations",
+              targetLabel: (kind === "temperatura" ? "Temperatura fuera de rango · " : "Recepción con novedad · ") + itemName,
+              details: kind === "temperatura" ? data.value + " °C · " + data.action : status + (data.notes ? " · " + data.notes : ""),
+            });
+          }
+          return json({ ok: true, id, alert: Boolean(alert) }, 201, cors);
+        }
+        const bpmLogMatch = url.pathname.match(/^\/api\/restaurant\/bpm\/logs\/([A-Za-z0-9_-]+)$/);
+        if (bpmLogMatch && request.method === "PATCH") {
+          // Solo cambia el estado de un lote rotulado (consumido / descartado).
+          const existing = await env.DB.prepare("SELECT * FROM rest_bpm_logs WHERE id = ? LIMIT 1").bind(bpmLogMatch[1]).first();
+          if (!existing || existing.kind !== "lote") return json({ ok: false, error: "Registro no encontrado." }, 404, cors);
+          const body = await request.json().catch(() => null);
+          const status = ["vigente", "consumido", "descartado"].includes(body?.status) ? body.status : null;
+          if (!status) return json({ ok: false, error: "Estado inválido." }, 400, cors);
+          const data = { ...safeJsonParse(existing.data_json, {}), closedBy: authUser.name, closedAt: new Date().toISOString() };
+          await env.DB.prepare("UPDATE rest_bpm_logs SET status = ?, data_json = ?, updated_at = ? WHERE id = ?")
+            .bind(status, JSON.stringify(data), new Date().toISOString(), existing.id).run();
+          return json({ ok: true }, 200, cors);
+        }
+        if (bpmLogMatch && request.method === "DELETE") {
+          if (!authUser.canManageOperations) return json({ ok: false, error: "Los registros sanitarios solo los puede anular Sandra o Sergio." }, 403, cors);
+          const existing = await env.DB.prepare("SELECT kind, item_name, log_date FROM rest_bpm_logs WHERE id = ? LIMIT 1").bind(bpmLogMatch[1]).first();
+          if (!existing) return json({ ok: false, error: "Registro no encontrado." }, 404, cors);
+          await env.DB.prepare("DELETE FROM rest_bpm_logs WHERE id = ?").bind(bpmLogMatch[1]).run();
+          await logAudit(env, authUser, {
+            action: "restaurant_bpm_delete",
+            category: "operations",
+            targetLabel: "Registro BPM anulado · " + existing.kind + " · " + existing.item_name,
+            details: "Fecha del registro: " + existing.log_date,
+          });
+          return json({ ok: true }, 200, cors);
+        }
+
+        // ---------------------------------------------- Pedidos a proveedor
+        if (request.method === "GET" && url.pathname === "/api/restaurant/orders") {
+          const [ordersRes, countsRes] = await Promise.all([
+            env.DB.prepare("SELECT * FROM rest_orders ORDER BY created_at DESC LIMIT 60").all(),
+            env.DB.prepare("SELECT * FROM rest_counts ORDER BY created_at DESC LIMIT 30").all(),
+          ]);
+          return json({
+            ok: true,
+            orders: (ordersRes.results || []).map((o) => ({ ...o, items: safeJsonParse(o.items_json, []), items_json: undefined })),
+            counts: (countsRes.results || []).map((c) => ({ ...c, items: safeJsonParse(c.items_json, []), items_json: undefined })),
+          }, 200, cors);
+        }
+        if (request.method === "POST" && url.pathname === "/api/restaurant/orders") {
+          const body = await request.json().catch(() => null);
+          const supplierId = chefStr(body?.supplierId, 60) || null;
+          let supplierName = chefStr(body?.supplierName, 120);
+          if (supplierId) {
+            const s = await env.DB.prepare("SELECT name FROM rest_suppliers WHERE id = ? LIMIT 1").bind(supplierId).first();
+            if (s) supplierName = s.name;
+          }
+          const items = [];
+          let estTotal = 0;
+          for (const it of Array.isArray(body?.items) ? body.items.slice(0, 80) : []) {
+            const qty = chefNum(it?.qty);
+            if (!it?.ingredientId || !qty || qty <= 0) continue;
+            const ing = await env.DB.prepare("SELECT id, name, unit, avg_cost_cop FROM rest_ingredients WHERE id = ? LIMIT 1").bind(String(it.ingredientId)).first();
+            if (!ing) continue;
+            const estCop = Math.round(qty * Number(ing.avg_cost_cop || 0));
+            estTotal += estCop;
+            items.push({ ingredientId: ing.id, ingredientName: ing.name, unit: ing.unit, qty: Number(qty.toFixed(3)), estUnitCostCop: Math.round(Number(ing.avg_cost_cop || 0)), estCop });
+          }
+          if (items.length === 0) return json({ ok: false, error: "El pedido no tiene insumos." }, 400, cors);
+          const id = makeId("ped");
+          const nowIso = new Date().toISOString();
+          await env.DB.prepare(
+            "INSERT INTO rest_orders (id, supplier_id, supplier_name, status, items_json, est_total_cop, expected_date, notes, created_by, created_by_name, created_at, updated_at) VALUES (?, ?, ?, 'enviado', ?, ?, ?, ?, ?, ?, ?, ?)"
+          ).bind(id, supplierId, supplierName || "Sin proveedor", JSON.stringify(items), estTotal, chefDate(body?.expectedDate), chefStr(body?.notes, 300), authUser.id, authUser.name, nowIso, nowIso).run();
+          await logAudit(env, authUser, {
+            action: "restaurant_order",
+            category: "operations",
+            targetLabel: "Pedido a " + (supplierName || "proveedor") + " · ~$" + estTotal.toLocaleString("es-CO"),
+            details: items.length + " insumo(s)",
+          });
+          return json({ ok: true, id, estTotalCop: estTotal }, 201, cors);
+        }
+        const orderMatch = url.pathname.match(/^\/api\/restaurant\/orders\/([A-Za-z0-9_-]+)(\/receive)?$/);
+        if (orderMatch && request.method === "PATCH" && !orderMatch[2]) {
+          const order = await env.DB.prepare("SELECT * FROM rest_orders WHERE id = ? LIMIT 1").bind(orderMatch[1]).first();
+          if (!order) return json({ ok: false, error: "Pedido no encontrado." }, 404, cors);
+          if (order.status !== "enviado") return json({ ok: false, error: "Este pedido ya fue cerrado." }, 400, cors);
+          const body = await request.json().catch(() => null);
+          if (body?.status !== "cancelado") return json({ ok: false, error: "Solo se puede cancelar un pedido abierto." }, 400, cors);
+          await env.DB.prepare("UPDATE rest_orders SET status = 'cancelado', updated_at = ? WHERE id = ?").bind(new Date().toISOString(), order.id).run();
+          return json({ ok: true }, 200, cors);
+        }
+        if (orderMatch && orderMatch[2] && request.method === "POST") {
+          // Recibir el pedido: entra al inventario como un mercado (mismo cálculo
+          // de costo promedio ponderado que POST /api/restaurant/purchases).
+          if (!authUser.canManageOperations) return json({ ok: false, error: "Solo Sandra o Sergio pueden recibir pedidos (mueve inventario y costos)." }, 403, cors);
+          const order = await env.DB.prepare("SELECT * FROM rest_orders WHERE id = ? LIMIT 1").bind(orderMatch[1]).first();
+          if (!order) return json({ ok: false, error: "Pedido no encontrado." }, 404, cors);
+          if (order.status !== "enviado") return json({ ok: false, error: "Este pedido ya fue cerrado." }, 400, cors);
+          const body = await request.json().catch(() => null);
+          const paymentMethod = ["transferencia", "efectivo", "tarjeta", "credito"].includes(body?.paymentMethod) ? body.paymentMethod : "transferencia";
+          const invoiceRef = chefStr(body?.invoiceRef, 80);
+          const purchaseDate = chefDate(body?.purchaseDate) || chefToday();
+          const nowIso = new Date().toISOString();
+          const processed = [];
+          let grandTotal = 0;
+          for (const it of Array.isArray(body?.items) ? body.items.slice(0, 80) : []) {
+            const qty = chefNum(it?.qty);
+            const totalCop = Math.max(0, Math.round(chefNum(it?.totalCop) || 0));
+            if (!it?.ingredientId || !qty || qty <= 0) continue;
+            const ing = await env.DB.prepare("SELECT * FROM rest_ingredients WHERE id = ? LIMIT 1").bind(String(it.ingredientId)).first();
+            if (!ing) continue;
+            const oldStock = Math.max(0, Number(ing.current_stock || 0));
+            const oldAvg = Math.max(0, Number(ing.avg_cost_cop || 0));
+            const newStock = Number((oldStock + qty).toFixed(3));
+            const unitCost = totalCop / qty;
+            const newAvg = newStock > 0 ? Math.round((oldStock * oldAvg + totalCop) / newStock) : Math.round(unitCost);
+            await env.DB.prepare("UPDATE rest_ingredients SET current_stock = ?, avg_cost_cop = ?, last_purchase_at = ?, updated_at = ? WHERE id = ?")
+              .bind(newStock, newAvg, nowIso, nowIso, ing.id).run();
+            await env.DB.prepare(
+              "INSERT INTO rest_movements (id, movement_type, ingredient_id, ingredient_name, qty_delta, unit, cost_cop, revenue_cop, reason, actor_id, actor_name, created_at) VALUES (?, 'compra', ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)"
+            ).bind(makeId("mov"), ing.id, ing.name, qty, ing.unit, totalCop, "Pedido recibido · " + order.supplier_name + (invoiceRef ? " (" + invoiceRef + ")" : ""), authUser.id, authUser.name, nowIso).run();
+            processed.push({ ingredientId: ing.id, ingredientName: ing.name, unit: ing.unit, qty, totalCop, unitCostCop: Math.round(unitCost) });
+            grandTotal += totalCop;
+          }
+          if (processed.length === 0) return json({ ok: false, error: "Escribe al menos una cantidad recibida." }, 400, cors);
+          const purchaseId = makeId("mrc");
+          await env.DB.prepare(
+            "INSERT INTO rest_purchases (id, purchase_date, supplier_id, supplier_name, payment_method, invoice_ref, total_cop, items_json, notes, created_by, created_by_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+          ).bind(purchaseId, purchaseDate, order.supplier_id, order.supplier_name, paymentMethod, invoiceRef, grandTotal, JSON.stringify(processed), "Recibido del pedido " + order.id, authUser.id, authUser.name, nowIso).run();
+          await env.DB.prepare("UPDATE rest_orders SET status = 'recibido', purchase_id = ?, received_by_name = ?, updated_at = ? WHERE id = ?")
+            .bind(purchaseId, authUser.name, nowIso, order.id).run();
+          await logAudit(env, authUser, {
+            action: "restaurant_purchase",
+            category: "operations",
+            targetLabel: "Pedido recibido · " + order.supplier_name + " · $" + grandTotal.toLocaleString("es-CO"),
+            details: processed.length + " insumo(s) ingresados a inventario",
+          });
+          return json({ ok: true, purchaseId, totalCop: grandTotal }, 201, cors);
+        }
+
+        // ------------------------------------------------------ Toma física
+        if (request.method === "POST" && url.pathname === "/api/restaurant/counts") {
+          const body = await request.json().catch(() => null);
+          const items = [];
+          let diffValue = 0;
+          for (const it of Array.isArray(body?.items) ? body.items.slice(0, 500) : []) {
+            const counted = chefNum(it?.counted);
+            if (!it?.ingredientId || counted === null || counted < 0) continue;
+            const ing = await env.DB.prepare("SELECT id, name, unit, current_stock, avg_cost_cop FROM rest_ingredients WHERE id = ? LIMIT 1").bind(String(it.ingredientId)).first();
+            if (!ing) continue;
+            const system = Number(ing.current_stock || 0);
+            const diff = Number((counted - system).toFixed(3));
+            const diffCop = Math.round(diff * Number(ing.avg_cost_cop || 0));
+            diffValue += diffCop;
+            items.push({ ingredientId: ing.id, ingredientName: ing.name, unit: ing.unit, system, counted, diff, diffCop, avgCostCop: Math.round(Number(ing.avg_cost_cop || 0)) });
+          }
+          if (items.length === 0) return json({ ok: false, error: "Escribe al menos un conteo." }, 400, cors);
+          const id = makeId("cnt");
+          await env.DB.prepare(
+            "INSERT INTO rest_counts (id, status, scope_label, items_json, diff_value_cop, notes, created_by, created_by_name, created_at) VALUES (?, 'pendiente', ?, ?, ?, ?, ?, ?, ?)"
+          ).bind(id, chefStr(body?.scopeLabel, 80) || "Todo el inventario", JSON.stringify(items), diffValue, chefStr(body?.notes, 300), authUser.id, authUser.name, new Date().toISOString()).run();
+          await logAudit(env, authUser, {
+            action: "restaurant_count",
+            category: "operations",
+            targetLabel: "Toma física enviada · " + items.length + " insumo(s)",
+            details: "Diferencia valorizada: $" + diffValue.toLocaleString("es-CO"),
+          });
+          return json({ ok: true, id, diffValueCop: diffValue }, 201, cors);
+        }
+        const countMatch = url.pathname.match(/^\/api\/restaurant\/counts\/([A-Za-z0-9_-]+)\/(apply|discard)$/);
+        if (countMatch && request.method === "POST") {
+          if (!authUser.canManageOperations) return json({ ok: false, error: "Solo Sandra o Sergio aprueban ajustes de inventario." }, 403, cors);
+          const cnt = await env.DB.prepare("SELECT * FROM rest_counts WHERE id = ? LIMIT 1").bind(countMatch[1]).first();
+          if (!cnt) return json({ ok: false, error: "Toma física no encontrada." }, 404, cors);
+          if (cnt.status !== "pendiente") return json({ ok: false, error: "Esta toma física ya fue revisada." }, 400, cors);
+          const nowIso = new Date().toISOString();
+          if (countMatch[2] === "discard") {
+            await env.DB.prepare("UPDATE rest_counts SET status = 'descartado', reviewed_by_name = ?, reviewed_at = ? WHERE id = ?").bind(authUser.name, nowIso, cnt.id).run();
+            return json({ ok: true }, 200, cors);
+          }
+          // Se aplica contra el stock ACTUAL: si hubo ventas desde el conteo, el
+          // conteo manda (es lo que hay físicamente) y la diferencia se recalcula.
+          let applied = 0;
+          let diffValue = 0;
+          const finalItems = [];
+          for (const it of safeJsonParse(cnt.items_json, [])) {
+            const ing = await env.DB.prepare("SELECT * FROM rest_ingredients WHERE id = ? LIMIT 1").bind(it.ingredientId).first();
+            if (!ing) continue;
+            const delta = Number((Number(it.counted) - Number(ing.current_stock || 0)).toFixed(3));
+            const diffCop = Math.round(delta * Number(ing.avg_cost_cop || 0));
+            finalItems.push({ ...it, system: Number(ing.current_stock || 0), diff: delta, diffCop });
+            if (Math.abs(delta) < 0.0005) continue;
+            await env.DB.prepare("UPDATE rest_ingredients SET current_stock = ?, updated_at = ? WHERE id = ?").bind(Number(it.counted), nowIso, ing.id).run();
+            await env.DB.prepare(
+              "INSERT INTO rest_movements (id, movement_type, ingredient_id, ingredient_name, qty_delta, unit, cost_cop, revenue_cop, reason, actor_id, actor_name, created_at) VALUES (?, 'ajuste', ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)"
+            ).bind(makeId("mov"), ing.id, ing.name, delta, ing.unit, Math.abs(diffCop), "Toma física de " + cnt.created_by_name + " (aprobada por " + authUser.name + ")", authUser.id, authUser.name, nowIso).run();
+            applied++;
+            diffValue += diffCop;
+          }
+          await env.DB.prepare("UPDATE rest_counts SET status = 'aplicado', items_json = ?, diff_value_cop = ?, reviewed_by_name = ?, reviewed_at = ? WHERE id = ?")
+            .bind(JSON.stringify(finalItems), diffValue, authUser.name, nowIso, cnt.id).run();
+          await logAudit(env, authUser, {
+            action: "restaurant_count_apply",
+            category: "operations",
+            targetLabel: "Toma física aplicada · " + applied + " ajuste(s)",
+            details: "Diferencia valorizada: $" + diffValue.toLocaleString("es-CO") + " · contada por " + cnt.created_by_name,
+          });
+          return json({ ok: true, applied, diffValueCop: diffValue }, 200, cors);
+        }
+
+        // ------------------------------------------------ Ingeniería de menú
+        if (request.method === "GET" && url.pathname === "/api/restaurant/menu-engineering") {
+          const days = Math.max(7, Math.min(365, Number(url.searchParams.get("days")) || 30));
+          const sinceIso = new Date(Date.now() - days * 864e5).toISOString();
+          const [salesRes, purchRes] = await Promise.all([
+            env.DB.prepare(
+              "SELECT recipe_id, MAX(recipe_name) AS recipe_name, SUM(-qty_delta) AS units, SUM(revenue_cop) AS revenue_cop, SUM(cost_cop) AS cost_cop FROM rest_movements WHERE movement_type = 'venta_receta' AND ingredient_id IS NULL AND created_at >= ? GROUP BY recipe_id"
+            ).bind(sinceIso).all(),
+            env.DB.prepare("SELECT purchase_date, supplier_name, items_json FROM rest_purchases WHERE purchase_date >= ? ORDER BY purchase_date ASC, created_at ASC")
+              .bind(chefDaysAgo(365)).all(),
+          ]);
+          const priceHistory = {};
+          for (const p of purchRes.results || []) {
+            for (const it of safeJsonParse(p.items_json, [])) {
+              if (!it?.ingredientId || !(Number(it.qty) > 0)) continue;
+              const unitCost = Math.round(Number(it.totalCop || 0) / Number(it.qty));
+              if (!(unitCost > 0)) continue;
+              (priceHistory[it.ingredientId] ||= []).push({ date: p.purchase_date, unitCostCop: unitCost, supplier: p.supplier_name || "" });
+            }
+          }
+          return json({
+            ok: true,
+            days,
+            since: sinceIso,
+            sales: (salesRes.results || []).map((r) => ({
+              recipe_id: r.recipe_id,
+              recipe_name: r.recipe_name,
+              units: Number(r.units || 0),
+              revenue_cop: Number(r.revenue_cop || 0),
+              cost_cop: Number(r.cost_cop || 0),
+            })),
+            priceHistory,
+          }, 200, cors);
+        }
+        return json({ ok: false, error: "Ruta no encontrada." }, 404, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "rest_chef_error", path: url.pathname, message: String(err) }));
+        return json({ ok: false, error: "Error en el módulo de cocina." }, 500, cors);
+      }
+
+      function cleanBpmItemData(kind, raw) {
+        if (kind === "equipo") {
+          const type = ["refrigeracion", "congelacion", "caliente"].includes(raw.type) ? raw.type : "refrigeracion";
+          const [dMin, dMax] = EQUIPO_DEFAULTS[type];
+          const min = chefNum(raw.min);
+          const max = chefNum(raw.max);
+          return { type, min: min ?? dMin, max: max ?? dMax, location: chefStr(raw.location, 80) };
+        }
+        if (kind === "limpieza") {
+          return {
+            area: chefStr(raw.area, 80),
+            frequency: ["diaria", "semanal", "mensual"].includes(raw.frequency) ? raw.frequency : "diaria",
+            method: chefStr(raw.method, 200),
+          };
+        }
+        return {
+          role: chefStr(raw.role, 80),
+          document: chefStr(raw.document, 30),
+          courseDate: chefDate(raw.courseDate),
+          medicalDate: chefDate(raw.medicalDate),
+        };
+      }
+    }
+// === CONTENT_BANK_AND_RESTAURANT_END ===
+
+    if (url.pathname.startsWith("/api/shop/") && env.SHOP) {
+      return env.SHOP.fetch(request);
+    }
     return json({ ok: false, error: "Not found" }, 404, cors);
-  },
+  }
+};
+export {
+  worker_default as default
 };

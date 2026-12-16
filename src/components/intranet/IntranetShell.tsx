@@ -21,6 +21,7 @@ import {
   Megaphone,
   Menu,
   Share2,
+  Smartphone,
   Sparkles,
   Store,
   Users,
@@ -55,6 +56,7 @@ import CenaSection from "./CenaSection";
 import AuditSection from "./AuditSection";
 import UsersSection from "./UsersSection";
 import SignageSection from "./SignageSection";
+import PhonesSection from "./PhonesSection";
 
 export default function IntranetShell() {
   const { theme } = usePreferences();
@@ -401,6 +403,7 @@ export default function IntranetShell() {
     { id: "reservations", label: "Reservas", icon: CalendarDays },
     { id: "library", label: "Biblioteca", icon: FolderOpen },
     { id: "cena", label: "Cena: inscritos", icon: Sparkles },
+    { id: "phones", label: "Números y WhatsApp", icon: Smartphone },
     ...(canManageSignage(user)
       ? [{ id: "signage" as const, label: "Pantallas TV", icon: MonitorPlay }]
       : []),
@@ -649,6 +652,10 @@ export default function IntranetShell() {
 
           {activeSection === "cena" && (
             <CenaSection user={user} isLight={isLight} />
+          )}
+
+          {activeSection === "phones" && (
+            <PhonesSection user={user} team={team} isLight={isLight} />
           )}
 
           {activeSection === "signage" && canManageSignage(user) && (
