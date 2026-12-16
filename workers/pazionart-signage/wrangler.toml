@@ -1,0 +1,31 @@
+name = "pazionart-signage"
+main = "src/index.js"
+account_id = "d5f357cfa26db7a7345bdfbd63e1eafc"
+compatibility_date = "2025-09-01"
+
+# Archivos estáticos: panel (admin.html), reproductor (tv.html) y service worker (sw.js)
+[assets]
+directory = "./public"
+binding = "ASSETS"
+html_handling = "none"
+not_found_handling = "none"
+
+# Base de datos: crea con `npx wrangler d1 create pazionart-signage` y pega aquí el id
+[[d1_databases]]
+binding = "DB"
+database_name = "pazionart-signage"
+database_id = "cb6098eb-172e-489b-a93a-e781faefd2fb"
+
+# Archivos (imágenes y videos): crea con `npx wrangler r2 bucket create pazionart-signage-media`
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "pazionart-signage-media"
+
+# Cuentas y bitácora de la intranet (misma base que el worker pazionart-auth):
+# valida la sesión de Sergio y registra los cambios en la Bitácora.
+[[d1_databases]]
+binding = "ACCOUNTS"
+database_name = "pazionart-accounts"
+database_id = "789aadc7-fdcd-4a31-8a71-0ad1529bc6cd"
+
+# El token del panel NO va aquí: `npx wrangler secret put ADMIN_TOKEN`

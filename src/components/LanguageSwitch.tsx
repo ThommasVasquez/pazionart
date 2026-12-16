@@ -36,7 +36,7 @@ export default function LanguageSwitch({
       <button
         type="button"
         onClick={() => setLang("es")}
-        className={`px-2 py-0.5 rounded-full text-[10px] font-mono tracking-wider font-semibold transition-all duration-300 cursor-pointer ${
+        className={`px-3 py-2 md:px-2 md:py-0.5 rounded-full text-[11px] md:text-[10px] font-mono tracking-wider font-semibold transition-all duration-300 cursor-pointer ${
           lang === "es"
             ? isRestaurante
               ? "bg-[#A45D41] text-[#F5F2ED] shadow-sm"
@@ -53,7 +53,7 @@ export default function LanguageSwitch({
       <button
         type="button"
         onClick={() => setLang("en")}
-        className={`px-2 py-0.5 rounded-full text-[10px] font-mono tracking-wider font-semibold transition-all duration-300 cursor-pointer ${
+        className={`px-3 py-2 md:px-2 md:py-0.5 rounded-full text-[11px] md:text-[10px] font-mono tracking-wider font-semibold transition-all duration-300 cursor-pointer ${
           lang === "en"
             ? isRestaurante
               ? "bg-[#A45D41] text-[#F5F2ED] shadow-sm"

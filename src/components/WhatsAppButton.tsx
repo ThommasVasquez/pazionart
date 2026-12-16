@@ -30,7 +30,7 @@ export default function WhatsAppButton({ activeWorld = "chalets" }: WhatsAppButt
     <button
       onClick={handleClick}
       title={t.common.whatsappTooltip}
-      className="fixed bottom-6 right-6 z-50 w-14 h-14 rounded-full flex items-center justify-center bg-[#25D366] hover:bg-[#20ba5a] text-white shadow-[0_8px_28px_rgba(37,211,102,0.45)] transition-all duration-300 hover:scale-110 active:scale-95 cursor-pointer"
+      className="floating-ui fixed bottom-6 right-6 z-50 w-14 h-14 rounded-full flex items-center justify-center bg-[#25D366] hover:bg-[#20ba5a] text-white shadow-[0_8px_28px_rgba(37,211,102,0.45)] transition-all duration-300 hover:scale-110 active:scale-95 cursor-pointer"
       aria-label={t.common.whatsappAria}
     >
       <WhatsAppIcon className="w-7 h-7" />

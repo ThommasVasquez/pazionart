@@ -416,7 +416,7 @@ export default function RestaurantSection({ onOpenBooking }: RestaurantSectionPr
                 </div>
               </div>
 
-              <div className="flex items-center gap-3 w-full sm:w-auto">
+              <div className="flex items-center gap-2 sm:gap-3 w-full sm:w-auto">
                 <button
                   type="button"
                   onClick={() =>
@@ -426,7 +426,7 @@ export default function RestaurantSection({ onOpenBooking }: RestaurantSectionPr
                         : "Hola Pazionart, me gustaría comunicarme con el Restaurante para reservas y eventos."
                     )
                   }
-                  className="flex-1 sm:flex-initial py-3 px-5 rounded-xl bg-[#25D366] hover:bg-[#20ba5a] text-[#121B12] text-xs sm:text-sm font-semibold uppercase tracking-wider transition-all cursor-pointer flex items-center justify-center gap-2 shadow-md hover:scale-[1.02]"
+                  className="flex-1 min-w-0 sm:flex-initial py-3 px-3 sm:px-5 rounded-xl bg-[#25D366] hover:bg-[#20ba5a] text-[#121B12] text-xs sm:text-sm font-semibold uppercase tracking-wider transition-all cursor-pointer flex items-center justify-center gap-2 shadow-md hover:scale-[1.02]"
                 >
                   <WhatsAppIcon className="w-4 h-4 shrink-0" />
                   <span>WhatsApp</span>
@@ -439,7 +439,7 @@ export default function RestaurantSection({ onOpenBooking }: RestaurantSectionPr
                       ? "Hello Pazionart, I would like more information about the restaurant, table reservations, or events."
                       : "Hola Pazionart, deseo más información sobre el restaurante, reservas o eventos."
                   )}`}
-                  className="flex-1 sm:flex-initial py-3 px-5 rounded-xl bg-[#2A1B14] hover:bg-[#38241B] border border-[#A45D41]/40 text-[#F5F2ED] text-xs sm:text-sm font-mono uppercase tracking-wider transition-colors cursor-pointer flex items-center justify-center gap-2 text-center hover:scale-[1.02]"
+                  className="flex-1 min-w-0 sm:flex-initial py-3 px-3 sm:px-5 rounded-xl bg-[#2A1B14] hover:bg-[#38241B] border border-[#A45D41]/40 text-[#F5F2ED] text-xs sm:text-sm font-mono uppercase tracking-wider transition-colors cursor-pointer flex items-center justify-center gap-2 text-center hover:scale-[1.02]"
                 >
                   <Mail className="w-4 h-4 text-[#D48B6A]" />
                   <span>{isEn ? "Email" : "Correo"}</span>

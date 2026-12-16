@@ -248,6 +248,13 @@ export const RESERVATION_STATUS_LABELS: Record<string, string> = {
 };
 
 export const AUDIT_ACTION_LABELS: Record<string, string> = {
+  signage_media_uploaded: "Pantallas TV: archivo subido",
+  signage_media_deleted: "Pantallas TV: archivo eliminado",
+  signage_playlist_created: "Pantallas TV: playlist creada",
+  signage_playlist_updated: "Pantallas TV: playlist guardada",
+  signage_playlist_deleted: "Pantallas TV: playlist eliminada",
+  signage_screen_saved: "Pantallas TV: pantalla guardada",
+  signage_screen_deleted: "Pantallas TV: pantalla eliminada",
   login: "Inicio de sesión",
   logout: "Cierre de sesión",
   password_changed: "Cambio de contraseña propio",

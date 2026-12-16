@@ -1,15 +1,17 @@
 "use client";
 
+import { useState } from "react";
 import Image from "next/image";
-import { ArrowRight, ClipboardList, ExternalLink, Heart, Sparkles } from "lucide-react";
+import Link from "next/link";
+import { ArrowRight, ClipboardList, ExternalLink, Heart, Images, Sparkles } from "lucide-react";
+import { CENA_GALLERY_PATH } from "@/lib/cena";
+import CenaRegistroModal from "@/components/CenaRegistroModal";
 import { usePreferences } from "@/context/PreferencesContext";
 
 interface CenaEstrellasSectionProps {
   activeWorld: "chalets" | "restaurante";
 }
 
-const ARCA_VOLUNTEERS_URL =
-  "https://elarcadelaalianza.org/?registro-cena=1#voluntarios-cena";
 const WOMPI_DONATE_URL = "https://checkout.wompi.co/l/VPOS_zoXzgj";
 
 export default function CenaEstrellasSection({
@@ -19,6 +21,7 @@ export default function CenaEstrellasSection({
   const isEn = lang === "en";
   const isLight = theme === "light";
   const isRestaurante = activeWorld === "restaurante";
+  const [isRegistroOpen, setIsRegistroOpen] = useState(false);
 
   const roles = isEn
     ? ["Cooking & packing", "Table service", "Food donations"]
@@ -38,6 +41,7 @@ export default function CenaEstrellasSection({
           : "bg-gradient-to-b from-[#151D14] via-[#131C2D] to-[#141B13]"
       }`}
     >
+      {/* Separador luminoso sutil */}
       <div className="absolute top-0 left-1/2 -translate-x-1/2 w-full max-w-6xl h-px bg-gradient-to-r from-transparent via-[#F2B544]/25 to-transparent pointer-events-none" />
 
       <div className="max-w-6xl mx-auto relative z-10">
@@ -57,6 +61,7 @@ export default function CenaEstrellasSection({
           }}
         >
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+            {/* Columna izquierda: Narrativa y roles */}
             <div className="lg:col-span-7 space-y-5">
               <div className="flex flex-wrap items-center gap-3">
                 <div className="w-11 h-11 rounded-2xl bg-[#0E1830]/80 border border-[#F2B544]/30 p-1.5 flex items-center justify-center shrink-0">
@@ -97,8 +102,8 @@ export default function CenaEstrellasSection({
 
               <p className="text-sm sm:text-base text-[#C9D0DE] font-light leading-relaxed max-w-xl">
                 {isEn
-                  ? "We bring warm meals, dignity, and companionship to people experiencing homelessness in Medellín. Register as a participant or volunteer on Fundación El Arca de la Alianza."
-                  : "Llevamos comida caliente, dignidad y compañía a personas en situación de calle en Medellín. Registra tu participación o súmate como voluntario a través de la Fundación El Arca de la Alianza."}
+                  ? "We bring warm meals, dignity, and companionship to people experiencing homelessness in Medellín. Join us with your hands in cooking, packing, serving, or donating food."
+                  : "Llevamos comida caliente, dignidad y compañía a personas en situación de calle en Medellín. Súmate con tus manos en cocina, empaque, servicio o donación de alimentos."}
               </p>
 
               <div className="flex flex-wrap gap-2.5 pt-1">
@@ -116,11 +121,11 @@ export default function CenaEstrellasSection({
               </div>
             </div>
 
+            {/* Columna derecha: CTAs de Voluntariado y Donación */}
             <div className="lg:col-span-5 flex flex-col gap-3.5">
-              <a
-                href={ARCA_VOLUNTEERS_URL}
-                target="_blank"
-                rel="noopener noreferrer"
+              <button
+                type="button"
+                onClick={() => setIsRegistroOpen(true)}
                 className="w-full py-4 px-6 rounded-2xl bg-[#F2B544] hover:bg-[#FFC75E] text-[#14213D] font-bold text-xs sm:text-sm tracking-[0.12em] uppercase transition-all duration-300 shadow-xl shadow-[#F2B544]/15 hover:scale-[1.02] flex items-center justify-center gap-2.5 cursor-pointer"
               >
                 <ClipboardList className="w-5 h-5 shrink-0" />
@@ -130,7 +135,7 @@ export default function CenaEstrellasSection({
                     : "Inscribirme como voluntario"}
                 </span>
                 <ArrowRight className="w-4 h-4 shrink-0" />
-              </a>
+              </button>
 
               <a
                 href={WOMPI_DONATE_URL}
@@ -143,14 +148,23 @@ export default function CenaEstrellasSection({
                 <ExternalLink className="w-3.5 h-3.5 opacity-70 shrink-0" />
               </a>
 
+              <Link
+                href={CENA_GALLERY_PATH}
+                className="w-full py-3.5 px-6 rounded-2xl bg-[#FBF6EC]/[0.05] hover:bg-[#FBF6EC]/[0.1] border border-[#FBF6EC]/20 hover:border-[#F2B544]/50 text-[#FBF6EC] font-semibold text-xs sm:text-sm tracking-[0.1em] uppercase transition-all duration-300 flex items-center justify-center gap-2.5"
+              >
+                <Images className="w-4 h-4 text-[#F2B544] shrink-0" />
+                <span>{isEn ? "See the photos" : "Ver fotos de la Cena"}</span>
+              </Link>
+
               <p className="text-xs text-[#9BA7BF] text-center lg:text-left font-light pt-0.5">
                 {isEn
-                  ? "Official registration managed at elarcadelaalianza.org · Donations via Wompi."
-                  : "Registro oficial gestionado en elarcadelaalianza.org · Aportes vía Wompi."}
+                  ? "Participant & volunteer registration form · Donations via card, PSE or Nequi."
+                  : "Registro de participantes y voluntarios · Aportes con tarjeta, PSE o Nequi."}
               </p>
             </div>
           </div>
 
+          {/* Pie de alianza institucional */}
           <div className="mt-8 pt-5 border-t border-[#FBF6EC]/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-[#9BA7BF]">
             <span>
               {isEn ? "A social program by " : "Un programa social de "}
@@ -175,6 +189,12 @@ export default function CenaEstrellasSection({
           </div>
         </div>
       </div>
+
+      {/* Modal interactivo de registro de participantes */}
+      <CenaRegistroModal
+        isOpen={isRegistroOpen}
+        onClose={() => setIsRegistroOpen(false)}
+      />
     </section>
   );
 }

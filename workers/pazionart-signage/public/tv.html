@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pazionart TV</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
+  #stage { position: fixed; inset: 0; background: #000; }
+  #stage.portrait { width: 100vh; height: 100vw; inset: auto; top: 50%; left: 50%;
+                    transform: translate(-50%, -50%) rotate(90deg); }
+  .slot { position: absolute; inset: 0; opacity: 0; transition: opacity .8s ease; }
+  .slot.on { opacity: 1; }
+  .slot img, .slot video { width: 100%; height: 100%; object-fit: var(--fit, contain); display: block; }
+  #msg { position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+         color: #777; font: 500 2.2vw/1.4 system-ui, sans-serif; text-align: center; padding: 4vw; }
+  #msg.show { display: flex; }
+</style>
+</head>
+<body>
+<div id="stage"><div class="slot" id="a"></div><div class="slot" id="b"></div></div>
+<div id="msg"></div>
+<script>
+(() => {
+  const SCREEN_ID = location.pathname.split('/').filter(Boolean)[1];
+  const FEED_URL = `/api/feed/${SCREEN_ID}`;
+  const MEDIA_CACHE = 'pz-media-v1';
+  const POLL_MS = 60_000;
+  const MAX_VIDEO_MS = 10 * 60_000;       // tope de seguridad si un video no dispara "ended"
+  const STARTED = Date.now();
+
+  const stage = document.getElementById('stage');
+  const slots = [document.getElementById('a'), document.getElementById('b')];
+  const msgEl = document.getElementById('msg');
+  let active = 0, items = [], version = null, index = -1;
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const msg = (text) => { msgEl.textContent = text || ''; msgEl.classList.toggle('show', !!text); };
+
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+
+  // ---------- Feed ----------
+  async function loadFeed() {
+    let data;
+    try {
+      const res = await fetch(FEED_URL, { cache: 'no-store' });
+      if (res.status === 404) { msg(`Pantalla "${SCREEN_ID}" no registrada. Créala en el panel.`); items = []; return; }
+      if (!res.ok) throw new Error(res.status);
+      data = await res.json();
+      localStorage.setItem('pz-feed', JSON.stringify(data));
+    } catch {
+      data = JSON.parse(localStorage.getItem('pz-feed') || 'null'); // sin internet: último feed conocido
+      if (!data) return;
+    }
+    if (data.version === version) return;
+    version = data.version;
+    stage.classList.toggle('portrait', data.screen.orientation === 'portrait');
+    stage.style.setProperty('--fit', data.screen.fit || 'contain');
+    await precache(data.items);
+    items = data.items;
+  }
+
+  async function precache(list) {
+    if (!('caches' in window)) return;
+    try {
+      const cache = await caches.open(MEDIA_CACHE);
+      const wanted = new Set(list.map((i) => new URL(i.url, location.origin).href));
+      for (const href of wanted) {
+        if (!(await cache.match(href))) { try { await cache.add(href); } catch {} }
+      }
+      for (const req of await cache.keys()) if (!wanted.has(req.url)) await cache.delete(req);
+    } catch {}
+  }
+
+  // ---------- Horarios ----------
+  const toMin = (s) => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
+  function eligible(it, now = new Date()) {
+    if (it.days && !it.days.split(',').map(Number).includes(now.getDay())) return false;
+    const t = now.getHours() * 60 + now.getMinutes();
+    if (it.start_time && it.end_time) {
+      const a = toMin(it.start_time), b = toMin(it.end_time);
+      return a <= b ? t >= a && t < b : t >= a || t < b;   // admite cruzar medianoche
+    }
+    if (it.start_time) return t >= toMin(it.start_time);
+    if (it.end_time) return t < toMin(it.end_time);
+    return true;
+  }
+
+  function nextItem() {
+    for (let n = 0; n < items.length; n++) {
+      index = (index + 1) % items.length;
+      if (eligible(items[index])) return items[index];
+    }
+    return null;
+  }
+
+  // ---------- Reproducción ----------
+  function swapIn(slot) {
+    slots[active].classList.remove('on');
+    slot.classList.add('on');
+    const old = slots[active];
+    active = slots.indexOf(slot);
+    setTimeout(() => { if (!old.classList.contains('on')) clear(old); }, 1000);
+  }
+  function clear(slot) {
+    slot.querySelectorAll('video').forEach((v) => { v.pause(); v.removeAttribute('src'); v.load(); });
+    slot.replaceChildren();
+  }
+
+  async function showImage(slot, it) {
+    const img = new Image();
+    img.src = it.url;
+    await img.decode();
+    slot.replaceChildren(img);
+    swapIn(slot);
+    await sleep(Math.max(3, it.duration || 10) * 1000);
+  }
+
+  function showVideo(slot, it) {
+    return new Promise((resolve, reject) => {
+      const v = document.createElement('video');
+      v.muted = true; v.playsInline = true; v.autoplay = true; v.preload = 'auto';
+      let timer;
+      const done = () => { clearTimeout(timer); resolve(); };
+      v.addEventListener('playing', () => {
+        if (!slot.classList.contains('on')) swapIn(slot);
+        const limit = it.duration > 0 ? it.duration * 1000 : MAX_VIDEO_MS;
+        clearTimeout(timer); timer = setTimeout(done, limit);
+      }, { once: true });
+      v.addEventListener('ended', done, { once: true });
+      v.addEventListener('error', () => { clearTimeout(timer); reject(new Error('video')); }, { once: true });
+      timer = setTimeout(() => reject(new Error('timeout')), 20_000); // no arrancó
+      v.src = it.url;
+      slot.replaceChildren(v);
+      v.play().catch(() => {});
+    });
+  }
+
+  async function loop() {
+    for (;;) {
+      const it = nextItem();
+      if (!it) {
+        if (version) msg(items.length ? '' : 'Sin contenido asignado a esta pantalla.');
+        slots.forEach((s) => s.classList.remove('on'));
+        await sleep(5000);
+        continue;
+      }
+      msg('');
+      const slot = slots[1 - active];
+      try {
+        if (it.type === 'video') await showVideo(slot, it);
+        else await showImage(slot, it);
+      } catch {
+        clear(slot);
+        await sleep(1000);
+      }
+    }
+  }
+
+  // ---------- Mantenimiento ----------
+  async function keepAwake() {
+    try { if ('wakeLock' in navigator) await navigator.wakeLock.request('screen'); } catch {}
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAwake(); });
+
+  const ping = () => fetch(`/api/ping/${SCREEN_ID}`, { method: 'POST' }).catch(() => {});
+
+  setInterval(() => {
+    loadFeed();
+    ping();
+    // Recarga diaria a las 4 a. m. para limpiar memoria en equipos que nunca se apagan
+    const now = new Date();
+    if (now.getHours() === 4 && now.getMinutes() < 2 && Date.now() - STARTED > 3_600_000) location.reload();
+  }, POLL_MS);
+
+  (async () => {
+    keepAwake();
+    ping();
+    await loadFeed();
+    loop();
+  })();
+})();
+</script>
+</body>
+</html>

@@ -498,6 +498,20 @@ html.light-theme .glass-pill {
 }
 
 
+/* Móvil: iOS hace zoom automático al enfocar campos con letra < 16px. */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+/* Botones flotantes ocultos mientras el menú móvil está abierto. */
+html[data-menu-open] .floating-ui {
+  opacity: 0;
+  pointer-events: none;
+}
 
 /* ========================================================
    TRANSICIÓN POÉTICA DÍA ↔ NOCHE (SOL / LUNA / BOSQUE)

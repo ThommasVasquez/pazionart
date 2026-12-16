@@ -13,6 +13,8 @@ import {
 import { startSafeViewTransition } from "@/lib/viewTransition";
 import { usePreferences } from "@/context/PreferencesContext";
 import WhatsAppIcon from "./WhatsAppIcon";
+import Link from "next/link";
+import { PRIVACY_POLICY_PATH } from "@/lib/legal";
 import {
   WOMPI_PUBLIC_KEY,
   CHALET_PRICES,
@@ -75,6 +77,8 @@ export default function BookingModal({
   const [paymentMode, setPaymentMode] = useState<"deposit" | "full">("deposit");
   const [isPayingWithWompi, setIsPayingWithWompi] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // Autorización de tratamiento de datos (Ley 1581 de 2012): casilla propia, sin marcar.
+  const [privacyConsent, setPrivacyConsent] = useState(false);
   const [submitted, setSubmitted] = useState(false);
 
   // Cargar el script de Wompi Widget de manera asíncrona
@@ -132,6 +136,10 @@ export default function BookingModal({
       setErrorMessage(t.modal.errPhone);
       return;
     }
+    if (!privacyConsent) {
+      setErrorMessage(t.modal.errPrivacy);
+      return;
+    }
 
     setIsPayingWithWompi(true);
 
@@ -187,6 +195,11 @@ export default function BookingModal({
   // Alternativa WhatsApp
   const handleWhatsAppSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!privacyConsent) {
+      setErrorMessage(t.modal.errPrivacy);
+      return;
+    }
+    setErrorMessage(null);
     startSafeViewTransition(() => {
       setSubmitted(true);
     });
@@ -215,7 +228,7 @@ export default function BookingModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 md:p-10 overflow-y-auto">
+    <div data-lenis-prevent className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 md:p-10 overflow-y-auto">
       {/* Backdrop */}
       <div
         onClick={handleSafeClose}
@@ -231,7 +244,7 @@ export default function BookingModal({
       {/* Modal Dialog */}
       <div
         style={{ viewTransitionName: "booking-modal-card" }}
-        className={`relative w-full max-w-xl rounded-3xl p-5 sm:p-8 md:p-10 shadow-2xl z-10 max-h-[92vh] overflow-y-auto backdrop-blur-xl transition-colors duration-500 my-auto ${
+        className={`relative w-full max-w-xl rounded-3xl p-5 sm:p-8 md:p-10 shadow-2xl z-10 max-h-[92dvh] overflow-y-auto overscroll-contain backdrop-blur-xl transition-colors duration-500 my-auto ${
           isLight
             ? isRestaurant
               ? "bg-[#FAF6F0] text-[#2A1B14] border border-[#A45D41]/30 shadow-2xl"
@@ -598,6 +611,30 @@ export default function BookingModal({
                   />
                 </div>
               </div>
+
+              {/* Autorización de tratamiento de datos (Ley 1581 de 2012) */}
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={privacyConsent}
+                  onChange={(e) => {
+                    setPrivacyConsent(e.target.checked);
+                    setErrorMessage(null);
+                  }}
+                  className="mt-0.5 w-4 h-4 shrink-0 accent-[#A45D41] cursor-pointer"
+                />
+                <span className="text-[11px] sm:text-xs leading-relaxed opacity-90">
+                  {t.modal.privacyConsentPrefix}{" "}
+                  <Link
+                    href={PRIVACY_POLICY_PATH}
+                    target="_blank"
+                    className="underline underline-offset-2 text-[#D48B6A]"
+                  >
+                    {t.modal.privacyConsentLink}
+                  </Link>{" "}
+                  {t.modal.privacyConsentSuffix}
+                </span>
+              </label>
 
               {/* Mensaje de error si falta algún campo al pagar */}
               {errorMessage && (

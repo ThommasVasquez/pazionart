@@ -21,10 +21,12 @@ import {
   Megaphone,
   Menu,
   Share2,
+  Sparkles,
   Store,
   Users,
   UtensilsCrossed,
   X,
+  MonitorPlay,
 } from "lucide-react";
 import LogoTexto from "@/components/LogoTexto";
 import ThemeSwitch from "@/components/ThemeSwitch";
@@ -39,6 +41,7 @@ import {
   type TeamMember,
   type UserChannel,
 } from "@/lib/intranet";
+import { canManageSignage } from "@/lib/signage";
 import OverviewSection, { type IntranetSectionId } from "./OverviewSection";
 import AnnouncementsSection from "./AnnouncementsSection";
 import ContentBankSection from "./ContentBankSection";
@@ -48,8 +51,10 @@ import PlatformsSection from "./PlatformsSection";
 import OperationsSection from "./OperationsSection";
 import ReservationsSection from "./ReservationsSection";
 import LibrarySection from "./LibrarySection";
+import CenaSection from "./CenaSection";
 import AuditSection from "./AuditSection";
 import UsersSection from "./UsersSection";
+import SignageSection from "./SignageSection";
 
 export default function IntranetShell() {
   const { theme } = usePreferences();
@@ -395,6 +400,10 @@ export default function IntranetShell() {
     { id: "operations", label: "Operación diaria", icon: CheckSquare },
     { id: "reservations", label: "Reservas", icon: CalendarDays },
     { id: "library", label: "Biblioteca", icon: FolderOpen },
+    { id: "cena", label: "Cena: inscritos", icon: Sparkles },
+    ...(canManageSignage(user)
+      ? [{ id: "signage" as const, label: "Pantallas TV", icon: MonitorPlay }]
+      : []),
     { id: "audit", label: "Bitácora", icon: History },
     ...(user.canManageUsers
       ? [{ id: "users" as const, label: "Equipo y cuentas", icon: Users }]
@@ -636,6 +645,14 @@ export default function IntranetShell() {
 
           {activeSection === "library" && (
             <LibrarySection user={user} isLight={isLight} />
+          )}
+
+          {activeSection === "cena" && (
+            <CenaSection user={user} isLight={isLight} />
+          )}
+
+          {activeSection === "signage" && canManageSignage(user) && (
+            <SignageSection user={user} isLight={isLight} />
           )}
 
           {activeSection === "audit" && (

@@ -1,0 +1,23 @@
+// Worker público de la Cena bajo las estrellas: subida de fotos/videos, registro
+// de participantes y galería pública. Desplegar con:  npx wrangler deploy
+// (desde esta carpeta). Las variables FOLDER_ID, OWNER_ID y REGISTROS_FOLDER_ID
+// viven en Cloudflare (keep_vars) y no se versionan.
+{
+  "name": "cena-estrellas-drive",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-14",
+  "account_id": "d5f357cfa26db7a7345bdfbd63e1eafc",
+  "workers_dev": true,
+  "keep_vars": true,
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": true, "persist": true },
+    "traces": { "enabled": true, "head_sampling_rate": 1, "persist": true }
+  },
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "mailflare-raw" }],
+  "d1_databases": [
+    { "binding": "DB", "database_name": "mailflare", "database_id": "6eef759e-6872-45a0-8716-16b14a61e6a4" },
+    { "binding": "REGISTROS_DB", "database_name": "cena-estrellas-registros", "database_id": "349e39ee-d77d-4b74-b57b-69fc58ac8e5f" }
+  ]
+}
