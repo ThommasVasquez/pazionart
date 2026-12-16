@@ -89,7 +89,7 @@ export default function TabletModeScreen({ mode, user, isLight, onExit }: Props)
         {mode === "pedido" ? <TakeOrderTab user={user} styles={styles} kiosk /> : <KitchenTab styles={styles} kiosk />}
       </main>
       <footer className="pb-6 pt-2 flex justify-center">
-        <EnergySoftSignature />
+        <EnergySoftSignature size="sm" />
       </footer>
     </div>
   );

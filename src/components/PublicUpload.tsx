@@ -265,7 +265,7 @@ export default function PublicUpload() {
         )}
       </div>
       <div className="pb-10 flex justify-center">
-        <EnergySoftSignature tone="dark" />
+        <EnergySoftSignature tone="dark" size="sm" />
       </div>
     </main>
   );
