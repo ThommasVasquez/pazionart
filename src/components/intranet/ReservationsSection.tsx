@@ -200,7 +200,7 @@ export default function ReservationsSection({
         <div>
           <h1 className="text-3xl sm:text-4xl">Reservas y disponibilidad</h1>
           <p className={`text-sm mt-1 ${muted}`}>
-            Control interno de Chalet Susurros, Aroma, Bruma y mesas del restaurante a la leña.
+            Control interno de Chalet Susurros, Aroma, Bruma y mesas de Restaurante Pazionart.
           </p>
         </div>
 

@@ -1279,7 +1279,7 @@ export default function ContentBankSection({
                       required
                       value={calTitle}
                       onChange={(e) => setCalTitle(e.target.value)}
-                      placeholder="Ej. Reel experiencia Cena a la Leña"
+                      placeholder="Ej. Reel experiencia en Restaurante Pazionart"
                       className={`px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
                     />
                     <select
