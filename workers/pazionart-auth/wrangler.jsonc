@@ -1,5 +1,7 @@
 // API de la intranet de Pazionart (login, roles, operación, reservas, biblioteca,
-// anuncios, bitácora e inscritos de la Cena). Desplegar con:  npx wrangler deploy
+// anuncios, restaurante, tienda, bitácora e inscritos de la Cena).
+// Publicar SIEMPRE desde esta carpeta:  npx wrangler deploy
+// (publicar otra copia borra rutas o bindings: así se perdió REGISTROS_DB el 15-dic-2026).
 {
   "name": "pazionart-auth",
   "main": "worker.js",
@@ -13,6 +15,7 @@
     "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": true, "persist": true },
     "traces": { "enabled": true, "head_sampling_rate": 1, "persist": true }
   },
+  "services": [{ "binding": "SHOP", "service": "pazionart-shop", "environment": "production" }],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "pazionart-intranet-files" }],
   "d1_databases": [
     { "binding": "DB", "database_name": "pazionart-accounts", "database_id": "789aadc7-fdcd-4a31-8a71-0ad1529bc6cd" },
