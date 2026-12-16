@@ -2553,6 +2553,436 @@ var worker_default = {
         return json({ ok: false, error: "No se pudo registrar la salida." }, 500, cors);
       }
     }
+    // =========================================================================
+    // RESTAURANTE · MÓDULOS DE CHEF (Sanidad BPM, pedidos, toma física,
+    // ingeniería de menú). Tablas: migrations/2026-12-15-restaurante-chef.sql
+    // =========================================================================
+    if (url.pathname.startsWith("/api/restaurant/bpm") || url.pathname.startsWith("/api/restaurant/orders") || url.pathname.startsWith("/api/restaurant/counts") || url.pathname === "/api/restaurant/menu-engineering") {
+      const chefToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
+      const chefDaysAgo = (n) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date(Date.now() - n * 864e5));
+      const chefStr = (v, max = 200) => String(v ?? "").trim().slice(0, max);
+      const chefNum = (v) => {
+        if (v === null || v === undefined || v === "") return null;
+        const n = Number(v);
+        return Number.isFinite(n) ? n : null;
+      };
+      const chefDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? String(v) : "";
+      const chefBool = (v) => v === true || v === "true" || v === 1 || v === "1";
+      const BPM_ITEM_KINDS = ["equipo", "limpieza", "manipulador"];
+      const BPM_LOG_KINDS = ["temperatura", "recepcion", "limpieza", "lote", "plagas"];
+      const EQUIPO_DEFAULTS = { refrigeracion: [0, 4], congelacion: [-25, -18], caliente: [60, 100] };
+
+      const authUser = await authenticate(request, env);
+      if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+
+      try {
+        // ---------------------------------------------------------- BPM: leer
+        if (request.method === "GET" && url.pathname === "/api/restaurant/bpm") {
+          const days = Math.max(7, Math.min(400, Number(url.searchParams.get("days")) || 45));
+          const since = chefDaysAgo(days);
+          const [itemsRes, logsRes] = await Promise.all([
+            env.DB.prepare("SELECT * FROM rest_bpm_items WHERE active = 1 ORDER BY kind ASC, name ASC").all(),
+            env.DB.prepare(
+              "SELECT * FROM rest_bpm_logs WHERE log_date >= ? OR (kind = 'lote' AND status = 'vigente') OR kind = 'plagas' ORDER BY log_date DESC, created_at DESC LIMIT 3000"
+            ).bind(since).all(),
+          ]);
+          const items = (itemsRes.results || []).map((r) => ({ ...r, data: safeJsonParse(r.data_json, {}), data_json: undefined }));
+          const logs = (logsRes.results || []).map((r) => ({ ...r, alert: Boolean(r.alert), data: safeJsonParse(r.data_json, {}), data_json: undefined }));
+          return json({ ok: true, today: chefToday(), since, items, logs }, 200, cors);
+        }
+
+        // ------------------------------------------- BPM: catálogo (gerencia)
+        if (request.method === "POST" && url.pathname === "/api/restaurant/bpm/items") {
+          if (!authUser.canManageOperations) return json({ ok: false, error: "Solo Sandra o Sergio configuran equipos, tareas y manipuladores." }, 403, cors);
+          const body = await request.json().catch(() => null);
+          const kind = BPM_ITEM_KINDS.includes(body?.kind) ? body.kind : null;
+          const name = chefStr(body?.name, 120);
+          if (!kind || !name) return json({ ok: false, error: "Falta el tipo o el nombre." }, 400, cors);
+          const data = cleanBpmItemData(kind, body?.data || {});
+          const id = makeId("bpi");
+          const nowIso = new Date().toISOString();
+          await env.DB.prepare("INSERT INTO rest_bpm_items (id, kind, name, data_json, active, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)")
+            .bind(id, kind, name, JSON.stringify(data), nowIso, nowIso).run();
+          return json({ ok: true, id }, 201, cors);
+        }
+        const bpmItemMatch = url.pathname.match(/^\/api\/restaurant\/bpm\/items\/([A-Za-z0-9_-]+)$/);
+        if (bpmItemMatch && (request.method === "PATCH" || request.method === "DELETE")) {
+          if (!authUser.canManageOperations) return json({ ok: false, error: "No autorizado." }, 403, cors);
+          const existing = await env.DB.prepare("SELECT * FROM rest_bpm_items WHERE id = ? LIMIT 1").bind(bpmItemMatch[1]).first();
+          if (!existing) return json({ ok: false, error: "No encontrado." }, 404, cors);
+          const nowIso = new Date().toISOString();
+          if (request.method === "DELETE") {
+            // Se desactiva (no se borra) para no perder la trazabilidad de los registros.
+            await env.DB.prepare("UPDATE rest_bpm_items SET active = 0, updated_at = ? WHERE id = ?").bind(nowIso, existing.id).run();
+            return json({ ok: true }, 200, cors);
+          }
+          const body = await request.json().catch(() => null);
+          const name = body?.name !== undefined ? chefStr(body.name, 120) || existing.name : existing.name;
+          const data = body?.data !== undefined
+            ? cleanBpmItemData(existing.kind, { ...safeJsonParse(existing.data_json, {}), ...body.data })
+            : safeJsonParse(existing.data_json, {});
+          await env.DB.prepare("UPDATE rest_bpm_items SET name = ?, data_json = ?, updated_at = ? WHERE id = ?")
+            .bind(name, JSON.stringify(data), nowIso, existing.id).run();
+          return json({ ok: true }, 200, cors);
+        }
+
+        // ------------------------------------------- BPM: registros (equipo)
+        if (request.method === "POST" && url.pathname === "/api/restaurant/bpm/logs") {
+          const body = await request.json().catch(() => null);
+          const kind = BPM_LOG_KINDS.includes(body?.kind) ? body.kind : null;
+          if (!kind) return json({ ok: false, error: "Tipo de registro inválido." }, 400, cors);
+          const logDate = chefDate(body?.logDate) || chefToday();
+          if (logDate > chefToday()) return json({ ok: false, error: "No se pueden hacer registros con fecha futura." }, 400, cors);
+          let item = null;
+          if (kind === "temperatura" || kind === "limpieza") {
+            item = await env.DB.prepare("SELECT * FROM rest_bpm_items WHERE id = ? AND kind = ? LIMIT 1")
+              .bind(chefStr(body?.itemId, 60), kind === "temperatura" ? "equipo" : "limpieza").first();
+            if (!item) return json({ ok: false, error: kind === "temperatura" ? "Elige el equipo." : "Elige la tarea de limpieza." }, 400, cors);
+          }
+          const raw = body?.data || {};
+          let data = {};
+          let alert = 0;
+          let status = "ok";
+          let itemName = item ? item.name : "";
+          if (kind === "temperatura") {
+            const value = chefNum(raw.value);
+            if (value === null || value < -60 || value > 300) return json({ ok: false, error: "Escribe la temperatura en °C." }, 400, cors);
+            const cfg = safeJsonParse(item.data_json, {});
+            const min = chefNum(cfg.min);
+            const max = chefNum(cfg.max);
+            const out = (min !== null && value < min) || (max !== null && value > max);
+            const action = chefStr(raw.action, 300);
+            if (out && !action) return json({ ok: false, error: "La temperatura está fuera de rango: escribe la acción correctiva." }, 400, cors);
+            data = { value, shift: raw.shift === "pm" ? "pm" : "am", min, max, action };
+            alert = out ? 1 : 0;
+          } else if (kind === "limpieza") {
+            data = { product: chefStr(raw.product, 120), notes: chefStr(raw.notes, 300) };
+          } else if (kind === "recepcion") {
+            const product = chefStr(raw.product, 120);
+            if (!product) return json({ ok: false, error: "Escribe el producto recibido." }, 400, cors);
+            const tempC = chefNum(raw.tempC);
+            const accepted = raw.accepted === undefined ? true : chefBool(raw.accepted);
+            data = {
+              supplier: chefStr(raw.supplier, 120),
+              product,
+              tempC,
+              packagingOk: chefBool(raw.packagingOk),
+              sensoryOk: chefBool(raw.sensoryOk),
+              transportOk: chefBool(raw.transportOk),
+              lot: chefStr(raw.lot, 60),
+              expiry: chefDate(raw.expiry),
+              accepted,
+              notes: chefStr(raw.notes, 300),
+            };
+            itemName = product;
+            alert = !accepted || !data.packagingOk || !data.sensoryOk || !data.transportOk ? 1 : 0;
+            status = accepted ? "aceptado" : "rechazado";
+          } else if (kind === "lote") {
+            const product = chefStr(raw.product, 120);
+            const expiresOn = chefDate(raw.expiresOn);
+            if (!product || !expiresOn) return json({ ok: false, error: "Escribe el producto y la fecha de vencimiento." }, 400, cors);
+            data = {
+              product,
+              preparedOn: chefDate(raw.preparedOn) || logDate,
+              expiresOn,
+              qty: chefStr(raw.qty, 40),
+              storage: chefStr(raw.storage, 80),
+              notes: chefStr(raw.notes, 300),
+            };
+            itemName = product;
+            status = "vigente";
+          } else if (kind === "plagas") {
+            const company = chefStr(raw.company, 120);
+            if (!company) return json({ ok: false, error: "Escribe la empresa o responsable del servicio." }, 400, cors);
+            data = {
+              company,
+              service: chefStr(raw.service, 120) || "Fumigación / control integrado de plagas",
+              products: chefStr(raw.products, 200),
+              certificate: chefStr(raw.certificate, 80),
+              nextDate: chefDate(raw.nextDate),
+              findings: chefStr(raw.findings, 300),
+            };
+            itemName = company;
+          }
+          const id = makeId("bpl");
+          const nowIso = new Date().toISOString();
+          await env.DB.prepare(
+            "INSERT INTO rest_bpm_logs (id, kind, item_id, item_name, log_date, data_json, alert, status, actor_id, actor_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+          ).bind(id, kind, item ? item.id : null, itemName, logDate, JSON.stringify(data), alert, status, authUser.id, authUser.name, nowIso, nowIso).run();
+          if (alert) {
+            await logAudit(env, authUser, {
+              action: "restaurant_bpm_alert",
+              category: "operations",
+              targetLabel: (kind === "temperatura" ? "Temperatura fuera de rango · " : "Recepción con novedad · ") + itemName,
+              details: kind === "temperatura" ? data.value + " °C · " + data.action : status + (data.notes ? " · " + data.notes : ""),
+            });
+          }
+          return json({ ok: true, id, alert: Boolean(alert) }, 201, cors);
+        }
+        const bpmLogMatch = url.pathname.match(/^\/api\/restaurant\/bpm\/logs\/([A-Za-z0-9_-]+)$/);
+        if (bpmLogMatch && request.method === "PATCH") {
+          // Solo cambia el estado de un lote rotulado (consumido / descartado).
+          const existing = await env.DB.prepare("SELECT * FROM rest_bpm_logs WHERE id = ? LIMIT 1").bind(bpmLogMatch[1]).first();
+          if (!existing || existing.kind !== "lote") return json({ ok: false, error: "Registro no encontrado." }, 404, cors);
+          const body = await request.json().catch(() => null);
+          const status = ["vigente", "consumido", "descartado"].includes(body?.status) ? body.status : null;
+          if (!status) return json({ ok: false, error: "Estado inválido." }, 400, cors);
+          const data = { ...safeJsonParse(existing.data_json, {}), closedBy: authUser.name, closedAt: new Date().toISOString() };
+          await env.DB.prepare("UPDATE rest_bpm_logs SET status = ?, data_json = ?, updated_at = ? WHERE id = ?")
+            .bind(status, JSON.stringify(data), new Date().toISOString(), existing.id).run();
+          return json({ ok: true }, 200, cors);
+        }
+        if (bpmLogMatch && request.method === "DELETE") {
+          if (!authUser.canManageOperations) return json({ ok: false, error: "Los registros sanitarios solo los puede anular Sandra o Sergio." }, 403, cors);
+          const existing = await env.DB.prepare("SELECT kind, item_name, log_date FROM rest_bpm_logs WHERE id = ? LIMIT 1").bind(bpmLogMatch[1]).first();
+          if (!existing) return json({ ok: false, error: "Registro no encontrado." }, 404, cors);
+          await env.DB.prepare("DELETE FROM rest_bpm_logs WHERE id = ?").bind(bpmLogMatch[1]).run();
+          await logAudit(env, authUser, {
+            action: "restaurant_bpm_delete",
+            category: "operations",
+            targetLabel: "Registro BPM anulado · " + existing.kind + " · " + existing.item_name,
+            details: "Fecha del registro: " + existing.log_date,
+          });
+          return json({ ok: true }, 200, cors);
+        }
+
+        // ---------------------------------------------- Pedidos a proveedor
+        if (request.method === "GET" && url.pathname === "/api/restaurant/orders") {
+          const [ordersRes, countsRes] = await Promise.all([
+            env.DB.prepare("SELECT * FROM rest_orders ORDER BY created_at DESC LIMIT 60").all(),
+            env.DB.prepare("SELECT * FROM rest_counts ORDER BY created_at DESC LIMIT 30").all(),
+          ]);
+          return json({
+            ok: true,
+            orders: (ordersRes.results || []).map((o) => ({ ...o, items: safeJsonParse(o.items_json, []), items_json: undefined })),
+            counts: (countsRes.results || []).map((c) => ({ ...c, items: safeJsonParse(c.items_json, []), items_json: undefined })),
+          }, 200, cors);
+        }
+        if (request.method === "POST" && url.pathname === "/api/restaurant/orders") {
+          const body = await request.json().catch(() => null);
+          const supplierId = chefStr(body?.supplierId, 60) || null;
+          let supplierName = chefStr(body?.supplierName, 120);
+          if (supplierId) {
+            const s = await env.DB.prepare("SELECT name FROM rest_suppliers WHERE id = ? LIMIT 1").bind(supplierId).first();
+            if (s) supplierName = s.name;
+          }
+          const items = [];
+          let estTotal = 0;
+          for (const it of Array.isArray(body?.items) ? body.items.slice(0, 80) : []) {
+            const qty = chefNum(it?.qty);
+            if (!it?.ingredientId || !qty || qty <= 0) continue;
+            const ing = await env.DB.prepare("SELECT id, name, unit, avg_cost_cop FROM rest_ingredients WHERE id = ? LIMIT 1").bind(String(it.ingredientId)).first();
+            if (!ing) continue;
+            const estCop = Math.round(qty * Number(ing.avg_cost_cop || 0));
+            estTotal += estCop;
+            items.push({ ingredientId: ing.id, ingredientName: ing.name, unit: ing.unit, qty: Number(qty.toFixed(3)), estUnitCostCop: Math.round(Number(ing.avg_cost_cop || 0)), estCop });
+          }
+          if (items.length === 0) return json({ ok: false, error: "El pedido no tiene insumos." }, 400, cors);
+          const id = makeId("ped");
+          const nowIso = new Date().toISOString();
+          await env.DB.prepare(
+            "INSERT INTO rest_orders (id, supplier_id, supplier_name, status, items_json, est_total_cop, expected_date, notes, created_by, created_by_name, created_at, updated_at) VALUES (?, ?, ?, 'enviado', ?, ?, ?, ?, ?, ?, ?, ?)"
+          ).bind(id, supplierId, supplierName || "Sin proveedor", JSON.stringify(items), estTotal, chefDate(body?.expectedDate), chefStr(body?.notes, 300), authUser.id, authUser.name, nowIso, nowIso).run();
+          await logAudit(env, authUser, {
+            action: "restaurant_order",
+            category: "operations",
+            targetLabel: "Pedido a " + (supplierName || "proveedor") + " · ~$" + estTotal.toLocaleString("es-CO"),
+            details: items.length + " insumo(s)",
+          });
+          return json({ ok: true, id, estTotalCop: estTotal }, 201, cors);
+        }
+        const orderMatch = url.pathname.match(/^\/api\/restaurant\/orders\/([A-Za-z0-9_-]+)(\/receive)?$/);
+        if (orderMatch && request.method === "PATCH" && !orderMatch[2]) {
+          const order = await env.DB.prepare("SELECT * FROM rest_orders WHERE id = ? LIMIT 1").bind(orderMatch[1]).first();
+          if (!order) return json({ ok: false, error: "Pedido no encontrado." }, 404, cors);
+          if (order.status !== "enviado") return json({ ok: false, error: "Este pedido ya fue cerrado." }, 400, cors);
+          const body = await request.json().catch(() => null);
+          if (body?.status !== "cancelado") return json({ ok: false, error: "Solo se puede cancelar un pedido abierto." }, 400, cors);
+          await env.DB.prepare("UPDATE rest_orders SET status = 'cancelado', updated_at = ? WHERE id = ?").bind(new Date().toISOString(), order.id).run();
+          return json({ ok: true }, 200, cors);
+        }
+        if (orderMatch && orderMatch[2] && request.method === "POST") {
+          // Recibir el pedido: entra al inventario como un mercado (mismo cálculo
+          // de costo promedio ponderado que POST /api/restaurant/purchases).
+          if (!authUser.canManageOperations) return json({ ok: false, error: "Solo Sandra o Sergio pueden recibir pedidos (mueve inventario y costos)." }, 403, cors);
+          const order = await env.DB.prepare("SELECT * FROM rest_orders WHERE id = ? LIMIT 1").bind(orderMatch[1]).first();
+          if (!order) return json({ ok: false, error: "Pedido no encontrado." }, 404, cors);
+          if (order.status !== "enviado") return json({ ok: false, error: "Este pedido ya fue cerrado." }, 400, cors);
+          const body = await request.json().catch(() => null);
+          const paymentMethod = ["transferencia", "efectivo", "tarjeta", "credito"].includes(body?.paymentMethod) ? body.paymentMethod : "transferencia";
+          const invoiceRef = chefStr(body?.invoiceRef, 80);
+          const purchaseDate = chefDate(body?.purchaseDate) || chefToday();
+          const nowIso = new Date().toISOString();
+          const processed = [];
+          let grandTotal = 0;
+          for (const it of Array.isArray(body?.items) ? body.items.slice(0, 80) : []) {
+            const qty = chefNum(it?.qty);
+            const totalCop = Math.max(0, Math.round(chefNum(it?.totalCop) || 0));
+            if (!it?.ingredientId || !qty || qty <= 0) continue;
+            const ing = await env.DB.prepare("SELECT * FROM rest_ingredients WHERE id = ? LIMIT 1").bind(String(it.ingredientId)).first();
+            if (!ing) continue;
+            const oldStock = Math.max(0, Number(ing.current_stock || 0));
+            const oldAvg = Math.max(0, Number(ing.avg_cost_cop || 0));
+            const newStock = Number((oldStock + qty).toFixed(3));
+            const unitCost = totalCop / qty;
+            const newAvg = newStock > 0 ? Math.round((oldStock * oldAvg + totalCop) / newStock) : Math.round(unitCost);
+            await env.DB.prepare("UPDATE rest_ingredients SET current_stock = ?, avg_cost_cop = ?, last_purchase_at = ?, updated_at = ? WHERE id = ?")
+              .bind(newStock, newAvg, nowIso, nowIso, ing.id).run();
+            await env.DB.prepare(
+              "INSERT INTO rest_movements (id, movement_type, ingredient_id, ingredient_name, qty_delta, unit, cost_cop, revenue_cop, reason, actor_id, actor_name, created_at) VALUES (?, 'compra', ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)"
+            ).bind(makeId("mov"), ing.id, ing.name, qty, ing.unit, totalCop, "Pedido recibido · " + order.supplier_name + (invoiceRef ? " (" + invoiceRef + ")" : ""), authUser.id, authUser.name, nowIso).run();
+            processed.push({ ingredientId: ing.id, ingredientName: ing.name, unit: ing.unit, qty, totalCop, unitCostCop: Math.round(unitCost) });
+            grandTotal += totalCop;
+          }
+          if (processed.length === 0) return json({ ok: false, error: "Escribe al menos una cantidad recibida." }, 400, cors);
+          const purchaseId = makeId("mrc");
+          await env.DB.prepare(
+            "INSERT INTO rest_purchases (id, purchase_date, supplier_id, supplier_name, payment_method, invoice_ref, total_cop, items_json, notes, created_by, created_by_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+          ).bind(purchaseId, purchaseDate, order.supplier_id, order.supplier_name, paymentMethod, invoiceRef, grandTotal, JSON.stringify(processed), "Recibido del pedido " + order.id, authUser.id, authUser.name, nowIso).run();
+          await env.DB.prepare("UPDATE rest_orders SET status = 'recibido', purchase_id = ?, received_by_name = ?, updated_at = ? WHERE id = ?")
+            .bind(purchaseId, authUser.name, nowIso, order.id).run();
+          await logAudit(env, authUser, {
+            action: "restaurant_purchase",
+            category: "operations",
+            targetLabel: "Pedido recibido · " + order.supplier_name + " · $" + grandTotal.toLocaleString("es-CO"),
+            details: processed.length + " insumo(s) ingresados a inventario",
+          });
+          return json({ ok: true, purchaseId, totalCop: grandTotal }, 201, cors);
+        }
+
+        // ------------------------------------------------------ Toma física
+        if (request.method === "POST" && url.pathname === "/api/restaurant/counts") {
+          const body = await request.json().catch(() => null);
+          const items = [];
+          let diffValue = 0;
+          for (const it of Array.isArray(body?.items) ? body.items.slice(0, 500) : []) {
+            const counted = chefNum(it?.counted);
+            if (!it?.ingredientId || counted === null || counted < 0) continue;
+            const ing = await env.DB.prepare("SELECT id, name, unit, current_stock, avg_cost_cop FROM rest_ingredients WHERE id = ? LIMIT 1").bind(String(it.ingredientId)).first();
+            if (!ing) continue;
+            const system = Number(ing.current_stock || 0);
+            const diff = Number((counted - system).toFixed(3));
+            const diffCop = Math.round(diff * Number(ing.avg_cost_cop || 0));
+            diffValue += diffCop;
+            items.push({ ingredientId: ing.id, ingredientName: ing.name, unit: ing.unit, system, counted, diff, diffCop, avgCostCop: Math.round(Number(ing.avg_cost_cop || 0)) });
+          }
+          if (items.length === 0) return json({ ok: false, error: "Escribe al menos un conteo." }, 400, cors);
+          const id = makeId("cnt");
+          await env.DB.prepare(
+            "INSERT INTO rest_counts (id, status, scope_label, items_json, diff_value_cop, notes, created_by, created_by_name, created_at) VALUES (?, 'pendiente', ?, ?, ?, ?, ?, ?, ?)"
+          ).bind(id, chefStr(body?.scopeLabel, 80) || "Todo el inventario", JSON.stringify(items), diffValue, chefStr(body?.notes, 300), authUser.id, authUser.name, new Date().toISOString()).run();
+          await logAudit(env, authUser, {
+            action: "restaurant_count",
+            category: "operations",
+            targetLabel: "Toma física enviada · " + items.length + " insumo(s)",
+            details: "Diferencia valorizada: $" + diffValue.toLocaleString("es-CO"),
+          });
+          return json({ ok: true, id, diffValueCop: diffValue }, 201, cors);
+        }
+        const countMatch = url.pathname.match(/^\/api\/restaurant\/counts\/([A-Za-z0-9_-]+)\/(apply|discard)$/);
+        if (countMatch && request.method === "POST") {
+          if (!authUser.canManageOperations) return json({ ok: false, error: "Solo Sandra o Sergio aprueban ajustes de inventario." }, 403, cors);
+          const cnt = await env.DB.prepare("SELECT * FROM rest_counts WHERE id = ? LIMIT 1").bind(countMatch[1]).first();
+          if (!cnt) return json({ ok: false, error: "Toma física no encontrada." }, 404, cors);
+          if (cnt.status !== "pendiente") return json({ ok: false, error: "Esta toma física ya fue revisada." }, 400, cors);
+          const nowIso = new Date().toISOString();
+          if (countMatch[2] === "discard") {
+            await env.DB.prepare("UPDATE rest_counts SET status = 'descartado', reviewed_by_name = ?, reviewed_at = ? WHERE id = ?").bind(authUser.name, nowIso, cnt.id).run();
+            return json({ ok: true }, 200, cors);
+          }
+          // Se aplica contra el stock ACTUAL: si hubo ventas desde el conteo, el
+          // conteo manda (es lo que hay físicamente) y la diferencia se recalcula.
+          let applied = 0;
+          let diffValue = 0;
+          const finalItems = [];
+          for (const it of safeJsonParse(cnt.items_json, [])) {
+            const ing = await env.DB.prepare("SELECT * FROM rest_ingredients WHERE id = ? LIMIT 1").bind(it.ingredientId).first();
+            if (!ing) continue;
+            const delta = Number((Number(it.counted) - Number(ing.current_stock || 0)).toFixed(3));
+            const diffCop = Math.round(delta * Number(ing.avg_cost_cop || 0));
+            finalItems.push({ ...it, system: Number(ing.current_stock || 0), diff: delta, diffCop });
+            if (Math.abs(delta) < 0.0005) continue;
+            await env.DB.prepare("UPDATE rest_ingredients SET current_stock = ?, updated_at = ? WHERE id = ?").bind(Number(it.counted), nowIso, ing.id).run();
+            await env.DB.prepare(
+              "INSERT INTO rest_movements (id, movement_type, ingredient_id, ingredient_name, qty_delta, unit, cost_cop, revenue_cop, reason, actor_id, actor_name, created_at) VALUES (?, 'ajuste', ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)"
+            ).bind(makeId("mov"), ing.id, ing.name, delta, ing.unit, Math.abs(diffCop), "Toma física de " + cnt.created_by_name + " (aprobada por " + authUser.name + ")", authUser.id, authUser.name, nowIso).run();
+            applied++;
+            diffValue += diffCop;
+          }
+          await env.DB.prepare("UPDATE rest_counts SET status = 'aplicado', items_json = ?, diff_value_cop = ?, reviewed_by_name = ?, reviewed_at = ? WHERE id = ?")
+            .bind(JSON.stringify(finalItems), diffValue, authUser.name, nowIso, cnt.id).run();
+          await logAudit(env, authUser, {
+            action: "restaurant_count_apply",
+            category: "operations",
+            targetLabel: "Toma física aplicada · " + applied + " ajuste(s)",
+            details: "Diferencia valorizada: $" + diffValue.toLocaleString("es-CO") + " · contada por " + cnt.created_by_name,
+          });
+          return json({ ok: true, applied, diffValueCop: diffValue }, 200, cors);
+        }
+
+        // ------------------------------------------------ Ingeniería de menú
+        if (request.method === "GET" && url.pathname === "/api/restaurant/menu-engineering") {
+          const days = Math.max(7, Math.min(365, Number(url.searchParams.get("days")) || 30));
+          const sinceIso = new Date(Date.now() - days * 864e5).toISOString();
+          const [salesRes, purchRes] = await Promise.all([
+            env.DB.prepare(
+              "SELECT recipe_id, MAX(recipe_name) AS recipe_name, SUM(-qty_delta) AS units, SUM(revenue_cop) AS revenue_cop, SUM(cost_cop) AS cost_cop FROM rest_movements WHERE movement_type = 'venta_receta' AND ingredient_id IS NULL AND created_at >= ? GROUP BY recipe_id"
+            ).bind(sinceIso).all(),
+            env.DB.prepare("SELECT purchase_date, supplier_name, items_json FROM rest_purchases WHERE purchase_date >= ? ORDER BY purchase_date ASC, created_at ASC")
+              .bind(chefDaysAgo(365)).all(),
+          ]);
+          const priceHistory = {};
+          for (const p of purchRes.results || []) {
+            for (const it of safeJsonParse(p.items_json, [])) {
+              if (!it?.ingredientId || !(Number(it.qty) > 0)) continue;
+              const unitCost = Math.round(Number(it.totalCop || 0) / Number(it.qty));
+              if (!(unitCost > 0)) continue;
+              (priceHistory[it.ingredientId] ||= []).push({ date: p.purchase_date, unitCostCop: unitCost, supplier: p.supplier_name || "" });
+            }
+          }
+          return json({
+            ok: true,
+            days,
+            since: sinceIso,
+            sales: (salesRes.results || []).map((r) => ({
+              recipe_id: r.recipe_id,
+              recipe_name: r.recipe_name,
+              units: Number(r.units || 0),
+              revenue_cop: Number(r.revenue_cop || 0),
+              cost_cop: Number(r.cost_cop || 0),
+            })),
+            priceHistory,
+          }, 200, cors);
+        }
+        return json({ ok: false, error: "Ruta no encontrada." }, 404, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "rest_chef_error", path: url.pathname, message: String(err) }));
+        return json({ ok: false, error: "Error en el módulo de cocina." }, 500, cors);
+      }
+
+      function cleanBpmItemData(kind, raw) {
+        if (kind === "equipo") {
+          const type = ["refrigeracion", "congelacion", "caliente"].includes(raw.type) ? raw.type : "refrigeracion";
+          const [dMin, dMax] = EQUIPO_DEFAULTS[type];
+          const min = chefNum(raw.min);
+          const max = chefNum(raw.max);
+          return { type, min: min ?? dMin, max: max ?? dMax, location: chefStr(raw.location, 80) };
+        }
+        if (kind === "limpieza") {
+          return {
+            area: chefStr(raw.area, 80),
+            frequency: ["diaria", "semanal", "mensual"].includes(raw.frequency) ? raw.frequency : "diaria",
+            method: chefStr(raw.method, 200),
+          };
+        }
+        return {
+          role: chefStr(raw.role, 80),
+          document: chefStr(raw.document, 30),
+          courseDate: chefDate(raw.courseDate),
+          medicalDate: chefDate(raw.medicalDate),
+        };
+      }
+    }
 // === CONTENT_BANK_AND_RESTAURANT_END ===
 
     if (url.pathname.startsWith("/api/shop/") && env.SHOP) {

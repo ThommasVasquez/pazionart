@@ -16,14 +16,21 @@ import {
   Pencil,
   Phone,
   Plus,
+  ShieldCheck,
   ShoppingBag,
+  ShoppingCart,
   Sparkles,
   Trash2,
+  Trophy,
   TrendingDown,
   Truck,
   UtensilsCrossed,
   X,
 } from "lucide-react";
+import BpmTab from "@/components/intranet/restaurant/BpmTab";
+import MenuEngineeringTab from "@/components/intranet/restaurant/MenuEngineeringTab";
+import OrdersCountTab from "@/components/intranet/restaurant/OrdersCountTab";
+import { restStyles } from "@/lib/restaurantChef";
 import {
   REST_CATEGORY_LABELS,
   REST_RECIPE_CATEGORIES,
@@ -42,7 +49,7 @@ interface RestaurantControlSectionProps {
   isLight: boolean;
 }
 
-type RestTab = "inventory" | "purchases" | "recipes" | "kardex" | "suppliers";
+type RestTab = "inventory" | "purchases" | "recipes" | "kardex" | "suppliers" | "bpm" | "orders" | "menu";
 
 export default function RestaurantControlSection({
   user,
@@ -497,7 +504,7 @@ export default function RestaurantControlSection({
         <div>
           <h1 className="text-3xl sm:text-4xl">Control de restaurante</h1>
           <p className={`text-sm mt-1 ${muted}`}>
-            Inventario, proyección de duración de mercado, escandallo de recetas (Food Cost), Kardex y proveedores del fogón.
+            Inventario, mercado y pedidos, recetas con food cost, Kardex, toma física, sanidad BPM e ingeniería de menú del fogón.
           </p>
         </div>
 
@@ -508,6 +515,9 @@ export default function RestaurantControlSection({
             { id: "recipes" as const, label: "Recetas y Costos", icon: ChefHat },
             { id: "kardex" as const, label: "Ventas y Kardex", icon: ClipboardList },
             { id: "suppliers" as const, label: "Proveedores", icon: Truck },
+            { id: "orders" as const, label: "Pedidos y conteo", icon: ShoppingCart },
+            { id: "bpm" as const, label: "Sanidad BPM", icon: ShieldCheck },
+            { id: "menu" as const, label: "Ingeniería de menú", icon: Trophy },
           ].map((t) => {
             const Icon = t.icon;
             const active = tab === t.id;
@@ -632,6 +642,13 @@ export default function RestaurantControlSection({
               </button>
             </div>
           )}
+
+          {/* ============ MÓDULOS DE CHEF (componentes en ./restaurant/) ============ */}
+          {tab === "bpm" && <BpmTab user={user} styles={restStyles(isLight)} />}
+          {tab === "orders" && data && (
+            <OrdersCountTab user={user} styles={restStyles(isLight)} data={data} onInventoryChanged={reloadRestaurant} />
+          )}
+          {tab === "menu" && data && <MenuEngineeringTab styles={restStyles(isLight)} data={data} />}
 
           {/* ================= TAB 1: INVENTARIO Y PROYECCIÓN ================= */}
           {tab === "inventory" && (
