@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   CalendarDays,
   CheckSquare,
+  ChevronDown,
   Clapperboard,
   Eye,
   EyeOff,
@@ -58,6 +59,18 @@ import UsersSection from "./UsersSection";
 import SignageSection from "./SignageSection";
 import PhonesSection from "./PhonesSection";
 
+const NAV_COLLAPSED_KEY = "pazionart_nav_collapsed";
+
+/** Grupos del menú lateral. Lo que no esté en un grupo (Resumen) va arriba, suelto. */
+const NAV_GROUPS: Array<{ id: string; label: string; items: IntranetSectionId[] }> = [
+  { id: "comunicacion", label: "Comunicación", items: ["announcements", "phones"] },
+  { id: "redes", label: "Redes y contenido", items: ["content", "platforms", "signage"] },
+  { id: "operacion", label: "Operación", items: ["operations", "reservations"] },
+  { id: "restaurante", label: "Restaurante y tienda", items: ["restaurant", "shop"] },
+  { id: "recursos", label: "Recursos y comunidad", items: ["library", "cena"] },
+  { id: "admin", label: "Administración", items: ["audit", "users"] },
+];
+
 export default function IntranetShell() {
   const { theme } = usePreferences();
   const isLight = theme === "light";
@@ -73,6 +86,26 @@ export default function IntranetShell() {
     useState<IntranetSectionId>("overview");
   const [openAnnComposer, setOpenAnnComposer] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  // Grupos plegados del menú lateral; se recuerdan en este navegador.
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(() => {
+    if (typeof window === "undefined") return {};
+    try {
+      return JSON.parse(window.localStorage.getItem(NAV_COLLAPSED_KEY) || "{}") as Record<string, boolean>;
+    } catch {
+      return {};
+    }
+  });
+
+  const setGroupCollapsed = (groupId: string, collapsed: boolean) => {
+    setCollapsedGroups((prev) => {
+      if (Boolean(prev[groupId]) === collapsed) return prev;
+      const next = { ...prev, [groupId]: collapsed };
+      try {
+        window.localStorage.setItem(NAV_COLLAPSED_KEY, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
 
   // Login inline cuando se entra directo a /intranet sin sesión
   const [email, setEmail] = useState("");
@@ -413,16 +446,54 @@ export default function IntranetShell() {
       : []),
   ];
 
+  const navById = new Map(navItems.map((item) => [item.id, item]));
+  const visibleNavGroups = NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.flatMap((id) => {
+      const item = navById.get(id);
+      return item ? [item] : [];
+    }),
+  })).filter((group) => group.items.length > 0);
+  const ungroupedNav = navItems.filter(
+    (item) => !NAV_GROUPS.some((group) => group.items.includes(item.id))
+  );
+
   const handleSelectSection = (
     id: IntranetSectionId,
     options?: { openComposer?: boolean }
   ) => {
+    // Si se llega a una sección desde otro lado (p. ej. el Resumen), se abre su grupo.
+    const group = NAV_GROUPS.find((g) => g.items.includes(id));
+    if (group) setGroupCollapsed(group.id, false);
     setOpenAnnComposer(Boolean(options?.openComposer));
     setActiveSection(id);
     setMobileNavOpen(false);
     if (id === "overview") {
       void loadWorkspaceData();
     }
+  };
+
+  const renderNavItem = (item: (typeof navItems)[number]) => {
+    const Icon = item.icon;
+    const isActive = activeSection === item.id;
+    return (
+      <button
+        key={item.id}
+        type="button"
+        onClick={() => handleSelectSection(item.id)}
+        aria-current={isActive ? "page" : undefined}
+        className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors cursor-pointer ${
+          isActive
+            ? "bg-[#8D996E] text-[#151D14] font-semibold"
+            : isLight
+            ? "text-[#1A2219]/75 hover:bg-[#F7F5EE] hover:text-[#1A2219]"
+            : "text-[#F5F2ED]/75 hover:bg-[#222E21] hover:text-[#F5F2ED]"
+        }`}
+      >
+        <Icon className="w-4 h-4 shrink-0" />
+        <span className="truncate">{item.label}</span>
+      </button>
+    );
   };
 
   const sidebarContent = (
@@ -460,26 +531,40 @@ export default function IntranetShell() {
       </div>
 
       {/* Navegación principal */}
-      <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const isActive = activeSection === item.id;
+      <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto" aria-label="Secciones de la intranet">
+        {ungroupedNav.map(renderNavItem)}
+
+        {visibleNavGroups.map((group) => {
+          const collapsed = Boolean(collapsedGroups[group.id]);
+          const hasActive = group.items.some((item) => item.id === activeSection);
+          const listId = `nav-group-${group.id}`;
           return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => handleSelectSection(item.id)}
-              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors cursor-pointer ${
-                isActive
-                  ? "bg-[#8D996E] text-[#151D14] font-semibold"
-                  : isLight
-                  ? "text-[#1A2219]/75 hover:bg-[#F7F5EE] hover:text-[#1A2219]"
-                  : "text-[#F5F2ED]/75 hover:bg-[#222E21] hover:text-[#F5F2ED]"
-              }`}
-            >
-              <Icon className="w-4 h-4 shrink-0" />
-              <span className="truncate">{item.label}</span>
-            </button>
+            <div key={group.id} className="pt-3">
+              <button
+                type="button"
+                onClick={() => setGroupCollapsed(group.id, !collapsed)}
+                aria-expanded={!collapsed}
+                aria-controls={listId}
+                className={`w-full flex items-center justify-between gap-2 px-3.5 py-1.5 rounded-lg text-[11px] font-semibold uppercase tracking-[0.12em] cursor-pointer transition-colors ${
+                  isLight ? "text-[#1A2219]/50 hover:text-[#1A2219]" : "text-[#F5F2ED]/45 hover:text-[#F5F2ED]"
+                }`}
+              >
+                <span className="inline-flex items-center gap-2">
+                  {group.label}
+                  {collapsed && hasActive && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#8D996E]" aria-label="(sección abierta aquí)" />
+                  )}
+                </span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform duration-200 ${collapsed ? "-rotate-90" : ""}`}
+                />
+              </button>
+              {!collapsed && (
+                <div id={listId} className="mt-1 space-y-1">
+                  {group.items.map(renderNavItem)}
+                </div>
+              )}
+            </div>
           );
         })}
       </nav>
