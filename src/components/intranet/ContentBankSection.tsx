@@ -4,6 +4,13 @@ import { useEffect, useState } from "react";
 import {
   Calendar,
   Check,
+  ChevronRight,
+  Folder,
+  FolderInput,
+  FolderPlus,
+  HardDrive,
+  Home,
+  Pencil,
   CheckCircle2,
   Copy,
   Download,
@@ -21,6 +28,7 @@ import {
   Trash2,
   Upload,
   Volume2,
+  Link2Off,
   X,
 } from "lucide-react";
 import {
@@ -28,7 +36,9 @@ import {
   CONTENT_MOOD_LABELS,
   CONTENT_SPACE_LABELS,
   CONTENT_STATUS_LABELS,
+  contentUploadLink,
   downloadContentAsset,
+  uploadContentFileChunked,
   fetchContentAssetBlobUrl,
   formatBytes,
   formatShortDate,
@@ -37,6 +47,8 @@ import {
   type ContentAssetItem,
   type ContentCalendarItem,
   type ContentCopyItem,
+  type ContentFolderItem,
+  type ContentStorageInfo,
   type PazionartUser,
   type TeamMember,
 } from "@/lib/intranet";
@@ -164,6 +176,15 @@ export default function ContentBankSection({
   const [assets, setAssets] = useState<ContentAssetItem[]>([]);
   const [calendar, setCalendar] = useState<ContentCalendarItem[]>([]);
   const [copys, setCopys] = useState<ContentCopyItem[]>([]);
+  const [folders, setFolders] = useState<ContentFolderItem[]>([]);
+  const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
+  const [storage, setStorage] = useState<ContentStorageInfo | null>(null);
+  const [showFolderForm, setShowFolderForm] = useState(false);
+  const [newFolderName, setNewFolderName] = useState("");
+  const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -223,10 +244,12 @@ export default function ContentBankSection({
         assets: ContentAssetItem[];
         calendar: ContentCalendarItem[];
         copys: ContentCopyItem[];
+        folders: ContentFolderItem[];
       }>("/api/content/overview");
       setAssets(res.assets || []);
       setCalendar(res.calendar || []);
       setCopys(res.copys || []);
+      setFolders(res.folders || []);
     } catch (err) {
       setError(
         err instanceof Error
@@ -247,11 +270,13 @@ export default function ContentBankSection({
           assets: ContentAssetItem[];
           calendar: ContentCalendarItem[];
           copys: ContentCopyItem[];
+          folders: ContentFolderItem[];
         }>("/api/content/overview");
         if (active) {
           setAssets(res.assets || []);
           setCalendar(res.calendar || []);
           setCopys(res.copys || []);
+          setFolders(res.folders || []);
         }
       } catch (err) {
         if (active) {
@@ -270,6 +295,104 @@ export default function ContentBankSection({
     };
   }, []);
 
+  const reloadStorage = async () => {
+    try {
+      const res = await intranetFetch<ContentStorageInfo & { ok: boolean }>(
+        "/api/content/storage"
+      );
+      setStorage(res);
+    } catch {}
+  };
+
+  useEffect(() => {
+    let active = true;
+    intranetFetch<ContentStorageInfo & { ok: boolean }>("/api/content/storage")
+      .then((res) => {
+        if (active) setStorage(res);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleCreateFolder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newFolderName.trim()) return;
+    setError(null);
+    try {
+      await intranetFetch("/api/content/folders", {
+        method: "POST",
+        body: JSON.stringify({ name: newFolderName.trim(), parentId: currentFolderId }),
+      });
+      setNewFolderName("");
+      setShowFolderForm(false);
+      await reloadContent();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo crear la carpeta.");
+    }
+  };
+
+  const patchFolder = async (id: string, body: Record<string, unknown>) => {
+    setError(null);
+    try {
+      await intranetFetch(`/api/content/folders/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      });
+      await reloadContent();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo actualizar la carpeta.");
+    }
+  };
+
+  const handleRenameFolder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!renamingFolderId || !renameValue.trim()) return;
+    await patchFolder(renamingFolderId, { name: renameValue.trim() });
+    setRenamingFolderId(null);
+  };
+
+  const handleDeleteFolder = async (folder: ContentFolderItem) => {
+    if (
+      !window.confirm(
+        `¿Eliminar la carpeta "${folder.name}"? No se borra ningún archivo: lo que tenga adentro pasa a la carpeta superior.`
+      )
+    )
+      return;
+    setError(null);
+    try {
+      await intranetFetch(`/api/content/folders/${encodeURIComponent(folder.id)}`, {
+        method: "DELETE",
+      });
+      await reloadContent();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo eliminar la carpeta.");
+    }
+  };
+
+  const handleCopyUploadLink = async (folder: ContentFolderItem) => {
+    if (!folder.upload_token) return;
+    try {
+      await navigator.clipboard.writeText(contentUploadLink(folder.upload_token));
+      setCopiedLinkId(folder.id);
+      setTimeout(() => setCopiedLinkId((cur) => (cur === folder.id ? null : cur)), 2000);
+    } catch {}
+  };
+
+  const handleMoveAsset = async (assetId: string, folderId: string) => {
+    setError(null);
+    try {
+      await intranetFetch(`/api/content/assets/${encodeURIComponent(assetId)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ folderId: folderId || null }),
+      });
+      await reloadContent();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo mover la pieza.");
+    }
+  };
+
   const handleCopyText = async (id: string, text: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -285,15 +408,20 @@ export default function ContentBankSection({
     try {
       if (assetMode === "file") {
         if (!assetFile) throw new Error("Selecciona un archivo para subir.");
-        const form = new FormData();
-        form.append("file", assetFile);
-        form.append("title", assetTitle.trim() || assetFile.name);
-        form.append("description", assetDesc.trim());
-        form.append("space", assetSpace);
-        form.append("format", assetFormat);
-        form.append("mood", assetMood);
-        form.append("tags", assetTags.trim());
-        await intranetFetch("/api/content/assets", { method: "POST", body: form });
+        setUploadProgress(0);
+        await uploadContentFileChunked(assetFile, {
+          meta: {
+            title: assetTitle.trim(),
+            description: assetDesc.trim(),
+            space: assetSpace,
+            format: assetFormat,
+            mood: assetMood,
+            tags: assetTags.trim(),
+            folderId: currentFolderId,
+          },
+          onProgress: setUploadProgress,
+        });
+        void reloadStorage();
       } else {
         await intranetFetch("/api/content/assets", {
           method: "POST",
@@ -305,6 +433,7 @@ export default function ContentBankSection({
             mood: assetMood,
             tags: assetTags,
             externalUrl: assetExternalUrl,
+            folderId: currentFolderId,
           }),
         });
       }
@@ -319,6 +448,7 @@ export default function ContentBankSection({
       setError(err instanceof Error ? err.message : "No se pudo subir la pieza.");
     } finally {
       setSaving(false);
+      setUploadProgress(null);
     }
   };
 
@@ -338,6 +468,7 @@ export default function ContentBankSection({
         method: "DELETE",
       });
       await reloadContent();
+      void reloadStorage();
     } catch {}
   };
 
@@ -429,7 +560,52 @@ export default function ContentBankSection({
     } catch {}
   };
 
+  const searching = search.trim() !== "";
+  const folderById = new Map(folders.map((f) => [f.id, f]));
+  const breadcrumb: ContentFolderItem[] = [];
+  for (
+    let cursor = currentFolderId ? folderById.get(currentFolderId) : undefined, depth = 0;
+    cursor && depth < 50;
+    cursor = cursor.parent_id ? folderById.get(cursor.parent_id) : undefined, depth++
+  ) {
+    breadcrumb.unshift(cursor);
+  }
+  const folderPath = (id: string): string => {
+    const names: string[] = [];
+    for (
+      let cursor = folderById.get(id), depth = 0;
+      cursor && depth < 50;
+      cursor = cursor.parent_id ? folderById.get(cursor.parent_id) : undefined, depth++
+    ) {
+      names.unshift(cursor.name);
+    }
+    return names.join(" / ");
+  };
+  const folderOptions = folders
+    .map((f) => ({ id: f.id, label: folderPath(f.id) }))
+    .sort((a, b) => a.label.localeCompare(b.label, "es"));
+  const subfolders = searching
+    ? []
+    : folders.filter((f) => (f.parent_id ?? null) === currentFolderId);
+  // Cuenta piezas por carpeta (incluye subcarpetas) para las tarjetas.
+  const countInFolder = (id: string): number => {
+    const ids = new Set<string>([id]);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const f of folders) {
+        if (f.parent_id && ids.has(f.parent_id) && !ids.has(f.id)) {
+          ids.add(f.id);
+          grew = true;
+        }
+      }
+    }
+    return assets.filter((a) => a.folder_id && ids.has(a.folder_id)).length;
+  };
+
   const filteredAssets = assets.filter((a) => {
+    // Sin búsqueda se ve solo la carpeta abierta; buscando, todo el banco.
+    if (!searching && (a.folder_id ?? null) !== currentFolderId) return false;
     if (spaceFilter !== "all" && a.space !== spaceFilter) return false;
     if (formatFilter !== "all" && a.format !== formatFilter) return false;
     if (search.trim()) {
@@ -454,6 +630,27 @@ export default function ContentBankSection({
           <p className={`text-sm mt-1 ${muted}`}>
             Estudio creativo de Pazionart: fotos, Reels, jingles, calendario editorial con aprobación y copys listos.
           </p>
+          {storage && (
+            <div className="mt-3 max-w-sm space-y-1" title={`${storage.objectCount} archivos en el almacenamiento de la intranet`}>
+              <div className={`flex items-center justify-between gap-2 text-[11px] ${muted}`}>
+                <span className="inline-flex items-center gap-1.5">
+                  <HardDrive className="w-3.5 h-3.5 text-[#8D996E]" />
+                  {formatBytes(storage.usedBytes)} usados de {formatBytes(storage.freeTierBytes)} gratis
+                </span>
+                <span>
+                  {Math.max(0, (storage.usedBytes / storage.freeTierBytes) * 100) < 0.1
+                    ? "<0,1 %"
+                    : `${((storage.usedBytes / storage.freeTierBytes) * 100).toFixed(1).replace(".", ",")} %`}
+                </span>
+              </div>
+              <div className={`h-1.5 rounded-full overflow-hidden ${isLight ? "bg-[#1A2219]/10" : "bg-[#151D14]"}`}>
+                <div
+                  className="h-full bg-[#8D996E]"
+                  style={{ width: `${Math.min(100, Math.max(1, (storage.usedBytes / storage.freeTierBytes) * 100))}%` }}
+                />
+              </div>
+            </div>
+          )}
         </div>
 
         <div className={`inline-flex p-1 rounded-xl border self-start ${surface}`}>
@@ -537,16 +734,228 @@ export default function ContentBankSection({
                 </div>
 
                 {user.canManageLibrary && (
-                  <button
-                    type="button"
-                    onClick={() => setShowAssetForm(!showAssetForm)}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] text-xs font-semibold cursor-pointer self-start lg:self-auto"
-                  >
-                    {showAssetForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-                    {showAssetForm ? "Cerrar" : "Subir material"}
-                  </button>
+                  <div className="flex flex-wrap gap-2 self-start lg:self-auto">
+                    <button
+                      type="button"
+                      onClick={() => setShowFolderForm(!showFolderForm)}
+                      className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl border text-xs font-semibold cursor-pointer ${surface}`}
+                    >
+                      <FolderPlus className="w-4 h-4 text-[#8D996E]" />
+                      Nueva carpeta
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowAssetForm(!showAssetForm)}
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] text-xs font-semibold cursor-pointer"
+                    >
+                      {showAssetForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                      {showAssetForm ? "Cerrar" : "Subir material"}
+                    </button>
+                  </div>
                 )}
               </div>
+
+              {/* Ruta de carpetas */}
+              {searching ? (
+                <p className={`text-xs ${muted}`}>Buscando en todas las carpetas del banco.</p>
+              ) : (
+                <nav aria-label="Carpetas" className="flex flex-wrap items-center gap-1 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setCurrentFolderId(null)}
+                    className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg cursor-pointer hover:bg-[#8D996E]/12 ${
+                      currentFolderId === null ? "font-semibold" : muted
+                    }`}
+                  >
+                    <Home className="w-3.5 h-3.5" /> Banco
+                  </button>
+                  {breadcrumb.map((f, i) => (
+                    <span key={f.id} className="inline-flex items-center gap-1">
+                      <ChevronRight className={`w-3.5 h-3.5 ${muted}`} />
+                      <button
+                        type="button"
+                        onClick={() => setCurrentFolderId(f.id)}
+                        aria-current={i === breadcrumb.length - 1 ? "page" : undefined}
+                        className={`px-2 py-1 rounded-lg cursor-pointer hover:bg-[#8D996E]/12 ${
+                          i === breadcrumb.length - 1 ? "font-semibold" : muted
+                        }`}
+                      >
+                        {f.name}
+                      </button>
+                    </span>
+                  ))}
+                </nav>
+              )}
+
+              {showFolderForm && user.canManageLibrary && (
+                <form
+                  onSubmit={handleCreateFolder}
+                  className={`rounded-2xl border p-4 flex flex-col sm:flex-row gap-2 sm:items-center ${surface}`}
+                >
+                  <FolderPlus className="w-4 h-4 text-[#8D996E] shrink-0 hidden sm:block" />
+                  <input
+                    type="text"
+                    autoFocus
+                    required
+                    maxLength={80}
+                    value={newFolderName}
+                    onChange={(e) => setNewFolderName(e.target.value)}
+                    placeholder={
+                      breadcrumb.length
+                        ? `Nueva carpeta dentro de "${breadcrumb[breadcrumb.length - 1].name}"`
+                        : "Nombre de la carpeta (ej. Navidad 2026)"
+                    }
+                    className={`flex-1 px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowFolderForm(false)}
+                      className={`px-4 py-2 rounded-xl border text-xs cursor-pointer ${subSurface}`}
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      className="px-4 py-2 rounded-xl bg-[#8D996E] text-[#151D14] text-xs font-semibold cursor-pointer"
+                    >
+                      Crear carpeta
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {subfolders.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+                  {subfolders.map((folder) => {
+                    const linkOn = folder.upload_enabled === 1 && !!folder.upload_token;
+                    return (
+                      <div key={folder.id} className={`rounded-2xl border p-4 space-y-3 ${surface}`}>
+                        <div className="flex items-start justify-between gap-2">
+                          {renamingFolderId === folder.id ? (
+                            <form onSubmit={handleRenameFolder} className="flex-1 flex gap-1.5">
+                              <input
+                                type="text"
+                                autoFocus
+                                required
+                                maxLength={80}
+                                value={renameValue}
+                                onChange={(e) => setRenameValue(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Escape") setRenamingFolderId(null);
+                                }}
+                                className={`flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border text-xs ${inputCls}`}
+                              />
+                              <button
+                                type="submit"
+                                aria-label="Guardar nombre"
+                                className="p-1.5 rounded-lg bg-[#8D996E] text-[#151D14] cursor-pointer"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                              </button>
+                            </form>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setCurrentFolderId(folder.id)}
+                              className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer group"
+                            >
+                              <Folder className="w-8 h-8 shrink-0 text-[#8D996E]" fill="currentColor" fillOpacity={0.18} />
+                              <span className="min-w-0">
+                                <span className="block text-sm font-semibold truncate group-hover:underline">
+                                  {folder.name}
+                                </span>
+                                <span className={`block text-[11px] ${muted}`}>
+                                  {countInFolder(folder.id)} pieza{countInFolder(folder.id) === 1 ? "" : "s"}
+                                </span>
+                              </span>
+                            </button>
+                          )}
+                          {user.canManageLibrary && renamingFolderId !== folder.id && (
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRenamingFolderId(folder.id);
+                                  setRenameValue(folder.name);
+                                }}
+                                title="Renombrar"
+                                aria-label={`Renombrar ${folder.name}`}
+                                className={`p-1 rounded-md cursor-pointer ${muted} hover:text-current`}
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteFolder(folder)}
+                                title="Eliminar carpeta"
+                                aria-label={`Eliminar ${folder.name}`}
+                                className="p-1 rounded-md text-red-400 hover:bg-red-500/12 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        {user.canManageLibrary && (
+                          <div className={`rounded-xl border p-2.5 space-y-2 ${subSurface}`}>
+                            {linkOn ? (
+                              <>
+                                <p className="text-[11px] font-semibold inline-flex items-center gap-1.5 text-[#8D996E]">
+                                  <Link2 className="w-3.5 h-3.5" /> Link público de subida activo
+                                </p>
+                                <div className="flex flex-wrap gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleCopyUploadLink(folder)}
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#8D996E] text-[#151D14] text-[11px] font-semibold cursor-pointer"
+                                  >
+                                    {copiedLinkId === folder.id ? (
+                                      <>
+                                        <CheckCircle2 className="w-3.5 h-3.5" /> Copiado
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Copy className="w-3.5 h-3.5" /> Copiar link
+                                      </>
+                                    )}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (window.confirm("¿Crear un link nuevo? El link anterior dejará de funcionar."))
+                                        void patchFolder(folder.id, { uploadLink: "regenerate" });
+                                    }}
+                                    className={`px-2.5 py-1.5 rounded-lg border text-[11px] cursor-pointer ${surface}`}
+                                  >
+                                    Cambiar link
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void patchFolder(folder.id, { uploadLink: "disable" })}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] text-red-400 hover:bg-red-500/12 cursor-pointer"
+                                  >
+                                    <Link2Off className="w-3.5 h-3.5" /> Desactivar
+                                  </button>
+                                </div>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => void patchFolder(folder.id, { uploadLink: "enable" })}
+                                className={`inline-flex items-center gap-1.5 text-[11px] font-semibold cursor-pointer ${muted} hover:text-[#8D996E]`}
+                              >
+                                <Link2 className="w-3.5 h-3.5" /> Crear link público para que cualquiera suba aquí
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
 
               {showAssetForm && user.canManageLibrary && (
                 <form
@@ -554,7 +963,9 @@ export default function ContentBankSection({
                   className={`rounded-2xl border p-5 space-y-4 ${surface}`}
                 >
                   <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <p className="text-sm font-semibold">Agregar pieza al banco creativo</p>
+                    <p className="text-sm font-semibold">
+                      Agregar pieza {breadcrumb.length ? `a "${breadcrumb[breadcrumb.length - 1].name}"` : "al banco creativo"}
+                    </p>
                     <div className={`inline-flex p-1 rounded-xl border ${subSurface}`}>
                       <button
                         type="button"
@@ -563,7 +974,7 @@ export default function ContentBankSection({
                           assetMode === "file" ? "bg-[#8D996E] text-[#151D14]" : muted
                         }`}
                       >
-                        Archivo (hasta 25 MB)
+                        Archivo (hasta 2 GB)
                       </button>
                       <button
                         type="button"
@@ -679,7 +1090,11 @@ export default function ContentBankSection({
                       disabled={saving}
                       className="px-4 py-2 rounded-xl bg-[#8D996E] text-[#151D14] text-xs font-semibold cursor-pointer disabled:opacity-50"
                     >
-                      {saving ? "Subiendo..." : "Guardar pieza"}
+                      {saving
+                        ? uploadProgress !== null
+                          ? `Subiendo… ${Math.round(uploadProgress * 100)} %`
+                          : "Subiendo..."
+                        : "Guardar pieza"}
                     </button>
                   </div>
                 </form>
@@ -688,7 +1103,11 @@ export default function ContentBankSection({
               {filteredAssets.length === 0 ? (
                 <div className={`rounded-2xl border p-10 text-center text-xs ${surface} ${muted}`}>
                   <Sparkles className="w-6 h-6 mx-auto mb-2 opacity-60" />
-                  Aún no hay piezas en la bóveda para este filtro. Sube tus primeras fotos, Reels o enlaces de Canva.
+                  {searching || spaceFilter !== "all" || formatFilter !== "all"
+                    ? "Ninguna pieza coincide con este filtro."
+                    : currentFolderId
+                      ? "Esta carpeta está vacía. Sube material aquí o comparte su link público."
+                      : "Aún no hay piezas sueltas en el banco. Sube tus primeras fotos, Reels o enlaces de Canva."}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -749,6 +1168,31 @@ export default function ContentBankSection({
                             <p className={`text-xs line-clamp-2 ${muted}`}>
                               {asset.description}
                             </p>
+                          )}
+
+                          {searching && asset.folder_id && folderById.has(asset.folder_id) && (
+                            <p className={`text-[11px] inline-flex items-center gap-1 ${muted}`}>
+                              <Folder className="w-3 h-3" /> {folderPath(asset.folder_id)}
+                            </p>
+                          )}
+
+                          {user.canManageLibrary && folders.length > 0 && (
+                            <label className={`flex items-center gap-1.5 text-[11px] ${muted}`}>
+                              <FolderInput className="w-3.5 h-3.5 shrink-0" />
+                              <span className="sr-only">Mover a carpeta</span>
+                              <select
+                                value={asset.folder_id ?? ""}
+                                onChange={(e) => void handleMoveAsset(asset.id, e.target.value)}
+                                className={`flex-1 min-w-0 px-2 py-1 rounded-lg border text-[11px] ${inputCls}`}
+                              >
+                                <option value="">Banco (sin carpeta)</option>
+                                {folderOptions.map((f) => (
+                                  <option key={f.id} value={f.id}>
+                                    {f.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
                           )}
                         </div>
                       </div>

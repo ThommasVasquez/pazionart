@@ -258,6 +258,50 @@ function isSafeHttpUrl(value) {
   }
 }
 __name(isSafeHttpUrl, "isSafeHttpUrl");
+// --- Banco de contenido: carpetas y subidas por partes (link público) ---
+var CONTENT_PART_SIZE = 50 * 1024 * 1024;
+var CONTENT_MAX_FILE_BYTES = 2 * 1024 * 1024 * 1024;
+var R2_FREE_TIER_BYTES = 10 * 1024 * 1024 * 1024;
+var CONTENT_KEY_RE = /^content\/cnt_[0-9a-f]{16}\/[A-Za-z0-9._-]{1,120}$/;
+async function resolveContentFolderId(env, raw) {
+  const folderId = String(raw || "").trim();
+  if (!folderId) return null;
+  const row = await env.DB.prepare("SELECT id FROM content_folders WHERE id = ? LIMIT 1").bind(folderId).first();
+  return row ? row.id : null;
+}
+__name(resolveContentFolderId, "resolveContentFolderId");
+function makeUploadToken() {
+  const bytes = new Uint8Array(18);
+  crypto.getRandomValues(bytes);
+  return toHex(bytes);
+}
+__name(makeUploadToken, "makeUploadToken");
+function guessContentFormat(mime) {
+  if (mime.startsWith("video/")) return "reel_9_16";
+  if (mime.startsWith("audio/")) return "audio";
+  if (mime.startsWith("image/")) return "post_4_5";
+  return "diseno";
+}
+__name(guessContentFormat, "guessContentFormat");
+function isPublicUploadMime(mime) {
+  return /^(image|video|audio)\//.test(mime) || mime === "application/pdf";
+}
+__name(isPublicUploadMime, "isPublicUploadMime");
+// Quién sube: una persona del equipo con permiso de biblioteca, o cualquiera con el link (?t=token) de una carpeta.
+async function resolveContentUploader(request, env, url) {
+  const token = String(url.searchParams.get("t") || "").trim();
+  if (token) {
+    if (!/^[0-9a-f]{36}$/.test(token)) return { error: "Link de subida inválido.", status: 404 };
+    const folder = await env.DB.prepare("SELECT id, name FROM content_folders WHERE upload_token = ? AND upload_enabled = 1 LIMIT 1").bind(token).first();
+    if (!folder) return { error: "Este link de subida ya no está activo.", status: 404 };
+    return { kind: "public", folder };
+  }
+  const authUser = await authenticate(request, env);
+  if (!authUser) return { error: "No autenticado.", status: 401 };
+  if (!authUser.canManageLibrary) return { error: "Solo Sandra o Sergio pueden subir piezas al banco.", status: 403 };
+  return { kind: "user", user: authUser };
+}
+__name(resolveContentUploader, "resolveContentUploader");
 function normalizeOptionalIso(value) {
   const raw = String(value || "").trim();
   if (!raw) return null;
@@ -1584,11 +1628,11 @@ var worker_default = {
         } else if (authUser.canViewTeamAudit) {
           if (category && category !== "all") {
             res = await env.DB.prepare(
-              "SELECT * FROM audit_logs WHERE category = ? AND (category IN ('operations', 'reservations', 'library') OR actor_id = ?) ORDER BY created_at DESC LIMIT 150"
+              "SELECT * FROM audit_logs WHERE category = ? AND (category IN ('operations', 'reservations', 'library', 'phones') OR actor_id = ?) ORDER BY created_at DESC LIMIT 150"
             ).bind(category, authUser.id).all();
           } else {
             res = await env.DB.prepare(
-              "SELECT * FROM audit_logs WHERE category IN ('operations', 'reservations', 'library') OR actor_id = ? ORDER BY created_at DESC LIMIT 150"
+              "SELECT * FROM audit_logs WHERE category IN ('operations', 'reservations', 'library', 'phones') OR actor_id = ? ORDER BY created_at DESC LIMIT 150"
             ).bind(authUser.id).all();
           }
         } else {
@@ -1659,12 +1703,13 @@ var worker_default = {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
 
-        const [assetsRes, calRes, copysRes] = await Promise.all([
-          env.DB.prepare("SELECT * FROM content_assets ORDER BY featured DESC, created_at DESC LIMIT 200").all(),
+        const [assetsRes, calRes, copysRes, foldersRes] = await Promise.all([
+          env.DB.prepare("SELECT * FROM content_assets ORDER BY featured DESC, created_at DESC LIMIT 2000").all(),
           env.DB.prepare(
             "SELECT c.*, u.name AS assignee_name, a.title AS asset_title FROM content_calendar c LEFT JOIN users u ON u.id = c.assignee_id LEFT JOIN content_assets a ON a.id = c.asset_id ORDER BY CASE WHEN c.scheduled_date IS NULL OR c.scheduled_date = '' THEN 1 ELSE 0 END, c.scheduled_date ASC, c.created_at DESC LIMIT 150"
           ).all(),
           env.DB.prepare("SELECT * FROM content_copys ORDER BY created_at DESC LIMIT 100").all(),
+          env.DB.prepare("SELECT * FROM content_folders ORDER BY name COLLATE NOCASE ASC").all(),
         ]);
 
         return json({
@@ -1672,6 +1717,10 @@ var worker_default = {
           assets: assetsRes.results || [],
           calendar: calRes.results || [],
           copys: copysRes.results || [],
+          folders: (foldersRes.results || []).map((f) => ({
+            ...f,
+            upload_token: authUser.canManageLibrary ? f.upload_token : null,
+          })),
         }, 200, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "content_overview_error", message: String(err) }));
@@ -1702,6 +1751,7 @@ var worker_default = {
           const mood = validMoods.includes(String(form.get("mood"))) ? String(form.get("mood")) : "general";
           const tags = String(form.get("tags") || "").trim().slice(0, 200);
           const featured = form.get("featured") === "true" || form.get("featured") === "1" ? 1 : 0;
+          const formFolderId = await resolveContentFolderId(env, form.get("folderId"));
 
           if (!file || typeof file === "string") return json({ ok: false, error: "Selecciona una foto, video, audio o arte." }, 400, cors);
           if (file.size > MAX_UPLOAD_BYTES) return json({ ok: false, error: "El archivo supera el límite de 25 MB." }, 400, cors);
@@ -1717,9 +1767,9 @@ var worker_default = {
 
           const finalTitle = title || file.name.slice(0, 140);
           await env.DB.prepare(
-            "INSERT INTO content_assets (id, title, description, space, format, mood, tags, featured, storage_type, r2_key, external_url, file_name, mime_type, size_bytes, uploaded_by, uploaded_by_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'r2', ?, NULL, ?, ?, ?, ?, ?, ?)"
+            "INSERT INTO content_assets (id, title, description, space, format, mood, tags, featured, storage_type, r2_key, external_url, file_name, mime_type, size_bytes, uploaded_by, uploaded_by_name, created_at, folder_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'r2', ?, NULL, ?, ?, ?, ?, ?, ?, ?)"
           )
-            .bind(id, finalTitle, description, space, format, mood, tags, featured, r2Key, safeName, mimeType, file.size, authUser.id, authUser.name, nowIso)
+            .bind(id, finalTitle, description, space, format, mood, tags, featured, r2Key, safeName, mimeType, file.size, authUser.id, authUser.name, nowIso, formFolderId)
             .run();
 
           await logAudit(env, authUser, {
@@ -1740,13 +1790,14 @@ var worker_default = {
         const tags = String(body?.tags || "").trim().slice(0, 200);
         const featured = body?.featured ? 1 : 0;
         const externalUrl = String(body?.externalUrl || "").trim();
+        const linkFolderId = await resolveContentFolderId(env, body?.folderId);
 
         if (!title || !isSafeHttpUrl(externalUrl)) return json({ ok: false, error: "Ingresa título y URL válida (https://)." }, 400, cors);
 
         await env.DB.prepare(
-          "INSERT INTO content_assets (id, title, description, space, format, mood, tags, featured, storage_type, r2_key, external_url, file_name, mime_type, size_bytes, uploaded_by, uploaded_by_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'link', NULL, ?, '', 'text/uri-list', 0, ?, ?, ?)"
+          "INSERT INTO content_assets (id, title, description, space, format, mood, tags, featured, storage_type, r2_key, external_url, file_name, mime_type, size_bytes, uploaded_by, uploaded_by_name, created_at, folder_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'link', NULL, ?, '', 'text/uri-list', 0, ?, ?, ?, ?)"
         )
-          .bind(id, title, description, space, format, mood, tags, featured, externalUrl, authUser.id, authUser.name, nowIso)
+          .bind(id, title, description, space, format, mood, tags, featured, externalUrl, authUser.id, authUser.name, nowIso, linkFolderId)
           .run();
 
         await logAudit(env, authUser, {
@@ -1797,6 +1848,14 @@ var worker_default = {
         const body = await request.json().catch(() => null);
         if (body?.featured !== undefined) {
           await env.DB.prepare("UPDATE content_assets SET featured = ? WHERE id = ?").bind(body.featured ? 1 : 0, contentAssetMatch[1]).run();
+        }
+        if (body?.folderId !== undefined) {
+          const folderId = body.folderId ? String(body.folderId) : null;
+          if (folderId) {
+            const folder = await env.DB.prepare("SELECT id FROM content_folders WHERE id = ? LIMIT 1").bind(folderId).first();
+            if (!folder) return json({ ok: false, error: "La carpeta no existe." }, 404, cors);
+          }
+          await env.DB.prepare("UPDATE content_assets SET folder_id = ? WHERE id = ?").bind(folderId, contentAssetMatch[1]).run();
         }
         return json({ ok: true }, 200, cors);
       } catch {
@@ -1932,6 +1991,445 @@ var worker_default = {
         return json({ ok: true }, 200, cors);
       } catch {
         return json({ ok: false, error: "No se pudo eliminar." }, 500, cors);
+      }
+    }
+
+    // =========================================================================
+    // BANCO DE CONTENIDO · CARPETAS, LINK PÚBLICO DE SUBIDA Y ESPACIO
+    // =========================================================================
+    if (request.method === "POST" && url.pathname === "/api/content/folders") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageLibrary) return json({ ok: false, error: "No autorizado." }, 403, cors);
+        const body = await request.json().catch(() => null);
+        const name = String(body?.name || "").trim().slice(0, 80);
+        if (!name) return json({ ok: false, error: "Escribe el nombre de la carpeta." }, 400, cors);
+        const parentId = await resolveContentFolderId(env, body?.parentId);
+        const id = makeId("fld");
+        await env.DB.prepare(
+          "INSERT INTO content_folders (id, name, parent_id, upload_token, upload_enabled, created_by, created_by_name, created_at) VALUES (?, ?, ?, NULL, 0, ?, ?, ?)"
+        ).bind(id, name, parentId, authUser.id, authUser.name, new Date().toISOString()).run();
+        await logAudit(env, authUser, { action: "content_folder_created", category: "library", targetLabel: name, details: "Banco de contenido · carpeta" });
+        return json({ ok: true, id }, 201, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "content_folder_create_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo crear la carpeta." }, 500, cors);
+      }
+    }
+
+    const contentFolderMatch = url.pathname.match(/^\/api\/content\/folders\/([A-Za-z0-9_-]+)$/);
+    if (request.method === "PATCH" && contentFolderMatch) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageLibrary) return json({ ok: false, error: "No autorizado." }, 403, cors);
+        const folderId = contentFolderMatch[1];
+        const folder = await env.DB.prepare("SELECT * FROM content_folders WHERE id = ? LIMIT 1").bind(folderId).first();
+        if (!folder) return json({ ok: false, error: "La carpeta no existe." }, 404, cors);
+        const body = await request.json().catch(() => null);
+
+        if (body?.name !== undefined) {
+          const name = String(body.name || "").trim().slice(0, 80);
+          if (!name) return json({ ok: false, error: "El nombre no puede quedar vacío." }, 400, cors);
+          await env.DB.prepare("UPDATE content_folders SET name = ? WHERE id = ?").bind(name, folderId).run();
+        }
+
+        if (body?.parentId !== undefined) {
+          const parentId = await resolveContentFolderId(env, body.parentId);
+          // Evita ciclos: el nuevo padre no puede ser la carpeta ni una de sus subcarpetas.
+          let cursor = parentId;
+          for (let depth = 0; cursor && depth < 50; depth++) {
+            if (cursor === folderId) return json({ ok: false, error: "No puedes mover una carpeta dentro de sí misma." }, 400, cors);
+            const row = await env.DB.prepare("SELECT parent_id FROM content_folders WHERE id = ? LIMIT 1").bind(cursor).first();
+            cursor = row?.parent_id || null;
+          }
+          await env.DB.prepare("UPDATE content_folders SET parent_id = ? WHERE id = ?").bind(parentId, folderId).run();
+        }
+
+        if (body?.uploadLink === "enable" || body?.uploadLink === "regenerate") {
+          const token = body.uploadLink === "regenerate" || !folder.upload_token ? makeUploadToken() : folder.upload_token;
+          await env.DB.prepare("UPDATE content_folders SET upload_token = ?, upload_enabled = 1 WHERE id = ?").bind(token, folderId).run();
+          await logAudit(env, authUser, {
+            action: "content_upload_link",
+            category: "library",
+            targetLabel: folder.name,
+            details: body.uploadLink === "regenerate" ? "Link público regenerado (el anterior dejó de funcionar)" : "Link público de subida activado",
+          });
+        } else if (body?.uploadLink === "disable") {
+          await env.DB.prepare("UPDATE content_folders SET upload_enabled = 0 WHERE id = ?").bind(folderId).run();
+          await logAudit(env, authUser, { action: "content_upload_link", category: "library", targetLabel: folder.name, details: "Link público de subida desactivado" });
+        }
+
+        const updated = await env.DB.prepare("SELECT * FROM content_folders WHERE id = ? LIMIT 1").bind(folderId).first();
+        return json({ ok: true, folder: updated }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "content_folder_patch_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo actualizar la carpeta." }, 500, cors);
+      }
+    }
+
+    if (request.method === "DELETE" && contentFolderMatch) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageLibrary) return json({ ok: false, error: "No autorizado." }, 403, cors);
+        const folderId = contentFolderMatch[1];
+        const folder = await env.DB.prepare("SELECT * FROM content_folders WHERE id = ? LIMIT 1").bind(folderId).first();
+        if (!folder) return json({ ok: false, error: "La carpeta no existe." }, 404, cors);
+        // No se borra ningún archivo: lo que había adentro sube a la carpeta padre.
+        await env.DB.batch([
+          env.DB.prepare("UPDATE content_assets SET folder_id = ? WHERE folder_id = ?").bind(folder.parent_id || null, folderId),
+          env.DB.prepare("UPDATE content_folders SET parent_id = ? WHERE parent_id = ?").bind(folder.parent_id || null, folderId),
+          env.DB.prepare("DELETE FROM content_folders WHERE id = ?").bind(folderId),
+        ]);
+        await logAudit(env, authUser, { action: "content_folder_deleted", category: "library", targetLabel: folder.name, details: "Su contenido pasó a la carpeta superior" });
+        return json({ ok: true }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "content_folder_delete_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo eliminar la carpeta." }, 500, cors);
+      }
+    }
+
+    // Página pública /subir: valida el link y devuelve el nombre de la carpeta.
+    if (request.method === "GET" && url.pathname === "/api/public/upload-link") {
+      const token = String(url.searchParams.get("t") || "").trim();
+      if (!/^[0-9a-f]{36}$/.test(token)) return json({ ok: false, error: "Link de subida inválido." }, 404, cors);
+      const folder = await env.DB.prepare("SELECT name FROM content_folders WHERE upload_token = ? AND upload_enabled = 1 LIMIT 1").bind(token).first();
+      if (!folder) return json({ ok: false, error: "Este link de subida ya no está activo." }, 404, cors);
+      return json({ ok: true, folderName: folder.name, maxFileBytes: CONTENT_MAX_FILE_BYTES }, 200, cors);
+    }
+
+    // Subida por partes directo a R2 (sirve para videos grandes): start → part × N → complete.
+    if (request.method === "POST" && url.pathname === "/api/content/uploads/start") {
+      try {
+        const who = await resolveContentUploader(request, env, url);
+        if (who.error) return json({ ok: false, error: who.error }, who.status, cors);
+        const body = await request.json().catch(() => null);
+        const fileName = String(body?.fileName || "archivo");
+        const size = Number(body?.size || 0);
+        const mimeType = String(body?.mimeType || "").slice(0, 120) || "application/octet-stream";
+        if (!Number.isFinite(size) || size <= 0) return json({ ok: false, error: "El archivo está vacío." }, 400, cors);
+        if (size > CONTENT_MAX_FILE_BYTES) return json({ ok: false, error: "Cada archivo puede pesar hasta 2 GB." }, 400, cors);
+        if (who.kind === "public" && !isPublicUploadMime(mimeType)) {
+          return json({ ok: false, error: "Solo se aceptan fotos, videos, audios o PDF." }, 400, cors);
+        }
+        const id = makeId("cnt");
+        const key = "content/" + id + "/" + sanitizeFileName(fileName);
+        const mpu = await env.FILES.createMultipartUpload(key, {
+          httpMetadata: { contentType: mimeType },
+          customMetadata: { uploadedBy: who.kind === "public" ? "link-publico" : who.user.email },
+        });
+        return json({ ok: true, key, uploadId: mpu.uploadId, partSize: CONTENT_PART_SIZE }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "content_upload_start_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo iniciar la subida." }, 500, cors);
+      }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/content/uploads/part") {
+      try {
+        const who = await resolveContentUploader(request, env, url);
+        if (who.error) return json({ ok: false, error: who.error }, who.status, cors);
+        const key = String(url.searchParams.get("key") || "");
+        const uploadId = String(url.searchParams.get("uploadId") || "");
+        const partNumber = Number(url.searchParams.get("part") || 0);
+        const length = Number(request.headers.get("Content-Length") || 0);
+        if (!CONTENT_KEY_RE.test(key) || !uploadId) return json({ ok: false, error: "Subida inválida." }, 400, cors);
+        if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > Math.ceil(CONTENT_MAX_FILE_BYTES / CONTENT_PART_SIZE)) {
+          return json({ ok: false, error: "Parte inválida." }, 400, cors);
+        }
+        if (!request.body || length <= 0 || length > CONTENT_PART_SIZE) return json({ ok: false, error: "Parte inválida." }, 400, cors);
+        const mpu = env.FILES.resumeMultipartUpload(key, uploadId);
+        const part = await mpu.uploadPart(partNumber, request.body);
+        return json({ ok: true, partNumber: part.partNumber, etag: part.etag }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "content_upload_part_error", message: String(err) }));
+        return json({ ok: false, error: "Se cortó la subida de una parte. Intenta de nuevo." }, 500, cors);
+      }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/content/uploads/complete") {
+      try {
+        const who = await resolveContentUploader(request, env, url);
+        if (who.error) return json({ ok: false, error: who.error }, who.status, cors);
+        const body = await request.json().catch(() => null);
+        const key = String(body?.key || "");
+        const uploadId = String(body?.uploadId || "");
+        const parts = Array.isArray(body?.parts) ? body.parts : [];
+        if (!CONTENT_KEY_RE.test(key) || !uploadId || parts.length === 0) return json({ ok: false, error: "Subida inválida." }, 400, cors);
+        const cleanParts = parts
+          .map((p) => ({ partNumber: Number(p?.partNumber), etag: String(p?.etag || "") }))
+          .filter((p) => Number.isInteger(p.partNumber) && p.partNumber > 0 && p.etag);
+        const mpu = env.FILES.resumeMultipartUpload(key, uploadId);
+        const obj = await mpu.complete(cleanParts);
+        if (obj.size > CONTENT_MAX_FILE_BYTES) {
+          await env.FILES.delete(key).catch(() => {});
+          return json({ ok: false, error: "Cada archivo puede pesar hasta 2 GB." }, 400, cors);
+        }
+
+        const id = key.split("/")[1];
+        const safeName = key.split("/").slice(2).join("/");
+        const mimeType = obj.httpMetadata?.contentType || "application/octet-stream";
+        const originalName = String(body?.fileName || safeName);
+        const baseTitle = originalName.replace(/\.[A-Za-z0-9]{1,5}$/, "").slice(0, 140) || safeName;
+        const validSpaces = ["susurros", "aroma", "bruma", "restaurante", "fogon", "bosque", "eventos", "general"];
+        const validFormats = ["reel_9_16", "post_4_5", "web_16_9", "audio", "diseno"];
+        const validMoods = ["romantico", "neblina", "amanecer", "gastronomia", "temporada", "general"];
+        const nowIso = new Date().toISOString();
+
+        let title, description, space, format, mood, tags, folderId, uploadedBy, uploadedByName, auditActor;
+        if (who.kind === "public") {
+          const guest = String(body?.uploaderName || "").trim().slice(0, 60);
+          title = baseTitle;
+          description = String(body?.note || "").trim().slice(0, 500);
+          space = "general";
+          format = guessContentFormat(mimeType);
+          mood = "general";
+          tags = "link-publico";
+          folderId = who.folder.id;
+          uploadedBy = "public";
+          uploadedByName = guest ? "Invitado · " + guest : "Invitado (link público)";
+          auditActor = { id: null, name: uploadedByName, email: "link-publico@pazionart.com" };
+        } else {
+          title = String(body?.title || "").trim().slice(0, 140) || baseTitle;
+          description = String(body?.description || "").trim().slice(0, 500);
+          space = validSpaces.includes(body?.space) ? body.space : "general";
+          format = validFormats.includes(body?.format) ? body.format : guessContentFormat(mimeType);
+          mood = validMoods.includes(body?.mood) ? body.mood : "general";
+          tags = String(body?.tags || "").trim().slice(0, 200);
+          folderId = await resolveContentFolderId(env, body?.folderId);
+          uploadedBy = who.user.id;
+          uploadedByName = who.user.name;
+          auditActor = who.user;
+        }
+
+        await env.DB.prepare(
+          "INSERT INTO content_assets (id, title, description, space, format, mood, tags, featured, storage_type, r2_key, external_url, file_name, mime_type, size_bytes, uploaded_by, uploaded_by_name, created_at, folder_id) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 'r2', ?, NULL, ?, ?, ?, ?, ?, ?, ?)"
+        ).bind(id, title, description, space, format, mood, tags, key, safeName, mimeType, obj.size, uploadedBy, uploadedByName, nowIso, folderId).run();
+
+        await logAudit(env, auditActor, {
+          action: "content_uploaded",
+          category: "library",
+          targetLabel: title,
+          details: who.kind === "public" ? "Link público · carpeta " + who.folder.name : "Banco de contenido · " + space + " · " + format,
+        });
+        return json({ ok: true, id }, 201, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "content_upload_complete_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo terminar la subida." }, 500, cors);
+      }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/content/uploads/abort") {
+      try {
+        const who = await resolveContentUploader(request, env, url);
+        if (who.error) return json({ ok: false, error: who.error }, who.status, cors);
+        const body = await request.json().catch(() => null);
+        const key = String(body?.key || "");
+        const uploadId = String(body?.uploadId || "");
+        if (CONTENT_KEY_RE.test(key) && uploadId) await env.FILES.resumeMultipartUpload(key, uploadId).abort().catch(() => {});
+        return json({ ok: true }, 200, cors);
+      } catch {
+        return json({ ok: true }, 200, cors);
+      }
+    }
+
+    // Espacio usado en R2 (todo el bucket de la intranet, no solo el banco).
+    if (request.method === "GET" && url.pathname === "/api/content/storage") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        let usedBytes = 0;
+        let objectCount = 0;
+        let contentBytes = 0;
+        let cursor;
+        for (let page = 0; page < 50; page++) {
+          const listed = await env.FILES.list({ cursor, limit: 1000 });
+          for (const o of listed.objects) {
+            usedBytes += o.size;
+            objectCount++;
+            if (o.key.startsWith("content/")) contentBytes += o.size;
+          }
+          if (!listed.truncated) break;
+          cursor = listed.cursor;
+        }
+        return json({ ok: true, usedBytes, contentBytes, objectCount, freeTierBytes: R2_FREE_TIER_BYTES }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "content_storage_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo calcular el espacio." }, 500, cors);
+      }
+    }
+
+    // =========================================================================
+    // NÚMEROS Y WHATSAPP (/api/phones*)
+    // =========================================================================
+    const phoneLineMatch = url.pathname.match(/^\/api\/phones\/([A-Za-z0-9_-]+)$/);
+    if (url.pathname === "/api/phones" || phoneLineMatch) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        const validTypes = ["whatsapp_business", "whatsapp", "llamadas"];
+        const validStatus = ["activo", "sin_asignar", "suspendido", "baja"];
+        const validPlans = ["", "prepago", "pospago"];
+        const todayBogota = new Date(Date.now() - 5 * 3600 * 1000).toISOString().slice(0, 10);
+        const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ""));
+
+        if (request.method === "GET" && !phoneLineMatch) {
+          const [linesRes, histRes] = await Promise.all([
+            env.DB.prepare(
+              "SELECT p.*, u.name AS assignee_user_name, u.email AS assignee_user_email FROM phone_lines p LEFT JOIN users u ON u.id = p.assignee_user_id ORDER BY CASE p.status WHEN 'baja' THEN 1 ELSE 0 END, p.area ASC, p.label COLLATE NOCASE ASC"
+            ).all(),
+            env.DB.prepare("SELECT * FROM phone_line_assignments ORDER BY created_at DESC LIMIT 500").all(),
+          ]);
+          // El IMEI completo solo lo ve administración; el resto del equipo ve los últimos 4 dígitos.
+          const lines = (linesRes.results || []).map((l) =>
+            authUser.canManageOperations || !l.device_imei ? l : { ...l, device_imei: "•••••••••••" + String(l.device_imei).slice(-4) }
+          );
+          return json({ ok: true, lines, history: histRes.results || [] }, 200, cors);
+        }
+
+        if (!authUser.canManageOperations) return json({ ok: false, error: "Solo administración puede cambiar las líneas." }, 403, cors);
+
+        // Lee y valida los campos comunes de alta/edición.
+        const readFields = async (body, existing) => {
+          const pick = (k, fallback) => (body?.[k] !== undefined ? body[k] : fallback);
+          const number = String(pick("number", existing?.number || "")).replace(/[^\d+\s()-]/g, "").trim().slice(0, 30);
+          const digits = number.replace(/\D/g, "");
+          if (digits.length < 7) return { error: "Escribe un número válido." };
+          let assigneeUserId = pick("assigneeUserId", existing?.assignee_user_id || null);
+          assigneeUserId = assigneeUserId ? String(assigneeUserId) : null;
+          let assigneeName = String(pick("assigneeName", existing?.assignee_name || "")).trim().slice(0, 80);
+          if (assigneeUserId) {
+            const u = await env.DB.prepare("SELECT name FROM users WHERE id = ? LIMIT 1").bind(assigneeUserId).first();
+            if (!u) return { error: "Esa persona no existe en el equipo." };
+            assigneeName = u.name;
+          }
+          const deviceAssigned = Boolean(Number(pick("deviceAssigned", existing?.device_assigned || 0)));
+          const imei = deviceAssigned ? String(pick("deviceImei", existing?.device_imei || "")).replace(/\D/g, "") : "";
+          if (imei) {
+            let sum = 0;
+            for (let i = 0; i < imei.length; i++) {
+              let d = Number(imei[imei.length - 1 - i]);
+              if (i % 2 === 1) {
+                d *= 2;
+                if (d > 9) d -= 9;
+              }
+              sum += d;
+            }
+            if (imei.length !== 15 || sum % 10 !== 0) return { error: "El IMEI debe tener 15 dígitos válidos (márcalo con *#06# en el celular)." };
+          }
+          const type = pick("lineType", existing?.line_type);
+          const plan = pick("plan", existing?.plan || "");
+          let status = pick("status", existing?.status || "activo");
+          if (!validStatus.includes(status)) status = "activo";
+          if (!assigneeName && status === "activo") status = "sin_asignar";
+          if (assigneeName && status === "sin_asignar") status = "activo";
+          return {
+            number,
+            label: String(pick("label", existing?.label || "")).trim().slice(0, 80),
+            lineType: validTypes.includes(type) ? type : "whatsapp_business",
+            area: String(pick("area", existing?.area || "general")).trim().slice(0, 40) || "general",
+            carrier: String(pick("carrier", existing?.carrier || "")).trim().slice(0, 40),
+            plan: validPlans.includes(plan) ? plan : "",
+            deviceAssigned: deviceAssigned ? 1 : 0,
+            deviceBrand: deviceAssigned ? String(pick("deviceBrand", existing?.device_brand || "")).trim().slice(0, 40) : "",
+            deviceModel: deviceAssigned ? String(pick("deviceModel", existing?.device_model || "")).trim().slice(0, 60) : "",
+            deviceImei: imei,
+            assigneeUserId,
+            assigneeName,
+            assignedSince: isDate(pick("assignedSince", existing?.assigned_since)) ? pick("assignedSince", existing?.assigned_since) : null,
+            status,
+            notes: String(pick("notes", existing?.notes || "")).trim().slice(0, 600),
+          };
+        };
+
+        if (request.method === "POST" && !phoneLineMatch) {
+          const body = await request.json().catch(() => null);
+          const f = await readFields(body, null);
+          if (f.error) return json({ ok: false, error: f.error }, 400, cors);
+          const id = makeId("tel");
+          const nowIso = new Date().toISOString();
+          const since = f.assigneeName ? f.assignedSince || todayBogota : null;
+          const stmts = [
+            env.DB.prepare(
+              "INSERT INTO phone_lines (id, number, label, line_type, area, carrier, plan, device_assigned, device_brand, device_model, device_imei, assignee_user_id, assignee_name, assigned_since, status, notes, created_at, updated_at, updated_by_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            ).bind(id, f.number, f.label, f.lineType, f.area, f.carrier, f.plan, f.deviceAssigned, f.deviceBrand, f.deviceModel, f.deviceImei, f.assigneeUserId, f.assigneeName, since, f.status, f.notes, nowIso, nowIso, authUser.name),
+          ];
+          if (f.assigneeName) {
+            stmts.push(
+              env.DB.prepare(
+                "INSERT INTO phone_line_assignments (id, line_id, assignee_name, started_on, ended_on, changed_by_name, created_at) VALUES (?, ?, ?, ?, NULL, ?, ?)"
+              ).bind(makeId("tla"), id, f.assigneeName, since, authUser.name, nowIso)
+            );
+          }
+          await env.DB.batch(stmts);
+          await logAudit(env, authUser, {
+            action: "phone_line_created",
+            category: "phones",
+            targetLabel: f.number + (f.label ? " · " + f.label : ""),
+            details: f.assigneeName ? "Asignada a " + f.assigneeName : "Sin asignar",
+          });
+          return json({ ok: true, id }, 201, cors);
+        }
+
+        if (phoneLineMatch) {
+          const lineId = phoneLineMatch[1];
+          const existing = await env.DB.prepare("SELECT * FROM phone_lines WHERE id = ? LIMIT 1").bind(lineId).first();
+          if (!existing) return json({ ok: false, error: "La línea no existe." }, 404, cors);
+
+          if (request.method === "DELETE") {
+            await env.DB.batch([
+              env.DB.prepare("DELETE FROM phone_line_assignments WHERE line_id = ?").bind(lineId),
+              env.DB.prepare("DELETE FROM phone_lines WHERE id = ?").bind(lineId),
+            ]);
+            await logAudit(env, authUser, { action: "phone_line_deleted", category: "phones", targetLabel: existing.number + (existing.label ? " · " + existing.label : "") });
+            return json({ ok: true }, 200, cors);
+          }
+
+          if (request.method === "PATCH") {
+            const body = await request.json().catch(() => null);
+            const f = await readFields(body, existing);
+            if (f.error) return json({ ok: false, error: f.error }, 400, cors);
+            const nowIso = new Date().toISOString();
+            const changedHolder =
+              (existing.assignee_user_id || null) !== f.assigneeUserId || String(existing.assignee_name || "") !== f.assigneeName;
+            let since = f.assignedSince || existing.assigned_since || null;
+            const stmts = [];
+            if (changedHolder) {
+              since = f.assigneeName ? (body?.assignedSince && isDate(body.assignedSince) ? body.assignedSince : todayBogota) : null;
+              stmts.push(
+                env.DB.prepare("UPDATE phone_line_assignments SET ended_on = ? WHERE line_id = ? AND ended_on IS NULL").bind(since || todayBogota, lineId)
+              );
+              if (f.assigneeName) {
+                stmts.push(
+                  env.DB.prepare(
+                    "INSERT INTO phone_line_assignments (id, line_id, assignee_name, started_on, ended_on, changed_by_name, created_at) VALUES (?, ?, ?, ?, NULL, ?, ?)"
+                  ).bind(makeId("tla"), lineId, f.assigneeName, since, authUser.name, nowIso)
+                );
+              }
+            }
+            stmts.unshift(
+              env.DB.prepare(
+                "UPDATE phone_lines SET number = ?, label = ?, line_type = ?, area = ?, carrier = ?, plan = ?, device_assigned = ?, device_brand = ?, device_model = ?, device_imei = ?, assignee_user_id = ?, assignee_name = ?, assigned_since = ?, status = ?, notes = ?, updated_at = ?, updated_by_name = ? WHERE id = ?"
+              ).bind(f.number, f.label, f.lineType, f.area, f.carrier, f.plan, f.deviceAssigned, f.deviceBrand, f.deviceModel, f.deviceImei, f.assigneeUserId, f.assigneeName, f.assigneeName ? since : null, f.status, f.notes, nowIso, authUser.name, lineId)
+            );
+            await env.DB.batch(stmts);
+            await logAudit(env, authUser, {
+              action: changedHolder ? "phone_line_reassigned" : "phone_line_updated",
+              category: "phones",
+              targetLabel: f.number + (f.label ? " · " + f.label : ""),
+              details: changedHolder
+                ? (existing.assignee_name || "Sin asignar") + " → " + (f.assigneeName || "Sin asignar")
+                : "Datos de la línea actualizados",
+            });
+            return json({ ok: true }, 200, cors);
+          }
+        }
+        return json({ ok: false, error: "Método no permitido." }, 405, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "phones_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo procesar la línea." }, 500, cors);
       }
     }
 

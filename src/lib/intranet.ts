@@ -279,6 +279,13 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   file_uploaded: "Documento agregado",
   file_deleted: "Documento eliminado",
   content_uploaded: "Pieza subida al Banco de Contenido",
+  content_folder_created: "Carpeta creada en el Banco de Contenido",
+  content_folder_deleted: "Carpeta eliminada del Banco de Contenido",
+  content_upload_link: "Link público de subida actualizado",
+  phone_line_created: "Línea telefónica registrada",
+  phone_line_updated: "Línea telefónica actualizada",
+  phone_line_reassigned: "Línea telefónica reasignada",
+  phone_line_deleted: "Línea telefónica eliminada",
   content_planned: "Pieza editorial programada",
   restaurant_purchase: "Mercado registrado en Restaurante",
   restaurant_sale: "Venta registrada (descuento de inventario)",
@@ -286,6 +293,74 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   shop_sale: "Venta POS registrada",
   shop_sale_voided: "Venta POS anulada",
 };
+
+// =========================================================================
+// NÚMEROS Y WHATSAPP
+// =========================================================================
+export interface PhoneLine {
+  id: string;
+  number: string;
+  label: string;
+  line_type: "whatsapp_business" | "whatsapp" | "llamadas";
+  area: string;
+  carrier: string;
+  plan: "" | "prepago" | "pospago";
+  device_assigned: number;
+  device_brand: string;
+  device_model: string;
+  /** Completo para administración; enmascarado (últimos 4) para el resto. */
+  device_imei: string;
+  assignee_user_id: string | null;
+  assignee_name: string;
+  assignee_user_email?: string | null;
+  assigned_since: string | null;
+  status: "activo" | "sin_asignar" | "suspendido" | "baja";
+  notes: string;
+  created_at: string;
+  updated_at: string;
+  updated_by_name: string;
+}
+
+export interface PhoneLineAssignment {
+  id: string;
+  line_id: string;
+  assignee_name: string;
+  started_on: string | null;
+  ended_on: string | null;
+  changed_by_name: string;
+  created_at: string;
+}
+
+export const PHONE_LINE_TYPE_LABELS: Record<PhoneLine["line_type"], string> = {
+  whatsapp_business: "WhatsApp Business",
+  whatsapp: "WhatsApp",
+  llamadas: "Solo llamadas",
+};
+
+export const PHONE_STATUS_LABELS: Record<PhoneLine["status"], string> = {
+  activo: "Activa",
+  sin_asignar: "Sin asignar",
+  suspendido: "Suspendida",
+  baja: "Dada de baja",
+};
+
+export const PHONE_AREA_LABELS: Record<string, string> = {
+  reservas: "Reservas",
+  recepcion: "Recepción",
+  restaurante: "Restaurante",
+  eventos: "Eventos",
+  tienda: "Tienda",
+  mantenimiento: "Mantenimiento",
+  gerencia: "Gerencia",
+  general: "General",
+};
+
+/** Dígitos para wa.me / tel:. Un celular colombiano de 10 dígitos recibe el 57. */
+export function phoneDigits(number: string): string {
+  const digits = number.replace(/\D/g, "");
+  if (digits.length === 10 && digits.startsWith("3")) return `57${digits}`;
+  return digits;
+}
 
 // =========================================================================
 // BANCO DE CONTENIDO
@@ -308,6 +383,145 @@ export interface ContentAssetItem {
   uploaded_by: string;
   uploaded_by_name: string;
   created_at: string;
+  folder_id: string | null;
+}
+
+export interface ContentFolderItem {
+  id: string;
+  name: string;
+  parent_id: string | null;
+  /** Solo llega a quien puede administrar la biblioteca. */
+  upload_token: string | null;
+  upload_enabled: number;
+  created_by_name: string;
+  created_at: string;
+}
+
+export interface ContentStorageInfo {
+  usedBytes: number;
+  contentBytes: number;
+  objectCount: number;
+  freeTierBytes: number;
+}
+
+export function contentUploadLink(token: string): string {
+  const origin =
+    typeof window !== "undefined" ? window.location.origin : "https://pazionart.com";
+  return `${origin}/subir?t=${encodeURIComponent(token)}`;
+}
+
+export interface ChunkedUploadOptions {
+  /** Token del link público; si falta se usa la sesión del equipo. */
+  publicToken?: string;
+  /** Datos extra que se guardan con la pieza (carpeta, título, espacio…). */
+  meta?: Record<string, unknown>;
+  onProgress?: (fraction: number) => void;
+}
+
+/**
+ * Sube un archivo al banco de contenido por partes (directo a R2), así pasan
+ * videos grandes del celular. Devuelve el id de la pieza creada.
+ */
+export async function uploadContentFileChunked(
+  file: File,
+  { publicToken, meta = {}, onProgress }: ChunkedUploadOptions = {}
+): Promise<string> {
+  const base = getApiBase();
+  const qs = publicToken ? `?t=${encodeURIComponent(publicToken)}` : "";
+  const sessionToken = publicToken ? null : getStoredToken();
+  const authHeaders: Record<string, string> = sessionToken
+    ? { Authorization: `Bearer ${sessionToken}` }
+    : {};
+
+  const postJson = async <T,>(path: string, body: unknown): Promise<T> => {
+    const res = await fetch(`${base}${path}${qs}`, {
+      method: "POST",
+      headers: { ...authHeaders, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = (await res.json().catch(() => ({}))) as T & {
+      ok?: boolean;
+      error?: string;
+    };
+    if (!res.ok || data.ok === false) {
+      throw new Error(data.error || "No se pudo completar la subida.");
+    }
+    return data;
+  };
+
+  const start = await postJson<{ key: string; uploadId: string; partSize: number }>(
+    "/api/content/uploads/start",
+    { fileName: file.name, size: file.size, mimeType: file.type, ...meta }
+  );
+
+  const sendPart = (partNumber: number, blob: Blob, loadedBefore: number) =>
+    new Promise<{ partNumber: number; etag: string }>((resolve, reject) => {
+      const params = new URLSearchParams({
+        key: start.key,
+        uploadId: start.uploadId,
+        part: String(partNumber),
+      });
+      if (publicToken) params.set("t", publicToken);
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `${base}/api/content/uploads/part?${params.toString()}`);
+      if (sessionToken) xhr.setRequestHeader("Authorization", `Bearer ${sessionToken}`);
+      xhr.setRequestHeader("Content-Type", "application/octet-stream");
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable && onProgress) {
+          onProgress(Math.min(0.99, (loadedBefore + e.loaded) / file.size));
+        }
+      };
+      xhr.onload = () => {
+        let data: { ok?: boolean; error?: string; partNumber?: number; etag?: string } = {};
+        try {
+          data = JSON.parse(xhr.responseText);
+        } catch {}
+        if (xhr.status >= 200 && xhr.status < 300 && data.ok !== false && data.etag) {
+          resolve({ partNumber: data.partNumber ?? partNumber, etag: data.etag });
+        } else {
+          reject(new Error(data.error || "Se cortó la subida. Intenta de nuevo."));
+        }
+      };
+      xhr.onerror = () => reject(new Error("Sin conexión durante la subida."));
+      xhr.send(blob);
+    });
+
+  const parts: { partNumber: number; etag: string }[] = [];
+  try {
+    const partSize = start.partSize;
+    const total = Math.max(1, Math.ceil(file.size / partSize));
+    for (let i = 0; i < total; i++) {
+      const from = i * partSize;
+      const blob = file.slice(from, Math.min(file.size, from + partSize));
+      let attempt = 0;
+      // Hasta 3 intentos por parte: las conexiones móviles se caen.
+      for (;;) {
+        try {
+          parts.push(await sendPart(i + 1, blob, from));
+          break;
+        } catch (err) {
+          attempt++;
+          if (attempt >= 3) throw err;
+          await new Promise((r) => setTimeout(r, 1500 * attempt));
+        }
+      }
+    }
+    const done = await postJson<{ id: string }>("/api/content/uploads/complete", {
+      key: start.key,
+      uploadId: start.uploadId,
+      parts,
+      fileName: file.name,
+      ...meta,
+    });
+    onProgress?.(1);
+    return done.id;
+  } catch (err) {
+    void postJson("/api/content/uploads/abort", {
+      key: start.key,
+      uploadId: start.uploadId,
+    }).catch(() => {});
+    throw err;
+  }
 }
 
 export interface ContentCalendarItem {
@@ -893,7 +1107,9 @@ export function formatBytes(bytes: number): string {
   if (!bytes) return "";
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  const gb = bytes / (1024 * 1024 * 1024);
+  return `${Number.isInteger(gb) ? gb : gb.toFixed(1)} GB`;
 }
 
 export function getTodayBogota(): string {
