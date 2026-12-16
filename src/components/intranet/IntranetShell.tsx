@@ -441,7 +441,7 @@ export default function IntranetShell() {
       ? [{ id: "signage" as const, label: "Pantallas TV", icon: MonitorPlay }]
       : []),
     { id: "audit", label: "Bitácora", icon: History },
-    ...(user.canManageUsers
+    ...(user.canManageUsers || user.canManageTeam
       ? [{ id: "users" as const, label: "Equipo y cuentas", icon: Users }]
       : []),
   ];
@@ -751,7 +751,7 @@ export default function IntranetShell() {
             <AuditSection user={user} isLight={isLight} />
           )}
 
-          {activeSection === "users" && user.canManageUsers && (
+          {activeSection === "users" && (user.canManageUsers || user.canManageTeam) && (
             <UsersSection
               currentUser={user}
               isLight={isLight}

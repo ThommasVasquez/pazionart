@@ -13,6 +13,7 @@ export interface PazionartUser {
   avatarUrl?: string | null;
   canChangeOwnPassword?: boolean;
   canManageUsers?: boolean;
+  canManageTeam?: boolean;
   canManagePlatforms?: boolean;
   canManageOperations?: boolean;
   canManageReservations?: boolean;
