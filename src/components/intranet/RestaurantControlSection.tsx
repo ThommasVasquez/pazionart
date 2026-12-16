@@ -12,6 +12,8 @@ import {
   Copy,
   Flame,
   Loader2,
+  MonitorSmartphone,
+  NotebookPen,
   Package,
   Pencil,
   Phone,
@@ -30,6 +32,9 @@ import {
 import BpmTab from "@/components/intranet/restaurant/BpmTab";
 import MenuEngineeringTab from "@/components/intranet/restaurant/MenuEngineeringTab";
 import OrdersCountTab from "@/components/intranet/restaurant/OrdersCountTab";
+import KitchenTab from "@/components/intranet/restaurant/KitchenTab";
+import TakeOrderTab from "@/components/intranet/restaurant/TakeOrderTab";
+import type { TabletMode } from "@/lib/restaurantService";
 import { restStyles } from "@/lib/restaurantChef";
 import {
   REST_CATEGORY_LABELS,
@@ -47,13 +52,16 @@ import {
 interface RestaurantControlSectionProps {
   user: PazionartUser;
   isLight: boolean;
+  /** Pone esta tablet en modo fijo (Tomar pedido o Comandas) a pantalla completa. */
+  onEnterTabletMode?: (mode: TabletMode) => void;
 }
 
-type RestTab = "inventory" | "purchases" | "recipes" | "kardex" | "suppliers" | "bpm" | "orders" | "menu";
+type RestTab = "pedido" | "comandas" | "inventory" | "purchases" | "recipes" | "kardex" | "suppliers" | "bpm" | "orders" | "menu";
 
 export default function RestaurantControlSection({
   user,
   isLight,
+  onEnterTabletMode,
 }: RestaurantControlSectionProps) {
   const [tab, setTab] = useState<RestTab>("inventory");
   const [data, setData] = useState<RestaurantOverviewData | null>(null);
@@ -493,6 +501,7 @@ export default function RestaurantControlSection({
     const ing = ingredients.find((i) => i.id === l.ingredientId);
     return acc + (ing ? (Number(l.qty) || 0) * ing.avg_cost_cop : 0);
   }, 0);
+  const isServiceTab = tab === "pedido" || tab === "comandas";
   const draftPriceNum = Number(recPrice) || 0;
   const draftFoodCostPct =
     draftPriceNum > 0 ? ((draftRecipeCost / draftPriceNum) * 100).toFixed(1) : "0";
@@ -510,6 +519,8 @@ export default function RestaurantControlSection({
 
         <div className={`inline-flex flex-wrap p-1 rounded-xl border self-start ${surface}`}>
           {[
+            { id: "pedido" as const, label: "Tomar pedido", icon: NotebookPen, service: true },
+            { id: "comandas" as const, label: "Comandas", icon: ChefHat, service: true },
             { id: "inventory" as const, label: "Inventario y proyección", icon: Package },
             { id: "purchases" as const, label: "Mercado", icon: ShoppingBag },
             { id: "recipes" as const, label: "Recetas y Costos", icon: ChefHat },
@@ -518,9 +529,24 @@ export default function RestaurantControlSection({
             { id: "orders" as const, label: "Pedidos y conteo", icon: ShoppingCart },
             { id: "bpm" as const, label: "Sanidad BPM", icon: ShieldCheck },
             { id: "menu" as const, label: "Ingeniería de menú", icon: Trophy },
-          ].map((t) => {
+          ].map((t: { id: RestTab; label: string; icon: typeof Package; service?: boolean }) => {
             const Icon = t.icon;
             const active = tab === t.id;
+            if (t.service) {
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setTab(t.id)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    active ? "bg-[#A45D41] text-[#F5F2ED]" : "text-[#A45D41] hover:bg-[#A45D41]/10"
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{t.label}</span>
+                </button>
+              );
+            }
             return (
               <button
                 key={t.id}
@@ -539,7 +565,7 @@ export default function RestaurantControlSection({
       </div>
 
       {/* KPIs principales estilo Loggro */}
-      {summary && (
+      {summary && !isServiceTab && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           <div className={`p-4 rounded-2xl border ${surface}`}>
             <div className="flex items-center justify-between">
@@ -619,7 +645,7 @@ export default function RestaurantControlSection({
       ) : (
         <>
           {/* Botón opcional de catálogo inicial si el inventario está vacío */}
-          {ingredients.length === 0 && user.canManageOperations && (
+          {ingredients.length === 0 && user.canManageOperations && !isServiceTab && (
             <div
               className={`rounded-2xl border p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${surface}`}
             >
@@ -642,6 +668,29 @@ export default function RestaurantControlSection({
               </button>
             </div>
           )}
+
+          {/* ============ SERVICIO DE SALA: tablet del mesero y tablet de cocina ============ */}
+          {isServiceTab && (
+            <div className={`rounded-2xl border px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${surface}`}>
+              <p className={`text-xs ${muted}`}>
+                {tab === "pedido"
+                  ? "Para la tablet del mesero: mesas, menú, envío a cocina y cobro. Cada cobro queda registrado como venta y descuenta inventario."
+                  : "Para la tablet de cocina: las comandas llegan solas con timbre; marca lo que está listo y el mesero recibe el aviso."}
+              </p>
+              {onEnterTabletMode && (
+                <button
+                  type="button"
+                  onClick={() => onEnterTabletMode(tab as TabletMode)}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] text-xs font-semibold cursor-pointer shrink-0"
+                >
+                  <MonitorSmartphone className="w-4 h-4" />
+                  Usar esta tablet en modo {tab === "pedido" ? "Tomar pedido" : "Comandas"}
+                </button>
+              )}
+            </div>
+          )}
+          {tab === "pedido" && <TakeOrderTab user={user} styles={restStyles(isLight)} />}
+          {tab === "comandas" && <KitchenTab styles={restStyles(isLight)} />}
 
           {/* ============ MÓDULOS DE CHEF (componentes en ./restaurant/) ============ */}
           {tab === "bpm" && <BpmTab user={user} styles={restStyles(isLight)} />}
