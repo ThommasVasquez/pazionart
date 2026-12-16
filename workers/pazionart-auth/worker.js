@@ -111,6 +111,7 @@ function formatUser(row, fallbackLastLoginIso = null) {
   const isSandra = email === SUPERADMIN_EMAIL && row.role === "superadmin";
   const isAdminOrSuper = isSandra || row.role === "admin";
   const isSergio = email === EXCLUSIVE_AVATAR_EMAIL && row.role === "admin";
+  const isTop = isSandra || isSergio;
   return {
     id: row.id,
     email,
@@ -119,19 +120,24 @@ function formatUser(row, fallbackLastLoginIso = null) {
     disabled: Boolean(row.disabled),
     avatarUrl: email === EXCLUSIVE_AVATAR_EMAIL ? row.avatar_url || null : null,
     canChangeOwnPassword: email !== SUPERADMIN_EMAIL,
-    canManageUsers: isSandra,
-    canManageTeam: isSandra || isSergio,
-    canManagePlatforms: isSandra,
+    canManageUsers: isTop,
+    canManageTeam: isTop,
+    canManagePlatforms: isTop,
     canManageOperations: isAdminOrSuper,
     canManageReservations: isAdminOrSuper,
     canManageLibrary: isAdminOrSuper,
-    canViewFullAudit: isSandra,
+    canViewFullAudit: isTop,
     canViewTeamAudit: isAdminOrSuper,
     lastLoginAt: row.last_login_at || fallbackLastLoginIso || null,
     previousLoginAt: row.previous_login_at || null
   };
 }
 __name(formatUser, "formatUser");
+function isTopAccount(row) {
+  const email = String(row?.email || "").toLowerCase();
+  return email === SUPERADMIN_EMAIL || email === EXCLUSIVE_AVATAR_EMAIL;
+}
+__name(isTopAccount, "isTopAccount");
 async function authenticate(request, env) {
   const token = extractBearer(request);
   if (!token) return null;
@@ -679,8 +685,8 @@ var worker_default = {
         const targetId = adminUserMatch[1];
         const target = await env.DB.prepare("SELECT id, email, name, role, disabled FROM users WHERE id = ? LIMIT 1").bind(targetId).first();
         if (!target) return json({ ok: false, error: "Usuario no encontrado." }, 404, cors);
-        if (!authUser.canManageUsers && (target.email === SUPERADMIN_EMAIL || target.role === "superadmin")) {
-          return json({ ok: false, error: "Solo Sandra puede modificar la cuenta de Direcci\xF3n General." }, 403, cors);
+        if (isTopAccount(target) && target.id !== authUser.id) {
+          return json({ ok: false, error: "Esta cuenta solo la puede modificar su titular." }, 403, cors);
         }
         const body = await request.json().catch(() => null);
         const nextName = body?.name !== void 0 ? String(body.name).trim().slice(0, 100) : target.name;
@@ -695,7 +701,7 @@ var worker_default = {
         } else if (!["user", "admin"].includes(nextRole)) {
           nextRole = "user";
         }
-        if (target.id === authUser.id && !authUser.canManageUsers) {
+        if (target.id === authUser.id) {
           nextRole = target.role;
           if (nextDisabled === 1) return json({ ok: false, error: "No puedes desactivar tu propia cuenta." }, 400, cors);
         }
@@ -728,8 +734,8 @@ var worker_default = {
         const targetId = adminPassMatch[1];
         const target = await env.DB.prepare("SELECT id, email, name, role FROM users WHERE id = ? LIMIT 1").bind(targetId).first();
         if (!target) return json({ ok: false, error: "Usuario no encontrado." }, 404, cors);
-        if (!authUser.canManageUsers && (target.email === SUPERADMIN_EMAIL || target.role === "superadmin")) {
-          return json({ ok: false, error: "Solo Sandra puede cambiar la clave de Direcci\xF3n General." }, 403, cors);
+        if (isTopAccount(target) && target.id !== authUser.id) {
+          return json({ ok: false, error: "La clave de esta cuenta solo la puede cambiar su titular." }, 403, cors);
         }
         const body = await request.json().catch(() => null);
         const newPassword = String(body?.newPassword || "");
@@ -757,8 +763,8 @@ var worker_default = {
         const targetId = adminUserMatch[1];
         const target = await env.DB.prepare("SELECT id, email, name FROM users WHERE id = ? LIMIT 1").bind(targetId).first();
         if (!target) return json({ ok: false, error: "Usuario no encontrado." }, 404, cors);
-        if (target.email === SUPERADMIN_EMAIL || target.id === authUser.id) {
-          return json({ ok: false, error: "No puedes borrar tu propia cuenta administradora." }, 400, cors);
+        if (isTopAccount(target) || target.id === authUser.id) {
+          return json({ ok: false, error: "Las cuentas de Direcci\xF3n (Sandra y Sergio) no se pueden borrar." }, 400, cors);
         }
         await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(targetId).run();
         await env.DB.prepare("DELETE FROM user_channels WHERE user_id = ?").bind(targetId).run();
@@ -1938,7 +1944,7 @@ var worker_default = {
         const body = await request.json().catch(() => null);
         const nextStatus = String(body?.status || existing.status);
         if (nextStatus === "aprobado" && !authUser.canManageUsers) {
-          return json({ ok: false, error: "Solo Sandra (Dirección General) puede aprobar piezas." }, 403, cors);
+          return json({ ok: false, error: "Solo Sandra o Sergio (Dirección) pueden aprobar piezas." }, 403, cors);
         }
         const validStatuses = ["idea", "produccion", "revision", "aprobado", "publicado"];
         const finalStatus = validStatuses.includes(nextStatus) ? nextStatus : existing.status;
