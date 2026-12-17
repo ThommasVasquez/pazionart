@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, AtSign, Bell, CheckCheck, CheckSquare, Clapperboard } from "lucide-react";
 import { timeAgo, type NotificationItem } from "@/lib/notifications";
+import { PazionartHeart } from "./ApazionaButton";
 
 const KIND_ICON: Record<string, typeof Bell> = {
   mention: AtSign,
@@ -88,6 +89,7 @@ export function NotificationBell({ items, unread, isLight, onOpenItem, onMarkAll
               </div>
             ) : (
               items.map((n) => {
+                const isApaziona = n.kind === "apaziona";
                 const Icon = n.urgent ? AlertTriangle : KIND_ICON[n.kind] || Bell;
                 const unreadItem = !n.read_at;
                 return (
@@ -105,7 +107,7 @@ export function NotificationBell({ items, unread, isLight, onOpenItem, onMarkAll
                         n.urgent ? "bg-red-500/15 text-red-400" : "bg-[#8D996E]/15 text-[#8D996E]"
                       }`}
                     >
-                      <Icon className="w-4 h-4" />
+                      {isApaziona ? <PazionartHeart className="w-5 h-4" /> : <Icon className="w-4 h-4" />}
                     </span>
                     <span className="flex-1 min-w-0">
                       <span className={`block text-[13px] leading-snug ${unreadItem ? "font-semibold" : ""}`}>{n.title}</span>

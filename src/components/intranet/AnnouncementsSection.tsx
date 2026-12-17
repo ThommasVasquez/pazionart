@@ -38,6 +38,7 @@ import {
   type PazionartUser,
   type TeamMember,
 } from "@/lib/intranet";
+import { ApazionaButton } from "./ApazionaButton";
 
 interface AnnouncementsSectionProps {
   user: PazionartUser;
@@ -1394,8 +1395,17 @@ export default function AnnouncementsSection({
                   </div>
                 )}
 
-                {/* Pie: confirmación de lectura ("Entendido") */}
+                {/* Pie: «Me apaziona» y confirmación de lectura ("Entendido") */}
                 <div className="pt-3 border-t border-[#8D996E]/12 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                  <ApazionaButton
+                    announcementId={ann.id}
+                    value={ann.apaziona}
+                    myName={user.name}
+                    onUpdated={(updated) =>
+                      setAnnouncements((prev) => prev.map((a) => (a.id === updated.id ? updated : a)))
+                    }
+                  />
                   <button
                     type="button"
                     disabled={isBusy || ann.reads?.acknowledgedByMe}
@@ -1409,6 +1419,7 @@ export default function AnnouncementsSection({
                     <CheckCheck className="w-3.5 h-3.5" />
                     {ann.reads?.acknowledgedByMe ? "Leído / Entendido" : "Marcar como entendido"}
                   </button>
+                  </div>
 
                   {ann.reads && (
                     <div className="text-right">

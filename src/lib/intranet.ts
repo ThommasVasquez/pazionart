@@ -141,6 +141,8 @@ export interface AnnouncementItem {
   isExpired?: boolean;
   poll?: AnnouncementPoll | null;
   reads?: AnnouncementReads;
+  /** Reacción «Me apaziona» (corazón Pazionart). */
+  apaziona?: { count: number; byMe: boolean; names: string[] };
 }
 
 export interface ReservationItem {
