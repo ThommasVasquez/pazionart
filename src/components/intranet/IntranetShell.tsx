@@ -31,6 +31,7 @@ import {
   UtensilsCrossed,
   X,
   MonitorPlay,
+  Wallet,
 } from "lucide-react";
 import LogoTexto from "@/components/LogoTexto";
 import ThemeSwitch from "@/components/ThemeSwitch";
@@ -48,6 +49,7 @@ import {
 } from "@/lib/intranet";
 import { canManageSignage } from "@/lib/signage";
 import OverviewSection, { type IntranetSectionId } from "./OverviewSection";
+import PayrollSection from "./PayrollSection";
 import AnnouncementsSection from "./AnnouncementsSection";
 import ContentBankSection from "./ContentBankSection";
 import RestaurantControlSection from "./RestaurantControlSection";
@@ -92,7 +94,7 @@ const NAV_GROUPS: Array<{ id: string; label: string; items: IntranetSectionId[] 
   { id: "operacion", label: "Operación", items: ["operations", "reservations"] },
   { id: "restaurante", label: "Restaurante y tienda", items: ["restaurant", "shop"] },
   { id: "recursos", label: "Recursos y comunidad", items: ["library", "cena"] },
-  { id: "admin", label: "Administración", items: ["audit", "users"] },
+  { id: "admin", label: "Administración", items: ["payroll", "audit", "users"] },
 ];
 
 export default function IntranetShell() {
@@ -561,6 +563,11 @@ export default function IntranetShell() {
     ...(canManageSignage(user)
       ? [{ id: "signage" as const, label: "Pantallas TV", icon: MonitorPlay }]
       : []),
+    {
+      id: "payroll" as const,
+      label: user.canManagePayroll ? "Nómina" : "Mi ficha laboral",
+      icon: Wallet,
+    },
     { id: "audit", label: "Bitácora", icon: History },
     ...(user.canManageUsers || user.canManageTeam
       ? [{ id: "users" as const, label: "Equipo y cuentas", icon: Users }]
@@ -895,6 +902,10 @@ export default function IntranetShell() {
 
           {activeSection === "operations" && (
             <OperationsSection user={user} team={team} isLight={isLight} />
+          )}
+
+          {activeSection === "payroll" && (
+            <PayrollSection user={user} team={team} isLight={isLight} />
           )}
 
           {activeSection === "reservations" && (

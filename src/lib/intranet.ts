@@ -23,6 +23,7 @@ export interface PazionartUser {
   canManageLibrary?: boolean;
   canViewFullAudit?: boolean;
   canViewTeamAudit?: boolean;
+  canManagePayroll?: boolean;
   lastLoginAt?: string | null;
   previousLoginAt?: string | null;
 }
@@ -37,6 +38,49 @@ export interface UserChannel {
   status?: "active" | "unassigned" | string;
   lastAccessedAt: string | null;
 }
+
+export type ContractType = "indefinido" | "fijo" | "prestacion";
+
+export interface EmployeeRecord {
+  id: string;
+  userId: string | null;
+  userName?: string | null;
+  fullName: string;
+  documentType: "CC" | "CE" | "PPT" | "PA" | "NIT" | "TI";
+  documentNumber: string;
+  birthDate: string | null;
+  phone: string;
+  email: string;
+  address: string;
+  emergencyName: string;
+  emergencyPhone: string;
+  contractType: ContractType;
+  jobTitle: string;
+  area: string;
+  startDate: string;
+  endDate: string | null;
+  monthlyPayCop: number;
+  weeklyHours: number | null;
+  eps: string;
+  pensionFund: string;
+  severanceFund: string;
+  arlRiskLevel: number | null;
+  compensationFund: string;
+  bankName: string;
+  bankAccountType: "" | "ahorros" | "corriente" | "nequi" | "daviplata";
+  bankAccountNumber: string;
+  status: "activo" | "retirado";
+  exitDate: string | null;
+  exitReason: string;
+  notes?: string;
+  updatedAt: string;
+}
+
+export const CONTRACT_TYPE_LABELS: Record<ContractType, string> = {
+  indefinido: "Término indefinido",
+  fijo: "Término fijo",
+  prestacion: "Prestación de servicios",
+};
 
 export interface TeamMember {
   id: string;
@@ -272,6 +316,9 @@ export const RESERVATION_STATUS_LABELS: Record<string, string> = {
 };
 
 export const AUDIT_ACTION_LABELS: Record<string, string> = {
+  employee_created: "Ficha laboral creada",
+  employee_updated: "Ficha laboral actualizada",
+  employee_retired: "Persona retirada",
   signage_media_uploaded: "Pantallas TV: archivo subido",
   signage_media_deleted: "Pantallas TV: archivo eliminado",
   signage_playlist_created: "Pantallas TV: playlist creada",

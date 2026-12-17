@@ -131,6 +131,7 @@ function formatUser(row, fallbackLastLoginIso = null) {
     canManageLibrary: isAdminOrSuper,
     canViewFullAudit: isTop,
     canViewTeamAudit: isAdminOrSuper,
+    canManagePayroll: isTop,
     lastLoginAt: row.last_login_at || fallbackLastLoginIso || null,
     previousLoginAt: row.previous_login_at || null
   };
@@ -770,6 +771,86 @@ async function enrichAnnouncements(env, rows, authUser, includeScheduledAndExpir
 }
 __name(enrichAnnouncements, "enrichAnnouncements");
 
+// ---- Nómina, fase 1: ficha laboral ----
+var EMPLOYEE_TEXT_FIELDS = {
+  fullName: ["full_name", 120], documentNumber: ["document_number", 30], phone: ["phone", 40], email: ["email", 160],
+  address: ["address", 200], emergencyName: ["emergency_name", 120], emergencyPhone: ["emergency_phone", 40],
+  jobTitle: ["job_title", 80], area: ["area", 60], eps: ["eps", 80], pensionFund: ["pension_fund", 80],
+  severanceFund: ["severance_fund", 80], compensationFund: ["compensation_fund", 80], bankName: ["bank_name", 60],
+  bankAccountNumber: ["bank_account_number", 40], exitReason: ["exit_reason", 200], notes: ["notes", 1e3]
+};
+var EMPLOYEE_ENUMS = {
+  documentType: ["document_type", ["CC", "CE", "PPT", "PA", "NIT", "TI"]],
+  contractType: ["contract_type", ["indefinido", "fijo", "prestacion"]],
+  bankAccountType: ["bank_account_type", ["", "ahorros", "corriente", "nequi", "daviplata"]],
+  status: ["status", ["activo", "retirado"]]
+};
+var EMPLOYEE_DATES = { birthDate: "birth_date", startDate: "start_date", endDate: "end_date", exitDate: "exit_date" };
+var EMPLOYEE_FIELD_LABELS = {
+  full_name: "nombre", document_type: "tipo de documento", document_number: "documento", birth_date: "fecha de nacimiento", phone: "tel\xE9fono",
+  email: "correo", address: "direcci\xF3n", emergency_name: "contacto de emergencia", emergency_phone: "tel\xE9fono de emergencia",
+  contract_type: "tipo de contrato", job_title: "cargo", area: "\xE1rea", start_date: "fecha de ingreso", end_date: "fecha de vencimiento",
+  monthly_pay_cop: "salario u honorarios", weekly_hours: "horas semanales", eps: "EPS", pension_fund: "fondo de pensi\xF3n",
+  severance_fund: "fondo de cesant\xEDas", arl_risk_level: "riesgo ARL", compensation_fund: "caja de compensaci\xF3n", bank_name: "banco",
+  bank_account_type: "tipo de cuenta", bank_account_number: "n\xFAmero de cuenta", status: "estado", exit_date: "fecha de retiro",
+  exit_reason: "motivo de retiro", notes: "notas", user_id: "cuenta de la intranet"
+};
+function parseEmployeeInput(body, isCreate) {
+  const out = {};
+  for (const [k, [col, max]] of Object.entries(EMPLOYEE_TEXT_FIELDS)) {
+    if (body[k] !== void 0) out[col] = String(body[k] ?? "").trim().slice(0, max);
+  }
+  for (const [k, [col, allowed]] of Object.entries(EMPLOYEE_ENUMS)) {
+    if (body[k] === void 0) continue;
+    const v = String(body[k] ?? "");
+    if (!allowed.includes(v)) return { error: "Valor no v\xE1lido en " + EMPLOYEE_FIELD_LABELS[col] + "." };
+    out[col] = v;
+  }
+  for (const [k, col] of Object.entries(EMPLOYEE_DATES)) {
+    if (body[k] === void 0) continue;
+    const v = body[k] ? String(body[k]) : null;
+    if (v && !isIsoDate(v)) return { error: "Fecha no v\xE1lida en " + EMPLOYEE_FIELD_LABELS[col] + "." };
+    out[col] = v;
+  }
+  if (body.monthlyPayCop !== void 0) {
+    const n = Math.round(Number(body.monthlyPayCop));
+    if (!Number.isFinite(n) || n < 0 || n > 1e9) return { error: "Revisa el salario u honorarios." };
+    out.monthly_pay_cop = n;
+  }
+  if (body.weeklyHours !== void 0) {
+    const n = body.weeklyHours === null || body.weeklyHours === "" ? null : Math.round(Number(body.weeklyHours));
+    if (n !== null && (!Number.isFinite(n) || n < 1 || n > 60)) return { error: "Revisa las horas semanales." };
+    out.weekly_hours = n;
+  }
+  if (body.arlRiskLevel !== void 0) {
+    const n = body.arlRiskLevel === null || body.arlRiskLevel === "" ? null : Math.round(Number(body.arlRiskLevel));
+    if (n !== null && (n < 1 || n > 5)) return { error: "El riesgo ARL va de 1 a 5." };
+    out.arl_risk_level = n;
+  }
+  if (body.userId !== void 0) out.user_id = body.userId ? String(body.userId).slice(0, 60) : null;
+  if (out.full_name !== void 0 && !out.full_name) return { error: "Escribe el nombre completo." };
+  if (isCreate) {
+    if (!out.full_name) return { error: "Escribe el nombre completo." };
+    if (!out.contract_type) return { error: "Elige el tipo de contrato." };
+    if (!out.start_date) return { error: "Indica la fecha de ingreso." };
+  }
+  return { data: out };
+}
+__name(parseEmployeeInput, "parseEmployeeInput");
+function formatEmployee(r) {
+  return {
+    id: r.id, userId: r.user_id || null, fullName: r.full_name, documentType: r.document_type, documentNumber: r.document_number,
+    birthDate: r.birth_date || null, phone: r.phone, email: r.email, address: r.address, emergencyName: r.emergency_name,
+    emergencyPhone: r.emergency_phone, contractType: r.contract_type, jobTitle: r.job_title, area: r.area, startDate: r.start_date,
+    endDate: r.end_date || null, monthlyPayCop: r.monthly_pay_cop, weeklyHours: r.weekly_hours ?? null, eps: r.eps,
+    pensionFund: r.pension_fund, severanceFund: r.severance_fund, arlRiskLevel: r.arl_risk_level ?? null,
+    compensationFund: r.compensation_fund, bankName: r.bank_name, bankAccountType: r.bank_account_type,
+    bankAccountNumber: r.bank_account_number, status: r.status, exitDate: r.exit_date || null, exitReason: r.exit_reason,
+    notes: r.notes, userName: r.user_name || null, updatedAt: r.updated_at
+  };
+}
+__name(formatEmployee, "formatEmployee");
+
 // ---- Calendarios iCal (Airbnb / Booking) ----
 var ICAL_CHALETS = { susurros: "Chalet Susurros", aroma: "Chalet Aroma", bruma: "Chalet Bruma" };
 var ICAL_PLATFORMS = { airbnb: "Airbnb", booking: "Booking" };
@@ -1007,6 +1088,75 @@ var worker_default = {
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_login_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo iniciar sesi\xF3n. Intenta nuevamente." }, 500, cors);
+      }
+    }
+    // ---- Nómina, fase 1: fichas laborales ----
+    if (url.pathname === "/api/payroll/employees" || url.pathname === "/api/payroll/me" || /^\/api\/payroll\/employees\/[A-Za-z0-9_-]+$/.test(url.pathname)) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        const base = "SELECT e.*, u.name AS user_name FROM employee_records e LEFT JOIN users u ON u.id = e.user_id";
+        if (request.method === "GET" && url.pathname === "/api/payroll/me") {
+          const row = await env.DB.prepare(base + " WHERE e.user_id = ? LIMIT 1").bind(authUser.id).first();
+          const emp = row ? formatEmployee(row) : null;
+          if (emp) delete emp.notes;
+          return json({ ok: true, employee: emp }, 200, cors);
+        }
+        if (!authUser.canManagePayroll) return json({ ok: false, error: "Solo Sandra o Sergio pueden ver la n\xF3mina." }, 403, cors);
+        if (request.method === "GET" && url.pathname === "/api/payroll/employees") {
+          const rows = await env.DB.prepare(base + " ORDER BY CASE e.status WHEN 'activo' THEN 0 ELSE 1 END, e.full_name LIMIT 500").all();
+          return json({ ok: true, employees: (rows.results || []).map(formatEmployee) }, 200, cors);
+        }
+        const nowIso = new Date().toISOString();
+        if (request.method === "POST" && url.pathname === "/api/payroll/employees") {
+          const body = await request.json().catch(() => null);
+          const parsed = parseEmployeeInput(body || {}, true);
+          if (parsed.error) return json({ ok: false, error: parsed.error }, 400, cors);
+          const d = parsed.data;
+          if (d.user_id) {
+            const u = await env.DB.prepare("SELECT id FROM users WHERE id = ? LIMIT 1").bind(d.user_id).first();
+            if (!u) return json({ ok: false, error: "Esa cuenta no existe." }, 400, cors);
+            const taken = await env.DB.prepare("SELECT id FROM employee_records WHERE user_id = ? LIMIT 1").bind(d.user_id).first();
+            if (taken) return json({ ok: false, error: "Esa cuenta ya tiene una ficha laboral." }, 409, cors);
+          }
+          const id = makeId("emp");
+          const cols = Object.keys(d);
+          await env.DB.prepare(
+            "INSERT INTO employee_records (id, " + cols.join(", ") + ", created_by, updated_by, created_at, updated_at) VALUES (?, " + cols.map(() => "?").join(", ") + ", ?, ?, ?, ?)"
+          ).bind(id, ...cols.map((c) => d[c]), authUser.id, authUser.id, nowIso, nowIso).run();
+          await logAudit(env, authUser, { action: "employee_created", category: "payroll", targetLabel: d.full_name, details: { indefinido: "Contrato a t\xE9rmino indefinido", fijo: "Contrato a t\xE9rmino fijo", prestacion: "Prestaci\xF3n de servicios" }[d.contract_type] });
+          return json({ ok: true, id }, 201, cors);
+        }
+        const empMatch = url.pathname.match(/^\/api\/payroll\/employees\/([A-Za-z0-9_-]+)$/);
+        if (empMatch && request.method === "PATCH") {
+          const existing = await env.DB.prepare("SELECT * FROM employee_records WHERE id = ? LIMIT 1").bind(empMatch[1]).first();
+          if (!existing) return json({ ok: false, error: "Ficha no encontrada." }, 404, cors);
+          const body = await request.json().catch(() => null);
+          const parsed = parseEmployeeInput(body || {}, false);
+          if (parsed.error) return json({ ok: false, error: parsed.error }, 400, cors);
+          const d = parsed.data;
+          if (d.user_id && d.user_id !== existing.user_id) {
+            const taken = await env.DB.prepare("SELECT id FROM employee_records WHERE user_id = ? AND id != ? LIMIT 1").bind(d.user_id, existing.id).first();
+            if (taken) return json({ ok: false, error: "Esa cuenta ya tiene una ficha laboral." }, 409, cors);
+          }
+          const changed = Object.keys(d).filter((c) => (d[c] ?? null) !== (existing[c] ?? null));
+          if (!changed.length) return json({ ok: true }, 200, cors);
+          await env.DB.prepare(
+            "UPDATE employee_records SET " + changed.map((c) => c + " = ?").join(", ") + ", updated_by = ?, updated_at = ? WHERE id = ?"
+          ).bind(...changed.map((c) => d[c]), authUser.id, nowIso, existing.id).run();
+          // En la bitácora solo quedan los campos cambiados, nunca los valores (son datos sensibles).
+          await logAudit(env, authUser, {
+            action: changed.includes("status") && d.status === "retirado" ? "employee_retired" : "employee_updated",
+            category: "payroll",
+            targetLabel: d.full_name || existing.full_name,
+            details: "Cambi\xF3: " + changed.map((c) => EMPLOYEE_FIELD_LABELS[c] || c).join(", ")
+          });
+          return json({ ok: true }, 200, cors);
+        }
+        return json({ ok: false, error: "Not found" }, 404, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "payroll_error", message: String(err) }));
+        return json({ ok: false, error: "Error en n\xF3mina." }, 500, cors);
       }
     }
     // ---- Calendarios iCal: exportación pública por chalet ----
