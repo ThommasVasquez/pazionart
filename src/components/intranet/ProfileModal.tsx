@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera, Loader2, Trash2, X } from "lucide-react";
 import { getApiBase, getStoredToken, intranetFetch, type PazionartUser } from "@/lib/intranet";
+import { PushSettings } from "./AppInstallCard";
 
 /** Recorta la foto al centro en cuadrado y la reduce a 512 px (JPEG) para que pese poco. */
 async function squareJpeg(file: File, size = 512): Promise<Blob> {
@@ -132,7 +133,7 @@ export default function ProfileModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="profile-title"
-        className={`w-full max-w-md rounded-3xl border shadow-2xl ${card}`}
+        className={`w-full max-w-md max-h-[92vh] overflow-y-auto rounded-3xl border shadow-2xl ${card}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-6 pt-5 pb-3 flex items-center justify-between">
@@ -210,6 +211,8 @@ export default function ProfileModal({
           <p className={`text-[11px] ${muted}`}>
             Correo: {user.email} · El correo y los permisos los cambia Dirección.
           </p>
+
+          <PushSettings user={user} isLight={isLight} onSaved={onSaved} />
 
           {error && <p className="text-xs text-red-400">{error}</p>}
 

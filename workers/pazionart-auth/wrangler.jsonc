@@ -15,6 +15,8 @@
     "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": true, "persist": true },
     "traces": { "enabled": true, "head_sampling_rate": 1, "persist": true }
   },
+  // Envía al celular (push) las notificaciones de anuncios programados cuando llega su hora.
+  "triggers": { "crons": ["*/5 * * * *"] },
   "services": [{ "binding": "SHOP", "service": "pazionart-shop", "environment": "production" }],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "pazionart-intranet-files" }],
   "d1_databases": [
