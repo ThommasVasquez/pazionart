@@ -64,6 +64,7 @@ function AnnouncementImage({ announcementId, media }: { announcementId: string; 
 
 export type IntranetSectionId =
   | "overview"
+  | "payroll"
   | "announcements"
   | "content"
   | "restaurant"
