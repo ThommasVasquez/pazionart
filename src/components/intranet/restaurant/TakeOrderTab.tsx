@@ -12,8 +12,10 @@ import {
   Receipt,
   Search,
   Send,
+  Sparkles,
   Trash2,
   Users,
+  UtensilsCrossed,
   WifiOff,
   X,
 } from "lucide-react";
@@ -79,6 +81,7 @@ export default function TakeOrderTab({ user, styles, kiosk = false }: Props) {
   const [guests, setGuests] = useState(2);
   const [cat, setCat] = useState("all");
   const [query, setQuery] = useState("");
+  const [soupChoice, setSoupChoice] = useState<string>("");
   const [noteFor, setNoteFor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
@@ -114,10 +117,29 @@ export default function TakeOrderTab({ user, styles, kiosk = false }: Props) {
     const present = new Set((state?.menu || []).map((m) => m.category));
     return Object.keys(REST_RECIPE_CATEGORIES).filter((c) => present.has(c));
   }, [state]);
+  const qNorm = query.trim().toLowerCase();
+  const dailyMenu = state?.dailyMenu || null;
+  const soupOptions = useMemo(
+    () => (dailyMenu ? [...dailyMenu.soups, "Sin sopa"] : []),
+    [dailyMenu]
+  );
+  const activeSoup =
+    soupChoice && soupOptions.includes(soupChoice)
+      ? soupChoice
+      : soupOptions[0] || "Sin sopa";
+  const dailyMenuItems = (state?.menu || []).filter(
+    (m) =>
+      m.category === "menu_dia" &&
+      (!qNorm || m.name.toLowerCase().includes(qNorm) || "menu del dia menú del día almuerzo".includes(qNorm))
+  );
+  const showDailyMenuBox = Boolean(
+    dailyMenu && dailyMenuItems.length > 0 && (cat === "all" || cat === "menu_dia")
+  );
   const menu = (state?.menu || []).filter(
     (m) =>
       (cat === "all" || m.category === cat) &&
-      (!query.trim() || m.name.toLowerCase().includes(query.trim().toLowerCase()))
+      (!qNorm || m.name.toLowerCase().includes(qNorm)) &&
+      !(showDailyMenuBox && m.category === "menu_dia")
   );
 
   const flash = (kind: "ok" | "err", text: string) => {
@@ -142,13 +164,14 @@ export default function TakeOrderTab({ user, styles, kiosk = false }: Props) {
 
   const setDraft = (table: number, next: DraftLine[]) => setDrafts((d) => ({ ...d, [table]: next }));
 
-  const addToDraft = (m: { id: string; name: string; price_cop: number }) => {
+  const addToDraft = (m: { id: string; name: string; price_cop: number }, initialNotes = "") => {
     if (selected === null) return;
-    const existing = draft.find((l) => l.recipeId === m.id && !l.notes);
+    const cleanNote = initialNotes.trim();
+    const existing = draft.find((l) => l.recipeId === m.id && l.notes === cleanNote);
     if (existing) {
       setDraft(selected, draft.map((l) => (l === existing ? { ...l, qty: l.qty + 1 } : l)));
     } else {
-      setDraft(selected, [...draft, { key: `${m.id}-${(keySeq.current += 1)}`, recipeId: m.id, name: m.name, price: m.price_cop, qty: 1, notes: "" }]);
+      setDraft(selected, [...draft, { key: `${m.id}-${(keySeq.current += 1)}`, recipeId: m.id, name: m.name, price: m.price_cop, qty: 1, notes: cleanNote }]);
     }
   };
 
@@ -363,28 +386,125 @@ export default function TakeOrderTab({ user, styles, kiosk = false }: Props) {
                 El menú sale de <strong>Recetas y Costos</strong>. Crea las recetas con su precio de venta y aparecerán aquí.
               </p>
             ) : (
-              <div className={`grid grid-cols-2 md:grid-cols-3 gap-2 ${kiosk ? "lg:grid-cols-2 xl:grid-cols-3" : "2xl:grid-cols-4"}`}>
-                {menu.map((m) => {
-                  const inDraft = draft.filter((l) => l.recipeId === m.id).reduce((s, l) => s + l.qty, 0);
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      disabled={!m.available}
-                      onClick={() => addToDraft(m)}
-                      className={`relative text-left rounded-xl border ${kiosk ? "p-4 min-h-[92px]" : "p-3 min-h-[76px]"} cursor-pointer transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${subSurface} hover:border-[#8D996E]/60`}
-                    >
-                      <p className={`${big} font-semibold leading-tight`}>{m.name}</p>
-                      <p className={`text-xs mt-1 ${muted}`}>{m.available ? formatCop(m.price_cop) : "Agotado"}</p>
-                      {m.station === "bar" && <span className="absolute bottom-2 right-2 text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-400">Bar</span>}
-                      {inDraft > 0 && (
-                        <span className="absolute top-2 right-2 min-w-6 h-6 px-1.5 rounded-full bg-[#A45D41] text-[#F5F2ED] text-xs font-bold inline-flex items-center justify-center">
-                          {inDraft}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
+              <div className="space-y-4">
+                {/* Selector rápido del Menú del Día (sopa + proteína del día) */}
+                {showDailyMenuBox && dailyMenu && (
+                  <div className={`rounded-2xl border border-[#A45D41]/40 p-3.5 sm:p-4 space-y-3 ${subSurface}`}>
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#A45D41] text-[#F5F2ED] text-[10px] font-bold uppercase tracking-wide">
+                            <Sparkles className="w-3 h-3" />
+                            {dailyMenu.isWeekend ? `Próximo: ${dailyMenu.day_name}` : `Hoy · ${dailyMenu.day_name}`}
+                          </span>
+                          <span className="text-[11px] font-semibold text-[#8D996E]">
+                            Semana {dailyMenu.week_no}
+                          </span>
+                        </div>
+                        <p className={`${big} font-semibold mt-1 flex items-center gap-1.5`}>
+                          <UtensilsCrossed className="w-4 h-4 text-[#A45D41]" />
+                          <span>Menú del Día</span>
+                        </p>
+                        <p className={`text-xs mt-0.5 ${muted}`}>
+                          Incluye: {dailyMenu.sides.join(" · ")}
+                        </p>
+                        {dailyMenu.special_note && (
+                          <p className="text-xs font-semibold text-[#A45D41] mt-1">
+                            ✨ {dailyMenu.special_note}
+                          </p>
+                        )}
+                      </div>
+                      <span className="text-sm font-bold text-[#8D996E] shrink-0">
+                        {formatCop(dailyMenuItems[0]?.price_cop || dailyMenu.price_cop || 20000)}
+                      </span>
+                    </div>
+
+                    {/* Paso 1: Elegir sopa */}
+                    <div className="space-y-1.5">
+                      <p className={`text-[11px] font-semibold uppercase tracking-wider ${muted}`}>
+                        1. Elige la sopa
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {soupOptions.map((soup) => {
+                          const on = activeSoup === soup;
+                          return (
+                            <button
+                              key={soup}
+                              type="button"
+                              onClick={() => setSoupChoice(soup)}
+                              className={`px-3 ${kiosk ? "py-2 text-sm" : "py-1.5 text-xs"} rounded-xl border font-semibold transition-colors cursor-pointer ${
+                                on
+                                  ? "bg-[#8D996E] text-[#151D14] border-[#8D996E]"
+                                  : `${surface} ${muted} hover:border-[#8D996E]/60`
+                              }`}
+                            >
+                              {soup}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Paso 2: Tocar proteína para agregar a la mesa */}
+                    <div className="space-y-1.5">
+                      <p className={`text-[11px] font-semibold uppercase tracking-wider ${muted}`}>
+                        2. Toca la proteína (se agrega con: <strong className="text-current">{activeSoup}</strong>)
+                      </p>
+                      <div className={`grid grid-cols-2 md:grid-cols-3 gap-2 ${kiosk ? "lg:grid-cols-2 xl:grid-cols-3" : "2xl:grid-cols-5"}`}>
+                        {dailyMenuItems.map((m) => {
+                          const inDraft = draft.filter((l) => l.recipeId === m.id).reduce((s, l) => s + l.qty, 0);
+                          const shortLabel = m.name.replace(/^Menú del Día\s*·\s*/i, "");
+                          const soupNote = activeSoup === "Sin sopa" ? "Sin sopa" : `Sopa: ${activeSoup}`;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              disabled={!m.available}
+                              onClick={() => addToDraft(m, soupNote)}
+                              className={`relative text-left rounded-xl border ${kiosk ? "p-3.5 min-h-[82px]" : "p-3 min-h-[68px]"} cursor-pointer transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${surface} hover:border-[#A45D41]/70`}
+                            >
+                              <p className={`${big} font-semibold leading-tight`}>{shortLabel}</p>
+                              <p className={`text-xs mt-1 ${muted}`}>
+                                {m.available ? formatCop(m.price_cop) : "Agotado"}
+                              </p>
+                              {inDraft > 0 && (
+                                <span className="absolute top-2 right-2 min-w-6 h-6 px-1.5 rounded-full bg-[#A45D41] text-[#F5F2ED] text-xs font-bold inline-flex items-center justify-center">
+                                  {inDraft}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {menu.length > 0 && (
+                  <div className={`grid grid-cols-2 md:grid-cols-3 gap-2 ${kiosk ? "lg:grid-cols-2 xl:grid-cols-3" : "2xl:grid-cols-4"}`}>
+                    {menu.map((m) => {
+                      const inDraft = draft.filter((l) => l.recipeId === m.id).reduce((s, l) => s + l.qty, 0);
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          disabled={!m.available}
+                          onClick={() => addToDraft(m)}
+                          className={`relative text-left rounded-xl border ${kiosk ? "p-4 min-h-[92px]" : "p-3 min-h-[76px]"} cursor-pointer transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${subSurface} hover:border-[#8D996E]/60`}
+                        >
+                          <p className={`${big} font-semibold leading-tight`}>{m.name}</p>
+                          <p className={`text-xs mt-1 ${muted}`}>{m.available ? formatCop(m.price_cop) : "Agotado"}</p>
+                          {m.station === "bar" && <span className="absolute bottom-2 right-2 text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-400">Bar</span>}
+                          {inDraft > 0 && (
+                            <span className="absolute top-2 right-2 min-w-6 h-6 px-1.5 rounded-full bg-[#A45D41] text-[#F5F2ED] text-xs font-bold inline-flex items-center justify-center">
+                              {inDraft}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
           </section>

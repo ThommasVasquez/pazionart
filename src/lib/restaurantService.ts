@@ -57,10 +57,24 @@ export interface ServiceClosedTicket {
   closed_at: string;
 }
 
+export interface ServiceDailyMenu {
+  id: string;
+  week_no: 1 | 2;
+  day_of_week: number;
+  day_name: string;
+  isWeekend: boolean;
+  price_cop: number;
+  soups: string[];
+  proteins: string[];
+  special_note: string;
+  sides: string[];
+}
+
 export interface ServiceState {
   serverTime: string;
   tables: number[];
   tickets: ServiceTicket[];
+  dailyMenu?: ServiceDailyMenu | null;
   menu: ServiceMenuItem[];
   today: {
     closedCount: number;

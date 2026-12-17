@@ -753,6 +753,7 @@ export const REST_CATEGORY_LABELS: Record<string, string> = {
 };
 
 export const REST_RECIPE_CATEGORIES: Record<string, string> = {
+  menu_dia: "Menú del Día",
   entradas: "Entradas",
   fuertes: "Platos Fuertes",
   bebidas: "Bebidas y Vinos",

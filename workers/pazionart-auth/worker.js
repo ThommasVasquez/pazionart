@@ -3564,11 +3564,13 @@ var worker_default = {
         // ------------------------------------------------ estado (polling)
         if (request.method === "GET" && url.pathname === "/api/restaurant/service/state") {
           const dayStart = bogotaDayStartIso();
-          const [ticketsRes, itemsRes, menuRes, closedRes] = await Promise.all([
+          const [ticketsRes, itemsRes, menuRes, closedRes, dmCfg, dmMenusRes] = await Promise.all([
             env.DB.prepare("SELECT * FROM rest_tickets WHERE status = 'abierta' ORDER BY table_no ASC").all(),
             env.DB.prepare("SELECT i.* FROM rest_ticket_items i JOIN rest_tickets t ON t.id = i.ticket_id WHERE t.status = 'abierta' ORDER BY i.sent_at ASC").all(),
             env.DB.prepare("SELECT id, name, category, sale_price_cop, available FROM rest_recipes WHERE active = 1 ORDER BY category ASC, name ASC").all(),
             env.DB.prepare("SELECT id, table_no, waiter_name, subtotal_cop, tip_cop, total_cop, payment_method, closed_by_name, closed_at FROM rest_tickets WHERE status = 'cerrada' AND closed_at >= ? ORDER BY closed_at DESC").bind(dayStart).all(),
+            env.DB.prepare("SELECT * FROM rest_daily_menu_config WHERE id = 1 LIMIT 1").first().catch(() => null),
+            env.DB.prepare("SELECT * FROM rest_daily_menus ORDER BY week_no ASC, day_of_week ASC").all().catch(() => ({ results: [] })),
           ]);
           const itemsByTicket = {};
           for (const it of itemsRes.results || []) (itemsByTicket[it.ticket_id] ||= []).push(it);
@@ -3582,11 +3584,54 @@ var worker_default = {
             tips += Number(c.tip_cop || 0);
             byMethod[c.payment_method] = (byMethod[c.payment_method] || 0) + Number(c.total_cop || 0);
           }
+          // Menú del día activo hoy (Colombia)
+          let dailyMenu = null;
+          const dmRows = dmMenusRes?.results || [];
+          if (dmRows.length > 0) {
+            const todayIso = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
+            const toUtcMs = (iso) => {
+              const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ""));
+              return m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : Date.UTC(2026, 11, 14);
+            };
+            const monUtc = (ms) => {
+              const d = new Date(ms).getUTCDay();
+              return ms - (d === 0 ? 6 : d - 1) * 864e5;
+            };
+            const todayMs = toUtcMs(todayIso);
+            const jsDow = new Date(todayMs).getUTCDay();
+            const thisMon = monUtc(todayMs);
+            const anchorMon = monUtc(toUtcMs(dmCfg?.week1_anchor_monday || todayIso));
+            const weeksDiff = Math.round((thisMon - anchorMon) / (7 * 864e5));
+            const currentWeekNo = (((weeksDiff % 2) + 2) % 2) === 0 ? 1 : 2;
+            const isWeekend = jsDow === 0 || jsDow === 6;
+            const targetWeekNo = isWeekend ? (currentWeekNo === 1 ? 2 : 1) : currentWeekNo;
+            const targetDow = isWeekend ? 1 : jsDow;
+            const slot = dmRows.find((r) => Number(r.week_no) === targetWeekNo && Number(r.day_of_week) === targetDow) || dmRows[0];
+            if (slot) {
+              const parseArr = (raw) => {
+                const p = safeJsonParse(raw, []);
+                return Array.isArray(p) ? p.map((x) => String(x || "").trim()).filter(Boolean) : [];
+              };
+              dailyMenu = {
+                id: slot.id,
+                week_no: Number(slot.week_no),
+                day_of_week: Number(slot.day_of_week),
+                day_name: String(slot.day_name || ""),
+                isWeekend,
+                price_cop: Number(dmCfg?.price_cop || 20000),
+                soups: parseArr(slot.soups_json),
+                proteins: parseArr(slot.proteins_json),
+                special_note: String(slot.special_note || ""),
+                sides: parseArr(slot.sides_json),
+              };
+            }
+          }
           return json({
             ok: true,
             serverTime: nowIso,
             tables: SERVICE_TABLES,
             tickets,
+            dailyMenu,
             menu: (menuRes.results || []).map((r) => ({
               id: r.id,
               name: r.name,
@@ -4217,7 +4262,7 @@ var worker_default = {
         const body = await request.json().catch(() => null);
         const name = String(body?.name || "").trim().slice(0, 120);
         if (!name) return json({ ok: false, error: "Escribe el nombre del plato o bebida." }, 400, cors);
-        const category = ["entradas", "fuertes", "bebidas", "postres", "desayunos", "eventos"].includes(body?.category) ? body.category : "fuertes";
+        const category = ["menu_dia", "entradas", "fuertes", "bebidas", "postres", "desayunos", "eventos"].includes(body?.category) ? body.category : "fuertes";
         const salePriceCop = Math.max(0, Math.round(Number(body?.salePriceCop) || 0));
         const prepNotes = String(body?.prepNotes || "").trim().slice(0, 500);
         const cleanIngs = (Array.isArray(body?.ingredients) ? body.ingredients : [])
@@ -4478,6 +4523,12 @@ var worker_default = {
           )
             .bind(cycleLabel, nextAnchor, whatsappNumber, instagramHandle, priceCop, lunchHours, nowIso)
             .run();
+
+          if (body?.priceCop !== undefined && priceCop > 0) {
+            await env.DB.prepare("UPDATE rest_recipes SET sale_price_cop = ?, updated_at = ? WHERE category = 'menu_dia'")
+              .bind(priceCop, nowIso)
+              .run();
+          }
 
           await logAudit(env, authUser, {
             action: "daily_menu_config_updated",
