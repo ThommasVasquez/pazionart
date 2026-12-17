@@ -14,6 +14,7 @@ import {
   FolderOpen,
   History,
   KeyRound,
+  UserPen,
   LayoutDashboard,
   Loader2,
   Lock,
@@ -51,6 +52,7 @@ import RestaurantControlSection from "./RestaurantControlSection";
 import EnergySoftSignature from "@/components/EnergySoftSignature";
 import TabletModeScreen from "./restaurant/TabletModeScreen";
 import { NotificationBell, UrgentTaskModal } from "./NotificationCenter";
+import ProfileModal, { UserAvatar } from "./ProfileModal";
 import { useNotifications, type NotificationItem } from "@/lib/notifications";
 import { readTabletMode, saveTabletMode, type TabletMode } from "@/lib/restaurantService";
 import ShopPosSection from "./ShopPosSection";
@@ -82,6 +84,7 @@ export default function IntranetShell() {
 
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [user, setUser] = useState<PazionartUser | null>(null);
+  const [showProfile, setShowProfile] = useState(false);
   const [channels, setChannels] = useState<UserChannel[]>([]);
   const [team, setTeam] = useState<TeamMember[]>([]);
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
@@ -611,26 +614,26 @@ export default function IntranetShell() {
 
       {/* Perfil y controles inferiores */}
       <div className="p-4 border-t border-[#8D996E]/15 space-y-3">
-        <div className="flex items-center gap-3">
-          <div className="relative w-10 h-10 rounded-full overflow-hidden bg-[#8D996E]/20 text-[#8D996E] flex items-center justify-center font-semibold text-sm shrink-0">
-            {user.avatarUrl ? (
-              <Image
-                src={user.avatarUrl}
-                alt={user.name}
-                fill
-                className="object-cover"
-              />
-            ) : (
-              user.name.charAt(0).toUpperCase()
-            )}
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold truncate">{user.name}</p>
-            <p className={`text-[11px] truncate ${muted}`}>
-              {ROLE_LABELS[user.role] || user.role}
-            </p>
-          </div>
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setShowProfile(true);
+            setMobileNavOpen(false);
+          }}
+          title="Editar mi perfil"
+          className={`w-full flex items-center gap-3 -m-1.5 p-1.5 rounded-xl text-left cursor-pointer transition-colors ${
+            isLight ? "hover:bg-[#F7F5EE]" : "hover:bg-[#222E21]"
+          }`}
+        >
+          <UserAvatar name={user.name} url={user.avatarUrl} />
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold truncate">{user.name}</span>
+            <span className={`block text-[11px] truncate ${muted}`}>
+              {user.jobTitle || ROLE_LABELS[user.role] || user.role}
+            </span>
+          </span>
+          <UserPen className={`w-4 h-4 shrink-0 ${muted}`} />
+        </button>
 
         <div className="flex items-center justify-between gap-2 pt-1">
           <Link
@@ -688,6 +691,15 @@ export default function IntranetShell() {
       >
         {sidebarContent}
       </aside>
+
+      {showProfile && (
+        <ProfileModal
+          user={user}
+          isLight={isLight}
+          onClose={() => setShowProfile(false)}
+          onSaved={(updated) => setUser(updated)}
+        />
+      )}
 
       {/* Aviso de tarea urgente: aparece encima de todo hasta que se confirme */}
       <UrgentTaskModal

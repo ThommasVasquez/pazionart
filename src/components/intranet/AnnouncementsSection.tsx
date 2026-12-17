@@ -39,6 +39,7 @@ import {
   type TeamMember,
 } from "@/lib/intranet";
 import { ApazionaButton } from "./ApazionaButton";
+import { AnnouncementComments, CommentsToggle } from "./AnnouncementComments";
 
 interface AnnouncementsSectionProps {
   user: PazionartUser;
@@ -311,6 +312,10 @@ export default function AnnouncementsSection({
   initialOpenComposer = false,
 }: AnnouncementsSectionProps) {
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
+  // Hilos de comentarios: abiertos por defecto si ya tienen comentarios; esto guarda los que se invirtieron.
+  const [flippedThreads, setFlippedThreads] = useState<Set<string>>(() => new Set());
+  const replaceAnnouncement = (updated: AnnouncementItem) =>
+    setAnnouncements((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterMode>("all");
@@ -1154,6 +1159,7 @@ export default function AnnouncementsSection({
               : null;
             const isBusy = busyCardId === ann.id;
             const readersOpen = expandedReadersId === ann.id;
+            const threadOpen = ((ann.comments?.length || 0) > 0) !== flippedThreads.has(ann.id);
 
             return (
               <article
@@ -1402,8 +1408,18 @@ export default function AnnouncementsSection({
                     announcementId={ann.id}
                     value={ann.apaziona}
                     myName={user.name}
-                    onUpdated={(updated) =>
-                      setAnnouncements((prev) => prev.map((a) => (a.id === updated.id ? updated : a)))
+                    onUpdated={replaceAnnouncement}
+                  />
+                  <CommentsToggle
+                    count={ann.comments?.length || 0}
+                    open={threadOpen}
+                    onToggle={() =>
+                      setFlippedThreads((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(ann.id)) next.delete(ann.id);
+                        else next.add(ann.id);
+                        return next;
+                      })
                     }
                   />
                   <button
@@ -1440,6 +1456,17 @@ export default function AnnouncementsSection({
                     </div>
                   )}
                 </div>
+                {threadOpen && (
+                  <AnnouncementComments
+                    announcementId={ann.id}
+                    comments={ann.comments || []}
+                    myName={user.name}
+                    myAvatarUrl={user.avatarUrl}
+                    isLight={isLight}
+                    onUpdated={replaceAnnouncement}
+                    autoFocus={flippedThreads.has(ann.id) && !(ann.comments?.length)}
+                  />
+                )}
               </article>
             );
           })}

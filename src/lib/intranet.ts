@@ -11,6 +11,8 @@ export interface PazionartUser {
   role: "superadmin" | "admin" | "user" | string;
   disabled?: boolean;
   avatarUrl?: string | null;
+  jobTitle?: string;
+  phone?: string;
   canChangeOwnPassword?: boolean;
   canManageUsers?: boolean;
   canManageTeam?: boolean;
@@ -41,6 +43,7 @@ export interface TeamMember {
   name: string;
   role: string;
   avatarUrl?: string | null;
+  jobTitle?: string;
 }
 
 export interface AdminChannelRow {
@@ -119,6 +122,17 @@ export interface AnnouncementReads {
   }>;
 }
 
+export interface AnnouncementComment {
+  id: string;
+  userId: string;
+  userName: string;
+  avatarUrl: string | null;
+  body: string;
+  createdAt: string;
+  updatedAt: string | null;
+  canDelete: boolean;
+}
+
 export interface AnnouncementItem {
   id: string;
   title: string;
@@ -141,6 +155,7 @@ export interface AnnouncementItem {
   isExpired?: boolean;
   poll?: AnnouncementPoll | null;
   reads?: AnnouncementReads;
+  comments?: AnnouncementComment[];
   /** Reacción «Me apaziona» (corazón Pazionart). */
   apaziona?: { count: number; byMe: boolean; names: string[] };
 }
@@ -297,6 +312,9 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   service_item_void: "Plato anulado",
   service_dish_soldout: "Plato marcado como agotado",
   service_dish_available: "Plato disponible de nuevo",
+  profile_updated: "Perfil actualizado",
+  avatar_updated: "Foto de perfil actualizada",
+  avatar_removed: "Foto de perfil eliminada",
   restaurant_waste: "Salida / Merma registrada",
   shop_sale: "Venta POS registrada",
   shop_sale_voided: "Venta POS anulada",

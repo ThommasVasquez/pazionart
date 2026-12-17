@@ -118,7 +118,9 @@ function formatUser(row, fallbackLastLoginIso = null) {
     name: row.name,
     role: row.role,
     disabled: Boolean(row.disabled),
-    avatarUrl: email === EXCLUSIVE_AVATAR_EMAIL ? row.avatar_url || null : null,
+    avatarUrl: row.avatar_url || null,
+    jobTitle: row.job_title || "",
+    phone: row.phone || "",
     canChangeOwnPassword: email !== SUPERADMIN_EMAIL,
     canManageUsers: isTop,
     canManageTeam: isTop,
@@ -259,7 +261,7 @@ async function authenticate(request, env) {
   const tokenHash = await sha256Hex(token);
   const now = Math.floor(Date.now() / 1e3);
   const row = await env.DB.prepare(
-    "SELECT u.id, u.email, u.name, u.role, u.avatar_url, u.disabled, u.password_hash, u.last_login_at, u.previous_login_at, s.expires_at, s.created_at AS session_created_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND u.disabled = 0 LIMIT 1"
+    "SELECT u.id, u.email, u.name, u.role, u.avatar_url, u.job_title, u.phone, u.disabled, u.password_hash, u.last_login_at, u.previous_login_at, s.expires_at, s.created_at AS session_created_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND u.disabled = 0 LIMIT 1"
   ).bind(tokenHash).first();
   if (!row || row.expires_at < now) {
     if (row) await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(tokenHash).run();
@@ -324,21 +326,22 @@ async function seedDefaultChannels(env, userId) {
 __name(seedDefaultChannels, "seedDefaultChannels");
 async function listAllUsersForAdmin(env) {
   const res = await env.DB.prepare(
-    "SELECT id, email, name, role, avatar_url, disabled, last_login_at, previous_login_at, created_at FROM users ORDER BY CASE WHEN email = ? THEN 0 ELSE 1 END, created_at ASC"
+    "SELECT id, email, name, role, avatar_url, job_title, phone, disabled, last_login_at, previous_login_at, created_at FROM users ORDER BY CASE WHEN email = ? THEN 0 ELSE 1 END, created_at ASC"
   ).bind(SUPERADMIN_EMAIL).all();
   return (res.results || []).map((u) => formatUser(u));
 }
 __name(listAllUsersForAdmin, "listAllUsersForAdmin");
 async function listTeamDirectory(env) {
   const res = await env.DB.prepare(
-    "SELECT id, email, name, role, avatar_url, disabled FROM users WHERE disabled = 0 ORDER BY CASE WHEN email = ? THEN 0 ELSE 1 END, created_at ASC"
+    "SELECT id, email, name, role, avatar_url, job_title, disabled FROM users WHERE disabled = 0 ORDER BY CASE WHEN email = ? THEN 0 ELSE 1 END, created_at ASC"
   ).bind(SUPERADMIN_EMAIL).all();
   return (res.results || []).map((u) => ({
     id: u.id,
     email: String(u.email || "").toLowerCase(),
     name: u.name,
     role: u.role,
-    avatarUrl: String(u.email || "").toLowerCase() === EXCLUSIVE_AVATAR_EMAIL ? u.avatar_url || null : null
+    avatarUrl: u.avatar_url || null,
+    jobTitle: u.job_title || ""
   }));
 }
 __name(listTeamDirectory, "listTeamDirectory");
@@ -435,12 +438,18 @@ function normalizeOptionalIso(value) {
 __name(normalizeOptionalIso, "normalizeOptionalIso");
 async function enrichAnnouncements(env, rows, authUser, includeScheduledAndExpired = false) {
   const nowMs = Date.now();
-  const [team, votesRes, readsRes, reactRes] = await Promise.all([
+  const [team, votesRes, readsRes, reactRes, commentsRes] = await Promise.all([
     listTeamDirectory(env),
     env.DB.prepare("SELECT announcement_id, option_id, user_id, user_name, voted_at FROM announcement_poll_votes").all(),
     env.DB.prepare("SELECT announcement_id, user_id, user_name, read_at FROM announcement_reads ORDER BY read_at ASC").all(),
-    env.DB.prepare("SELECT announcement_id, user_id, user_name FROM announcement_reactions ORDER BY created_at ASC").all().catch(() => ({ results: [] }))
+    env.DB.prepare("SELECT announcement_id, user_id, user_name FROM announcement_reactions ORDER BY created_at ASC").all().catch(() => ({ results: [] })),
+    env.DB.prepare("SELECT id, announcement_id, user_id, user_name, body, created_at, updated_at FROM announcement_comments ORDER BY created_at ASC").all().catch(() => ({ results: [] }))
   ]);
+  const commentsByAnn = /* @__PURE__ */ new Map();
+  for (const c of commentsRes.results || []) {
+    if (!commentsByAnn.has(c.announcement_id)) commentsByAnn.set(c.announcement_id, []);
+    commentsByAnn.get(c.announcement_id).push(c);
+  }
   const reactsByAnn = /* @__PURE__ */ new Map();
   for (const r of reactRes.results || []) {
     if (!reactsByAnn.has(r.announcement_id)) reactsByAnn.set(r.announcement_id, []);
@@ -532,6 +541,19 @@ async function enrichAnnouncements(env, rows, authUser, includeScheduledAndExpir
       isScheduled,
       isExpired,
       poll,
+      comments: (commentsByAnn.get(row.id) || []).map((c) => {
+        const member = teamById.get(c.user_id);
+        return {
+          id: c.id,
+          userId: c.user_id,
+          userName: member?.name || c.user_name,
+          avatarUrl: member?.avatarUrl || null,
+          body: c.body,
+          createdAt: c.created_at,
+          updatedAt: c.updated_at || null,
+          canDelete: c.user_id === authUser.id || Boolean(authUser.canManageOperations)
+        };
+      }),
       apaziona: {
         count: annReacts.length,
         byMe: annReacts.some((r) => r.user_id === authUser.id),
@@ -569,7 +591,7 @@ var worker_default = {
         const password = String(body?.password || "");
         if (!email || !password) return json({ ok: false, error: "Ingresa tu correo y contrase\xF1a." }, 400, cors);
         const user = await env.DB.prepare(
-          "SELECT id, email, name, role, avatar_url, password_hash, disabled, last_login_at FROM users WHERE email = ? LIMIT 1"
+          "SELECT id, email, name, role, avatar_url, job_title, phone, password_hash, disabled, last_login_at FROM users WHERE email = ? LIMIT 1"
         ).bind(email).first();
         if (!user) return json({ ok: false, error: "Correo o contrase\xF1a incorrectos." }, 401, cors);
         if (user.disabled) return json({ ok: false, error: "Esta cuenta est\xE1 desactivada. Comun\xEDcate con administraci\xF3n." }, 403, cors);
@@ -597,6 +619,76 @@ var worker_default = {
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_login_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo iniciar sesi\xF3n. Intenta nuevamente." }, 500, cors);
+      }
+    }
+    // ---- Perfil propio: nombre, cargo, teléfono y foto ----
+    const avatarFileMatch = url.pathname.match(/^\/api\/avatars\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+\.(?:jpg|png|webp))$/);
+    if (request.method === "GET" && avatarFileMatch) {
+      const obj = await env.FILES.get("avatars/" + avatarFileMatch[1] + "/" + avatarFileMatch[2]);
+      if (!obj) return new Response("Not found", { status: 404, headers: cors });
+      return new Response(obj.body, {
+        headers: {
+          ...cors,
+          "Content-Type": obj.httpMetadata?.contentType || "image/jpeg",
+          "Cache-Control": "public, max-age=31536000, immutable",
+          "X-Content-Type-Options": "nosniff",
+          "Content-Security-Policy": "default-src 'none'; img-src 'self'; sandbox"
+        }
+      });
+    }
+    if (request.method === "PATCH" && url.pathname === "/api/me/profile") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        const body = await request.json().catch(() => null);
+        const name = body?.name !== void 0 ? String(body.name).trim().slice(0, 60) : authUser.name;
+        if (!name) return json({ ok: false, error: "Tu nombre no puede quedar vac\xEDo." }, 400, cors);
+        const jobTitle = body?.jobTitle !== void 0 ? String(body.jobTitle).trim().slice(0, 60) : authUser.jobTitle;
+        const phone = body?.phone !== void 0 ? String(body.phone).replace(/[^0-9+()\s-]/g, "").trim().slice(0, 25) : authUser.phone;
+        await env.DB.prepare("UPDATE users SET name = ?, job_title = ?, phone = ? WHERE id = ?").bind(name, jobTitle, phone, authUser.id).run();
+        await logAudit(env, { ...authUser, name }, { action: "profile_updated", category: "auth", targetLabel: name, details: "Perfil actualizado" });
+        const fresh = await authenticate(request, env);
+        return json({ ok: true, user: publicUser(fresh) }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "pazionart_profile_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo guardar tu perfil." }, 500, cors);
+      }
+    }
+    if ((request.method === "POST" || request.method === "DELETE") && url.pathname === "/api/me/avatar") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        const prev = await env.DB.prepare("SELECT avatar_url FROM users WHERE id = ?").bind(authUser.id).first();
+        let nextUrl = null;
+        if (request.method === "POST") {
+          const form = await request.formData().catch(() => null);
+          const file = form?.get("avatar");
+          if (!file || typeof file === "string") return json({ ok: false, error: "Elige una foto." }, 400, cors);
+          if (file.size > 2 * 1024 * 1024) return json({ ok: false, error: "La foto supera 2 MB." }, 400, cors);
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          const isJpg = bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
+          const isPng = bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71;
+          const isWebp = bytes[8] === 87 && bytes[9] === 69 && bytes[10] === 66 && bytes[11] === 80;
+          if (!isJpg && !isPng && !isWebp) return json({ ok: false, error: "La foto debe ser JPG, PNG o WebP." }, 400, cors);
+          const ext = isJpg ? "jpg" : isPng ? "png" : "webp";
+          const fileName = makeId("av") + "." + ext;
+          await env.FILES.put("avatars/" + authUser.id + "/" + fileName, bytes, {
+            httpMetadata: { contentType: isJpg ? "image/jpeg" : isPng ? "image/png" : "image/webp" },
+            customMetadata: { uploadedBy: authUser.email }
+          });
+          nextUrl = url.origin + "/api/avatars/" + authUser.id + "/" + fileName;
+        }
+        await env.DB.prepare("UPDATE users SET avatar_url = ? WHERE id = ?").bind(nextUrl, authUser.id).run();
+        const prevMatch = String(prev?.avatar_url || "").match(/\/api\/avatars\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_.-]+)$/);
+        if (prevMatch && prevMatch[1] === authUser.id) {
+          await env.FILES.delete("avatars/" + prevMatch[1] + "/" + prevMatch[2]).catch(() => {});
+        }
+        await logAudit(env, authUser, { action: nextUrl ? "avatar_updated" : "avatar_removed", category: "auth", targetLabel: authUser.name, details: nextUrl ? "Foto de perfil actualizada" : "Foto de perfil eliminada" });
+        const fresh = await authenticate(request, env);
+        return json({ ok: true, user: publicUser(fresh) }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "pazionart_avatar_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo guardar la foto." }, 500, cors);
       }
     }
     if (request.method === "GET" && (url.pathname === "/api/me" || url.pathname === "/api/channels")) {
@@ -1127,6 +1219,56 @@ var worker_default = {
         return json({ ok: false, error: "No se pudo registrar tu voto." }, 500, cors);
       }
     }
+    // ---- Comentarios de anuncios ----
+    const annCommentsMatch = url.pathname.match(/^\/api\/announcements\/([A-Za-z0-9_-]+)\/comments(?:\/([A-Za-z0-9_-]+))?$/);
+    if (annCommentsMatch && (request.method === "POST" || request.method === "DELETE")) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        const annId = annCommentsMatch[1];
+        const commentId = annCommentsMatch[2] || null;
+        const row = await env.DB.prepare("SELECT * FROM announcements WHERE id = ? LIMIT 1").bind(annId).first();
+        if (!row) return json({ ok: false, error: "Anuncio no encontrado." }, 404, cors);
+        if (request.method === "POST" && !commentId) {
+          const body = await request.json().catch(() => null);
+          const text = String(body?.body || "").trim().slice(0, 1e3);
+          if (!text) return json({ ok: false, error: "Escribe tu comentario." }, 400, cors);
+          const nowIso = new Date().toISOString();
+          const prev = await env.DB.prepare("SELECT DISTINCT user_id FROM announcement_comments WHERE announcement_id = ?").bind(annId).all();
+          await env.DB.prepare("INSERT INTO announcement_comments (id, announcement_id, user_id, user_name, body, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(makeId("cmt"), annId, authUser.id, authUser.name, text, nowIso).run();
+          const preview = text.length > 120 ? text.slice(0, 117) + "..." : text;
+          await notifyUsers(env, authUser, [row.author_id], {
+            kind: "comment",
+            title: authUser.name + " coment\xF3 tu anuncio \xAB" + row.title + "\xBB",
+            body: preview,
+            section: "announcements",
+            refId: annId
+          }).catch(() => {});
+          const others = (prev.results || []).map((r) => r.user_id).filter((id) => id !== row.author_id);
+          await notifyUsers(env, authUser, others, {
+            kind: "comment",
+            title: authUser.name + " tambi\xE9n coment\xF3 en \xAB" + row.title + "\xBB",
+            body: preview,
+            section: "announcements",
+            refId: annId
+          }).catch(() => {});
+        } else if (request.method === "DELETE" && commentId) {
+          const c = await env.DB.prepare("SELECT user_id FROM announcement_comments WHERE id = ? AND announcement_id = ?").bind(commentId, annId).first();
+          if (!c) return json({ ok: false, error: "Comentario no encontrado." }, 404, cors);
+          if (c.user_id !== authUser.id && !authUser.canManageOperations) {
+            return json({ ok: false, error: "Solo puedes borrar tus propios comentarios." }, 403, cors);
+          }
+          await env.DB.prepare("DELETE FROM announcement_comments WHERE id = ?").bind(commentId).run();
+        } else {
+          return json({ ok: false, error: "Not found" }, 404, cors);
+        }
+        const { announcements } = await enrichAnnouncements(env, [row], authUser, true);
+        return json({ ok: true, announcement: announcements[0] || null }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "pazionart_ann_comment_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo guardar el comentario." }, 500, cors);
+      }
+    }
     const annApazionaMatch = url.pathname.match(/^\/api\/announcements\/([A-Za-z0-9_-]+)\/apaziona$/);
     if (request.method === "POST" && annApazionaMatch) {
       try {
@@ -1402,6 +1544,7 @@ var worker_default = {
         await env.DB.prepare("DELETE FROM announcement_poll_votes WHERE announcement_id = ?").bind(annMatch[1]).run();
         await env.DB.prepare("DELETE FROM announcement_reads WHERE announcement_id = ?").bind(annMatch[1]).run();
         await env.DB.prepare("DELETE FROM announcement_reactions WHERE announcement_id = ?").bind(annMatch[1]).run().catch(() => {});
+        await env.DB.prepare("DELETE FROM announcement_comments WHERE announcement_id = ?").bind(annMatch[1]).run().catch(() => {});
         await env.DB.prepare("DELETE FROM announcements WHERE id = ?").bind(annMatch[1]).run();
         if (existing) {
           await logAudit(env, authUser, {

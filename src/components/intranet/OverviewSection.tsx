@@ -19,6 +19,7 @@ import {
   fetchAnnouncementMediaBlobUrl,
   formatShortDate,
   greetingName,
+  type AnnouncementComment,
   type AnnouncementMedia,
   type DashboardData,
   type PazionartUser,
@@ -26,6 +27,7 @@ import {
 } from "@/lib/intranet";
 import { PlatformIcon } from "./PlatformIcon";
 import { ApazionaButton } from "./ApazionaButton";
+import { AnnouncementComments, CommentsToggle } from "./AnnouncementComments";
 
 /** Imagen de un anuncio en el Resumen (el adjunto exige sesión, por eso va como blob). */
 function AnnouncementImage({ announcementId, media }: { announcementId: string; media: AnnouncementMedia }) {
@@ -94,6 +96,9 @@ export default function OverviewSection({
   onNavigate,
   onOpenChannel,
 }: OverviewSectionProps) {
+  // Comentarios hechos desde el Resumen (el panel no se recarga solo).
+  const [openThread, setOpenThread] = useState<string | null>(null);
+  const [commentsById, setCommentsById] = useState<Record<string, AnnouncementComment[]>>({});
   const surface = isLight
     ? "bg-white border-[#1A2219]/10 text-[#1A2219]"
     : "bg-[#1B251A] border-[#8D996E]/15 text-[#F5F2ED]";
@@ -292,8 +297,27 @@ export default function OverviewSection({
                       <p className={`text-[11px] ${muted}`}>
                         {ann.author_name} · {formatDateTimeBogota(ann.created_at)}
                       </p>
-                      <ApazionaButton announcementId={ann.id} value={ann.apaziona} myName={user.name} compact />
+                      <div className="flex items-center gap-1.5">
+                        <ApazionaButton announcementId={ann.id} value={ann.apaziona} myName={user.name} compact />
+                        <CommentsToggle
+                          compact
+                          count={(commentsById[ann.id] ?? ann.comments ?? []).length}
+                          open={openThread === ann.id}
+                          onToggle={() => setOpenThread(openThread === ann.id ? null : ann.id)}
+                        />
+                      </div>
                     </div>
+                    {openThread === ann.id && (
+                      <AnnouncementComments
+                        announcementId={ann.id}
+                        comments={commentsById[ann.id] ?? ann.comments ?? []}
+                        myName={user.name}
+                        myAvatarUrl={user.avatarUrl}
+                        isLight={isLight}
+                        autoFocus
+                        onUpdated={(updated) => setCommentsById((prev) => ({ ...prev, [updated.id]: updated.comments || [] }))}
+                      />
+                    )}
                   </div>
                 ))}
               </div>
