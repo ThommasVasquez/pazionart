@@ -298,6 +298,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   announcement_updated: "Anuncio editado",
   announcement_deleted: "Anuncio eliminado",
   reservation_created: "Reserva registrada",
+  ical_feed_updated: "Calendario de plataforma actualizado",
+  ical_cross_detected: "Fechas cruzadas entre plataformas",
   reservation_updated: "Reserva actualizada",
   reservation_deleted: "Reserva eliminada",
   file_uploaded: "Documento agregado",

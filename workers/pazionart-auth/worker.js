@@ -838,6 +838,31 @@ function parseIcsEvents(text) {
   return events.filter((e) => e.uid && e.start).map((e) => ({ ...e, end: e.end && e.end > e.start ? e.end : addDaysIso(e.start, 1) }));
 }
 __name(parseIcsEvents, "parseIcsEvents");
+var ICAL_SOURCE_NAMES = { directo: "la p\xE1gina web", whatsapp: "WhatsApp", instagram: "Instagram", airbnb: "Airbnb", booking: "Booking" };
+function icalSourceName(r) {
+  return r.created_by === "web" ? "la p\xE1gina web" : (ICAL_SOURCE_NAMES[r.source] || r.source) + (r.ical_feed_id ? "" : r.created_by === "ical" ? "" : " (registro manual)");
+}
+__name(icalSourceName, "icalSourceName");
+async function findIcalClashes(env, feedId, spaceName, start, end) {
+  const rows = await env.DB.prepare(
+    "SELECT id, source, created_by, ical_feed_id, check_in, check_out FROM reservations WHERE type = 'chalet' AND space_name = ? AND status != 'cancelada' AND check_in < ? AND COALESCE(check_out, date(check_in, '+1 day')) > ? AND (ical_feed_id IS NULL OR ical_feed_id != ?) AND NOT (created_by = 'ical' AND guest_name LIKE 'Bloqueo %') LIMIT 5"
+  ).bind(spaceName, end, start, feedId).all();
+  return rows.results || [];
+}
+__name(findIcalClashes, "findIcalClashes");
+async function isIcalEcho(env, feedId, spaceName, start, end) {
+  const rows = await env.DB.prepare(
+    "SELECT r.check_in, COALESCE(r.check_out, date(r.check_in, '+1 day')) AS check_out FROM reservations r JOIN ical_exports x ON x.reservation_id = r.id AND x.feed_id = ? WHERE r.type = 'chalet' AND r.space_name = ? AND r.status != 'cancelada' AND r.check_in < ? AND COALESCE(r.check_out, date(r.check_in, '+1 day')) > ? ORDER BY r.check_in"
+  ).bind(feedId, spaceName, end, start).all();
+  let cursor = start;
+  for (const r of rows.results || []) {
+    if (r.check_in > cursor) return false;
+    if (r.check_out > cursor) cursor = r.check_out;
+    if (cursor >= end) return true;
+  }
+  return cursor >= end;
+}
+__name(isIcalEcho, "isIcalEcho");
 async function syncIcalFeed(env, feed) {
   const nowIso = new Date().toISOString();
   const platformName = ICAL_PLATFORMS[feed.platform];
@@ -852,38 +877,60 @@ async function syncIcalFeed(env, feed) {
     if (!text.includes("BEGIN:VCALENDAR")) throw new Error("No es un calendario iCal");
     const today = todayBogotaIso();
     const events = parseIcsEvents(text).filter((e) => e.end > today);
-    const existingRes = await env.DB.prepare("SELECT id, external_uid, check_in, check_out FROM reservations WHERE ical_feed_id = ?").bind(feed.id).all();
+    const existingRes = await env.DB.prepare("SELECT id, external_uid, check_in, check_out, guest_name FROM reservations WHERE ical_feed_id = ?").bind(feed.id).all();
     const existing = new Map((existingRes.results || []).map((r) => [r.external_uid, r]));
     const seen = new Set();
     const stmts = [];
     const fresh = [];
+    const crosses = [];
     for (const ev of events) {
       seen.add(ev.uid);
       const prev = existing.get(ev.uid);
       if (prev) {
         if (prev.check_in !== ev.start || prev.check_out !== ev.end) {
           stmts.push(env.DB.prepare("UPDATE reservations SET check_in = ?, check_out = ?, updated_at = ? WHERE id = ?").bind(ev.start, ev.end, nowIso, prev.id));
+          if (!/^Bloqueo /.test(prev.guest_name || "")) {
+            const clashes = await findIcalClashes(env, feed.id, spaceName, ev.start, ev.end);
+            if (clashes.length) crosses.push({ ev, clashes });
+          }
         }
         continue;
       }
-      // Fechas que ya tenemos registradas (p. ej. las que nosotros mismos exportamos): no duplicar.
-      const twin = await env.DB.prepare("SELECT id FROM reservations WHERE type = 'chalet' AND space_name = ? AND status != 'cancelada' AND ical_feed_id IS NULL AND check_in = ? AND check_out = ? LIMIT 1").bind(spaceName, ev.start, ev.end).first();
-      if (twin) continue;
       const isBlock = /not available|no disponible|blocked|closed/i.test(ev.summary || "");
+      const isAirbnbReservation = feed.platform === "airbnb" && !isBlock;
+      // Eco: fechas que esta plataforma ya recibió de nuestro calendario y nos devuelve como ocupadas.
+      // Solo cuenta lo que ya le servimos antes; una reserva real de Airbnb ("Reserved") nunca es eco.
+      if (!isAirbnbReservation && await isIcalEcho(env, feed.id, spaceName, ev.start, ev.end)) continue;
       const label = isBlock && feed.platform === "airbnb" ? "Bloqueo " + platformName : "Reserva " + platformName;
       stmts.push(env.DB.prepare(
         "INSERT INTO reservations (id, type, space_name, guest_name, guest_contact, guests_count, check_in, check_out, time_slot, source, status, total_cop, notes, created_by, created_at, updated_at, ical_feed_id, external_uid) VALUES (?, 'chalet', ?, ?, '', 1, ?, ?, '', ?, 'confirmada', 0, ?, 'ical', ?, ?, ?, ?)"
       ).bind(makeId("rsv"), spaceName, label, ev.start, ev.end, feed.platform, ("Importado del calendario de " + platformName + (ev.summary ? " \xB7 " + ev.summary : "")).slice(0, 600), nowIso, nowIso, feed.id, ev.uid.slice(0, 300)));
-      if (!(isBlock && feed.platform === "airbnb")) fresh.push(ev);
+      if (!(isBlock && feed.platform === "airbnb")) {
+        fresh.push(ev);
+        const clashes = await findIcalClashes(env, feed.id, spaceName, ev.start, ev.end);
+        if (clashes.length) crosses.push({ ev, clashes });
+      }
     }
     for (const [uid, r] of existing) {
       if (!seen.has(uid) && (r.check_out || r.check_in) > today) stmts.push(env.DB.prepare("DELETE FROM reservations WHERE id = ?").bind(r.id));
     }
     stmts.push(env.DB.prepare("UPDATE ical_feeds SET last_sync_at = ?, last_status = 'ok', last_error = '', events_count = ?, updated_at = ? WHERE id = ?").bind(nowIso, events.length, nowIso, feed.id));
     for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
-    if (fresh.length && feed.last_sync_at) {
+    if (crosses.length || (fresh.length && feed.last_sync_at)) {
       const directors = await env.DB.prepare("SELECT id FROM users WHERE disabled = 0 AND (role = 'superadmin' OR role = 'admin')").all();
       const ids = (directors.results || []).map((r) => r.id);
+      for (const { ev, clashes } of crosses.slice(0, 5)) {
+        const others = clashes.map((c) => icalSourceName(c) + " (" + c.check_in + " a " + (c.check_out || c.check_in) + ")").join(", ");
+        await notifyUsers(env, { id: "ical", name: platformName }, ids, {
+          kind: "task_assigned",
+          urgent: true,
+          title: "⚠️ Fechas cruzadas en " + spaceName,
+          body: platformName + " tiene una reserva del " + ev.start + " al " + ev.end + " que se cruza con " + others + ". Resuélvelo con el huésped.",
+          section: "reservations"
+        }).catch(() => {});
+      }
+      if (crosses.length) await logAudit(env, { id: "ical", name: "Calendarios", email: "", role: "system" }, { action: "ical_cross_detected", category: "reservations", targetLabel: spaceName, details: crosses.length + " cruce(s) con " + platformName });
+      if (!(fresh.length && feed.last_sync_at)) return { ok: true, events: events.length, added: fresh.length, crosses: crosses.length };
       for (const ev of fresh.slice(0, 5)) {
         await notifyUsers(env, { id: "ical", name: platformName }, ids, {
           kind: "reservation",
@@ -893,7 +940,7 @@ async function syncIcalFeed(env, feed) {
         }).catch(() => {});
       }
     }
-    return { ok: true, events: events.length, added: fresh.length };
+    return { ok: true, events: events.length, added: fresh.length, crosses: crosses.length };
   } catch (err) {
     await env.DB.prepare("UPDATE ical_feeds SET last_sync_at = ?, last_status = 'error', last_error = ?, updated_at = ? WHERE id = ?").bind(nowIso, String(err?.message || err).slice(0, 200), nowIso, feed.id).run();
     return { ok: false, error: String(err?.message || err) };
@@ -972,6 +1019,9 @@ var worker_default = {
       const rows = await env.DB.prepare(
         "SELECT id, check_in, check_out, updated_at FROM reservations WHERE type = 'chalet' AND space_name = ? AND status != 'cancelada' AND COALESCE(check_out, check_in) >= ? AND (ical_feed_id IS NULL OR ical_feed_id NOT IN (SELECT id FROM ical_feeds WHERE platform = ?)) ORDER BY check_in LIMIT 500"
       ).bind(spaceName, since, feed.platform).all();
+      const servedAt = new Date().toISOString();
+      const served = (rows.results || []).map((r) => env.DB.prepare("INSERT OR IGNORE INTO ical_exports (feed_id, reservation_id, first_served_at) VALUES (?, ?, ?)").bind(feed.id, r.id, servedAt));
+      if (served.length) env.__ctx.waitUntil(env.DB.batch(served).catch(() => {}));
       const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
       const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Pazionart//Calendario " + icsEscape(spaceName) + "//ES", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", "X-WR-CALNAME:" + icsEscape("Pazionart \xB7 " + spaceName)];
       for (const r of rows.results || []) {
