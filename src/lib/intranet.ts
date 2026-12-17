@@ -126,6 +126,7 @@ export interface AnnouncementReads {
 export interface AnnouncementComment {
   id: string;
   parentId: string | null;
+  mentions?: Array<{ id: string; name: string }>;
   apaziona?: { count: number; byMe: boolean; names: string[] };
   userId: string;
   userName: string;

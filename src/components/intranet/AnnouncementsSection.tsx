@@ -1482,6 +1482,7 @@ export default function AnnouncementsSection({
                     comments={ann.comments || []}
                     myName={user.name}
                     myAvatarUrl={user.avatarUrl}
+                    team={team}
                     isLight={isLight}
                     onUpdated={replaceAnnouncement}
                     autoFocus={flippedThreads.has(ann.id) && !(ann.comments?.length)}

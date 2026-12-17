@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Loader2, MessageCircle, Reply, Send, Trash2 } from "lucide-react";
-import { intranetFetch, type AnnouncementComment, type AnnouncementItem } from "@/lib/intranet";
+import { intranetFetch, type AnnouncementComment, type AnnouncementItem, type TeamMember } from "@/lib/intranet";
+import { TextWithMentions, mentionTag, mentionedIdsIn } from "./MentionHoverCard";
 import { ApazionaButton } from "./ApazionaButton";
 import { timeAgo } from "@/lib/notifications";
 import { UserAvatar } from "./ProfileModal";
@@ -46,36 +47,134 @@ function CommentComposer({
   placeholder,
   autoFocus,
   small = false,
+  team,
+  initialText = "",
   onSend,
   onCancel,
 }: {
+  team: TeamMember[];
+  initialText?: string;
   myName: string;
   myAvatarUrl?: string | null;
   isLight: boolean;
   placeholder: string;
   autoFocus?: boolean;
   small?: boolean;
-  onSend: (text: string) => Promise<boolean>;
+  onSend: (text: string, mentions: string[]) => Promise<boolean>;
   onCancel?: () => void;
 }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText);
   const [sending, setSending] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [query, setQuery] = useState<string | null>(null);
+  const [active, setActive] = useState(0);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  const norm = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const suggestions =
+    query === null
+      ? []
+      : team
+          .filter((m) => {
+            const q = norm(query);
+            return !q || norm(m.name).split(/\s+/).some((w) => w.startsWith(q));
+          })
+          .slice(0, 6);
+
+  /** Mira si justo antes del cursor hay un «@algo» a medio escribir. */
+  const detect = (value: string, caret: number) => {
+    const before = value.slice(0, caret);
+    const m = before.match(/(?:^|\s)@([\p{L}\p{N}_]*)$/u);
+    setQuery(m ? m[1] : null);
+    setActive(0);
+  };
+
+  const choose = (member: TeamMember) => {
+    const el = inputRef.current;
+    const caret = el?.selectionStart ?? text.length;
+    const before = text.slice(0, caret).replace(/@([\p{L}\p{N}_]*)$/u, `@${mentionTag(member.name)} `);
+    const next = before + text.slice(caret);
+    setText(next);
+    setPicked((prev) => (prev.includes(member.id) ? prev : [...prev, member.id]));
+    setQuery(null);
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(before.length, before.length);
+    });
+  };
+
   const send = async () => {
     const body = text.trim();
     if (!body || sending) return;
     setSending(true);
-    const ok = await onSend(body);
+    const ok = await onSend(body, mentionedIdsIn(body, team, picked));
     setSending(false);
-    if (ok) setText("");
+    if (ok) {
+      setText("");
+      setPicked([]);
+      setQuery(null);
+    }
   };
   return (
     <div className="flex items-end gap-2.5">
       <UserAvatar name={myName} url={myAvatarUrl} className={small ? "w-6 h-6 text-[10px]" : "w-8 h-8 text-xs"} />
-      <div className={`flex-1 flex items-end gap-1 rounded-2xl border px-3 py-1.5 ${isLight ? "border-[#1A2219]/12 bg-white" : "border-[#8D996E]/25 bg-[#151D14]"}`}>
+      <div className={`relative flex-1 flex items-end gap-1 rounded-2xl border px-3 py-1.5 ${isLight ? "border-[#1A2219]/12 bg-white" : "border-[#8D996E]/25 bg-[#151D14]"}`}>
+        {suggestions.length > 0 && (
+          <ul
+            role="listbox"
+            aria-label="Mencionar a"
+            className={`absolute left-0 bottom-full mb-1.5 z-40 w-64 max-w-full rounded-xl border shadow-2xl py-1 ${
+              isLight ? "bg-white border-[#1A2219]/10" : "bg-[#1B251A] border-[#8D996E]/25"
+            }`}
+          >
+            {suggestions.map((m, i) => (
+              <li key={m.id} role="option" aria-selected={i === active}>
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    choose(m);
+                  }}
+                  onMouseEnter={() => setActive(i)}
+                  className={`w-full flex items-center gap-2.5 px-3 py-1.5 text-left cursor-pointer ${i === active ? "bg-[#8D996E]/15" : ""}`}
+                >
+                  <UserAvatar name={m.name} url={m.avatarUrl} className="w-7 h-7 text-[11px]" />
+                  <span className="min-w-0">
+                    <span className="block text-[13px] font-semibold truncate">{m.name}</span>
+                    {m.jobTitle && <span className="block text-[11px] opacity-70 truncate">{m.jobTitle}</span>}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         <textarea
+          ref={inputRef}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            detect(e.target.value, e.target.selectionStart ?? e.target.value.length);
+          }}
+          onClick={(e) => detect(text, e.currentTarget.selectionStart ?? text.length)}
+          onBlur={() => setTimeout(() => setQuery(null), 120)}
           onKeyDown={(e) => {
+            if (suggestions.length > 0) {
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                setActive((a) => (a + (e.key === "ArrowDown" ? 1 : suggestions.length - 1)) % suggestions.length);
+                return;
+              }
+              if (e.key === "Enter" || e.key === "Tab") {
+                e.preventDefault();
+                choose(suggestions[active]);
+                return;
+              }
+              if (e.key === "Escape") {
+                e.preventDefault();
+                setQuery(null);
+                return;
+              }
+            }
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               void send();
@@ -113,7 +212,9 @@ export function AnnouncementComments({
   isLight,
   onUpdated,
   autoFocus = false,
+  team,
 }: {
+  team: TeamMember[];
   announcementId: string;
   comments: AnnouncementComment[];
   myName: string;
@@ -122,7 +223,7 @@ export function AnnouncementComments({
   onUpdated: (ann: AnnouncementItem) => void;
   autoFocus?: boolean;
 }) {
-  const [replyTo, setReplyTo] = useState<{ rootId: string; commentId: string; name: string } | null>(null);
+  const [replyTo, setReplyTo] = useState<{ rootId: string; commentId: string; name: string; prefill: string } | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [nowMs] = useState(() => Date.now());
@@ -132,12 +233,12 @@ export function AnnouncementComments({
   const roots = comments.filter((c) => !c.parentId);
   const repliesOf = (id: string) => comments.filter((c) => c.parentId === id);
 
-  const post = async (body: string, parentId?: string) => {
+  const post = async (body: string, mentions: string[], parentId?: string) => {
     setError(null);
     try {
       const res = await intranetFetch<{ ok: boolean; announcement: AnnouncementItem | null }>(
         `/api/announcements/${encodeURIComponent(announcementId)}/comments`,
-        { method: "POST", body: JSON.stringify(parentId ? { body, parentId } : { body }) }
+        { method: "POST", body: JSON.stringify(parentId ? { body, parentId, mentions } : { body, mentions }) }
       );
       if (res.announcement) onUpdated(res.announcement);
       return true;
@@ -173,7 +274,9 @@ export function AnnouncementComments({
         <div className="min-w-0 flex-1">
           <div className={`inline-block max-w-full rounded-2xl rounded-tl-sm px-3 py-2 ${bubble}`}>
             <p className="text-xs font-semibold">{c.userName}</p>
-            <p className="text-[13px] leading-relaxed whitespace-pre-wrap break-words">{c.body}</p>
+            <p className="text-[13px] leading-relaxed whitespace-pre-wrap break-words">
+              <TextWithMentions text={c.body} team={team} isLight={isLight} preferredIds={(c.mentions || []).map((m) => m.id)} />
+            </p>
           </div>
           <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 pl-1 text-[11px] ${muted}`}>
             <span>{timeAgo(c.createdAt, nowMs)}</span>
@@ -188,7 +291,14 @@ export function AnnouncementComments({
             />
             <button
               type="button"
-              onClick={() => setReplyTo({ rootId, commentId: c.id, name: c.userName })}
+              onClick={() =>
+                setReplyTo({
+                  rootId,
+                  commentId: c.id,
+                  name: c.userName,
+                  prefill: isReply && c.userName !== myName ? `@${mentionTag(c.userName)} ` : "",
+                })
+              }
               className="inline-flex items-center gap-1 font-semibold hover:text-[#8D996E] cursor-pointer"
             >
               <Reply className="w-3 h-3" /> Responder
@@ -237,8 +347,10 @@ export function AnnouncementComments({
                       isLight={isLight}
                       placeholder={`Responde a ${replyTo.name.split(" ")[0]}...`}
                       onCancel={() => setReplyTo(null)}
-                      onSend={async (text) => {
-                        const ok = await post(text, replyTo.commentId);
+                      team={team}
+                      initialText={replyTo.prefill}
+                      onSend={async (text, mentions) => {
+                        const ok = await post(text, mentions, replyTo.commentId);
                         if (ok) setReplyTo(null);
                         return ok;
                       }}
@@ -257,7 +369,8 @@ export function AnnouncementComments({
         isLight={isLight}
         placeholder="Escribe un comentario..."
         autoFocus={autoFocus}
-        onSend={(text) => post(text)}
+        team={team}
+        onSend={(text, mentions) => post(text, mentions)}
       />
       {error && <p className="text-xs text-red-400">{error}</p>}
     </div>

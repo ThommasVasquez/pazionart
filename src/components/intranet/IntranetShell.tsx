@@ -771,6 +771,7 @@ export default function IntranetShell() {
               isLight={isLight}
               onNavigate={handleSelectSection}
               onOpenChannel={handleOpenChannel}
+              team={team}
             />
           )}
 

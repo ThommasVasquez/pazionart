@@ -23,6 +23,7 @@ import {
   type AnnouncementMedia,
   type DashboardData,
   type PazionartUser,
+  type TeamMember,
   type UserChannel,
 } from "@/lib/intranet";
 import { PlatformIcon } from "./PlatformIcon";
@@ -83,6 +84,7 @@ interface OverviewSectionProps {
   dashboard: DashboardData | null;
   loading: boolean;
   isLight: boolean;
+  team?: TeamMember[];
   onNavigate: (section: IntranetSectionId, options?: { openComposer?: boolean }) => void;
   onOpenChannel: (ch: UserChannel) => void;
 }
@@ -95,6 +97,7 @@ export default function OverviewSection({
   isLight,
   onNavigate,
   onOpenChannel,
+  team = [],
 }: OverviewSectionProps) {
   // Comentarios hechos desde el Resumen (el panel no se recarga solo).
   const [openThread, setOpenThread] = useState<string | null>(null);
@@ -313,6 +316,7 @@ export default function OverviewSection({
                         comments={commentsById[ann.id] ?? ann.comments ?? []}
                         myName={user.name}
                         myAvatarUrl={user.avatarUrl}
+                        team={team}
                         isLight={isLight}
                         autoFocus
                         onUpdated={(updated) => setCommentsById((prev) => ({ ...prev, [updated.id]: updated.comments || [] }))}
