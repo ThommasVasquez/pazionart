@@ -181,6 +181,7 @@ export interface ReservationItem {
   notes: string;
   created_by: string;
   created_at: string;
+  ical_feed_id?: string | null;
 }
 
 export interface LibraryFileItem {

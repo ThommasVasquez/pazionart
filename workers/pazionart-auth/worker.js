@@ -769,9 +769,151 @@ async function enrichAnnouncements(env, rows, authUser, includeScheduledAndExpir
   return { announcements: enriched, teamCount: team.length };
 }
 __name(enrichAnnouncements, "enrichAnnouncements");
+
+// ---- Calendarios iCal (Airbnb / Booking) ----
+var ICAL_CHALETS = { susurros: "Chalet Susurros", aroma: "Chalet Aroma", bruma: "Chalet Bruma" };
+var ICAL_PLATFORMS = { airbnb: "Airbnb", booking: "Booking" };
+var ICAL_HOSTS = { airbnb: /(^|\.)airbnb\.[a-z.]+$/i, booking: /(^|\.)booking\.com$/i };
+function isIsoDate(v) {
+  return typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v + "T00:00:00Z"));
+}
+__name(isIsoDate, "isIsoDate");
+function addDaysIso(iso, days) {
+  const d = new Date(iso + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+__name(addDaysIso, "addDaysIso");
+function todayBogotaIso() {
+  return new Date(Date.now() - 5 * 3600 * 1e3).toISOString().slice(0, 10);
+}
+__name(todayBogotaIso, "todayBogotaIso");
+async function findChaletOverlap(env, spaceName, checkIn, checkOut, exceptFeedId) {
+  return env.DB.prepare(
+    "SELECT id, source, check_in, check_out FROM reservations WHERE type = 'chalet' AND space_name = ? AND status != 'cancelada' AND check_in < ? AND COALESCE(check_out, date(check_in, '+1 day')) > ?" + (exceptFeedId ? " AND (ical_feed_id IS NULL OR ical_feed_id != ?)" : "") + " LIMIT 1"
+  ).bind(...[spaceName, checkOut, checkIn, ...(exceptFeedId ? [exceptFeedId] : [])]).first();
+}
+__name(findChaletOverlap, "findChaletOverlap");
+async function ensureIcalFeeds(env) {
+  const existing = await env.DB.prepare("SELECT chalet, platform FROM ical_feeds").all();
+  const have = new Set((existing.results || []).map((r) => r.chalet + ":" + r.platform));
+  const nowIso = new Date().toISOString();
+  const stmts = [];
+  for (const chalet of Object.keys(ICAL_CHALETS)) {
+    for (const platform of Object.keys(ICAL_PLATFORMS)) {
+      if (have.has(chalet + ":" + platform)) continue;
+      const tok = toHex(crypto.getRandomValues(new Uint8Array(20)));
+      stmts.push(env.DB.prepare("INSERT OR IGNORE INTO ical_feeds (id, chalet, platform, export_token, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)").bind(makeId("ical"), chalet, platform, tok, nowIso, nowIso));
+    }
+  }
+  if (stmts.length) await env.DB.batch(stmts);
+}
+__name(ensureIcalFeeds, "ensureIcalFeeds");
+function icsEscape(t) {
+  return String(t).replace(/\\/g, "\\\\").replace(/;/g, "\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+}
+__name(icsEscape, "icsEscape");
+function parseIcsDate(v) {
+  const m = String(v || "").match(/(\d{4})(\d{2})(\d{2})/);
+  return m ? m[1] + "-" + m[2] + "-" + m[3] : null;
+}
+__name(parseIcsDate, "parseIcsDate");
+function parseIcsEvents(text) {
+  const lines = String(text).replace(/\r\n[ \t]/g, "").replace(/\n[ \t]/g, "").split(/\r?\n/);
+  const events = [];
+  let cur = null;
+  for (const line of lines) {
+    if (line === "BEGIN:VEVENT") { cur = {}; continue; }
+    if (line === "END:VEVENT") { if (cur) events.push(cur); cur = null; continue; }
+    if (!cur) continue;
+    const idx = line.indexOf(":");
+    if (idx < 0) continue;
+    const key = line.slice(0, idx).split(";")[0].toUpperCase();
+    const val = line.slice(idx + 1);
+    if (key === "UID") cur.uid = val.trim();
+    else if (key === "DTSTART") cur.start = parseIcsDate(val);
+    else if (key === "DTEND") cur.end = parseIcsDate(val);
+    else if (key === "SUMMARY") cur.summary = val.replace(/\\([,;\\])/g, "$1").replace(/\\n/gi, " ").trim();
+  }
+  return events.filter((e) => e.uid && e.start).map((e) => ({ ...e, end: e.end && e.end > e.start ? e.end : addDaysIso(e.start, 1) }));
+}
+__name(parseIcsEvents, "parseIcsEvents");
+async function syncIcalFeed(env, feed) {
+  const nowIso = new Date().toISOString();
+  const platformName = ICAL_PLATFORMS[feed.platform];
+  const spaceName = ICAL_CHALETS[feed.chalet];
+  try {
+    let u;
+    try { u = new URL(feed.import_url); } catch { throw new Error("Enlace no v\xE1lido"); }
+    if (u.protocol !== "https:" || !ICAL_HOSTS[feed.platform].test(u.hostname)) throw new Error("El enlace debe ser de " + platformName + " (https)");
+    const res = await fetch(u.toString(), { headers: { "User-Agent": "Pazionart-Calendar/1.0" }, redirect: "follow" });
+    if (!res.ok) throw new Error(platformName + " respondi\xF3 " + res.status);
+    const text = (await res.text()).slice(0, 2e6);
+    if (!text.includes("BEGIN:VCALENDAR")) throw new Error("No es un calendario iCal");
+    const today = todayBogotaIso();
+    const events = parseIcsEvents(text).filter((e) => e.end > today);
+    const existingRes = await env.DB.prepare("SELECT id, external_uid, check_in, check_out FROM reservations WHERE ical_feed_id = ?").bind(feed.id).all();
+    const existing = new Map((existingRes.results || []).map((r) => [r.external_uid, r]));
+    const seen = new Set();
+    const stmts = [];
+    const fresh = [];
+    for (const ev of events) {
+      seen.add(ev.uid);
+      const prev = existing.get(ev.uid);
+      if (prev) {
+        if (prev.check_in !== ev.start || prev.check_out !== ev.end) {
+          stmts.push(env.DB.prepare("UPDATE reservations SET check_in = ?, check_out = ?, updated_at = ? WHERE id = ?").bind(ev.start, ev.end, nowIso, prev.id));
+        }
+        continue;
+      }
+      // Fechas que ya tenemos registradas (p. ej. las que nosotros mismos exportamos): no duplicar.
+      const twin = await env.DB.prepare("SELECT id FROM reservations WHERE type = 'chalet' AND space_name = ? AND status != 'cancelada' AND ical_feed_id IS NULL AND check_in = ? AND check_out = ? LIMIT 1").bind(spaceName, ev.start, ev.end).first();
+      if (twin) continue;
+      const isBlock = /not available|no disponible|blocked|closed/i.test(ev.summary || "");
+      const label = isBlock && feed.platform === "airbnb" ? "Bloqueo " + platformName : "Reserva " + platformName;
+      stmts.push(env.DB.prepare(
+        "INSERT INTO reservations (id, type, space_name, guest_name, guest_contact, guests_count, check_in, check_out, time_slot, source, status, total_cop, notes, created_by, created_at, updated_at, ical_feed_id, external_uid) VALUES (?, 'chalet', ?, ?, '', 1, ?, ?, '', ?, 'confirmada', 0, ?, 'ical', ?, ?, ?, ?)"
+      ).bind(makeId("rsv"), spaceName, label, ev.start, ev.end, feed.platform, ("Importado del calendario de " + platformName + (ev.summary ? " \xB7 " + ev.summary : "")).slice(0, 600), nowIso, nowIso, feed.id, ev.uid.slice(0, 300)));
+      if (!(isBlock && feed.platform === "airbnb")) fresh.push(ev);
+    }
+    for (const [uid, r] of existing) {
+      if (!seen.has(uid) && (r.check_out || r.check_in) > today) stmts.push(env.DB.prepare("DELETE FROM reservations WHERE id = ?").bind(r.id));
+    }
+    stmts.push(env.DB.prepare("UPDATE ical_feeds SET last_sync_at = ?, last_status = 'ok', last_error = '', events_count = ?, updated_at = ? WHERE id = ?").bind(nowIso, events.length, nowIso, feed.id));
+    for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
+    if (fresh.length && feed.last_sync_at) {
+      const directors = await env.DB.prepare("SELECT id FROM users WHERE disabled = 0 AND (role = 'superadmin' OR role = 'admin')").all();
+      const ids = (directors.results || []).map((r) => r.id);
+      for (const ev of fresh.slice(0, 5)) {
+        await notifyUsers(env, { id: "ical", name: platformName }, ids, {
+          kind: "reservation",
+          title: "Nueva reserva de " + platformName + ": " + spaceName,
+          body: ev.start + " a " + ev.end + " \xB7 revisa los datos del hu\xE9sped en " + platformName,
+          section: "reservations"
+        }).catch(() => {});
+      }
+    }
+    return { ok: true, events: events.length, added: fresh.length };
+  } catch (err) {
+    await env.DB.prepare("UPDATE ical_feeds SET last_sync_at = ?, last_status = 'error', last_error = ?, updated_at = ? WHERE id = ?").bind(nowIso, String(err?.message || err).slice(0, 200), nowIso, feed.id).run();
+    return { ok: false, error: String(err?.message || err) };
+  }
+}
+__name(syncIcalFeed, "syncIcalFeed");
+async function syncAllIcalFeeds(env) {
+  const feeds = await env.DB.prepare("SELECT * FROM ical_feeds WHERE import_url != ''").all();
+  const out = [];
+  for (const f of feeds.results || []) out.push({ id: f.id, ...(await syncIcalFeed(env, f)) });
+  return out;
+}
+__name(syncAllIcalFeeds, "syncAllIcalFeeds");
 var worker_default = {
   async scheduled(event, env, ctx) {
+    env = { ...env, __ctx: ctx };
     ctx.waitUntil(pushDueNotifications(env).catch((err) => console.error(JSON.stringify({ event: "push_cron_error", message: String(err) }))));
+    if (new Date(event.scheduledTime).getUTCMinutes() % 15 === 0) {
+      ctx.waitUntil(syncAllIcalFeeds(env).catch((err) => console.error(JSON.stringify({ event: "ical_cron_error", message: String(err) }))));
+    }
   },
   async fetch(request, env, ctx) {
     env = { ...env, __ctx: ctx };
@@ -820,6 +962,91 @@ var worker_default = {
         return json({ ok: false, error: "No se pudo iniciar sesi\xF3n. Intenta nuevamente." }, 500, cors);
       }
     }
+    // ---- Calendarios iCal: exportación pública por chalet ----
+    const icalExport = url.pathname.match(/^\/api\/public\/ical\/([a-f0-9]{40})\.ics$/);
+    if (request.method === "GET" && icalExport) {
+      const feed = await env.DB.prepare("SELECT * FROM ical_feeds WHERE export_token = ? LIMIT 1").bind(icalExport[1]).first();
+      if (!feed) return new Response("Not found", { status: 404 });
+      const spaceName = ICAL_CHALETS[feed.chalet];
+      const since = addDaysIso(todayBogotaIso(), -30);
+      const rows = await env.DB.prepare(
+        "SELECT id, check_in, check_out, updated_at FROM reservations WHERE type = 'chalet' AND space_name = ? AND status != 'cancelada' AND COALESCE(check_out, check_in) >= ? AND (ical_feed_id IS NULL OR ical_feed_id NOT IN (SELECT id FROM ical_feeds WHERE platform = ?)) ORDER BY check_in LIMIT 500"
+      ).bind(spaceName, since, feed.platform).all();
+      const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+      const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Pazionart//Calendario " + icsEscape(spaceName) + "//ES", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", "X-WR-CALNAME:" + icsEscape("Pazionart \xB7 " + spaceName)];
+      for (const r of rows.results || []) {
+        if (!isIsoDate(r.check_in)) continue;
+        const end = isIsoDate(r.check_out) && r.check_out > r.check_in ? r.check_out : addDaysIso(r.check_in, 1);
+        lines.push("BEGIN:VEVENT", "UID:" + r.id + "@pazionart.com", "DTSTAMP:" + stamp, "DTSTART;VALUE=DATE:" + r.check_in.replace(/-/g, ""), "DTEND;VALUE=DATE:" + end.replace(/-/g, ""), "SUMMARY:Reservado (Pazionart)", "END:VEVENT");
+      }
+      lines.push("END:VCALENDAR");
+      return new Response(lines.join("\r\n") + "\r\n", { status: 200, headers: { "Content-Type": "text/calendar; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+    }
+    // ---- Disponibilidad pública de chalets (para la página web) ----
+    if (request.method === "GET" && url.pathname === "/api/public/availability") {
+      const spaceName = ICAL_CHALETS[url.searchParams.get("chalet") || ""];
+      if (!spaceName) return json({ ok: false, error: "Chalet no v\xE1lido." }, 400, cors);
+      const today = todayBogotaIso();
+      const rows = await env.DB.prepare(
+        "SELECT check_in, check_out FROM reservations WHERE type = 'chalet' AND space_name = ? AND status != 'cancelada' AND COALESCE(check_out, date(check_in, '+1 day')) > ? ORDER BY check_in LIMIT 500"
+      ).bind(spaceName, today).all();
+      const busy = (rows.results || []).filter((r) => isIsoDate(r.check_in)).map((r) => ({ start: r.check_in, end: isIsoDate(r.check_out) && r.check_out > r.check_in ? r.check_out : addDaysIso(r.check_in, 1) }));
+      return json({ ok: true, busy }, 200, { ...cors, "Cache-Control": "public, max-age=60" });
+    }
+    // ---- Calendarios iCal: gestión desde la intranet ----
+    if (url.pathname === "/api/ical/feeds" || url.pathname === "/api/ical/sync" || /^\/api\/ical\/feeds\/[A-Za-z0-9_-]+$/.test(url.pathname)) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageReservations) return json({ ok: false, error: "No autorizado." }, 403, cors);
+        await ensureIcalFeeds(env);
+        if (request.method === "POST" && url.pathname === "/api/ical/sync") {
+          const results = await syncAllIcalFeeds(env);
+          return json({ ok: true, results }, 200, cors);
+        }
+        const feedMatch = url.pathname.match(/^\/api\/ical\/feeds\/([A-Za-z0-9_-]+)$/);
+        if (request.method === "PATCH" && feedMatch) {
+          const feed = await env.DB.prepare("SELECT * FROM ical_feeds WHERE id = ? LIMIT 1").bind(feedMatch[1]).first();
+          if (!feed) return json({ ok: false, error: "Calendario no encontrado." }, 404, cors);
+          const body = await request.json().catch(() => null);
+          const importUrl = String(body?.importUrl || "").trim().slice(0, 1e3);
+          if (importUrl) {
+            let u = null;
+            try { u = new URL(importUrl); } catch {}
+            if (!u || u.protocol !== "https:" || !ICAL_HOSTS[feed.platform].test(u.hostname)) {
+              return json({ ok: false, error: "Pega el enlace iCal que te da " + ICAL_PLATFORMS[feed.platform] + " (empieza por https://)." }, 400, cors);
+            }
+          }
+          const nowIso = new Date().toISOString();
+          await env.DB.prepare("UPDATE ical_feeds SET import_url = ?, last_status = '', last_error = '', updated_at = ? WHERE id = ?").bind(importUrl, nowIso, feed.id).run();
+          if (!importUrl) await env.DB.prepare("DELETE FROM reservations WHERE ical_feed_id = ?").bind(feed.id).run();
+          await logAudit(env, authUser, { action: "ical_feed_updated", category: "reservations", targetLabel: ICAL_CHALETS[feed.chalet] + " \xB7 " + ICAL_PLATFORMS[feed.platform], details: importUrl ? "Calendario conectado" : "Calendario desconectado" });
+          const result = importUrl ? await syncIcalFeed(env, { ...feed, import_url: importUrl, last_sync_at: null }) : { ok: true };
+          return json({ ok: true, result }, 200, cors);
+        }
+        if (request.method === "GET" && url.pathname === "/api/ical/feeds") {
+          const rows = await env.DB.prepare("SELECT * FROM ical_feeds ORDER BY chalet, platform").all();
+          const feeds = (rows.results || []).map((f) => ({
+            id: f.id,
+            chalet: f.chalet,
+            chaletName: ICAL_CHALETS[f.chalet],
+            platform: f.platform,
+            platformName: ICAL_PLATFORMS[f.platform],
+            exportUrl: url.origin + "/api/public/ical/" + f.export_token + ".ics",
+            importUrl: f.import_url,
+            lastSyncAt: f.last_sync_at,
+            lastStatus: f.last_status,
+            lastError: f.last_error,
+            eventsCount: f.events_count
+          }));
+          return json({ ok: true, feeds }, 200, cors);
+        }
+        return json({ ok: false, error: "Not found" }, 404, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "ical_api_error", message: String(err) }));
+        return json({ ok: false, error: "Error con los calendarios." }, 500, cors);
+      }
+    }
     // =========================================================================
     // PAGOS WEB CON WOMPI (reservas desde la página pública)
     // El navegador NO conoce el secreto de integridad: aquí se fija el monto y se firma.
@@ -842,14 +1069,22 @@ var worker_default = {
         if (!guestName || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guestEmail) || !guestPhone) {
           return json({ ok: false, error: "Completa nombre, correo y tel\xE9fono." }, 400, cors);
         }
+        let checkIn = null, checkOut = null;
+        if (!item.restaurant) {
+          checkIn = String(body?.checkIn || "");
+          checkOut = String(body?.checkOut || "");
+          if (!isIsoDate(checkIn) || !isIsoDate(checkOut) || checkOut <= checkIn) return json({ ok: false, error: "Elige la fecha de llegada y de salida." }, 400, cors);
+          if (checkIn < todayBogotaIso() || checkOut > addDaysIso(todayBogotaIso(), 400)) return json({ ok: false, error: "Esas fechas no están disponibles." }, 400, cors);
+          if (await findChaletOverlap(env, item.label, checkIn, checkOut)) return json({ ok: false, error: "Esas fechas ya están reservadas. Elige otras o escríbenos por WhatsApp." }, 409, cors);
+        }
         const amountCop = item.restaurant ? item.deposit : mode === "full" ? item.full : item.deposit;
         const amountInCents = amountCop * 100;
         const rand = crypto.getRandomValues(new Uint8Array(4));
         const reference = "PAZ-" + item.code + "-" + Date.now().toString(36).toUpperCase() + "-" + Array.from(rand, (b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
         const nowIso = new Date().toISOString();
         await env.DB.prepare(
-          "INSERT INTO web_payments (reference, product, product_label, mode, amount_cop, guest_name, guest_email, guest_phone, guests_label, dates_text, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pendiente', ?, ?)"
-        ).bind(reference, product, item.label, item.restaurant ? "deposit" : mode, amountCop, guestName, guestEmail, guestPhone, String(body?.guests || "").slice(0, 60), String(body?.dates || "").slice(0, 120), nowIso, nowIso).run();
+          "INSERT INTO web_payments (reference, product, product_label, mode, amount_cop, guest_name, guest_email, guest_phone, guests_label, dates_text, check_in, check_out, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pendiente', ?, ?)"
+        ).bind(reference, product, item.label, item.restaurant ? "deposit" : mode, amountCop, guestName, guestEmail, guestPhone, String(body?.guests || "").slice(0, 60), (checkIn ? checkIn + " a " + checkOut : String(body?.dates || "")).slice(0, 120), checkIn, checkOut, nowIso, nowIso).run();
         const signature = await sha256Hex(reference + amountInCents + "COP" + env.WOMPI_INTEGRITY_SECRET);
         return json({ ok: true, reference, amountInCents, currency: "COP", signature }, 200, cors);
       } catch (err) {
@@ -899,13 +1134,26 @@ var worker_default = {
           return json({ ok: true }, 200, cors);
         }
         const resId = makeId("rsv");
+        const resCheckIn = isIsoDate(pay.check_in) ? pay.check_in : nowIso.slice(0, 10);
+        const resCheckOut = isIsoDate(pay.check_out) ? pay.check_out : null;
+        const clash = pay.product !== "restaurante" && resCheckOut ? await findChaletOverlap(env, pay.product_label, resCheckIn, resCheckOut) : null;
         const notes = "Pago web Wompi aprobado (" + (pay.mode === "full" ? "pago total" : "anticipo") + ") \xB7 ref " + pay.reference + " \xB7 transacci\xF3n " + tx.id + (pay.dates_text ? " \xB7 Fechas pedidas: " + pay.dates_text : "") + (pay.guest_email ? " \xB7 " + pay.guest_email : "");
         await env.DB.batch([
           env.DB.prepare(
-            "INSERT INTO reservations (id, type, space_name, guest_name, guest_contact, guests_count, check_in, check_out, time_slot, source, status, total_cop, notes, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, '', 'directo', 'pendiente', ?, ?, 'web', ?, ?)"
-          ).bind(resId, pay.product === "restaurante" ? "restaurante" : "chalet", pay.product_label, pay.guest_name, pay.guest_phone, Math.max(1, parseInt(pay.guests_label, 10) || 2), nowIso.slice(0, 10), pay.amount_cop, notes.slice(0, 600), nowIso, nowIso),
+            "INSERT INTO reservations (id, type, space_name, guest_name, guest_contact, guests_count, check_in, check_out, time_slot, source, status, total_cop, notes, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', 'directo', 'pendiente', ?, ?, 'web', ?, ?)"
+          ).bind(resId, pay.product === "restaurante" ? "restaurante" : "chalet", pay.product_label, pay.guest_name, pay.guest_phone, Math.max(1, parseInt(pay.guests_label, 10) || 2), resCheckIn, resCheckOut, pay.amount_cop, notes.slice(0, 600), nowIso, nowIso),
           env.DB.prepare("UPDATE web_payments SET status = 'aprobado', wompi_transaction_id = ?, reservation_id = ?, updated_at = ? WHERE reference = ?").bind(String(tx.id || ""), resId, nowIso, pay.reference)
         ]);
+        if (clash) {
+          await notifyUsers(env, system, directorIds, {
+            kind: "task_assigned",
+            urgent: true,
+            title: "Fechas cruzadas: " + pay.product_label + " " + resCheckIn + " a " + resCheckOut,
+            body: pay.guest_name + " pagó por la web, pero esas fechas ya estaban ocupadas (" + clash.source + "). Revisa y contacta al huésped.",
+            section: "reservations",
+            refId: resId
+          }).catch(() => {});
+        }
         await notifyUsers(env, system, directorIds, {
           kind: "reservation",
           title: "Nueva reserva pagada por la web: " + pay.product_label,
