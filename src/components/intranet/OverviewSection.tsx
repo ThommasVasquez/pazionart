@@ -1,7 +1,9 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import {
   ArrowUpRight,
+  Paperclip,
   CalendarDays,
   CheckSquare,
   Clock,
@@ -14,13 +16,47 @@ import {
   AREA_LABELS,
   RESERVATION_STATUS_LABELS,
   formatDateTimeBogota,
+  fetchAnnouncementMediaBlobUrl,
   formatShortDate,
   greetingName,
+  type AnnouncementMedia,
   type DashboardData,
   type PazionartUser,
   type UserChannel,
 } from "@/lib/intranet";
 import { PlatformIcon } from "./PlatformIcon";
+
+/** Imagen de un anuncio en el Resumen (el adjunto exige sesión, por eso va como blob). */
+function AnnouncementImage({ announcementId, media }: { announcementId: string; media: AnnouncementMedia }) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    let created: string | null = null;
+    fetchAnnouncementMediaBlobUrl(announcementId)
+      .then((url) => {
+        created = url;
+        if (active) setSrc(url);
+        else URL.revokeObjectURL(url);
+      })
+      .catch(() => active && setFailed(true));
+    return () => {
+      active = false;
+      if (created) URL.revokeObjectURL(created);
+    };
+  }, [announcementId]);
+  if (failed) return null;
+  return (
+    <div className="mt-3 rounded-lg overflow-hidden bg-black/20 aspect-[16/9]">
+      {src ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={src} alt={media.name} loading="lazy" className="w-full h-full object-cover" />
+      ) : (
+        <div className="w-full h-full animate-pulse bg-[#8D996E]/10" />
+      )}
+    </div>
+  );
+}
 
 export type IntranetSectionId =
   | "overview"
@@ -235,6 +271,15 @@ export default function OverviewSection({
                     <p className={`text-xs mt-1.5 leading-relaxed line-clamp-2 ${muted}`}>
                       {ann.body}
                     </p>
+                    {ann.media && ann.media.mime.startsWith("image/") && (
+                      <AnnouncementImage announcementId={ann.id} media={ann.media} />
+                    )}
+                    {ann.media && !ann.media.mime.startsWith("image/") && (
+                      <p className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-[#8D996E]">
+                        <Paperclip className="w-3 h-3" />
+                        {ann.media.mime.startsWith("video/") ? "Video" : ann.media.mime.startsWith("audio/") ? "Audio" : "Adjunto"}: {ann.media.name}
+                      </p>
+                    )}
                     <p className={`text-[11px] mt-2 ${muted}`}>
                       {ann.author_name} · {formatDateTimeBogota(ann.created_at)}
                     </p>
@@ -337,14 +382,18 @@ export default function OverviewSection({
                     </div>
                     <span
                       className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
-                        t.priority === "alta"
+                        t.priority === "urgente"
+                          ? "bg-red-600 text-white"
+                          : t.priority === "alta"
                           ? "bg-red-500/15 text-red-400"
                           : t.priority === "media"
                           ? "bg-amber-500/15 text-amber-400"
                           : "bg-[#8D996E]/15 text-[#8D996E]"
                       }`}
                     >
-                      {t.priority === "alta"
+                      {t.priority === "urgente"
+                        ? "Urgente"
+                        : t.priority === "alta"
                         ? "Alta"
                         : t.priority === "media"
                         ? "Media"

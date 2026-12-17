@@ -53,7 +53,7 @@ export interface TaskItem {
   title: string;
   description: string;
   area: "chalets" | "restaurante" | "recepcion" | "redes" | "mantenimiento" | "general";
-  priority: "alta" | "media" | "baja";
+  priority: "urgente" | "alta" | "media" | "baja";
   status: "pendiente" | "en_progreso" | "completada";
   assignee_id: string | null;
   assignee_name?: string | null;
