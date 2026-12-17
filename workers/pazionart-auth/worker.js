@@ -333,7 +333,7 @@ async function listAllUsersForAdmin(env) {
 __name(listAllUsersForAdmin, "listAllUsersForAdmin");
 async function listTeamDirectory(env) {
   const res = await env.DB.prepare(
-    "SELECT id, email, name, role, avatar_url, job_title, disabled FROM users WHERE disabled = 0 ORDER BY CASE WHEN email = ? THEN 0 ELSE 1 END, created_at ASC"
+    "SELECT id, email, name, role, avatar_url, job_title, phone, disabled FROM users WHERE disabled = 0 ORDER BY CASE WHEN email = ? THEN 0 ELSE 1 END, created_at ASC"
   ).bind(SUPERADMIN_EMAIL).all();
   return (res.results || []).map((u) => ({
     id: u.id,
@@ -341,7 +341,8 @@ async function listTeamDirectory(env) {
     name: u.name,
     role: u.role,
     avatarUrl: u.avatar_url || null,
-    jobTitle: u.job_title || ""
+    jobTitle: u.job_title || "",
+    phone: u.phone || ""
   }));
 }
 __name(listTeamDirectory, "listTeamDirectory");
@@ -438,13 +439,19 @@ function normalizeOptionalIso(value) {
 __name(normalizeOptionalIso, "normalizeOptionalIso");
 async function enrichAnnouncements(env, rows, authUser, includeScheduledAndExpired = false) {
   const nowMs = Date.now();
-  const [team, votesRes, readsRes, reactRes, commentsRes] = await Promise.all([
+  const [team, votesRes, readsRes, reactRes, commentsRes, commentReactRes] = await Promise.all([
     listTeamDirectory(env),
     env.DB.prepare("SELECT announcement_id, option_id, user_id, user_name, voted_at FROM announcement_poll_votes").all(),
     env.DB.prepare("SELECT announcement_id, user_id, user_name, read_at FROM announcement_reads ORDER BY read_at ASC").all(),
     env.DB.prepare("SELECT announcement_id, user_id, user_name FROM announcement_reactions ORDER BY created_at ASC").all().catch(() => ({ results: [] })),
-    env.DB.prepare("SELECT id, announcement_id, user_id, user_name, body, created_at, updated_at FROM announcement_comments ORDER BY created_at ASC").all().catch(() => ({ results: [] }))
+    env.DB.prepare("SELECT id, announcement_id, parent_id, user_id, user_name, body, created_at, updated_at FROM announcement_comments ORDER BY created_at ASC").all().catch(() => ({ results: [] })),
+    env.DB.prepare("SELECT comment_id, user_id, user_name FROM comment_reactions ORDER BY created_at ASC").all().catch(() => ({ results: [] }))
   ]);
+  const commentReactsById = /* @__PURE__ */ new Map();
+  for (const r of commentReactRes.results || []) {
+    if (!commentReactsById.has(r.comment_id)) commentReactsById.set(r.comment_id, []);
+    commentReactsById.get(r.comment_id).push(r);
+  }
   const commentsByAnn = /* @__PURE__ */ new Map();
   for (const c of commentsRes.results || []) {
     if (!commentsByAnn.has(c.announcement_id)) commentsByAnn.set(c.announcement_id, []);
@@ -543,8 +550,15 @@ async function enrichAnnouncements(env, rows, authUser, includeScheduledAndExpir
       poll,
       comments: (commentsByAnn.get(row.id) || []).map((c) => {
         const member = teamById.get(c.user_id);
+        const cReacts = commentReactsById.get(c.id) || [];
         return {
           id: c.id,
+          parentId: c.parent_id || null,
+          apaziona: {
+            count: cReacts.length,
+            byMe: cReacts.some((r) => r.user_id === authUser.id),
+            names: cReacts.map((r) => r.user_name)
+          },
           userId: c.user_id,
           userName: member?.name || c.user_name,
           avatarUrl: member?.avatarUrl || null,
@@ -1220,23 +1234,84 @@ var worker_default = {
       }
     }
     // ---- Comentarios de anuncios ----
-    const annCommentsMatch = url.pathname.match(/^\/api\/announcements\/([A-Za-z0-9_-]+)\/comments(?:\/([A-Za-z0-9_-]+))?$/);
+    const annCommentsMatch = url.pathname.match(/^\/api\/announcements\/([A-Za-z0-9_-]+)\/comments(?:\/([A-Za-z0-9_-]+)(\/apaziona)?)?$/);
     if (annCommentsMatch && (request.method === "POST" || request.method === "DELETE")) {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
         const annId = annCommentsMatch[1];
         const commentId = annCommentsMatch[2] || null;
+        const isCommentReaction = Boolean(annCommentsMatch[3]);
         const row = await env.DB.prepare("SELECT * FROM announcements WHERE id = ? LIMIT 1").bind(annId).first();
         if (!row) return json({ ok: false, error: "Anuncio no encontrado." }, 404, cors);
-        if (request.method === "POST" && !commentId) {
+        if (request.method === "POST" && commentId && isCommentReaction) {
+          // «Me apaziona» en un comentario (alterna o fija con {on})
+          const c = await env.DB.prepare("SELECT id, user_id, body FROM announcement_comments WHERE id = ? AND announcement_id = ?").bind(commentId, annId).first();
+          if (!c) return json({ ok: false, error: "Comentario no encontrado." }, 404, cors);
+          const body = await request.json().catch(() => ({}));
+          const existing = await env.DB.prepare("SELECT 1 FROM comment_reactions WHERE comment_id = ? AND user_id = ?").bind(commentId, authUser.id).first();
+          const want = typeof body?.on === "boolean" ? body.on : !existing;
+          if (want && !existing) {
+            await env.DB.prepare("INSERT OR IGNORE INTO comment_reactions (comment_id, user_id, user_name, created_at) VALUES (?, ?, ?, ?)").bind(commentId, authUser.id, authUser.name, new Date().toISOString()).run();
+            const already = await env.DB.prepare("SELECT 1 FROM notifications WHERE user_id = ? AND kind = 'apaziona' AND ref_id = ? AND actor_name = ? LIMIT 1").bind(c.user_id, commentId, authUser.name).first().catch(() => null);
+            if (!already) {
+              await notifyUsers(env, authUser, [c.user_id], {
+                kind: "apaziona",
+                title: "A " + authUser.name + " le apaziona tu comentario",
+                body: c.body.length > 120 ? c.body.slice(0, 117) + "..." : c.body,
+                section: "announcements",
+                refId: commentId
+              }).catch(() => {});
+            }
+          } else if (!want && existing) {
+            await env.DB.prepare("DELETE FROM comment_reactions WHERE comment_id = ? AND user_id = ?").bind(commentId, authUser.id).run();
+          }
+        } else if (request.method === "POST" && !commentId) {
           const body = await request.json().catch(() => null);
           const text = String(body?.body || "").trim().slice(0, 1e3);
           if (!text) return json({ ok: false, error: "Escribe tu comentario." }, 400, cors);
+          // Respuesta en hilo: un solo nivel (responder a una respuesta cuelga del mismo comentario raíz).
+          let parent = null;
+          if (body?.parentId) {
+            parent = await env.DB.prepare("SELECT id, parent_id, user_id FROM announcement_comments WHERE id = ? AND announcement_id = ?").bind(String(body.parentId), annId).first();
+            if (!parent) return json({ ok: false, error: "El comentario que respondes ya no existe." }, 404, cors);
+            if (parent.parent_id) {
+              const root = await env.DB.prepare("SELECT id, parent_id, user_id FROM announcement_comments WHERE id = ?").bind(parent.parent_id).first();
+              if (root) parent = { ...root, replyToUserId: parent.user_id };
+            }
+          }
           const nowIso = new Date().toISOString();
           const prev = await env.DB.prepare("SELECT DISTINCT user_id FROM announcement_comments WHERE announcement_id = ?").bind(annId).all();
-          await env.DB.prepare("INSERT INTO announcement_comments (id, announcement_id, user_id, user_name, body, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(makeId("cmt"), annId, authUser.id, authUser.name, text, nowIso).run();
+          const threadPrev = parent ? await env.DB.prepare("SELECT DISTINCT user_id FROM announcement_comments WHERE parent_id = ?").bind(parent.id).all() : { results: [] };
+          await env.DB.prepare("INSERT INTO announcement_comments (id, announcement_id, parent_id, user_id, user_name, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(makeId("cmt"), annId, parent ? parent.id : null, authUser.id, authUser.name, text, nowIso).run();
           const preview = text.length > 120 ? text.slice(0, 117) + "..." : text;
+          if (parent) {
+            const replyTo = Array.from(new Set([parent.replyToUserId, parent.user_id].filter(Boolean)));
+            await notifyUsers(env, authUser, replyTo, {
+              kind: "comment",
+              title: authUser.name + " respondi\xF3 tu comentario en \xAB" + row.title + "\xBB",
+              body: preview,
+              section: "announcements",
+              refId: annId
+            }).catch(() => {});
+            const thread = (threadPrev.results || []).map((r) => r.user_id).filter((id) => !replyTo.includes(id));
+            await notifyUsers(env, authUser, thread, {
+              kind: "comment",
+              title: authUser.name + " tambi\xE9n respondi\xF3 en un hilo de \xAB" + row.title + "\xBB",
+              body: preview,
+              section: "announcements",
+              refId: annId
+            }).catch(() => {});
+            if (!replyTo.includes(row.author_id) && !thread.includes(row.author_id)) {
+              await notifyUsers(env, authUser, [row.author_id], {
+                kind: "comment",
+                title: authUser.name + " coment\xF3 tu anuncio \xAB" + row.title + "\xBB",
+                body: preview,
+                section: "announcements",
+                refId: annId
+              }).catch(() => {});
+            }
+          } else {
           await notifyUsers(env, authUser, [row.author_id], {
             kind: "comment",
             title: authUser.name + " coment\xF3 tu anuncio \xAB" + row.title + "\xBB",
@@ -1252,13 +1327,18 @@ var worker_default = {
             section: "announcements",
             refId: annId
           }).catch(() => {});
-        } else if (request.method === "DELETE" && commentId) {
+          }
+        } else if (request.method === "DELETE" && commentId && !isCommentReaction) {
           const c = await env.DB.prepare("SELECT user_id FROM announcement_comments WHERE id = ? AND announcement_id = ?").bind(commentId, annId).first();
           if (!c) return json({ ok: false, error: "Comentario no encontrado." }, 404, cors);
           if (c.user_id !== authUser.id && !authUser.canManageOperations) {
             return json({ ok: false, error: "Solo puedes borrar tus propios comentarios." }, 403, cors);
           }
-          await env.DB.prepare("DELETE FROM announcement_comments WHERE id = ?").bind(commentId).run();
+          await env.DB.batch([
+            env.DB.prepare("DELETE FROM comment_reactions WHERE comment_id = ? OR comment_id IN (SELECT id FROM announcement_comments WHERE parent_id = ?)").bind(commentId, commentId),
+            env.DB.prepare("DELETE FROM announcement_comments WHERE parent_id = ?").bind(commentId),
+            env.DB.prepare("DELETE FROM announcement_comments WHERE id = ?").bind(commentId)
+          ]);
         } else {
           return json({ ok: false, error: "Not found" }, 404, cors);
         }
@@ -1544,6 +1624,7 @@ var worker_default = {
         await env.DB.prepare("DELETE FROM announcement_poll_votes WHERE announcement_id = ?").bind(annMatch[1]).run();
         await env.DB.prepare("DELETE FROM announcement_reads WHERE announcement_id = ?").bind(annMatch[1]).run();
         await env.DB.prepare("DELETE FROM announcement_reactions WHERE announcement_id = ?").bind(annMatch[1]).run().catch(() => {});
+        await env.DB.prepare("DELETE FROM comment_reactions WHERE comment_id IN (SELECT id FROM announcement_comments WHERE announcement_id = ?)").bind(annMatch[1]).run().catch(() => {});
         await env.DB.prepare("DELETE FROM announcement_comments WHERE announcement_id = ?").bind(annMatch[1]).run().catch(() => {});
         await env.DB.prepare("DELETE FROM announcements WHERE id = ?").bind(annMatch[1]).run();
         if (existing) {
