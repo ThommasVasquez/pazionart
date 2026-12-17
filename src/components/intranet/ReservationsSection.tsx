@@ -189,6 +189,23 @@ export default function ReservationsSection({
     return { ...ch, active };
   });
 
+  // Reservas de chalet activas que se cruzan con otra (Airbnb, Booking, web o manual).
+  const crossIds = new Set<string>();
+  const activeChalet = reservations.filter(
+    (r) => r.type === "chalet" && r.status !== "cancelada" && !(r.created_by === "ical" && r.guest_name.startsWith("Bloqueo "))
+  );
+  const endOf = (r: ReservationItem) => r.check_out && r.check_out > r.check_in ? r.check_out : r.check_in + "~";
+  for (let i = 0; i < activeChalet.length; i++) {
+    for (let j = i + 1; j < activeChalet.length; j++) {
+      const a = activeChalet[i];
+      const b = activeChalet[j];
+      if (a.space_name === b.space_name && a.check_in < endOf(b) && b.check_in < endOf(a)) {
+        crossIds.add(a.id);
+        crossIds.add(b.id);
+      }
+    }
+  }
+
   const filtered = reservations.filter((r) => {
     if (filterType !== "all" && r.type !== filterType) return false;
     if (filterStatus !== "all" && r.status !== filterStatus) return false;
@@ -519,6 +536,14 @@ export default function ReservationsSection({
                   <span className={`text-xs ${muted}`}>
                     · Canal: {r.source}
                   </span>
+                  {crossIds.has(r.id) && (
+                    <span
+                      className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-red-500/15 text-red-400"
+                      title="Estas fechas se cruzan con otra reserva del mismo chalet"
+                    >
+                      ⚠️ Fechas cruzadas
+                    </span>
+                  )}
                 </div>
 
                 <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 text-xs ${muted}`}>
