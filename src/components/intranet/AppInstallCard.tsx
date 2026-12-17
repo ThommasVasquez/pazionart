@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { BellOff, BellRing, Download, Loader2, Plus, Share, Smartphone, X } from "lucide-react";
+import { BellOff, BellRing, Loader2, Smartphone, X } from "lucide-react";
 import {
   canPromptInstall,
   isMobileDevice,
@@ -10,7 +10,6 @@ import {
   getPushState,
   isStandalone,
   onInstallAvailabilityChange,
-  promptInstall,
   sendTestPush,
   type PushState,
 } from "@/lib/push";
@@ -55,34 +54,9 @@ function useDeviceAppState() {
   return { pushState, setPushState, installable, standalone, refresh };
 }
 
-function IosSteps({ muted }: { muted: string }) {
-  return (
-    <ol className={`space-y-1.5 text-[13px] ${muted}`}>
-      <li className="flex items-start gap-2">
-        <span className="w-5 h-5 shrink-0 rounded-full bg-[#8D996E]/20 text-[#8D996E] text-[11px] font-bold inline-flex items-center justify-center">1</span>
-        <span>
-          Abre esta página en <b>Safari</b> y toca <Share className="w-4 h-4 inline align-text-bottom text-[#8D996E]" aria-label="Compartir" /> <b>Compartir</b>.
-        </span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="w-5 h-5 shrink-0 rounded-full bg-[#8D996E]/20 text-[#8D996E] text-[11px] font-bold inline-flex items-center justify-center">2</span>
-        <span>
-          Elige <Plus className="w-4 h-4 inline align-text-bottom text-[#8D996E]" aria-hidden="true" /> <b>Agregar a inicio</b> y luego <b>Agregar</b>.
-        </span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="w-5 h-5 shrink-0 rounded-full bg-[#8D996E]/20 text-[#8D996E] text-[11px] font-bold inline-flex items-center justify-center">3</span>
-        <span>
-          Abre <b>Pazionart</b> desde el ícono y activa las notificaciones.
-        </span>
-      </li>
-    </ol>
-  );
-}
-
 /** Tarjeta del Resumen: invita a instalar la app y activar las notificaciones. */
 export default function AppInstallCard({ isLight }: { isLight: boolean }) {
-  const { pushState, setPushState, installable, standalone, refresh } = useDeviceAppState();
+  const { pushState, setPushState, standalone } = useDeviceAppState();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState(() => {
@@ -91,10 +65,9 @@ export default function AppInstallCard({ isLight }: { isLight: boolean }) {
     return Date.now() - at < DISMISS_DAYS * 864e5;
   });
 
-  if (dismissed || pushState === null) return null;
-  const needsInstall = !standalone && (installable || pushState === "needs-install");
-  const needsPush = pushState === "off";
-  if (!needsInstall && !needsPush) return null;
+  // La app la instala Dirección a mano en cada celular: aquí no se invita a instalar.
+  // Solo dentro de la app instalada se recuerda activar las notificaciones.
+  if (dismissed || !standalone || pushState !== "off") return null;
 
   const surface = isLight ? "bg-white border-[#1A2219]/10" : "bg-[#1B251A] border-[#8D996E]/20";
   const muted = isLight ? "text-[#5A6258]" : "text-[#B8B3A8]";
@@ -116,13 +89,6 @@ export default function AppInstallCard({ isLight }: { isLight: boolean }) {
     }
   };
 
-  const install = async () => {
-    setBusy(true);
-    await promptInstall().catch(() => false);
-    setBusy(false);
-    void refresh();
-  };
-
   return (
     <section className={`relative mb-6 rounded-2xl border p-5 overflow-hidden ${surface}`}>
       <button
@@ -139,44 +105,19 @@ export default function AppInstallCard({ isLight }: { isLight: boolean }) {
         </span>
         <div className="min-w-0 flex-1 space-y-3">
           <div>
-            <p className="text-base font-semibold">
-              {needsInstall ? "Lleva la intranet en tu celular" : "Activa las notificaciones en este dispositivo"}
-            </p>
+            <p className="text-base font-semibold">Activa las notificaciones en este dispositivo</p>
             <p className={`text-sm mt-0.5 ${muted}`}>
-              {needsInstall
-                ? "Instálala como app: abre de una, sin barra del navegador, y te avisa de tareas urgentes, menciones y comentarios aunque esté cerrada."
-                : "Te avisamos al instante de tareas urgentes, menciones y comentarios, aunque tengas la app cerrada."}
+              Te avisamos al instante de tareas urgentes, menciones y comentarios, aunque tengas la app cerrada.
             </p>
           </div>
-
-          {needsInstall && pushState === "needs-install" && !installable && <IosSteps muted={muted} />}
-
-          {((needsInstall && installable) || needsPush) && (
-          <div className="flex flex-wrap gap-2">
-            {needsInstall && installable && (
-              <button
-                type="button"
-                onClick={() => void install()}
-                disabled={busy}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#8D996E] text-[#151D14] text-sm font-semibold cursor-pointer"
-              >
-                <Download className="w-4 h-4" /> Instalar app
-              </button>
-            )}
-            {needsPush && (
-              <button
-                type="button"
-                onClick={() => void activate()}
-                disabled={busy}
-                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold cursor-pointer ${
-                  needsInstall && installable ? "border border-[#8D996E]/40 text-[#8D996E]" : "bg-[#8D996E] text-[#151D14]"
-                }`}
-              >
-                {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <BellRing className="w-4 h-4" />} Activar notificaciones
-              </button>
-            )}
-          </div>
-          )}
+          <button
+            type="button"
+            onClick={() => void activate()}
+            disabled={busy}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#8D996E] text-[#151D14] text-sm font-semibold cursor-pointer"
+          >
+            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <BellRing className="w-4 h-4" />} Activar notificaciones
+          </button>
           {error && <p className="text-xs text-red-400">{error}</p>}
         </div>
       </div>
@@ -203,7 +144,7 @@ export function PushSettings({
   isLight: boolean;
   onSaved: (u: PazionartUser) => void;
 }) {
-  const { pushState, setPushState, installable, standalone, refresh } = useDeviceAppState();
+  const { pushState, setPushState } = useDeviceAppState();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [prefs, setPrefs] = useState(user.notifyPrefs || {});
@@ -239,7 +180,7 @@ export function PushSettings({
       : pushState === "denied"
         ? { text: "Bloqueaste las notificaciones: actívalas en los ajustes del navegador o del celular", tone: "text-amber-500" }
         : pushState === "needs-install"
-          ? { text: "En iPhone primero instala la app en la pantalla de inicio", tone: muted }
+          ? { text: "En iPhone las notificaciones funcionan desde la app instalada", tone: muted }
           : pushState === "unsupported"
             ? { text: "Este navegador no permite notificaciones push", tone: muted }
             : { text: "Las notificaciones están apagadas en este dispositivo", tone: muted };
@@ -254,22 +195,7 @@ export function PushSettings({
         </div>
       </div>
 
-      {pushState === "needs-install" && <IosSteps muted={muted} />}
-
       <div className="flex flex-wrap gap-2">
-        {!standalone && installable && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void run(async () => {
-              await promptInstall();
-              await refresh();
-            })}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#8D996E] text-[#151D14] text-xs font-semibold cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5" /> Instalar app
-          </button>
-        )}
         {pushState === "off" && (
           <button
             type="button"
