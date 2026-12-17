@@ -27,6 +27,15 @@ export function isAndroid() {
   return typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
 }
 
+/** Celular o tablet (la app solo se ofrece para instalar en estos dispositivos). */
+export function isMobileDevice() {
+  if (typeof navigator === "undefined") return false;
+  if (isIOS() || isAndroid()) return true;
+  const uaData = (navigator as Navigator & { userAgentData?: { mobile?: boolean } }).userAgentData;
+  if (uaData?.mobile) return true;
+  return /Mobi|Tablet|Silk|Kindle|PlayBook|BlackBerry|Opera Mini|IEMobile/i.test(navigator.userAgent);
+}
+
 /** ¿Está abierta como app instalada (y no en el navegador)? */
 export function isStandalone() {
   if (typeof window === "undefined") return false;

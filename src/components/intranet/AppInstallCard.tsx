@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { BellOff, BellRing, Download, Loader2, Plus, Share, Smartphone, X } from "lucide-react";
 import {
   canPromptInstall,
+  isMobileDevice,
   disablePush,
   enablePush,
   getPushState,
@@ -28,7 +29,7 @@ function useDeviceAppState() {
   const refresh = useCallback(async () => {
     const next = await getPushState().catch(() => "unsupported" as const);
     setStandalone(isStandalone());
-    setInstallable(canPromptInstall());
+    setInstallable(canPromptInstall() && isMobileDevice());
     setPushState(next);
   }, []);
 
@@ -40,7 +41,7 @@ function useDeviceAppState() {
         .then((next) => {
           if (!active) return;
           setStandalone(isStandalone());
-          setInstallable(canPromptInstall());
+          setInstallable(canPromptInstall() && isMobileDevice());
           setPushState(next);
         });
     void sync();
