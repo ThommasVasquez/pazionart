@@ -19,8 +19,7 @@ import {
   WOMPI_PUBLIC_KEY,
   CHALET_PRICES,
   RESTAURANT_DEPOSIT,
-  generateBookingReference,
-  generateWompiSignatureBrowser,
+  createWompiCheckout,
   formatCOP,
 } from "@/lib/wompiConfig";
 
@@ -144,30 +143,46 @@ export default function BookingModal({
     setIsPayingWithWompi(true);
 
     try {
-      const cleanChalet = chalet.replace(/[^A-Za-z0-9]/g, "").slice(0, 6);
-      const reference = generateBookingReference(`PAZ-${cleanChalet}`);
-
-      const signature = await generateWompiSignatureBrowser(
-        reference,
-        currentAmountInCents,
-        "COP"
-      );
-
       const WidgetClass = (window as any).WidgetCheckout;
-
       if (!WidgetClass) {
         throw new Error(t.modal.errWompiLoading);
+      }
+
+      // El servidor fija el monto y firma el pago (el secreto nunca llega al navegador).
+      const lower = chalet.toLowerCase();
+      const product = isRestaurant
+        ? "restaurante"
+        : lower.includes("aroma")
+        ? "aroma"
+        : lower.includes("bruma")
+        ? "bruma"
+        : "susurros";
+      const checkoutData = await createWompiCheckout({
+        product,
+        mode: paymentMode,
+        name: name.trim(),
+        email: email.trim(),
+        phone: phone.trim(),
+        guests,
+        dates,
+      });
+      if (checkoutData.amountInCents !== currentAmountInCents) {
+        throw new Error(
+          isEn
+            ? "The price changed. Please reload the page."
+            : "El precio cambió. Recarga la página e intenta de nuevo."
+        );
       }
 
       const redirectUrl = `${window.location.origin}/reserva-confirmada`;
 
       const checkout = new WidgetClass({
         currency: "COP",
-        amountInCents: currentAmountInCents,
-        reference: reference,
+        amountInCents: checkoutData.amountInCents,
+        reference: checkoutData.reference,
         publicKey: WOMPI_PUBLIC_KEY,
         signature: {
-          integrity: signature,
+          integrity: checkoutData.signature,
         },
         redirectUrl: redirectUrl,
         customerData: {

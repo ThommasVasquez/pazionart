@@ -206,7 +206,14 @@ __name(registerRecipeSale, "registerRecipeSale");
 // Claves: secretos VAPID_PUBLIC_KEY (base64url, 65 bytes) y VAPID_PRIVATE_JWK.
 // ===========================================================================
 var PUSH_HOSTS = [/(^|\.)fcm\.googleapis\.com$/, /(^|\.)push\.apple\.com$/, /(^|\.)push\.services\.mozilla\.com$/, /(^|\.)notify\.windows\.com$/];
-var NOTIFY_PREF_KINDS = ["mention", "task_assigned", "comment", "apaziona", "content_assigned"];
+var NOTIFY_PREF_KINDS = ["mention", "task_assigned", "comment", "apaziona", "content_assigned", "reservation"];
+// Precios oficiales de reservas web (COP). Deben coincidir con lo que muestra la página.
+var WEB_BOOKING_PRICES = {
+  susurros: { code: "SUSURR", label: "Chalet Susurros", full: 28e4, deposit: 14e4 },
+  aroma: { code: "AROMA", label: "Chalet Aroma", full: 2e5, deposit: 1e5 },
+  bruma: { code: "BRUMA", label: "Chalet Bruma", full: 2e5, deposit: 1e5 },
+  restaurante: { code: "MESA", label: "Mesa en el Restaurante", full: 5e4, deposit: 5e4, restaurant: true }
+};
 function b64urlToBytes(str) {
   let s = String(str || "").replace(/-/g, "+").replace(/_/g, "/");
   while (s.length % 4) s += "=";
@@ -811,6 +818,105 @@ var worker_default = {
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_login_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo iniciar sesi\xF3n. Intenta nuevamente." }, 500, cors);
+      }
+    }
+    // =========================================================================
+    // PAGOS WEB CON WOMPI (reservas desde la página pública)
+    // El navegador NO conoce el secreto de integridad: aquí se fija el monto y se firma.
+    // Secretos: WOMPI_INTEGRITY_SECRET, WOMPI_EVENTS_SECRET.
+    // URL de eventos en Wompi: https://pazionart-auth.energysoftmedia.workers.dev/api/public/wompi/events
+    // =========================================================================
+    if (request.method === "POST" && url.pathname === "/api/public/wompi/checkout") {
+      try {
+        if (!env.WOMPI_INTEGRITY_SECRET) {
+          return json({ ok: false, error: "Los pagos en l\xEDnea est\xE1n en mantenimiento. Reserva por WhatsApp y te ayudamos de una." }, 503, cors);
+        }
+        const body = await request.json().catch(() => null);
+        const product = String(body?.product || "");
+        const mode = body?.mode === "full" ? "full" : "deposit";
+        const item = WEB_BOOKING_PRICES[product];
+        if (!item) return json({ ok: false, error: "Producto no v\xE1lido." }, 400, cors);
+        const guestName = String(body?.name || "").trim().slice(0, 120);
+        const guestEmail = String(body?.email || "").trim().slice(0, 160);
+        const guestPhone = String(body?.phone || "").replace(/[^0-9+()\s-]/g, "").trim().slice(0, 25);
+        if (!guestName || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guestEmail) || !guestPhone) {
+          return json({ ok: false, error: "Completa nombre, correo y tel\xE9fono." }, 400, cors);
+        }
+        const amountCop = item.restaurant ? item.deposit : mode === "full" ? item.full : item.deposit;
+        const amountInCents = amountCop * 100;
+        const rand = crypto.getRandomValues(new Uint8Array(4));
+        const reference = "PAZ-" + item.code + "-" + Date.now().toString(36).toUpperCase() + "-" + Array.from(rand, (b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+        const nowIso = new Date().toISOString();
+        await env.DB.prepare(
+          "INSERT INTO web_payments (reference, product, product_label, mode, amount_cop, guest_name, guest_email, guest_phone, guests_label, dates_text, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pendiente', ?, ?)"
+        ).bind(reference, product, item.label, item.restaurant ? "deposit" : mode, amountCop, guestName, guestEmail, guestPhone, String(body?.guests || "").slice(0, 60), String(body?.dates || "").slice(0, 120), nowIso, nowIso).run();
+        const signature = await sha256Hex(reference + amountInCents + "COP" + env.WOMPI_INTEGRITY_SECRET);
+        return json({ ok: true, reference, amountInCents, currency: "COP", signature }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "wompi_checkout_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo iniciar el pago." }, 500, cors);
+      }
+    }
+    if (request.method === "POST" && url.pathname === "/api/public/wompi/events") {
+      try {
+        if (!env.WOMPI_EVENTS_SECRET) return json({ ok: false }, 503, cors);
+        const evt = await request.json().catch(() => null);
+        const props = Array.isArray(evt?.signature?.properties) ? evt.signature.properties : [];
+        const pick = (path) => String(path.split(".").reduce((o, k) => (o == null ? void 0 : o[k]), evt?.data) ?? "");
+        const expected = await sha256Hex(props.map(pick).join("") + String(evt?.timestamp ?? "") + env.WOMPI_EVENTS_SECRET);
+        const given = String(evt?.signature?.checksum || request.headers.get("X-Event-Checksum") || "").toLowerCase();
+        if (!props.length || expected !== given) {
+          console.error(JSON.stringify({ event: "wompi_event_bad_signature" }));
+          return json({ ok: false }, 401, cors);
+        }
+        const tx = evt?.data?.transaction;
+        if (evt?.event !== "transaction.updated" || !tx?.reference) return json({ ok: true }, 200, cors);
+        const pay = await env.DB.prepare("SELECT * FROM web_payments WHERE reference = ? LIMIT 1").bind(String(tx.reference)).first();
+        if (!pay) return json({ ok: true }, 200, cors);
+        if (pay.status === "aprobado") return json({ ok: true }, 200, cors);
+        const nowIso = new Date().toISOString();
+        const status = String(tx.status || "");
+        if (status !== "APPROVED") {
+          if (["DECLINED", "VOIDED", "ERROR"].includes(status)) {
+            await env.DB.prepare("UPDATE web_payments SET status = 'rechazado', wompi_transaction_id = ?, updated_at = ? WHERE reference = ?").bind(String(tx.id || ""), nowIso, pay.reference).run();
+          }
+          return json({ ok: true }, 200, cors);
+        }
+        const directors = await env.DB.prepare("SELECT id FROM users WHERE disabled = 0 AND (role = 'superadmin' OR role = 'admin')").all();
+        const directorIds = (directors.results || []).map((r) => r.id);
+        const system = { id: "web", name: "P\xE1gina web" };
+        const amountOk = Number(tx.amount_in_cents) === Number(pay.amount_cop) * 100 && String(tx.currency) === "COP";
+        if (!amountOk) {
+          await env.DB.prepare("UPDATE web_payments SET status = 'monto_invalido', wompi_transaction_id = ?, updated_at = ? WHERE reference = ?").bind(String(tx.id || ""), nowIso, pay.reference).run();
+          await notifyUsers(env, system, directorIds, {
+            kind: "task_assigned",
+            urgent: true,
+            title: "Pago web con monto incorrecto: " + pay.reference,
+            body: "Wompi aprob\xF3 " + Math.round(Number(tx.amount_in_cents) / 100) + " COP pero la reserva vale " + pay.amount_cop + " COP. No confirmes la reserva sin revisar.",
+            section: "reservations",
+            refId: pay.reference
+          }).catch(() => {});
+          return json({ ok: true }, 200, cors);
+        }
+        const resId = makeId("rsv");
+        const notes = "Pago web Wompi aprobado (" + (pay.mode === "full" ? "pago total" : "anticipo") + ") \xB7 ref " + pay.reference + " \xB7 transacci\xF3n " + tx.id + (pay.dates_text ? " \xB7 Fechas pedidas: " + pay.dates_text : "") + (pay.guest_email ? " \xB7 " + pay.guest_email : "");
+        await env.DB.batch([
+          env.DB.prepare(
+            "INSERT INTO reservations (id, type, space_name, guest_name, guest_contact, guests_count, check_in, check_out, time_slot, source, status, total_cop, notes, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, '', 'directo', 'pendiente', ?, ?, 'web', ?, ?)"
+          ).bind(resId, pay.product === "restaurante" ? "restaurante" : "chalet", pay.product_label, pay.guest_name, pay.guest_phone, Math.max(1, parseInt(pay.guests_label, 10) || 2), nowIso.slice(0, 10), pay.amount_cop, notes.slice(0, 600), nowIso, nowIso),
+          env.DB.prepare("UPDATE web_payments SET status = 'aprobado', wompi_transaction_id = ?, reservation_id = ?, updated_at = ? WHERE reference = ?").bind(String(tx.id || ""), resId, nowIso, pay.reference)
+        ]);
+        await notifyUsers(env, system, directorIds, {
+          kind: "reservation",
+          title: "Nueva reserva pagada por la web: " + pay.product_label,
+          body: pay.guest_name + " \xB7 " + new Intl.NumberFormat("es-CO").format(pay.amount_cop) + " COP" + (pay.dates_text ? " \xB7 " + pay.dates_text : "") + " \xB7 conf\xEDrmala con el hu\xE9sped",
+          section: "reservations",
+          refId: resId
+        }).catch(() => {});
+        return json({ ok: true }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "wompi_event_error", message: String(err) }));
+        return json({ ok: false }, 500, cors);
       }
     }
     // ---- Notificaciones push de la app instalada (PWA) ----
