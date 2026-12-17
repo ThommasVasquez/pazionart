@@ -1,0 +1,24 @@
+{
+  "id": "/intranet",
+  "name": "Intranet Pazionart",
+  "short_name": "Pazionart",
+  "description": "Espacio interno del equipo Pazionart: anuncios, tareas, restaurante y más.",
+  "start_url": "/intranet?source=app",
+  "scope": "/intranet",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#151D14",
+  "theme_color": "#151D14",
+  "lang": "es-CO",
+  "categories": ["business", "productivity"],
+  "icons": [
+    { "src": "/brand/app/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/brand/app/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/brand/app/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Anuncios", "url": "/intranet?section=announcements", "icons": [{ "src": "/brand/app/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Operación diaria", "url": "/intranet?section=operations", "icons": [{ "src": "/brand/app/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Control restaurante", "url": "/intranet?section=restaurant", "icons": [{ "src": "/brand/app/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

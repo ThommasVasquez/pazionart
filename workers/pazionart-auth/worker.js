@@ -121,6 +121,7 @@ function formatUser(row, fallbackLastLoginIso = null) {
     avatarUrl: row.avatar_url || null,
     jobTitle: row.job_title || "",
     phone: row.phone || "",
+    notifyPrefs: safeJsonParse(row.notify_prefs_json, {}) || {},
     canChangeOwnPassword: email !== SUPERADMIN_EMAIL,
     canManageUsers: isTop,
     canManageTeam: isTop,
@@ -200,6 +201,160 @@ async function registerRecipeSale(env, authUser, recipe, quantity, notes = "", r
   return { revenueCop, totalCost };
 }
 __name(registerRecipeSale, "registerRecipeSale");
+// ===========================================================================
+// WEB PUSH (PWA de la intranet): VAPID (RFC 8292) + cifrado aes128gcm (RFC 8291)
+// Claves: secretos VAPID_PUBLIC_KEY (base64url, 65 bytes) y VAPID_PRIVATE_JWK.
+// ===========================================================================
+var PUSH_HOSTS = [/(^|\.)fcm\.googleapis\.com$/, /(^|\.)push\.apple\.com$/, /(^|\.)push\.services\.mozilla\.com$/, /(^|\.)notify\.windows\.com$/];
+var NOTIFY_PREF_KINDS = ["mention", "task_assigned", "comment", "apaziona", "content_assigned"];
+function b64urlToBytes(str) {
+  let s = String(str || "").replace(/-/g, "+").replace(/_/g, "/");
+  while (s.length % 4) s += "=";
+  const bin = atob(s);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+__name(b64urlToBytes, "b64urlToBytes");
+function bytesToB64url(buf) {
+  const bytes = new Uint8Array(buf);
+  let s = "";
+  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+__name(bytesToB64url, "bytesToB64url");
+function concatBytes(...parts) {
+  const total = parts.reduce((n, p) => n + p.length, 0);
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const p of parts) {
+    out.set(p, off);
+    off += p.length;
+  }
+  return out;
+}
+__name(concatBytes, "concatBytes");
+async function hkdfBytes(salt, ikm, info, length) {
+  const key = await crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info }, key, length * 8));
+}
+__name(hkdfBytes, "hkdfBytes");
+function isAllowedPushEndpoint(endpoint) {
+  try {
+    const u = new URL(endpoint);
+    return u.protocol === "https:" && PUSH_HOSTS.some((re) => re.test(u.hostname));
+  } catch {
+    return false;
+  }
+}
+__name(isAllowedPushEndpoint, "isAllowedPushEndpoint");
+async function vapidAuthorization(env, endpoint) {
+  const enc = new TextEncoder();
+  const header = bytesToB64url(enc.encode(JSON.stringify({ typ: "JWT", alg: "ES256" })));
+  const claims = bytesToB64url(enc.encode(JSON.stringify({
+    aud: new URL(endpoint).origin,
+    exp: Math.floor(Date.now() / 1e3) + 12 * 3600,
+    sub: env.VAPID_SUBJECT || "https://pazionart.pages.dev/intranet"
+  })));
+  const key = await crypto.subtle.importKey("jwk", JSON.parse(env.VAPID_PRIVATE_JWK), { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, enc.encode(header + "." + claims));
+  return "vapid t=" + header + "." + claims + "." + bytesToB64url(sig) + ", k=" + env.VAPID_PUBLIC_KEY;
+}
+__name(vapidAuthorization, "vapidAuthorization");
+async function encryptPushPayload(sub, payloadText) {
+  const enc = new TextEncoder();
+  const uaPublic = b64urlToBytes(sub.p256dh);
+  const authSecret = b64urlToBytes(sub.auth);
+  const local = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const asPublic = new Uint8Array(await crypto.subtle.exportKey("raw", local.publicKey));
+  const uaKey = await crypto.subtle.importKey("raw", uaPublic, { name: "ECDH", namedCurve: "P-256" }, false, []);
+  const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: uaKey }, local.privateKey, 256));
+  const ikm = await hkdfBytes(authSecret, shared, concatBytes(enc.encode("WebPush: info\0"), uaPublic, asPublic), 32);
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const cek = await hkdfBytes(salt, ikm, enc.encode("Content-Encoding: aes128gcm\0"), 16);
+  const nonce = await hkdfBytes(salt, ikm, enc.encode("Content-Encoding: nonce\0"), 12);
+  const aesKey = await crypto.subtle.importKey("raw", cek, "AES-GCM", false, ["encrypt"]);
+  const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, aesKey, concatBytes(enc.encode(payloadText), new Uint8Array([2]))));
+  const rs = new Uint8Array([0, 0, 16, 0]);
+  return concatBytes(salt, rs, new Uint8Array([asPublic.length]), asPublic, cipher);
+}
+__name(encryptPushPayload, "encryptPushPayload");
+async function sendPushToSubscription(env, sub, payload, urgent) {
+  const body = await encryptPushPayload(sub, JSON.stringify(payload));
+  const res = await fetch(sub.endpoint, {
+    method: "POST",
+    headers: {
+      Authorization: await vapidAuthorization(env, sub.endpoint),
+      "Content-Encoding": "aes128gcm",
+      "Content-Type": "application/octet-stream",
+      TTL: urgent ? "86400" : "43200",
+      Urgency: urgent ? "high" : "normal"
+    },
+    body
+  });
+  if (res.status === 404 || res.status === 410) {
+    await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").bind(sub.endpoint).run();
+    return false;
+  }
+  if (!res.ok) {
+    console.error(JSON.stringify({ event: "push_send_failed", status: res.status, host: new URL(sub.endpoint).hostname }));
+    return false;
+  }
+  return true;
+}
+__name(sendPushToSubscription, "sendPushToSubscription");
+// Envía al celular las notificaciones recién creadas (respetando las preferencias de cada persona).
+async function pushNotificationRows(env, rows) {
+  if (!env.VAPID_PRIVATE_JWK || !env.VAPID_PUBLIC_KEY || !rows.length) return 0;
+  const userIds = Array.from(new Set(rows.map((r) => r.user_id)));
+  const ph = userIds.map(() => "?").join(",");
+  const nowIso = new Date().toISOString();
+  const [subsRes, usersRes, unreadRes] = await Promise.all([
+    env.DB.prepare("SELECT endpoint, p256dh, auth, user_id FROM push_subscriptions WHERE user_id IN (" + ph + ")").bind(...userIds).all(),
+    env.DB.prepare("SELECT id, notify_prefs_json FROM users WHERE id IN (" + ph + ")").bind(...userIds).all(),
+    env.DB.prepare("SELECT user_id, COUNT(*) AS n FROM notifications WHERE read_at IS NULL AND created_at <= ? AND user_id IN (" + ph + ") GROUP BY user_id").bind(nowIso, ...userIds).all()
+  ]);
+  const prefsByUser = new Map((usersRes.results || []).map((u) => [u.id, safeJsonParse(u.notify_prefs_json, {}) || {}]));
+  const unreadByUser = new Map((unreadRes.results || []).map((u) => [u.user_id, Number(u.n || 0)]));
+  const subsByUser = /* @__PURE__ */ new Map();
+  for (const s of subsRes.results || []) {
+    if (!subsByUser.has(s.user_id)) subsByUser.set(s.user_id, []);
+    subsByUser.get(s.user_id).push(s);
+  }
+  const jobs = [];
+  for (const r of rows) {
+    const prefs = prefsByUser.get(r.user_id) || {};
+    if (!r.urgent && prefs[r.kind] === false) continue;
+    const payload = {
+      id: r.id,
+      title: r.title,
+      body: r.body || "",
+      section: r.section || "",
+      url: "/intranet" + (r.section ? "?section=" + encodeURIComponent(r.section) : ""),
+      urgent: Boolean(r.urgent),
+      unread: unreadByUser.get(r.user_id) || 1
+    };
+    for (const sub of subsByUser.get(r.user_id) || []) {
+      jobs.push(sendPushToSubscription(env, sub, payload, Boolean(r.urgent)).catch((err) => {
+        console.error(JSON.stringify({ event: "push_send_error", message: String(err) }));
+        return false;
+      }));
+    }
+  }
+  const results = await Promise.all(jobs);
+  const ids = rows.map((r) => r.id);
+  await env.DB.prepare("UPDATE notifications SET pushed_at = ? WHERE id IN (" + ids.map(() => "?").join(",") + ")").bind(nowIso, ...ids).run().catch(() => {});
+  return results.filter(Boolean).length;
+}
+__name(pushNotificationRows, "pushNotificationRows");
+// Cron: notificaciones programadas (anuncios con fecha futura) que ya llegaron a su hora.
+async function pushDueNotifications(env) {
+  const nowIso = new Date().toISOString();
+  const since = new Date(Date.now() - 24 * 3600 * 1e3).toISOString();
+  const due = await env.DB.prepare("SELECT id, user_id, kind, urgent, title, body, section FROM notifications WHERE pushed_at IS NULL AND read_at IS NULL AND created_at <= ? AND created_at >= ? LIMIT 200").bind(nowIso, since).all();
+  return pushNotificationRows(env, due.results || []);
+}
+__name(pushDueNotifications, "pushDueNotifications");
 // Crea una notificación por persona (sin repetir y sin avisarse a uno mismo).
 async function notifyUsers(env, actor, userIds, n) {
   const ids = Array.from(new Set((userIds || []).map((x) => String(x || "")).filter((x) => x && x !== actor?.id)));
@@ -209,9 +364,24 @@ async function notifyUsers(env, actor, userIds, n) {
   const targets = (active.results || []).map((r) => r.id);
   if (!targets.length) return 0;
   const createdAt = n.createdAt || new Date().toISOString();
-  await env.DB.batch(targets.map((uid) => env.DB.prepare(
+  const rows = targets.map((uid) => ({
+    id: makeId("ntf"),
+    user_id: uid,
+    kind: n.kind,
+    urgent: n.urgent ? 1 : 0,
+    title: String(n.title || "").slice(0, 160),
+    body: String(n.body || "").slice(0, 400),
+    section: n.section || ""
+  }));
+  await env.DB.batch(rows.map((r) => env.DB.prepare(
     "INSERT INTO notifications (id, user_id, kind, urgent, title, body, section, ref_id, actor_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-  ).bind(makeId("ntf"), uid, n.kind, n.urgent ? 1 : 0, String(n.title || "").slice(0, 160), String(n.body || "").slice(0, 400), n.section || "", n.refId || null, actor?.name || "", createdAt)));
+  ).bind(r.id, r.user_id, r.kind, r.urgent, r.title, r.body, r.section, n.refId || null, actor?.name || "", createdAt)));
+  // Push al celular ya mismo (si es programada, lo envía el cron cuando llegue su hora).
+  if (createdAt <= new Date().toISOString()) {
+    const job = pushNotificationRows(env, rows).catch((err) => console.error(JSON.stringify({ event: "push_batch_error", message: String(err) })));
+    if (env.__ctx?.waitUntil) env.__ctx.waitUntil(job);
+    else await job;
+  }
   return targets.length;
 }
 __name(notifyUsers, "notifyUsers");
@@ -261,7 +431,7 @@ async function authenticate(request, env) {
   const tokenHash = await sha256Hex(token);
   const now = Math.floor(Date.now() / 1e3);
   const row = await env.DB.prepare(
-    "SELECT u.id, u.email, u.name, u.role, u.avatar_url, u.job_title, u.phone, u.disabled, u.password_hash, u.last_login_at, u.previous_login_at, s.expires_at, s.created_at AS session_created_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND u.disabled = 0 LIMIT 1"
+    "SELECT u.id, u.email, u.name, u.role, u.avatar_url, u.job_title, u.phone, u.notify_prefs_json, u.disabled, u.password_hash, u.last_login_at, u.previous_login_at, s.expires_at, s.created_at AS session_created_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND u.disabled = 0 LIMIT 1"
   ).bind(tokenHash).first();
   if (!row || row.expires_at < now) {
     if (row) await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(tokenHash).run();
@@ -593,7 +763,11 @@ async function enrichAnnouncements(env, rows, authUser, includeScheduledAndExpir
 }
 __name(enrichAnnouncements, "enrichAnnouncements");
 var worker_default = {
-  async fetch(request, env) {
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(pushDueNotifications(env).catch((err) => console.error(JSON.stringify({ event: "push_cron_error", message: String(err) }))));
+  },
+  async fetch(request, env, ctx) {
+    env = { ...env, __ctx: ctx };
     const url = new URL(request.url);
     const cors = corsHeaders(request);
     if (request.method === "OPTIONS") {
@@ -639,6 +813,48 @@ var worker_default = {
         return json({ ok: false, error: "No se pudo iniciar sesi\xF3n. Intenta nuevamente." }, 500, cors);
       }
     }
+    // ---- Notificaciones push de la app instalada (PWA) ----
+    if (url.pathname.startsWith("/api/push/")) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (request.method === "GET" && url.pathname === "/api/push/config") {
+          return json({ ok: true, publicKey: env.VAPID_PUBLIC_KEY || null }, 200, cors);
+        }
+        if (request.method === "POST" && url.pathname === "/api/push/subscribe") {
+          const body = await request.json().catch(() => null);
+          const sub = body?.subscription;
+          const endpoint = String(sub?.endpoint || "");
+          const p256dh = String(sub?.keys?.p256dh || "");
+          const auth = String(sub?.keys?.auth || "");
+          if (!isAllowedPushEndpoint(endpoint) || endpoint.length > 1e3) return json({ ok: false, error: "Suscripci\xF3n no v\xE1lida." }, 400, cors);
+          if (b64urlToBytes(p256dh).length !== 65 || b64urlToBytes(auth).length !== 16) return json({ ok: false, error: "Suscripci\xF3n no v\xE1lida." }, 400, cors);
+          const nowIso = new Date().toISOString();
+          await env.DB.prepare(
+            "INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(endpoint) DO UPDATE SET user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth, user_agent = excluded.user_agent"
+          ).bind(makeId("psh"), authUser.id, endpoint, p256dh, auth, String(request.headers.get("User-Agent") || "").slice(0, 200), nowIso).run();
+          return json({ ok: true }, 200, cors);
+        }
+        if (request.method === "POST" && url.pathname === "/api/push/unsubscribe") {
+          const body = await request.json().catch(() => null);
+          await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?").bind(String(body?.endpoint || ""), authUser.id).run();
+          return json({ ok: true }, 200, cors);
+        }
+        if (request.method === "POST" && url.pathname === "/api/push/test") {
+          if (!env.VAPID_PRIVATE_JWK) return json({ ok: false, error: "Las notificaciones push a\xFAn no est\xE1n configuradas." }, 503, cors);
+          const subs = await env.DB.prepare("SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?").bind(authUser.id).all();
+          let sent = 0;
+          for (const sub of subs.results || []) {
+            if (await sendPushToSubscription(env, sub, { id: "test_" + Date.now(), title: "\xA1Listo, " + authUser.name.split(" ")[0] + "!", body: "As\xED te llegar\xE1n las notificaciones de la intranet.", section: "overview", url: "/intranet", urgent: false }, false).catch(() => false)) sent++;
+          }
+          return json({ ok: true, sent }, 200, cors);
+        }
+        return json({ ok: false, error: "Not found" }, 404, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "pazionart_push_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo completar la acci\xF3n de notificaciones." }, 500, cors);
+      }
+    }
     // ---- Perfil propio: nombre, cargo, teléfono y foto ----
     const avatarFileMatch = url.pathname.match(/^\/api\/avatars\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+\.(?:jpg|png|webp))$/);
     if (request.method === "GET" && avatarFileMatch) {
@@ -664,6 +880,14 @@ var worker_default = {
         const jobTitle = body?.jobTitle !== void 0 ? String(body.jobTitle).trim().slice(0, 60) : authUser.jobTitle;
         const phone = body?.phone !== void 0 ? String(body.phone).replace(/[^0-9+()\s-]/g, "").trim().slice(0, 25) : authUser.phone;
         await env.DB.prepare("UPDATE users SET name = ?, job_title = ?, phone = ? WHERE id = ?").bind(name, jobTitle, phone, authUser.id).run();
+        if (body?.notifyPrefs && typeof body.notifyPrefs === "object") {
+          const prefs = {};
+          for (const k of NOTIFY_PREF_KINDS) {
+            if (typeof body.notifyPrefs[k] === "boolean") prefs[k] = body.notifyPrefs[k];
+            else if (typeof authUser.notifyPrefs?.[k] === "boolean") prefs[k] = authUser.notifyPrefs[k];
+          }
+          await env.DB.prepare("UPDATE users SET notify_prefs_json = ? WHERE id = ?").bind(JSON.stringify(prefs), authUser.id).run();
+        }
         await logAudit(env, { ...authUser, name }, { action: "profile_updated", category: "auth", targetLabel: name, details: "Perfil actualizado" });
         const fresh = await authenticate(request, env);
         return json({ ok: true, user: publicUser(fresh) }, 200, cors);

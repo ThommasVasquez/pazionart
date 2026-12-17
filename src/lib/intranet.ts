@@ -13,6 +13,7 @@ export interface PazionartUser {
   avatarUrl?: string | null;
   jobTitle?: string;
   phone?: string;
+  notifyPrefs?: Partial<Record<"mention" | "task_assigned" | "comment" | "apaziona" | "content_assigned", boolean>>;
   canChangeOwnPassword?: boolean;
   canManageUsers?: boolean;
   canManageTeam?: boolean;
@@ -986,6 +987,16 @@ export function setStoredToken(token: string | null): void {
   } catch {}
 }
 
+/** Error de la API con su código HTTP (0 = sin conexión). */
+export class IntranetApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "IntranetApiError";
+    this.status = status;
+  }
+}
+
 export async function intranetFetch<T>(
   path: string,
   options: RequestInit = {}
@@ -1003,10 +1014,15 @@ export async function intranetFetch<T>(
     headers.set("Content-Type", "application/json");
   }
 
-  const res = await fetch(`${getApiBase()}${path}`, {
-    ...options,
-    headers,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${getApiBase()}${path}`, {
+      ...options,
+      headers,
+    });
+  } catch {
+    throw new IntranetApiError("Sin conexión. Revisa tu señal e intenta de nuevo.", 0);
+  }
 
   const data = (await res.json().catch(() => ({}))) as T & {
     ok?: boolean;
@@ -1014,7 +1030,7 @@ export async function intranetFetch<T>(
   };
 
   if (!res.ok || data.ok === false) {
-    throw new Error(data.error || "No se pudo completar la solicitud.");
+    throw new IntranetApiError(data.error || "No se pudo completar la solicitud.", res.status);
   }
 
   return data;

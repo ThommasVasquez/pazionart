@@ -14,6 +14,7 @@ import {
   FolderOpen,
   History,
   KeyRound,
+  WifiOff,
   UserPen,
   LayoutDashboard,
   Loader2,
@@ -37,6 +38,7 @@ import { usePreferences } from "@/context/PreferencesContext";
 import {
   ROLE_LABELS,
   getStoredToken,
+  IntranetApiError,
   intranetFetch,
   setStoredToken,
   type DashboardData,
@@ -54,6 +56,8 @@ import TabletModeScreen from "./restaurant/TabletModeScreen";
 import { NotificationBell, UrgentTaskModal } from "./NotificationCenter";
 import ProfileModal, { UserAvatar } from "./ProfileModal";
 import { useNotifications, type NotificationItem } from "@/lib/notifications";
+import { disablePush, registerIntranetServiceWorker, resyncPush, setAppBadge } from "@/lib/push";
+import AppInstallCard from "./AppInstallCard";
 import { readTabletMode, saveTabletMode, type TabletMode } from "@/lib/restaurantService";
 import ShopPosSection from "./ShopPosSection";
 import PlatformsSection from "./PlatformsSection";
@@ -67,6 +71,19 @@ import SignageSection from "./SignageSection";
 import PhonesSection from "./PhonesSection";
 
 const NAV_COLLAPSED_KEY = "pazionart_nav_collapsed";
+/** Secciones a las que se puede llegar por enlace (?section=…). Las restringidas se validan al pintar. */
+const DEEP_LINK_SECTIONS: IntranetSectionId[] = [
+  "overview",
+  "announcements",
+  "content",
+  "restaurant",
+  "shop",
+  "platforms",
+  "operations",
+  "reservations",
+  "library",
+  "phones",
+];
 
 /** Grupos del menú lateral. Lo que no esté en un grupo (Resumen) va arriba, suelto. */
 const NAV_GROUPS: Array<{ id: string; label: string; items: IntranetSectionId[] }> = [
@@ -90,8 +107,13 @@ export default function IntranetShell() {
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [loadingDash, setLoadingDash] = useState(false);
 
-  const [activeSection, setActiveSection] =
-    useState<IntranetSectionId>("overview");
+  // La sección puede llegar en la URL (?section=…): accesos directos de la app y notificaciones.
+  const [activeSection, setActiveSection] = useState<IntranetSectionId>(() => {
+    if (typeof window === "undefined") return "overview";
+    const fromUrl = new URLSearchParams(window.location.search).get("section") as IntranetSectionId | null;
+    return fromUrl && DEEP_LINK_SECTIONS.includes(fromUrl) ? fromUrl : "overview";
+  });
+  const [offline, setOffline] = useState(false);
   const [openAnnComposer, setOpenAnnComposer] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   // Grupos plegados del menú lateral; se recuerdan en este navegador.
@@ -108,6 +130,41 @@ export default function IntranetShell() {
   const [tabletMode, setTabletMode] = useState<TabletMode | null>(() => readTabletMode());
   // Notificaciones personales (no en las tablets fijas del restaurante).
   const notif = useNotifications(Boolean(user) && !tabletMode);
+
+  // App instalable: service worker y re-suscripción del push de este dispositivo.
+  const userId = user?.id;
+  useEffect(() => {
+    if (!userId) return;
+    void registerIntranetServiceWorker().then(() => resyncPush());
+    if (new URLSearchParams(window.location.search).has("section") || window.location.search.includes("source=app")) {
+      window.history.replaceState(null, "", "/intranet");
+    }
+  }, [userId]);
+
+  // Mensajes del service worker: llegó un push (refrescar campana) o se tocó una notificación (ir a la sección).
+  const refreshNotifications = notif.refresh;
+  useEffect(() => {
+    if (!userId || !("serviceWorker" in navigator)) return;
+    const onMessage = (e: MessageEvent) => {
+      const data = e.data as { type?: string; section?: string } | null;
+      if (data?.type === "pz-notification") void refreshNotifications();
+      if (data?.type === "pz-navigate") {
+        void refreshNotifications();
+        const section = data.section as IntranetSectionId | undefined;
+        if (section && DEEP_LINK_SECTIONS.includes(section)) {
+          setActiveSection(section);
+          setMobileNavOpen(false);
+        }
+      }
+    };
+    navigator.serviceWorker.addEventListener("message", onMessage);
+    return () => navigator.serviceWorker.removeEventListener("message", onMessage);
+  }, [userId, refreshNotifications]);
+
+  // Número de pendientes en el ícono de la app.
+  useEffect(() => {
+    if (user) setAppBadge(notif.unread);
+  }, [user, notif.unread]);
 
   const enterTabletMode = (mode: TabletMode) => {
     saveTabletMode(mode);
@@ -189,10 +246,17 @@ export default function IntranetShell() {
         setChannels(me.channels || []);
         setCheckingAuth(false);
         await loadWorkspaceData();
-      } catch {
-        setStoredToken(null);
-        if (active) {
-          setUser(null);
+      } catch (err) {
+        // Solo se cierra la sesión si el servidor la rechaza; sin señal se espera y se reintenta.
+        const status = err instanceof IntranetApiError ? err.status : 0;
+        if (status === 401 || status === 403) {
+          setStoredToken(null);
+          if (active) {
+            setUser(null);
+            setCheckingAuth(false);
+          }
+        } else if (active) {
+          setOffline(true);
           setCheckingAuth(false);
         }
       }
@@ -234,6 +298,8 @@ export default function IntranetShell() {
   };
 
   const handleLogout = async () => {
+    await disablePush().catch(() => {});
+    setAppBadge(0);
     try {
       await intranetFetch("/api/logout", { method: "POST" });
     } catch {}
@@ -318,6 +384,25 @@ export default function IntranetShell() {
   const inputCls = isLight
     ? "bg-white border-[#1A2219]/15 text-[#1A2219]"
     : "bg-[#151D14] border-[#8D996E]/25 text-[#F5F2ED]";
+
+  if (offline && !user) {
+    return (
+      <div className={`min-h-screen flex items-center justify-center px-6 text-center ${canvasBg}`}>
+        <div className="flex flex-col items-center gap-3 max-w-xs">
+          <WifiOff className="w-8 h-8 text-[#8D996E]" />
+          <p className="text-lg font-semibold">Sin conexión</p>
+          <p className={`text-sm ${muted}`}>No pudimos hablar con el servidor. Tu sesión sigue guardada: revisa la señal e intenta otra vez.</p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="mt-2 px-5 py-2.5 rounded-xl bg-[#8D996E] text-[#151D14] text-sm font-semibold cursor-pointer"
+          >
+            Reintentar
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (checkingAuth) {
     return (
@@ -762,6 +847,7 @@ export default function IntranetShell() {
               onMarkAll={() => void notif.markAllRead()}
             />
           </div>
+          {activeSection === "overview" && <AppInstallCard isLight={isLight} />}
           {activeSection === "overview" && (
             <OverviewSection
               user={user}
