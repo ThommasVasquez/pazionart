@@ -24,6 +24,17 @@ export const CHALET_PRICES: Record<string, { full: number; deposit: number }> = 
 
 export const RESTAURANT_DEPOSIT = 50000; // Abono para reserva de mesa
 
+const AUTH_BASE = process.env.NEXT_PUBLIC_PAZIONART_AUTH_URL || "https://pazionart-auth.energysoftmedia.workers.dev";
+
+/** Rangos ocupados de un chalet (fin exclusivo, formato YYYY-MM-DD). */
+export async function fetchChaletAvailability(
+  chalet: "susurros" | "aroma" | "bruma"
+): Promise<{ start: string; end: string }[]> {
+  const res = await fetch(`${AUTH_BASE}/api/public/availability?chalet=${chalet}`);
+  const data = (await res.json().catch(() => ({}))) as { busy?: { start: string; end: string }[] };
+  return Array.isArray(data.busy) ? data.busy : [];
+}
+
 export type WebBookingProduct = "susurros" | "aroma" | "bruma" | "restaurante";
 
 /**
@@ -39,11 +50,12 @@ export async function createWompiCheckout(input: {
   phone: string;
   guests: string;
   dates: string;
+  checkIn?: string;
+  checkOut?: string;
 }): Promise<{ reference: string; amountInCents: number; currency: "COP"; signature: string }> {
-  const base = process.env.NEXT_PUBLIC_PAZIONART_AUTH_URL || "https://pazionart-auth.energysoftmedia.workers.dev";
   let res: Response;
   try {
-    res = await fetch(`${base}/api/public/wompi/checkout`, {
+    res = await fetch(`${AUTH_BASE}/api/public/wompi/checkout`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(input),

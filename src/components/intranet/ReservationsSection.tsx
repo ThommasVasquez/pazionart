@@ -20,6 +20,7 @@ import {
   type PazionartUser,
   type ReservationItem,
 } from "@/lib/intranet";
+import CalendarSyncPanel from "./CalendarSyncPanel";
 
 interface ReservationsSectionProps {
   user: PazionartUser;
@@ -243,6 +244,10 @@ export default function ReservationsSection({
           </div>
         ))}
       </div>
+
+      {user.canManageReservations && (
+        <CalendarSyncPanel isLight={isLight} onSynced={() => void loadReservations()} />
+      )}
 
       {error && (
         <div className="p-3 rounded-xl bg-red-500/12 border border-red-500/25 text-xs text-red-400">

@@ -20,6 +20,7 @@ import {
   CHALET_PRICES,
   RESTAURANT_DEPOSIT,
   createWompiCheckout,
+  fetchChaletAvailability,
   formatCOP,
 } from "@/lib/wompiConfig";
 
@@ -55,6 +56,11 @@ export default function BookingModal({
     isRestaurant ? "1 a 2 Comensales" : "2 Huéspedes (Pareja)"
   );
   const [dates, setDates] = useState("");
+  // Chalets: fechas reales de llegada y salida, validadas contra el calendario.
+  const [checkIn, setCheckIn] = useState("");
+  const [checkOut, setCheckOut] = useState("");
+  const [busyRanges, setBusyRanges] = useState<{ start: string; end: string }[]>([]);
+  const [todayIso] = useState(() => new Date(Date.now() - 5 * 3600 * 1000).toISOString().slice(0, 10));
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -71,6 +77,28 @@ export default function BookingModal({
       setGuests("2 Huéspedes (Pareja)");
     }
   }, [selectedChalet, isRestaurant]);
+
+  const chaletKey: "susurros" | "aroma" | "bruma" = chalet.toLowerCase().includes("aroma")
+    ? "aroma"
+    : chalet.toLowerCase().includes("bruma")
+    ? "bruma"
+    : "susurros";
+
+  // Disponibilidad del chalet (reservas web, manuales, Airbnb y Booking).
+  useEffect(() => {
+    if (!isOpen || isRestaurant) return;
+    let active = true;
+    fetchChaletAvailability(chaletKey)
+      .then((busy) => {
+        if (active) setBusyRanges(busy);
+      })
+      .catch(() => {
+        if (active) setBusyRanges([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, isRestaurant, chaletKey]);
 
   // Modo de pago: "deposit" (50% anticipo) o "full" (100% noche completa)
   const [paymentMode, setPaymentMode] = useState<"deposit" | "full">("deposit");
@@ -95,6 +123,12 @@ export default function BookingModal({
   }, []);
 
   if (!isOpen) return null;
+
+  const stayDates = !isRestaurant && checkIn && checkOut ? `${checkIn} → ${checkOut}` : dates;
+  const datesClash =
+    !isRestaurant && checkIn && checkOut && checkOut > checkIn
+      ? busyRanges.some((b) => b.start < checkOut && b.end > checkIn)
+      : false;
 
   const handleSafeClose = () => {
     startSafeViewTransition(() => {
@@ -140,6 +174,17 @@ export default function BookingModal({
       return;
     }
 
+    if (!isRestaurant) {
+      if (!checkIn || !checkOut || checkOut <= checkIn) {
+        setErrorMessage(isEn ? "Choose your check-in and check-out dates." : "Elige la fecha de llegada y de salida.");
+        return;
+      }
+      if (datesClash) {
+        setErrorMessage(isEn ? "Those dates are already booked." : "Esas fechas ya están reservadas. Elige otras.");
+        return;
+      }
+    }
+
     setIsPayingWithWompi(true);
 
     try {
@@ -149,14 +194,7 @@ export default function BookingModal({
       }
 
       // El servidor fija el monto y firma el pago (el secreto nunca llega al navegador).
-      const lower = chalet.toLowerCase();
-      const product = isRestaurant
-        ? "restaurante"
-        : lower.includes("aroma")
-        ? "aroma"
-        : lower.includes("bruma")
-        ? "bruma"
-        : "susurros";
+      const product = isRestaurant ? "restaurante" : chaletKey;
       const checkoutData = await createWompiCheckout({
         product,
         mode: paymentMode,
@@ -164,7 +202,9 @@ export default function BookingModal({
         email: email.trim(),
         phone: phone.trim(),
         guests,
-        dates,
+        dates: stayDates,
+        checkIn: isRestaurant ? undefined : checkIn,
+        checkOut: isRestaurant ? undefined : checkOut,
       });
       if (checkoutData.amountInCents !== currentAmountInCents) {
         throw new Error(
@@ -233,8 +273,8 @@ export default function BookingModal({
 
     const message = encodeURIComponent(
       isEn
-        ? `Hello Pazionart, my name is ${name || "Guest"}. I would like to book ${chalet} for ${guests}, on dates: ${dates || "To be confirmed"}. Plan: ${paymentDetail}. My contact is ${phone || email || "WhatsApp"}. Thank you!`
-        : `Hola Pazionart, mi nombre es ${name || "Cliente"}. Deseo reservar ${chalet} para ${guests}, en las fechas: ${dates || "Por definir"}. Plan: ${paymentDetail}. Mi contacto es ${phone || email || "WhatsApp"}. ¡Gracias!`
+        ? `Hello Pazionart, my name is ${name || "Guest"}. I would like to book ${chalet} for ${guests}, on dates: ${stayDates || "To be confirmed"}. Plan: ${paymentDetail}. My contact is ${phone || email || "WhatsApp"}. Thank you!`
+        : `Hola Pazionart, mi nombre es ${name || "Cliente"}. Deseo reservar ${chalet} para ${guests}, en las fechas: ${stayDates || "Por definir"}. Plan: ${paymentDetail}. Mi contacto es ${phone || email || "WhatsApp"}. ¡Gracias!`
     );
     const hostPhone = "573505791093";
     setTimeout(() => {
@@ -528,13 +568,13 @@ export default function BookingModal({
                   </div>
                 </div>
 
-                <div>
+                <div className={isRestaurant ? "" : "sm:col-span-2"}>
                   <label
                     className={`block text-[11px] uppercase tracking-wider mb-1 font-mono ${
                       isRestaurant ? "text-[#D48B6A]" : isLight ? "text-[#5B6D49]" : "text-[#8D996E]"
                     }`}
                   >
-                    {t.modal.datesLabel}
+                    {isRestaurant ? t.modal.datesLabel : isEn ? "Check-in and check-out" : "Llegada y salida"}
                   </label>
                   <div className="relative">
                     <Calendar
@@ -542,6 +582,7 @@ export default function BookingModal({
                         isRestaurant ? "text-[#D48B6A]" : isLight ? "text-[#5B6D49]" : "text-[#8D996E]"
                       }`}
                     />
+{isRestaurant ? (
                     <input
                       type="text"
                       placeholder={t.modal.datesPlaceholder}
@@ -553,7 +594,45 @@ export default function BookingModal({
                           : "bg-[#140D0B]/85 text-[#F5F2ED] border border-[#A45D41]/30"
                       }`}
                     />
+                    ) : (
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="date"
+                          aria-label={isEn ? "Check-in" : "Llegada"}
+                          title={isEn ? "Check-in" : "Llegada"}
+                          min={todayIso}
+                          value={checkIn}
+                          onChange={(e) => {
+                            setCheckIn(e.target.value);
+                            if (checkOut && checkOut <= e.target.value) setCheckOut("");
+                          }}
+                          className={`w-full rounded-xl pl-10 pr-3 py-2.5 sm:py-3 text-xs sm:text-sm focus:outline-none transition-colors ${
+                        isLight
+                          ? "bg-white text-[#2A1B14] border border-[#A45D41]/30"
+                          : "bg-[#140D0B]/85 text-[#F5F2ED] border border-[#A45D41]/30 [color-scheme:dark]"
+                      }`}
+                        />
+                        <input
+                          type="date"
+                          aria-label={isEn ? "Check-out" : "Salida"}
+                          title={isEn ? "Check-out" : "Salida"}
+                          min={checkIn || todayIso}
+                          value={checkOut}
+                          onChange={(e) => setCheckOut(e.target.value)}
+                          className={`w-full rounded-xl px-3 py-2.5 sm:py-3 text-xs sm:text-sm focus:outline-none transition-colors ${
+                            isLight
+                              ? "bg-white text-[#2A1B14] border border-[#A45D41]/30"
+                              : "bg-[#140D0B]/85 text-[#F5F2ED] border border-[#A45D41]/30 [color-scheme:dark]"
+                          }`}
+                        />
+                      </div>
+                    )}
                   </div>
+                  {datesClash && (
+                    <p className="mt-1.5 text-[11px] text-red-400">
+                      {isEn ? "Those dates are already booked. Please choose others." : "Esas fechas ya están reservadas. Elige otras."}
+                    </p>
+                  )}
                 </div>
               </div>
 
