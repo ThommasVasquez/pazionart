@@ -1,8 +1,6 @@
 export const WOMPI_PUBLIC_KEY =
   process.env.NEXT_PUBLIC_WOMPI_PUBLIC_KEY || "pub_prod_OlzWfBzxVSTdh3pF5wySLPLmJK3D8RUp";
 
-export const WOMPI_INTEGRITY_SECRET =
-  process.env.WOMPI_INTEGRITY_SECRET || "prod_integrity_FmgrKvPLjBkThbSBP8LINGkeSqlEutTj";
 
 export const WOMPI_API_URL = "https://production.wompi.co/v1";
 
@@ -26,32 +24,38 @@ export const CHALET_PRICES: Record<string, { full: number; deposit: number }> = 
 
 export const RESTAURANT_DEPOSIT = 50000; // Abono para reserva de mesa
 
-/**
- * Genera la firma de integridad SHA-256 usando Web Crypto API (100% compatible con navegador y static export)
- * Cadena: {reference}{amountInCents}{currency}{integritySecret}
- */
-export async function generateWompiSignatureBrowser(
-  reference: string,
-  amountInCents: number,
-  currency: string = "COP"
-): Promise<string> {
-  const text = `${reference}${amountInCents}${currency}${WOMPI_INTEGRITY_SECRET}`;
-  const encoder = new TextEncoder();
-  const data = encoder.encode(text);
-  const hashBuffer = await crypto.subtle.digest("SHA-256", data);
-  const hashArray = Array.from(new Uint8Array(hashBuffer));
-  return hashArray.map((b) => b.toString(16).padStart(2, "0")).join("");
-}
+export type WebBookingProduct = "susurros" | "aroma" | "bruma" | "restaurante";
 
 /**
- * Genera una referencia única para la reserva
- * Ej: PAZ-SUSURROS-1732731800123
+ * Pide al servidor la referencia, el monto y la firma de integridad del pago.
+ * El secreto de integridad vive solo en el worker (nunca en el navegador) y el
+ * monto lo fija el servidor según el producto: el navegador no puede cambiarlo.
  */
-export function generateBookingReference(prefix: string = "PAZ"): string {
-  const cleanPrefix = prefix.replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 8);
-  const timestamp = Date.now().toString(36).toUpperCase();
-  const random = Math.random().toString(36).substring(2, 6).toUpperCase();
-  return `${cleanPrefix}-${timestamp}-${random}`;
+export async function createWompiCheckout(input: {
+  product: WebBookingProduct;
+  mode: "deposit" | "full";
+  name: string;
+  email: string;
+  phone: string;
+  guests: string;
+  dates: string;
+}): Promise<{ reference: string; amountInCents: number; currency: "COP"; signature: string }> {
+  const base = process.env.NEXT_PUBLIC_PAZIONART_AUTH_URL || "https://pazionart-auth.energysoftmedia.workers.dev";
+  let res: Response;
+  try {
+    res = await fetch(`${base}/api/public/wompi/checkout`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    });
+  } catch {
+    throw new Error("Sin conexión. Intenta de nuevo o reserva por WhatsApp.");
+  }
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; reference?: string; amountInCents?: number; signature?: string };
+  if (!res.ok || !data.ok || !data.reference || !data.signature || !data.amountInCents) {
+    throw new Error(data.error || "No se pudo iniciar el pago. Intenta de nuevo o reserva por WhatsApp.");
+  }
+  return { reference: data.reference, amountInCents: data.amountInCents, currency: "COP", signature: data.signature };
 }
 
 /**

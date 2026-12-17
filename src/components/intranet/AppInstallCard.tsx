@@ -189,6 +189,7 @@ const PREF_LABELS: Array<{ key: keyof NonNullable<PazionartUser["notifyPrefs"]>;
   { key: "comment", label: "Comentarios y respuestas" },
   { key: "content_assigned", label: "Piezas de contenido asignadas" },
   { key: "apaziona", label: "«Me apaziona» en lo que publico" },
+  { key: "reservation", label: "Reservas pagadas por la web" },
 ];
 
 /** Ajustes de «Mi perfil»: este dispositivo + qué notificaciones llegan al celular. */
