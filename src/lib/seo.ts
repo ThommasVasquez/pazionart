@@ -48,7 +48,7 @@ export const CHALETS = [
   },
   {
     name: "Chalet Bruma",
-    price: 200000,
+    price: 220000,
     occupancy: 6,
     beds: "2 camas dobles",
     description:
@@ -96,7 +96,7 @@ export const FAQ: Record<"es" | "en", FaqItem[]> = {
     {
       world: "chalets",
       q: "¿Qué chalets tienen y cuánto cuesta la noche?",
-      a: "Tenemos tres chalets: Chalet Susurros ($280.000 COP por noche, para 2 huéspedes, con jacuzzi privado), Chalet Aroma ($200.000 COP por noche, A-Frame alpino para 4 a 6 huéspedes) y Chalet Bruma ($200.000 COP por noche, cabaña familiar para 4 a 6 huéspedes).",
+      a: "Tenemos tres chalets: Chalet Susurros ($280.000 COP por noche, para 2 huéspedes, con jacuzzi privado), Chalet Aroma ($200.000 COP por noche, A-Frame alpino para 4 a 6 huéspedes) y Chalet Bruma ($220.000 COP por noche, cabaña familiar para 4 a 6 huéspedes).",
     },
     {
       world: "chalets",

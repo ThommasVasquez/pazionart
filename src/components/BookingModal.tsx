@@ -125,6 +125,10 @@ export default function BookingModal({
   if (!isOpen) return null;
 
   const stayDates = !isRestaurant && checkIn && checkOut ? `${checkIn} → ${checkOut}` : dates;
+  const nights =
+    !isRestaurant && checkIn && checkOut && checkOut > checkIn
+      ? Math.round((Date.parse(checkOut) - Date.parse(checkIn)) / 86400000)
+      : 1;
   const datesClash =
     !isRestaurant && checkIn && checkOut && checkOut > checkIn
       ? busyRanges.some((b) => b.start < checkOut && b.end > checkIn)
@@ -147,10 +151,13 @@ export default function BookingModal({
     if (chalet.toLowerCase().includes("bruma")) chaletKey = "Chalet Bruma";
 
     const prices = CHALET_PRICES[chaletKey] || CHALET_PRICES["Chalet Susurros"];
-    return paymentMode === "deposit" ? prices.deposit : prices.full;
+    return (paymentMode === "deposit" ? prices.deposit : prices.full) * nights;
   };
 
   const currentAmount = getAmountToPay();
+  const chaletPrices =
+    CHALET_PRICES[chalet.toLowerCase().includes("aroma") ? "Chalet Aroma" : chalet.toLowerCase().includes("bruma") ? "Chalet Bruma" : "Chalet Susurros"];
+  const nightsLabel = nights > 1 ? (isEn ? `${nights} nights` : `${nights} noches`) : null;
   const currentAmountInCents = currentAmount * 100;
 
   // Manejo del pago seguro con Wompi
@@ -485,9 +492,12 @@ export default function BookingModal({
                         {t.modal.deposit50}
                       </span>
                       <span className="text-sm sm:text-base font-bold block mt-0.5">
-                        {chalet.toLowerCase().includes("susurros") ? "$140.000" : "$100.000"}
+                        {formatCOP(chaletPrices.deposit * nights)}
                       </span>
-                      <span className="text-[9px] opacity-80 block">{t.modal.balanceAtCheckin}</span>
+                      <span className="text-[9px] opacity-80 block">
+                        {nightsLabel ? `${nightsLabel} · ` : ""}
+                        {t.modal.balanceAtCheckin}
+                      </span>
                     </button>
 
                     <button
@@ -503,9 +513,12 @@ export default function BookingModal({
                         {t.modal.fullNight100}
                       </span>
                       <span className="text-sm sm:text-base font-bold block mt-0.5">
-                        {chalet.toLowerCase().includes("susurros") ? "$280.000" : "$200.000"}
+                        {formatCOP(chaletPrices.full * nights)}
                       </span>
-                      <span className="text-[9px] opacity-80 block">{t.modal.fullyPaid}</span>
+                      <span className="text-[9px] opacity-80 block">
+                        {nightsLabel ? `${nightsLabel} · ` : ""}
+                        {t.modal.fullyPaid}
+                      </span>
                     </button>
                   </div>
                 </div>

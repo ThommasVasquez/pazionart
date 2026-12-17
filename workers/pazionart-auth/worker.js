@@ -211,7 +211,7 @@ var NOTIFY_PREF_KINDS = ["mention", "task_assigned", "comment", "apaziona", "con
 var WEB_BOOKING_PRICES = {
   susurros: { code: "SUSURR", label: "Chalet Susurros", full: 28e4, deposit: 14e4 },
   aroma: { code: "AROMA", label: "Chalet Aroma", full: 2e5, deposit: 1e5 },
-  bruma: { code: "BRUMA", label: "Chalet Bruma", full: 2e5, deposit: 1e5 },
+  bruma: { code: "BRUMA", label: "Chalet Bruma", full: 22e4, deposit: 11e4 },
   restaurante: { code: "MESA", label: "Mesa en el Restaurante", full: 5e4, deposit: 5e4, restaurant: true }
 };
 function b64urlToBytes(str) {
@@ -1125,9 +1125,11 @@ var worker_default = {
           checkOut = String(body?.checkOut || "");
           if (!isIsoDate(checkIn) || !isIsoDate(checkOut) || checkOut <= checkIn) return json({ ok: false, error: "Elige la fecha de llegada y de salida." }, 400, cors);
           if (checkIn < todayBogotaIso() || checkOut > addDaysIso(todayBogotaIso(), 400)) return json({ ok: false, error: "Esas fechas no están disponibles." }, 400, cors);
+          if ((Date.parse(checkOut) - Date.parse(checkIn)) / 864e5 > 30) return json({ ok: false, error: "Para estad\xEDas de m\xE1s de 30 noches escr\xEDbenos por WhatsApp." }, 400, cors);
           if (await findChaletOverlap(env, item.label, checkIn, checkOut)) return json({ ok: false, error: "Esas fechas ya están reservadas. Elige otras o escríbenos por WhatsApp." }, 409, cors);
         }
-        const amountCop = item.restaurant ? item.deposit : mode === "full" ? item.full : item.deposit;
+        const nights = item.restaurant ? 1 : Math.round((Date.parse(checkOut) - Date.parse(checkIn)) / 864e5);
+        const amountCop = item.restaurant ? item.deposit : (mode === "full" ? item.full : item.deposit) * nights;
         const amountInCents = amountCop * 100;
         const rand = crypto.getRandomValues(new Uint8Array(4));
         const reference = "PAZ-" + item.code + "-" + Date.now().toString(36).toUpperCase() + "-" + Array.from(rand, (b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
