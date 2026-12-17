@@ -444,7 +444,7 @@ async function enrichAnnouncements(env, rows, authUser, includeScheduledAndExpir
     env.DB.prepare("SELECT announcement_id, option_id, user_id, user_name, voted_at FROM announcement_poll_votes").all(),
     env.DB.prepare("SELECT announcement_id, user_id, user_name, read_at FROM announcement_reads ORDER BY read_at ASC").all(),
     env.DB.prepare("SELECT announcement_id, user_id, user_name FROM announcement_reactions ORDER BY created_at ASC").all().catch(() => ({ results: [] })),
-    env.DB.prepare("SELECT id, announcement_id, parent_id, user_id, user_name, body, created_at, updated_at FROM announcement_comments ORDER BY created_at ASC").all().catch(() => ({ results: [] })),
+    env.DB.prepare("SELECT id, announcement_id, parent_id, user_id, user_name, body, mentions_json, created_at, updated_at FROM announcement_comments ORDER BY created_at ASC").all().catch(() => ({ results: [] })),
     env.DB.prepare("SELECT comment_id, user_id, user_name FROM comment_reactions ORDER BY created_at ASC").all().catch(() => ({ results: [] }))
   ]);
   const commentReactsById = /* @__PURE__ */ new Map();
@@ -554,6 +554,10 @@ async function enrichAnnouncements(env, rows, authUser, includeScheduledAndExpir
         return {
           id: c.id,
           parentId: c.parent_id || null,
+          mentions: (() => {
+            const ids = safeJsonParse(c.mentions_json, []);
+            return (Array.isArray(ids) ? ids : []).map((id) => teamById.get(String(id))).filter(Boolean).map((m) => ({ id: m.id, name: m.name }));
+          })(),
           apaziona: {
             count: cReacts.length,
             byMe: cReacts.some((r) => r.user_id === authUser.id),
@@ -1283,11 +1287,28 @@ var worker_default = {
           const nowIso = new Date().toISOString();
           const prev = await env.DB.prepare("SELECT DISTINCT user_id FROM announcement_comments WHERE announcement_id = ?").bind(annId).all();
           const threadPrev = parent ? await env.DB.prepare("SELECT DISTINCT user_id FROM announcement_comments WHERE parent_id = ?").bind(parent.id).all() : { results: [] };
-          await env.DB.prepare("INSERT INTO announcement_comments (id, announcement_id, parent_id, user_id, user_name, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(makeId("cmt"), annId, parent ? parent.id : null, authUser.id, authUser.name, text, nowIso).run();
+          // Menciones: solo personas activas del equipo (sin «todos» en comentarios).
+          let mentionIds = [];
+          const rawMentions = Array.isArray(body?.mentions) ? body.mentions.map((m) => String(m)).filter((m) => /^[A-Za-z0-9_-]+$/.test(m)).slice(0, 20) : [];
+          if (rawMentions.length) {
+            const found = await env.DB.prepare("SELECT id FROM users WHERE disabled = 0 AND id IN (" + rawMentions.map(() => "?").join(",") + ")").bind(...rawMentions).all();
+            const valid = new Set((found.results || []).map((r) => r.id));
+            mentionIds = Array.from(new Set(rawMentions.filter((m) => valid.has(m))));
+          }
+          await env.DB.prepare("INSERT INTO announcement_comments (id, announcement_id, parent_id, user_id, user_name, body, mentions_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(makeId("cmt"), annId, parent ? parent.id : null, authUser.id, authUser.name, text, JSON.stringify(mentionIds), nowIso).run();
           const preview = text.length > 120 ? text.slice(0, 117) + "..." : text;
+          // Quien fue mencionado recibe ese aviso y no los genéricos del hilo.
+          await notifyUsers(env, authUser, mentionIds, {
+            kind: "mention",
+            title: authUser.name + " te mencion\xF3 en un comentario de \xAB" + row.title + "\xBB",
+            body: preview,
+            section: "announcements",
+            refId: annId
+          }).catch(() => {});
+          const notMentioned = (ids) => (ids || []).filter((id) => !mentionIds.includes(id));
           if (parent) {
             const replyTo = Array.from(new Set([parent.replyToUserId, parent.user_id].filter(Boolean)));
-            await notifyUsers(env, authUser, replyTo, {
+            await notifyUsers(env, authUser, notMentioned(replyTo), {
               kind: "comment",
               title: authUser.name + " respondi\xF3 tu comentario en \xAB" + row.title + "\xBB",
               body: preview,
@@ -1295,7 +1316,7 @@ var worker_default = {
               refId: annId
             }).catch(() => {});
             const thread = (threadPrev.results || []).map((r) => r.user_id).filter((id) => !replyTo.includes(id));
-            await notifyUsers(env, authUser, thread, {
+            await notifyUsers(env, authUser, notMentioned(thread), {
               kind: "comment",
               title: authUser.name + " tambi\xE9n respondi\xF3 en un hilo de \xAB" + row.title + "\xBB",
               body: preview,
@@ -1303,7 +1324,7 @@ var worker_default = {
               refId: annId
             }).catch(() => {});
             if (!replyTo.includes(row.author_id) && !thread.includes(row.author_id)) {
-              await notifyUsers(env, authUser, [row.author_id], {
+              await notifyUsers(env, authUser, notMentioned([row.author_id]), {
                 kind: "comment",
                 title: authUser.name + " coment\xF3 tu anuncio \xAB" + row.title + "\xBB",
                 body: preview,
@@ -1312,7 +1333,7 @@ var worker_default = {
               }).catch(() => {});
             }
           } else {
-          await notifyUsers(env, authUser, [row.author_id], {
+          await notifyUsers(env, authUser, notMentioned([row.author_id]), {
             kind: "comment",
             title: authUser.name + " coment\xF3 tu anuncio \xAB" + row.title + "\xBB",
             body: preview,
@@ -1320,7 +1341,7 @@ var worker_default = {
             refId: annId
           }).catch(() => {});
           const others = (prev.results || []).map((r) => r.user_id).filter((id) => id !== row.author_id);
-          await notifyUsers(env, authUser, others, {
+          await notifyUsers(env, authUser, notMentioned(others), {
             kind: "comment",
             title: authUser.name + " tambi\xE9n coment\xF3 en \xAB" + row.title + "\xBB",
             body: preview,

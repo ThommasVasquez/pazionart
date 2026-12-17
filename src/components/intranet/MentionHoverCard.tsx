@@ -159,3 +159,61 @@ export function MentionHoverCard({
     </span>
   );
 }
+
+const MENTION_SPLIT = /(https?:\/\/[^\s]+|@[\p{L}\p{N}_]+)/gu;
+
+/** Primer nombre tal como se escribe en una mención («Juan Carlos 🧑‍🍳» → «Juan»). */
+export function mentionTag(name: string) {
+  const first = name.trim().split(/\s+/)[0] || "";
+  return first.replace(/[^\p{L}\p{N}_]/gu, "") || first;
+}
+
+/** Personas a las que se refieren las @menciones de un texto. */
+export function mentionedIdsIn(text: string, team: TeamMember[], preferredIds: string[] = []) {
+  const preferred = team.filter((m) => preferredIds.includes(m.id));
+  const ids = new Set<string>();
+  for (const match of text.matchAll(/@([\p{L}\p{N}_]+)/gu)) {
+    const m = resolveMention(match[0], preferred) ?? resolveMention(match[0], team);
+    if (m && m !== "all") ids.add(m.id);
+  }
+  return Array.from(ids);
+}
+
+/** Texto con enlaces y @menciones (con tarjeta de perfil al pasar el cursor). */
+export function TextWithMentions({
+  text,
+  team,
+  isLight,
+  preferredIds = [],
+}: {
+  text: string;
+  team: TeamMember[];
+  isLight: boolean;
+  preferredIds?: string[];
+}) {
+  const preferred = team.filter((m) => preferredIds.includes(m.id));
+  return (
+    <>
+      {text.split(MENTION_SPLIT).map((part, idx) => {
+        if (/^https?:\/\/[^\s]+$/.test(part)) {
+          return (
+            <a key={idx} href={part} target="_blank" rel="noopener noreferrer" className="text-[#8D996E] underline underline-offset-2 break-all">
+              {part}
+            </a>
+          );
+        }
+        if (/^@[\p{L}\p{N}_]+$/u.test(part)) {
+          const member = resolveMention(part, preferred) ?? resolveMention(part, team);
+          if (member && member !== "all") {
+            return (
+              <MentionHoverCard key={idx} member={member} teamCount={team.length} isLight={isLight}>
+                <span className="font-semibold text-[#A45D41]">{part}</span>
+              </MentionHoverCard>
+            );
+          }
+        }
+        return <span key={idx}>{part}</span>;
+      })}
+    </>
+  );
+}
