@@ -44,6 +44,7 @@ export interface TeamMember {
   role: string;
   avatarUrl?: string | null;
   jobTitle?: string;
+  phone?: string;
 }
 
 export interface AdminChannelRow {
@@ -124,6 +125,8 @@ export interface AnnouncementReads {
 
 export interface AnnouncementComment {
   id: string;
+  parentId: string | null;
+  apaziona?: { count: number; byMe: boolean; names: string[] };
   userId: string;
   userName: string;
   avatarUrl: string | null;

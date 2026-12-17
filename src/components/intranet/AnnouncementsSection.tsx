@@ -39,6 +39,7 @@ import {
   type TeamMember,
 } from "@/lib/intranet";
 import { ApazionaButton } from "./ApazionaButton";
+import { MentionHoverCard, resolveMention } from "./MentionHoverCard";
 import { AnnouncementComments, CommentsToggle } from "./AnnouncementComments";
 
 interface AnnouncementsSectionProps {
@@ -99,7 +100,12 @@ function getDeadlineBadge(deadlineIso: string): {
   };
 }
 
-function renderBodyWithLinks(text: string) {
+function renderBodyWithLinks(
+  text: string,
+  team: TeamMember[] = [],
+  isLight = false,
+  mentioned: string[] = []
+) {
   const parts = text.split(/(https?:\/\/[^\s]+|@[A-Za-zÁÉÍÓÚáéíóúÑñ0-9_]+)/g);
   return parts.map((part, idx) => {
     if (/^https?:\/\/[^\s]+$/.test(part)) {
@@ -116,13 +122,18 @@ function renderBodyWithLinks(text: string) {
       );
     }
     if (/^@[A-Za-zÁÉÍÓÚáéíóúÑñ0-9_]+$/.test(part)) {
-      return (
-        <span
-          key={idx}
-          className="font-semibold text-[#A45D41] bg-[#A45D41]/12 px-1 py-0.5 rounded"
-        >
-          {part}
-        </span>
+      const chip = (
+        <span className="font-semibold text-[#A45D41] bg-[#A45D41]/12 px-1 py-0.5 rounded">{part}</span>
+      );
+      // Prioriza a las personas mencionadas en el anuncio si hay nombres repetidos.
+      const preferred = team.filter((m) => mentioned.includes(m.id));
+      const member = resolveMention(part, preferred) ?? resolveMention(part, team);
+      return member ? (
+        <MentionHoverCard key={idx} member={member} teamCount={team.length} isLight={isLight}>
+          {chip}
+        </MentionHoverCard>
+      ) : (
+        <span key={idx}>{chip}</span>
       );
     }
     return <span key={idx}>{part}</span>;
@@ -1285,24 +1296,33 @@ export default function AnnouncementsSection({
                         {deadlineInfo.label}
                       </span>
                     )}
-                    {ann.mentions?.map((m) => (
-                      <span
-                        key={m.id}
-                        className={`inline-flex items-center gap-0.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${
-                          m.id === "all" || m.id === user.id
-                            ? "bg-[#A45D41]/18 text-[#A45D41]"
-                            : "bg-[#8D996E]/15 text-[#8D996E]"
-                        }`}
-                      >
-                        @{m.name.split(" ")[0]}
-                      </span>
-                    ))}
+                    {ann.mentions?.map((m) => {
+                      const chip = (
+                        <span
+                          className={`inline-flex items-center gap-0.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${
+                            m.id === "all" || m.id === user.id
+                              ? "bg-[#A45D41]/18 text-[#A45D41]"
+                              : "bg-[#8D996E]/15 text-[#8D996E]"
+                          }`}
+                        >
+                          @{m.name.split(" ")[0]}
+                        </span>
+                      );
+                      const member = m.id === "all" ? "all" : team.find((t) => t.id === m.id);
+                      return member ? (
+                        <MentionHoverCard key={m.id} member={member} teamCount={team.length} isLight={isLight}>
+                          {chip}
+                        </MentionHoverCard>
+                      ) : (
+                        <span key={m.id}>{chip}</span>
+                      );
+                    })}
                   </div>
                 )}
 
                 {/* Cuerpo del anuncio */}
                 <p className="text-sm leading-relaxed whitespace-pre-wrap">
-                  {renderBodyWithLinks(ann.body)}
+                  {renderBodyWithLinks(ann.body, team, isLight, (ann.mentions || []).map((m) => m.id))}
                 </p>
 
                 {/* Multimedia incrustado */}

@@ -27,8 +27,14 @@ export function ApazionaButton({
   myName,
   onUpdated,
   compact = false,
+  commentId,
+  tiny = false,
 }: {
   announcementId: string;
+  /** Si se da, la reacción es a este comentario del anuncio. */
+  commentId?: string;
+  /** Versión mínima para la fila de acciones de un comentario. */
+  tiny?: boolean;
   value?: Apaziona;
   myName: string;
   onUpdated?: (ann: AnnouncementItem) => void;
@@ -52,10 +58,15 @@ export function ApazionaButton({
     setBusy(true);
     try {
       const res = await intranetFetch<{ ok: boolean; announcement: AnnouncementItem | null }>(
-        `/api/announcements/${encodeURIComponent(announcementId)}/apaziona`,
+        commentId
+          ? `/api/announcements/${encodeURIComponent(announcementId)}/comments/${encodeURIComponent(commentId)}/apaziona`
+          : `/api/announcements/${encodeURIComponent(announcementId)}/apaziona`,
         { method: "POST", body: JSON.stringify({ on }) }
       );
-      if (res.announcement?.apaziona) setLocal(res.announcement.apaziona);
+      const fresh = commentId
+        ? res.announcement?.comments?.find((c) => c.id === commentId)?.apaziona
+        : res.announcement?.apaziona;
+      if (fresh) setLocal(fresh);
       if (res.announcement) onUpdated?.(res.announcement);
     } catch {
       setLocal(state);
@@ -68,6 +79,28 @@ export function ApazionaButton({
     state.names.length === 0
       ? "Sé el primero en decir que te apaziona"
       : `Les apaziona: ${state.names.slice(0, 8).join(", ")}${state.names.length > 8 ? ` y ${state.names.length - 8} más` : ""}`;
+
+  if (tiny) {
+    return (
+      <button
+        type="button"
+        onClick={toggle}
+        aria-pressed={state.byMe}
+        title={who}
+        className={`group inline-flex items-center gap-1 font-semibold cursor-pointer ${
+          state.byMe ? "text-[#A45D41]" : "hover:text-[#A45D41]"
+        }`}
+      >
+        <span key={popKey} className={popKey ? "apaziona-pop inline-flex" : "inline-flex"}>
+          <PazionartHeart
+            className={`w-5 h-3.5 ${state.byMe ? "" : "opacity-55 saturate-50 group-hover:opacity-100 group-hover:saturate-100"}`}
+          />
+        </span>
+        {state.byMe ? "Me apaziona" : "Apaziona"}
+        {state.count > 0 && <span className="tabular-nums">· {state.count}</span>}
+      </button>
+    );
+  }
 
   return (
     <button
