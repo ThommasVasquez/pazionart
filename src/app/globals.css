@@ -626,3 +626,18 @@ html[data-menu-open] .floating-ui {
     display: none !important;
   }
 }
+
+/* «Me apaziona»: el corazón Pazionart late al reaccionar */
+@keyframes apaziona-pop {
+  0% { transform: scale(1); }
+  30% { transform: scale(1.45) rotate(-6deg); }
+  55% { transform: scale(0.9) rotate(3deg); }
+  75% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+.apaziona-pop {
+  animation: apaziona-pop 0.55s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .apaziona-pop { animation: none; }
+}

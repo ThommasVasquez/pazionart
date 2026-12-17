@@ -435,11 +435,17 @@ function normalizeOptionalIso(value) {
 __name(normalizeOptionalIso, "normalizeOptionalIso");
 async function enrichAnnouncements(env, rows, authUser, includeScheduledAndExpired = false) {
   const nowMs = Date.now();
-  const [team, votesRes, readsRes] = await Promise.all([
+  const [team, votesRes, readsRes, reactRes] = await Promise.all([
     listTeamDirectory(env),
     env.DB.prepare("SELECT announcement_id, option_id, user_id, user_name, voted_at FROM announcement_poll_votes").all(),
-    env.DB.prepare("SELECT announcement_id, user_id, user_name, read_at FROM announcement_reads ORDER BY read_at ASC").all()
+    env.DB.prepare("SELECT announcement_id, user_id, user_name, read_at FROM announcement_reads ORDER BY read_at ASC").all(),
+    env.DB.prepare("SELECT announcement_id, user_id, user_name FROM announcement_reactions ORDER BY created_at ASC").all().catch(() => ({ results: [] }))
   ]);
+  const reactsByAnn = /* @__PURE__ */ new Map();
+  for (const r of reactRes.results || []) {
+    if (!reactsByAnn.has(r.announcement_id)) reactsByAnn.set(r.announcement_id, []);
+    reactsByAnn.get(r.announcement_id).push(r);
+  }
   const teamById = new Map(team.map((m) => [m.id, m]));
   const votesByAnn = /* @__PURE__ */ new Map();
   for (const v of votesRes.results || []) {
@@ -503,6 +509,7 @@ async function enrichAnnouncements(env, rows, authUser, includeScheduledAndExpir
       };
     }
     const annReads = readsByAnn.get(row.id) || [];
+    const annReacts = reactsByAnn.get(row.id) || [];
     const authorMember = teamById.get(row.author_id);
     enriched.push({
       id: row.id,
@@ -525,6 +532,11 @@ async function enrichAnnouncements(env, rows, authUser, includeScheduledAndExpir
       isScheduled,
       isExpired,
       poll,
+      apaziona: {
+        count: annReacts.length,
+        byMe: annReacts.some((r) => r.user_id === authUser.id),
+        names: annReacts.map((r) => r.user_name)
+      },
       reads: {
         count: annReads.length,
         teamTotal: team.length,
@@ -1115,6 +1127,40 @@ var worker_default = {
         return json({ ok: false, error: "No se pudo registrar tu voto." }, 500, cors);
       }
     }
+    const annApazionaMatch = url.pathname.match(/^\/api\/announcements\/([A-Za-z0-9_-]+)\/apaziona$/);
+    if (request.method === "POST" && annApazionaMatch) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        const annId = annApazionaMatch[1];
+        const row = await env.DB.prepare("SELECT * FROM announcements WHERE id = ? LIMIT 1").bind(annId).first();
+        if (!row) return json({ ok: false, error: "Anuncio no encontrado." }, 404, cors);
+        const body = await request.json().catch(() => ({}));
+        const existing = await env.DB.prepare("SELECT 1 FROM announcement_reactions WHERE announcement_id = ? AND user_id = ?").bind(annId, authUser.id).first();
+        const want = typeof body?.on === "boolean" ? body.on : !existing;
+        if (want && !existing) {
+          await env.DB.prepare("INSERT OR IGNORE INTO announcement_reactions (announcement_id, user_id, user_name, created_at) VALUES (?, ?, ?, ?)").bind(annId, authUser.id, authUser.name, new Date().toISOString()).run();
+          // Aviso al autor, una sola vez por persona y anuncio.
+          const already = await env.DB.prepare("SELECT 1 FROM notifications WHERE user_id = ? AND kind = 'apaziona' AND ref_id = ? AND actor_name = ? LIMIT 1").bind(row.author_id, annId, authUser.name).first().catch(() => null);
+          if (!already) {
+            await notifyUsers(env, authUser, [row.author_id], {
+              kind: "apaziona",
+              title: "A " + authUser.name + " le apaziona tu anuncio",
+              body: row.title,
+              section: "announcements",
+              refId: annId
+            }).catch(() => {});
+          }
+        } else if (!want && existing) {
+          await env.DB.prepare("DELETE FROM announcement_reactions WHERE announcement_id = ? AND user_id = ?").bind(annId, authUser.id).run();
+        }
+        const { announcements } = await enrichAnnouncements(env, [row], authUser, true);
+        return json({ ok: true, announcement: announcements[0] || null }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "pazionart_ann_apaziona_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo guardar tu reacci\xF3n." }, 500, cors);
+      }
+    }
     const annReadMatch = url.pathname.match(/^\/api\/announcements\/([A-Za-z0-9_-]+)\/read$/);
     if (request.method === "POST" && annReadMatch) {
       try {
@@ -1355,6 +1401,7 @@ var worker_default = {
         }
         await env.DB.prepare("DELETE FROM announcement_poll_votes WHERE announcement_id = ?").bind(annMatch[1]).run();
         await env.DB.prepare("DELETE FROM announcement_reads WHERE announcement_id = ?").bind(annMatch[1]).run();
+        await env.DB.prepare("DELETE FROM announcement_reactions WHERE announcement_id = ?").bind(annMatch[1]).run().catch(() => {});
         await env.DB.prepare("DELETE FROM announcements WHERE id = ?").bind(annMatch[1]).run();
         if (existing) {
           await logAudit(env, authUser, {

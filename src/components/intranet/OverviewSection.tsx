@@ -25,6 +25,7 @@ import {
   type UserChannel,
 } from "@/lib/intranet";
 import { PlatformIcon } from "./PlatformIcon";
+import { ApazionaButton } from "./ApazionaButton";
 
 /** Imagen de un anuncio en el Resumen (el adjunto exige sesión, por eso va como blob). */
 function AnnouncementImage({ announcementId, media }: { announcementId: string; media: AnnouncementMedia }) {
@@ -242,10 +243,17 @@ export default function OverviewSection({
             {dashboard?.announcements && dashboard.announcements.length > 0 ? (
               <div className="space-y-3">
                 {dashboard.announcements.map((ann) => (
-                  <button
+                  <div
                     key={ann.id}
-                    type="button"
+                    role="link"
+                    tabIndex={0}
                     onClick={() => onNavigate("announcements")}
+                    onKeyDown={(e) => {
+                      if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                        e.preventDefault();
+                        onNavigate("announcements");
+                      }
+                    }}
                     className={`w-full text-left p-4 rounded-xl border transition-colors cursor-pointer ${subSurface} hover:border-[#8D996E]/40`}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -280,10 +288,13 @@ export default function OverviewSection({
                         {ann.media.mime.startsWith("video/") ? "Video" : ann.media.mime.startsWith("audio/") ? "Audio" : "Adjunto"}: {ann.media.name}
                       </p>
                     )}
-                    <p className={`text-[11px] mt-2 ${muted}`}>
-                      {ann.author_name} · {formatDateTimeBogota(ann.created_at)}
-                    </p>
-                  </button>
+                    <div className="mt-2 flex items-center justify-between gap-2">
+                      <p className={`text-[11px] ${muted}`}>
+                        {ann.author_name} · {formatDateTimeBogota(ann.created_at)}
+                      </p>
+                      <ApazionaButton announcementId={ann.id} value={ann.apaziona} myName={user.name} compact />
+                    </div>
+                  </div>
                 ))}
               </div>
             ) : (
