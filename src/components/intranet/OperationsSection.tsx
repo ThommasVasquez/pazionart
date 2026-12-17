@@ -329,6 +329,7 @@ export default function OperationsSection({
                         }
                         className={`px-3 py-2.5 rounded-xl border text-xs ${inputCls}`}
                       >
+                        <option value="urgente">Urgente (avisa con ventana)</option>
                         <option value="alta">Prioridad alta</option>
                         <option value="media">Prioridad media</option>
                         <option value="baja">Prioridad baja</option>
@@ -404,6 +405,11 @@ export default function OperationsSection({
                                 isDone ? "line-through" : ""
                               }`}
                             >
+                              {task.priority === "urgente" && !isDone && (
+                                <span className="mr-2 align-middle text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-red-600 text-white">
+                                  Urgente
+                                </span>
+                              )}
                               {task.title}
                             </p>
                             {task.description && (

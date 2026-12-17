@@ -198,6 +198,61 @@ async function registerRecipeSale(env, authUser, recipe, quantity, notes = "", r
   return { revenueCop, totalCost };
 }
 __name(registerRecipeSale, "registerRecipeSale");
+// Crea una notificación por persona (sin repetir y sin avisarse a uno mismo).
+async function notifyUsers(env, actor, userIds, n) {
+  const ids = Array.from(new Set((userIds || []).map((x) => String(x || "")).filter((x) => x && x !== actor?.id)));
+  if (!ids.length) return 0;
+  const placeholders = ids.map(() => "?").join(",");
+  const active = await env.DB.prepare("SELECT id FROM users WHERE disabled = 0 AND id IN (" + placeholders + ")").bind(...ids).all();
+  const targets = (active.results || []).map((r) => r.id);
+  if (!targets.length) return 0;
+  const createdAt = n.createdAt || new Date().toISOString();
+  await env.DB.batch(targets.map((uid) => env.DB.prepare(
+    "INSERT INTO notifications (id, user_id, kind, urgent, title, body, section, ref_id, actor_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+  ).bind(makeId("ntf"), uid, n.kind, n.urgent ? 1 : 0, String(n.title || "").slice(0, 160), String(n.body || "").slice(0, 400), n.section || "", n.refId || null, actor?.name || "", createdAt)));
+  return targets.length;
+}
+__name(notifyUsers, "notifyUsers");
+// Menciones nuevas de un anuncio (en una edición, solo las que no estaban antes).
+async function notifyAnnouncementMentions(env, actor, mentions, previous, annId, title, publishAt) {
+  const prev = new Set((previous || []).map(String));
+  if (prev.has("all")) return;
+  let ids = (mentions || []).map(String).filter((m) => !prev.has(m));
+  if (ids.includes("all")) {
+    const all = await env.DB.prepare("SELECT id FROM users WHERE disabled = 0").all();
+    ids = (all.results || []).map((r) => r.id).filter((id) => !prev.has(id));
+  }
+  if (!ids.length) return;
+  const nowIso = new Date().toISOString();
+  const when = publishAt && publishAt > nowIso ? publishAt : nowIso;
+  await notifyUsers(env, actor, ids, {
+    kind: "mention",
+    title: (actor?.name || "Alguien") + " te mencion\xF3 en un anuncio",
+    body: title,
+    section: "announcements",
+    refId: annId,
+    createdAt: when
+  });
+}
+__name(notifyAnnouncementMentions, "notifyAnnouncementMentions");
+const TASK_PRIORITY_LABEL = { urgente: "Urgente", alta: "Alta", media: "Media", baja: "Baja" };
+async function notifyTaskAssigned(env, actor, task) {
+  if (!task.assigneeId) return;
+  const urgent = task.priority === "urgente";
+  const parts = [];
+  if (task.description) parts.push(task.description);
+  if (task.dueDate) parts.push("Para el " + task.dueDate);
+  parts.push("Prioridad " + (TASK_PRIORITY_LABEL[task.priority] || task.priority));
+  await notifyUsers(env, actor, [task.assigneeId], {
+    kind: "task_assigned",
+    urgent,
+    title: (urgent ? "Tarea urgente: " : "Nueva tarea: ") + task.title,
+    body: parts.join(" \xB7 "),
+    section: "operations",
+    refId: task.id
+  });
+}
+__name(notifyTaskAssigned, "notifyTaskAssigned");
 async function authenticate(request, env) {
   const token = extractBearer(request);
   if (!token) return null;
@@ -561,7 +616,7 @@ var worker_default = {
         const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(/* @__PURE__ */ new Date());
         const [channels, tasksRes, shiftsRes, annRes, reservationsRes, filesCountRes] = await Promise.all([
           getUserChannels(env, authUser.id),
-          authUser.canManageOperations ? env.DB.prepare("SELECT id, title, area, priority, status, assignee_id, due_date FROM tasks WHERE status != 'completada' ORDER BY CASE priority WHEN 'alta' THEN 0 WHEN 'media' THEN 1 ELSE 2 END, due_date ASC LIMIT 8").all() : env.DB.prepare("SELECT id, title, area, priority, status, assignee_id, due_date FROM tasks WHERE status != 'completada' AND (assignee_id = ? OR assignee_id IS NULL) ORDER BY CASE priority WHEN 'alta' THEN 0 WHEN 'media' THEN 1 ELSE 2 END, due_date ASC LIMIT 8").bind(authUser.id).all(),
+          authUser.canManageOperations ? env.DB.prepare("SELECT id, title, area, priority, status, assignee_id, due_date FROM tasks WHERE status != 'completada' ORDER BY CASE priority WHEN 'urgente' THEN -1 WHEN 'alta' THEN 0 WHEN 'media' THEN 1 ELSE 2 END, due_date ASC LIMIT 8").all() : env.DB.prepare("SELECT id, title, area, priority, status, assignee_id, due_date FROM tasks WHERE status != 'completada' AND (assignee_id = ? OR assignee_id IS NULL) ORDER BY CASE priority WHEN 'urgente' THEN -1 WHEN 'alta' THEN 0 WHEN 'media' THEN 1 ELSE 2 END, due_date ASC LIMIT 8").bind(authUser.id).all(),
           env.DB.prepare(
             "SELECT s.id, s.user_id, u.name AS user_name, s.shift_date, s.start_time, s.end_time, s.area, s.notes FROM shifts s LEFT JOIN users u ON u.id = s.user_id WHERE s.shift_date >= ? ORDER BY s.shift_date ASC, s.start_time ASC LIMIT 6"
           ).bind(today).all(),
@@ -977,6 +1032,7 @@ var worker_default = {
         if (cleanPollOptions.length) features.push("encuesta");
         if (deadlineAt) features.push("deadline");
         if (publishAt) features.push("programado");
+        await notifyAnnouncementMentions(env, authUser, cleanMentions, [], id, title, publishAt);
         await logAudit(env, authUser, {
           action: "announcement_created",
           category: "operations",
@@ -1168,6 +1224,7 @@ var worker_default = {
               }
             }
           }
+          await notifyAnnouncementMentions(env, authUser, cleanMentions2, safeJsonParse(existing.mentions_json, []), annId, nextTitle2, nextPublish2);
           await logAudit(env, authUser, {
             action: "announcement_updated",
             category: "operations",
@@ -1271,6 +1328,7 @@ var worker_default = {
             }
           }
         }
+        await notifyAnnouncementMentions(env, authUser, cleanMentions, safeJsonParse(existing.mentions_json, []), annId, nextTitle, nextPublish);
         await logAudit(env, authUser, {
           action: "announcement_updated",
           category: "operations",
@@ -1317,7 +1375,7 @@ var worker_default = {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
         const [tasksRes, shiftsRes, annRes] = await Promise.all([
-          authUser.canManageOperations ? env.DB.prepare("SELECT t.*, u.name AS assignee_name FROM tasks t LEFT JOIN users u ON u.id = t.assignee_id ORDER BY CASE t.status WHEN 'en_progreso' THEN 0 WHEN 'pendiente' THEN 1 ELSE 2 END, CASE t.priority WHEN 'alta' THEN 0 WHEN 'media' THEN 1 ELSE 2 END, t.created_at DESC").all() : env.DB.prepare("SELECT t.*, u.name AS assignee_name FROM tasks t LEFT JOIN users u ON u.id = t.assignee_id WHERE t.assignee_id = ? OR t.assignee_id IS NULL ORDER BY CASE t.status WHEN 'en_progreso' THEN 0 WHEN 'pendiente' THEN 1 ELSE 2 END, CASE t.priority WHEN 'alta' THEN 0 WHEN 'media' THEN 1 ELSE 2 END, t.created_at DESC").bind(authUser.id).all(),
+          authUser.canManageOperations ? env.DB.prepare("SELECT t.*, u.name AS assignee_name FROM tasks t LEFT JOIN users u ON u.id = t.assignee_id ORDER BY CASE t.status WHEN 'en_progreso' THEN 0 WHEN 'pendiente' THEN 1 ELSE 2 END, CASE t.priority WHEN 'urgente' THEN -1 WHEN 'alta' THEN 0 WHEN 'media' THEN 1 ELSE 2 END, t.created_at DESC").all() : env.DB.prepare("SELECT t.*, u.name AS assignee_name FROM tasks t LEFT JOIN users u ON u.id = t.assignee_id WHERE t.assignee_id = ? OR t.assignee_id IS NULL ORDER BY CASE t.status WHEN 'en_progreso' THEN 0 WHEN 'pendiente' THEN 1 ELSE 2 END, CASE t.priority WHEN 'urgente' THEN -1 WHEN 'alta' THEN 0 WHEN 'media' THEN 1 ELSE 2 END, t.created_at DESC").bind(authUser.id).all(),
           env.DB.prepare("SELECT s.*, u.name AS user_name, u.email AS user_email FROM shifts s LEFT JOIN users u ON u.id = s.user_id ORDER BY s.shift_date ASC, s.start_time ASC").all(),
           env.DB.prepare("SELECT * FROM announcements ORDER BY pinned DESC, created_at DESC LIMIT 40").all()
         ]);
@@ -1338,6 +1396,46 @@ var worker_default = {
         return json({ ok: false, error: "Error cargando operaci\xF3n diaria." }, 500, cors);
       }
     }
+    // =========================================================================
+    // NOTIFICACIONES (campana de la esquina superior derecha)
+    // Tabla: migrations/2026-12-17-notificaciones.sql
+    // =========================================================================
+    if (request.method === "GET" && url.pathname === "/api/notifications") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        const nowIso = new Date().toISOString();
+        const [listRes, unreadRes] = await Promise.all([
+          env.DB.prepare("SELECT id, kind, urgent, title, body, section, ref_id, actor_name, created_at, read_at FROM notifications WHERE user_id = ? AND created_at <= ? ORDER BY created_at DESC LIMIT 40").bind(authUser.id, nowIso).all(),
+          env.DB.prepare("SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL AND created_at <= ?").bind(authUser.id, nowIso).first(),
+        ]);
+        const urgentRes = await env.DB.prepare("SELECT id, kind, urgent, title, body, section, ref_id, actor_name, created_at, read_at FROM notifications WHERE user_id = ? AND urgent = 1 AND read_at IS NULL AND created_at <= ? ORDER BY created_at ASC LIMIT 5").bind(authUser.id, nowIso).all();
+        return json({ ok: true, items: listRes.results || [], unread: Number(unreadRes?.n || 0), urgent: urgentRes.results || [] }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "notifications_list_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudieron cargar las notificaciones." }, 500, cors);
+      }
+    }
+    if (request.method === "POST" && url.pathname === "/api/notifications/read") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        const body = await request.json().catch(() => null);
+        const nowIso = new Date().toISOString();
+        if (body?.all) {
+          await env.DB.prepare("UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL AND created_at <= ?").bind(nowIso, authUser.id, nowIso).run();
+        } else {
+          const ids = (Array.isArray(body?.ids) ? body.ids : []).map(String).filter((x) => /^[A-Za-z0-9_-]+$/.test(x)).slice(0, 100);
+          if (ids.length) {
+            await env.DB.prepare("UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL AND id IN (" + ids.map(() => "?").join(",") + ")").bind(nowIso, authUser.id, ...ids).run();
+          }
+        }
+        return json({ ok: true }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "notifications_read_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo actualizar." }, 500, cors);
+      }
+    }
     if (request.method === "POST" && url.pathname === "/api/tasks") {
       try {
         const authUser = await authenticate(request, env);
@@ -1347,7 +1445,7 @@ var worker_default = {
         const title = String(body?.title || "").trim().slice(0, 140);
         const description = String(body?.description || "").trim().slice(0, 600);
         const area = ["chalets", "restaurante", "recepcion", "redes", "mantenimiento", "general"].includes(body?.area) ? body.area : "general";
-        const priority = ["alta", "media", "baja"].includes(body?.priority) ? body.priority : "media";
+        const priority = ["urgente", "alta", "media", "baja"].includes(body?.priority) ? body.priority : "media";
         const assigneeId = body?.assigneeId ? String(body.assigneeId).trim() : null;
         const dueDate = body?.dueDate ? String(body.dueDate).trim().slice(0, 20) : null;
         if (!title) return json({ ok: false, error: "Escribe el t\xEDtulo de la tarea." }, 400, cors);
@@ -1356,6 +1454,7 @@ var worker_default = {
         await env.DB.prepare(
           "INSERT INTO tasks (id, title, description, area, priority, status, assignee_id, due_date, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'pendiente', ?, ?, ?, ?, ?)"
         ).bind(id, title, description, area, priority, assigneeId, dueDate, authUser.id, nowIso, nowIso).run();
+        await notifyTaskAssigned(env, authUser, { id, title, description, priority, assigneeId, dueDate });
         await logAudit(env, authUser, {
           action: "task_created",
           category: "operations",
@@ -1387,12 +1486,17 @@ var worker_default = {
           const nextTitle = body?.title !== void 0 ? String(body.title).trim().slice(0, 140) : existing.title;
           const nextDesc = body?.description !== void 0 ? String(body.description).trim().slice(0, 600) : existing.description;
           const nextArea = ["chalets", "restaurante", "recepcion", "redes", "mantenimiento", "general"].includes(body?.area) ? body.area : existing.area;
-          const nextPriority = ["alta", "media", "baja"].includes(body?.priority) ? body.priority : existing.priority;
+          const nextPriority = ["urgente", "alta", "media", "baja"].includes(body?.priority) ? body.priority : existing.priority;
           const nextAssignee = body?.assigneeId !== void 0 ? body.assigneeId || null : existing.assignee_id;
           const nextDue = body?.dueDate !== void 0 ? body.dueDate || null : existing.due_date;
           await env.DB.prepare(
             "UPDATE tasks SET title = ?, description = ?, area = ?, priority = ?, status = ?, assignee_id = ?, due_date = ?, updated_at = ? WHERE id = ?"
           ).bind(nextTitle || existing.title, nextDesc, nextArea, nextPriority, nextStatus, nextAssignee, nextDue, (/* @__PURE__ */ new Date()).toISOString(), taskId).run();
+          const becameAssigned = nextAssignee && nextAssignee !== existing.assignee_id;
+          const becameUrgent = nextPriority === "urgente" && existing.priority !== "urgente";
+          if (nextAssignee && nextStatus !== "completada" && (becameAssigned || becameUrgent)) {
+            await notifyTaskAssigned(env, authUser, { id: taskId, title: nextTitle || existing.title, description: nextDesc, priority: nextPriority, assigneeId: nextAssignee, dueDate: nextDue });
+          }
         }
         await logAudit(env, authUser, {
           action: "task_updated",
@@ -1979,6 +2083,13 @@ var worker_default = {
         )
           .bind(id, title, platform, format, scheduledDate, status, assigneeId, copyText, assetId, publishedUrl, authUser.id, nowIso, nowIso)
           .run();
+        await notifyUsers(env, authUser, [assigneeId], {
+          kind: "content_assigned",
+          title: "Te asignaron una pieza: " + title,
+          body: platform + (scheduledDate ? " \xB7 para el " + scheduledDate : ""),
+          section: "content",
+          refId: id
+        });
 
         await logAudit(env, authUser, {
           action: "content_planned",

@@ -50,6 +50,8 @@ import ContentBankSection from "./ContentBankSection";
 import RestaurantControlSection from "./RestaurantControlSection";
 import EnergySoftSignature from "@/components/EnergySoftSignature";
 import TabletModeScreen from "./restaurant/TabletModeScreen";
+import { NotificationBell, UrgentTaskModal } from "./NotificationCenter";
+import { useNotifications, type NotificationItem } from "@/lib/notifications";
 import { readTabletMode, saveTabletMode, type TabletMode } from "@/lib/restaurantService";
 import ShopPosSection from "./ShopPosSection";
 import PlatformsSection from "./PlatformsSection";
@@ -101,6 +103,8 @@ export default function IntranetShell() {
 
   // Tablet fija del restaurante (Tomar pedido o Comandas); se recuerda en este navegador.
   const [tabletMode, setTabletMode] = useState<TabletMode | null>(() => readTabletMode());
+  // Notificaciones personales (no en las tablets fijas del restaurante).
+  const notif = useNotifications(Boolean(user) && !tabletMode);
 
   const enterTabletMode = (mode: TabletMode) => {
     saveTabletMode(mode);
@@ -381,6 +385,7 @@ export default function IntranetShell() {
                   />
                   <input
                     type="email"
+                    autoComplete="email"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -400,6 +405,7 @@ export default function IntranetShell() {
                   />
                   <input
                     type={showPassword ? "text" : "password"}
+                    autoComplete="current-password"
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -484,6 +490,13 @@ export default function IntranetShell() {
   const ungroupedNav = navItems.filter(
     (item) => !NAV_GROUPS.some((group) => group.items.includes(item.id))
   );
+
+  const NOTIFICATION_SECTIONS: IntranetSectionId[] = ["announcements", "operations", "content"];
+  const openNotification = (n: NotificationItem) => {
+    void notif.markRead([n.id]);
+    const section = n.section as IntranetSectionId;
+    if (NOTIFICATION_SECTIONS.includes(section)) handleSelectSection(section);
+  };
 
   const handleSelectSection = (
     id: IntranetSectionId,
@@ -676,6 +689,14 @@ export default function IntranetShell() {
         {sidebarContent}
       </aside>
 
+      {/* Aviso de tarea urgente: aparece encima de todo hasta que se confirme */}
+      <UrgentTaskModal
+        urgent={notif.urgent}
+        isLight={isLight}
+        onAck={(n) => void notif.markRead([n.id])}
+        onSee={(n) => openNotification(n)}
+      />
+
       {/* Drawer móvil */}
       {mobileNavOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
@@ -706,10 +727,29 @@ export default function IntranetShell() {
           <p className="text-sm font-semibold truncate">
             {navItems.find((n) => n.id === activeSection)?.label || "Intranet"}
           </p>
-          <ThemeSwitch isRestaurante={false} />
+          <div className="flex items-center gap-2">
+            <NotificationBell
+              items={notif.items}
+              unread={notif.unread}
+              isLight={isLight}
+              onOpenItem={openNotification}
+              onMarkAll={() => void notif.markAllRead()}
+            />
+            <ThemeSwitch isRestaurante={false} />
+          </div>
         </header>
 
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+          {/* Campana de notificaciones (en móvil va en el encabezado) */}
+          <div className="hidden lg:flex justify-end -mt-2 mb-3">
+            <NotificationBell
+              items={notif.items}
+              unread={notif.unread}
+              isLight={isLight}
+              onOpenItem={openNotification}
+              onMarkAll={() => void notif.markAllRead()}
+            />
+          </div>
           {activeSection === "overview" && (
             <OverviewSection
               user={user}
@@ -835,6 +875,7 @@ export default function IntranetShell() {
             <div className="space-y-3">
               <input
                 type="password"
+                autoComplete="current-password"
                 required
                 value={currentPw}
                 onChange={(e) => setCurrentPw(e.target.value)}
@@ -843,6 +884,7 @@ export default function IntranetShell() {
               />
               <input
                 type="password"
+                autoComplete="new-password"
                 required
                 minLength={6}
                 value={newPw}
@@ -852,6 +894,7 @@ export default function IntranetShell() {
               />
               <input
                 type="password"
+                autoComplete="new-password"
                 required
                 minLength={6}
                 value={confirmPw}
