@@ -17,8 +17,8 @@ export const CHALET_PRICES: Record<string, { full: number; deposit: number }> = 
     deposit: 100000,
   },
   "Chalet Bruma": {
-    full: 200000,
-    deposit: 100000,
+    full: 220000,
+    deposit: 110000,
   },
 };
 
