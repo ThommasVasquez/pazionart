@@ -6,6 +6,7 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   BookOpen,
+  CalendarDays,
   Check,
   ChefHat,
   ClipboardList,
@@ -30,6 +31,7 @@ import {
   X,
 } from "lucide-react";
 import BpmTab from "@/components/intranet/restaurant/BpmTab";
+import DailyMenuTab from "@/components/intranet/restaurant/DailyMenuTab";
 import MenuEngineeringTab from "@/components/intranet/restaurant/MenuEngineeringTab";
 import OrdersCountTab from "@/components/intranet/restaurant/OrdersCountTab";
 import KitchenTab from "@/components/intranet/restaurant/KitchenTab";
@@ -56,7 +58,7 @@ interface RestaurantControlSectionProps {
   onEnterTabletMode?: (mode: TabletMode) => void;
 }
 
-type RestTab = "pedido" | "comandas" | "inventory" | "purchases" | "recipes" | "kardex" | "suppliers" | "bpm" | "orders" | "menu";
+type RestTab = "pedido" | "comandas" | "daily_menu" | "inventory" | "purchases" | "recipes" | "kardex" | "suppliers" | "bpm" | "orders" | "menu";
 
 export default function RestaurantControlSection({
   user,
@@ -502,6 +504,7 @@ export default function RestaurantControlSection({
     return acc + (ing ? (Number(l.qty) || 0) * ing.avg_cost_cop : 0);
   }, 0);
   const isServiceTab = tab === "pedido" || tab === "comandas";
+  const hideInventoryChrome = isServiceTab || tab === "daily_menu";
   const draftPriceNum = Number(recPrice) || 0;
   const draftFoodCostPct =
     draftPriceNum > 0 ? ((draftRecipeCost / draftPriceNum) * 100).toFixed(1) : "0";
@@ -521,6 +524,7 @@ export default function RestaurantControlSection({
           {[
             { id: "pedido" as const, label: "Tomar pedido", icon: NotebookPen, service: true },
             { id: "comandas" as const, label: "Comandas", icon: ChefHat, service: true },
+            { id: "daily_menu" as const, label: "Menú del día", icon: CalendarDays },
             { id: "inventory" as const, label: "Inventario y proyección", icon: Package },
             { id: "purchases" as const, label: "Mercado", icon: ShoppingBag },
             { id: "recipes" as const, label: "Recetas y Costos", icon: ChefHat },
@@ -565,7 +569,7 @@ export default function RestaurantControlSection({
       </div>
 
       {/* KPIs principales estilo Loggro */}
-      {summary && !isServiceTab && (
+      {summary && !hideInventoryChrome && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           <div className={`p-4 rounded-2xl border ${surface}`}>
             <div className="flex items-center justify-between">
@@ -645,7 +649,7 @@ export default function RestaurantControlSection({
       ) : (
         <>
           {/* Botón opcional de catálogo inicial si el inventario está vacío */}
-          {ingredients.length === 0 && user.canManageOperations && !isServiceTab && (
+          {ingredients.length === 0 && user.canManageOperations && !hideInventoryChrome && (
             <div
               className={`rounded-2xl border p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${surface}`}
             >
@@ -691,6 +695,7 @@ export default function RestaurantControlSection({
           )}
           {tab === "pedido" && <TakeOrderTab user={user} styles={restStyles(isLight)} />}
           {tab === "comandas" && <KitchenTab styles={restStyles(isLight)} />}
+          {tab === "daily_menu" && <DailyMenuTab user={user} styles={restStyles(isLight)} isLight={isLight} />}
 
           {/* ============ MÓDULOS DE CHEF (componentes en ./restaurant/) ============ */}
           {tab === "bpm" && <BpmTab user={user} styles={restStyles(isLight)} />}

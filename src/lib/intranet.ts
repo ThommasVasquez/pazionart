@@ -324,6 +324,9 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   avatar_updated: "Foto de perfil actualizada",
   avatar_removed: "Foto de perfil eliminada",
   restaurant_waste: "Salida / Merma registrada",
+  daily_menu_config_updated: "Ciclo del Menú del Día ajustado",
+  daily_menu_swapped: "Días intercambiados en Menú del Día",
+  daily_menu_updated: "Menú del Día editado",
   shop_sale: "Venta POS registrada",
   shop_sale_voided: "Venta POS anulada",
 };
@@ -757,6 +760,76 @@ export const REST_RECIPE_CATEGORIES: Record<string, string> = {
   desayunos: "Desayunos",
   eventos: "Eventos / Grupos",
 };
+
+export interface DailyMenuConfig {
+  cycle_label: string;
+  week1_anchor_monday: string;
+  cycle_months: number;
+  whatsapp_number: string;
+  instagram_handle: string;
+  price_cop: number;
+  lunch_hours: string;
+  updated_at: string;
+}
+
+export interface DailyMenuSlot {
+  id: string;
+  week_no: 1 | 2;
+  day_of_week: number; // 1..5
+  day_name: string;
+  soups: string[];
+  proteins: string[];
+  special_note: string;
+  sides: string[];
+  has_image: boolean;
+  image_name: string;
+  updated_by: string;
+  updated_at: string;
+}
+
+export interface DailyMenuResponse {
+  ok: boolean;
+  todayBogota: string;
+  currentWeekNo: 1 | 2;
+  currentDayOfWeek: number;
+  isWeekend: boolean;
+  targetWeekNo: 1 | 2;
+  targetDayOfWeek: number;
+  config: DailyMenuConfig;
+  todayMenu: DailyMenuSlot | null;
+  menus: DailyMenuSlot[];
+}
+
+export async function fetchDailyMenuImageBlobUrl(menuId: string): Promise<string> {
+  const token = getStoredToken();
+  if (!token) throw new Error("Sesión no disponible.");
+  const res = await fetch(
+    `${getApiBase()}/api/restaurant/daily-menu/${encodeURIComponent(menuId)}/image`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  if (!res.ok) throw new Error("No se pudo cargar la imagen del menú.");
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}
+
+export async function downloadDailyMenuImage(slot: DailyMenuSlot): Promise<void> {
+  const token = getStoredToken();
+  if (!token) throw new Error("Sesión no disponible.");
+  const res = await fetch(
+    `${getApiBase()}/api/restaurant/daily-menu/${encodeURIComponent(slot.id)}/image?download=1`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  if (!res.ok) throw new Error("No se pudo descargar la imagen.");
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = slot.image_name || `Menu-del-Dia-Semana-${slot.week_no}-${slot.day_name}.jpg`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
 
 export async function fetchContentAssetBlobUrl(assetId: string): Promise<string> {
   const token = getStoredToken();

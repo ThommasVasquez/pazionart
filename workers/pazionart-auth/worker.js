@@ -4320,6 +4320,263 @@ var worker_default = {
       }
     }
     // =========================================================================
+    // RESTAURANTE · MENÚ DEL DÍA ROTATIVO (2 semanas · Lunes a Viernes · ciclo 4 meses)
+    // Tablas: migrations/2026-12-17-menu-del-dia.sql
+    // =========================================================================
+    if (url.pathname === "/api/restaurant/daily-menu" || url.pathname.startsWith("/api/restaurant/daily-menu/")) {
+      const authUser = await authenticate(request, env);
+      if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+
+      const bogotaTodayIso = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
+      const parseIsoDateUtc = (iso) => {
+        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ""));
+        if (!m) return Date.UTC(2026, 11, 14);
+        return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+      };
+      const formatUtcIso = (ms) => new Date(ms).toISOString().slice(0, 10);
+      const mondayOfUtc = (ms) => {
+        const dow = new Date(ms).getUTCDay();
+        const delta = dow === 0 ? 6 : dow - 1;
+        return ms - delta * 864e5;
+      };
+      const parseList = (raw) => {
+        const parsed = safeJsonParse(raw, []);
+        return Array.isArray(parsed) ? parsed.map((x) => String(x || "").trim()).filter(Boolean) : [];
+      };
+      const normalizeMenuRow = (r) => ({
+        id: r.id,
+        week_no: Number(r.week_no),
+        day_of_week: Number(r.day_of_week),
+        day_name: r.day_name,
+        soups: parseList(r.soups_json),
+        proteins: parseList(r.proteins_json),
+        special_note: String(r.special_note || ""),
+        sides: parseList(r.sides_json),
+        has_image: Boolean(r.image_r2_key),
+        image_name: String(r.image_name || ""),
+        updated_by: String(r.updated_by || ""),
+        updated_at: String(r.updated_at || ""),
+      });
+
+      try {
+        // GET /api/restaurant/daily-menu
+        if (request.method === "GET" && url.pathname === "/api/restaurant/daily-menu") {
+          const [cfgRow, menusRes] = await Promise.all([
+            env.DB.prepare("SELECT * FROM rest_daily_menu_config WHERE id = 1 LIMIT 1").first(),
+            env.DB.prepare("SELECT * FROM rest_daily_menus ORDER BY week_no ASC, day_of_week ASC").all(),
+          ]);
+
+          const todayIso = bogotaTodayIso();
+          const todayMs = parseIsoDateUtc(todayIso);
+          const jsDow = new Date(todayMs).getUTCDay(); // 0=Dom .. 6=Sab
+          const thisMondayMs = mondayOfUtc(todayMs);
+
+          const config = cfgRow
+            ? {
+                cycle_label: String(cfgRow.cycle_label || "Ciclo 4 meses · Rotación quincenal"),
+                week1_anchor_monday: String(cfgRow.week1_anchor_monday || formatUtcIso(thisMondayMs)),
+                cycle_months: Number(cfgRow.cycle_months || 4),
+                whatsapp_number: String(cfgRow.whatsapp_number || "+57 313 5207191"),
+                instagram_handle: String(cfgRow.instagram_handle || "@pazionart"),
+                price_cop: Number(cfgRow.price_cop || 0),
+                lunch_hours: String(cfgRow.lunch_hours || ""),
+                updated_at: String(cfgRow.updated_at || ""),
+              }
+            : {
+                cycle_label: "Ciclo 4 meses · Rotación quincenal",
+                week1_anchor_monday: formatUtcIso(thisMondayMs),
+                cycle_months: 4,
+                whatsapp_number: "+57 313 5207191",
+                instagram_handle: "@pazionart",
+                price_cop: 0,
+                lunch_hours: "",
+                updated_at: "",
+              };
+
+          const anchorMondayMs = mondayOfUtc(parseIsoDateUtc(config.week1_anchor_monday));
+          const weeksElapsed = Math.round((thisMondayMs - anchorMondayMs) / (7 * 864e5));
+          const currentWeekNo = (((weeksElapsed % 2) + 2) % 2) === 0 ? 1 : 2;
+          const isWeekend = jsDow === 0 || jsDow === 6;
+          const targetWeekNo = isWeekend ? (currentWeekNo === 1 ? 2 : 1) : currentWeekNo;
+          const targetDayOfWeek = isWeekend ? 1 : jsDow;
+
+          const menus = (menusRes.results || []).map(normalizeMenuRow);
+          const todayMenu = menus.find((m) => m.week_no === targetWeekNo && m.day_of_week === targetDayOfWeek) || menus[0] || null;
+
+          return json({
+            ok: true,
+            todayBogota: todayIso,
+            currentWeekNo,
+            currentDayOfWeek: jsDow,
+            isWeekend,
+            targetWeekNo,
+            targetDayOfWeek,
+            config,
+            todayMenu,
+            menus,
+          }, 200, cors);
+        }
+
+        // GET /api/restaurant/daily-menu/:id/image
+        const dmImgMatch = url.pathname.match(/^\/api\/restaurant\/daily-menu\/([A-Za-z0-9_-]+)\/image$/);
+        if (request.method === "GET" && dmImgMatch) {
+          const row = await env.DB.prepare("SELECT image_r2_key, image_mime, image_name FROM rest_daily_menus WHERE id = ? LIMIT 1")
+            .bind(dmImgMatch[1])
+            .first();
+          if (!row || !row.image_r2_key) return json({ ok: false, error: "Imagen no encontrada." }, 404, cors);
+          const obj = await env.FILES.get(row.image_r2_key);
+          if (!obj) return json({ ok: false, error: "Archivo no disponible." }, 404, cors);
+          const asDownload = url.searchParams.get("download") === "1";
+          const safeName = sanitizeFileName(row.image_name || "menu-del-dia.jpg");
+          return new Response(obj.body, {
+            status: 200,
+            headers: {
+              ...cors,
+              "Content-Type": row.image_mime || obj.httpMetadata?.contentType || "image/jpeg",
+              "Content-Disposition": (asDownload ? "attachment" : "inline") + '; filename="' + safeName + '"',
+              "Cache-Control": "private, max-age=300",
+            },
+          });
+        }
+
+        // PATCH /api/restaurant/daily-menu/config
+        if (request.method === "PATCH" && url.pathname === "/api/restaurant/daily-menu/config") {
+          if (!authUser.canManageOperations) return json({ ok: false, error: "Solo administración puede ajustar el ciclo." }, 403, cors);
+          const body = await request.json().catch(() => null);
+          const nowIso = new Date().toISOString();
+          const cur = await env.DB.prepare("SELECT * FROM rest_daily_menu_config WHERE id = 1 LIMIT 1").first();
+          const todayMs = parseIsoDateUtc(bogotaTodayIso());
+          const thisMondayMs = mondayOfUtc(todayMs);
+
+          let nextAnchor = String(cur?.week1_anchor_monday || formatUtcIso(thisMondayMs));
+          if (body?.setCurrentWeekNo === 1 || body?.setCurrentWeekNo === 2) {
+            nextAnchor = formatUtcIso(body.setCurrentWeekNo === 1 ? thisMondayMs : thisMondayMs - 7 * 864e5);
+          } else if (typeof body?.week1AnchorMonday === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.week1AnchorMonday)) {
+            nextAnchor = formatUtcIso(mondayOfUtc(parseIsoDateUtc(body.week1AnchorMonday)));
+          }
+
+          const cycleLabel = typeof body?.cycleLabel === "string"
+            ? body.cycleLabel.trim().slice(0, 120) || "Ciclo 4 meses · Rotación quincenal"
+            : String(cur?.cycle_label || "Ciclo 4 meses · Rotación quincenal");
+          const priceCop = body?.priceCop !== undefined
+            ? Math.max(0, Math.round(Number(body.priceCop) || 0))
+            : Number(cur?.price_cop || 0);
+          const lunchHours = typeof body?.lunchHours === "string"
+            ? body.lunchHours.trim().slice(0, 80)
+            : String(cur?.lunch_hours || "");
+          const whatsappNumber = typeof body?.whatsappNumber === "string"
+            ? body.whatsappNumber.trim().slice(0, 40)
+            : String(cur?.whatsapp_number || "+57 313 5207191");
+          const instagramHandle = typeof body?.instagramHandle === "string"
+            ? body.instagramHandle.trim().slice(0, 40)
+            : String(cur?.instagram_handle || "@pazionart");
+
+          await env.DB.prepare(
+            "INSERT OR REPLACE INTO rest_daily_menu_config (id, cycle_label, week1_anchor_monday, cycle_months, whatsapp_number, instagram_handle, price_cop, lunch_hours, updated_at) VALUES (1, ?, ?, 4, ?, ?, ?, ?, ?)"
+          )
+            .bind(cycleLabel, nextAnchor, whatsappNumber, instagramHandle, priceCop, lunchHours, nowIso)
+            .run();
+
+          await logAudit(env, authUser, {
+            action: "daily_menu_config_updated",
+            category: "operations",
+            targetLabel: cycleLabel,
+            details: "Semana 1 ancla: " + nextAnchor + (priceCop ? " · $" + priceCop : ""),
+          });
+          return json({ ok: true }, 200, cors);
+        }
+
+        // POST /api/restaurant/daily-menu/swap (intercambia el contenido e imagen entre 2 slots, ej. Lunes S1 <-> Lunes S2)
+        if (request.method === "POST" && url.pathname === "/api/restaurant/daily-menu/swap") {
+          if (!authUser.canManageOperations) return json({ ok: false, error: "Solo administración puede intercambiar días." }, 403, cors);
+          const body = await request.json().catch(() => null);
+          const idA = String(body?.idA || "").trim();
+          const idB = String(body?.idB || "").trim();
+          if (!idA || !idB || idA === idB) return json({ ok: false, error: "Selecciona dos días distintos." }, 400, cors);
+
+          const [a, b] = await Promise.all([
+            env.DB.prepare("SELECT * FROM rest_daily_menus WHERE id = ? LIMIT 1").bind(idA).first(),
+            env.DB.prepare("SELECT * FROM rest_daily_menus WHERE id = ? LIMIT 1").bind(idB).first(),
+          ]);
+          if (!a || !b) return json({ ok: false, error: "Día no encontrado." }, 404, cors);
+
+          const nowIso = new Date().toISOString();
+          await env.DB.batch([
+            env.DB.prepare(
+              "UPDATE rest_daily_menus SET soups_json = ?, proteins_json = ?, special_note = ?, sides_json = ?, image_r2_key = ?, image_mime = ?, image_name = ?, updated_by = ?, updated_at = ? WHERE id = ?"
+            ).bind(b.soups_json, b.proteins_json, b.special_note, b.sides_json, b.image_r2_key, b.image_mime, b.image_name, authUser.name, nowIso, a.id),
+            env.DB.prepare(
+              "UPDATE rest_daily_menus SET soups_json = ?, proteins_json = ?, special_note = ?, sides_json = ?, image_r2_key = ?, image_mime = ?, image_name = ?, updated_by = ?, updated_at = ? WHERE id = ?"
+            ).bind(a.soups_json, a.proteins_json, a.special_note, a.sides_json, a.image_r2_key, a.image_mime, a.image_name, authUser.name, nowIso, b.id),
+          ]);
+
+          await logAudit(env, authUser, {
+            action: "daily_menu_swapped",
+            category: "operations",
+            targetLabel: `${a.day_name} S${a.week_no} ↔ ${b.day_name} S${b.week_no}`,
+            details: "Intercambio de menú del día en rotación quincenal",
+          });
+          return json({ ok: true }, 200, cors);
+        }
+
+        // POST /api/restaurant/daily-menu/:id/image (reemplazar imagen original si se requiere en el futuro)
+        if (request.method === "POST" && dmImgMatch) {
+          if (!authUser.canManageOperations) return json({ ok: false, error: "No autorizado." }, 403, cors);
+          const row = await env.DB.prepare("SELECT * FROM rest_daily_menus WHERE id = ? LIMIT 1").bind(dmImgMatch[1]).first();
+          if (!row) return json({ ok: false, error: "Menú no encontrado." }, 404, cors);
+          const form = await request.formData();
+          const file = form.get("file");
+          if (!file || typeof file === "string") return json({ ok: false, error: "Adjunta una imagen." }, 400, cors);
+          if (file.size > 15 * 1024 * 1024) return json({ ok: false, error: "La imagen supera 15 MB." }, 400, cors);
+          const mime = String(file.type || "image/jpeg");
+          if (!mime.startsWith("image/")) return json({ ok: false, error: "Solo se permiten imágenes." }, 400, cors);
+          const ext = mime.includes("png") ? "png" : mime.includes("webp") ? "webp" : "jpg";
+          const r2Key = `daily-menu/${row.id}-${Date.now()}.${ext}`;
+          await env.FILES.put(r2Key, await file.arrayBuffer(), { httpMetadata: { contentType: mime } });
+          const nowIso = new Date().toISOString();
+          await env.DB.prepare("UPDATE rest_daily_menus SET image_r2_key = ?, image_mime = ?, image_name = ?, updated_by = ?, updated_at = ? WHERE id = ?")
+            .bind(r2Key, mime, sanitizeFileName(file.name || `${row.id}.${ext}`), authUser.name, nowIso, row.id)
+            .run();
+          return json({ ok: true }, 200, cors);
+        }
+
+        // PATCH /api/restaurant/daily-menu/:id (editar platos de un día)
+        const dmItemMatch = url.pathname.match(/^\/api\/restaurant\/daily-menu\/([A-Za-z0-9_-]+)$/);
+        if (request.method === "PATCH" && dmItemMatch) {
+          if (!authUser.canManageOperations) return json({ ok: false, error: "Solo administración puede editar el menú." }, 403, cors);
+          const row = await env.DB.prepare("SELECT * FROM rest_daily_menus WHERE id = ? LIMIT 1").bind(dmItemMatch[1]).first();
+          if (!row) return json({ ok: false, error: "Menú no encontrado." }, 404, cors);
+          const body = await request.json().catch(() => null);
+          const cleanArr = (arr, fallback) =>
+            Array.isArray(arr) ? arr.map((s) => String(s || "").trim().slice(0, 120)).filter(Boolean).slice(0, 12) : fallback;
+          const soups = cleanArr(body?.soups, parseList(row.soups_json));
+          const proteins = cleanArr(body?.proteins, parseList(row.proteins_json));
+          const sides = cleanArr(body?.sides, parseList(row.sides_json));
+          const specialNote = typeof body?.specialNote === "string" ? body.specialNote.trim().slice(0, 160) : String(row.special_note || "");
+          const nowIso = new Date().toISOString();
+          await env.DB.prepare(
+            "UPDATE rest_daily_menus SET soups_json = ?, proteins_json = ?, special_note = ?, sides_json = ?, updated_by = ?, updated_at = ? WHERE id = ?"
+          )
+            .bind(JSON.stringify(soups), JSON.stringify(proteins), specialNote, JSON.stringify(sides), authUser.name, nowIso, row.id)
+            .run();
+
+          await logAudit(env, authUser, {
+            action: "daily_menu_updated",
+            category: "operations",
+            targetLabel: `${row.day_name} · Semana ${row.week_no}`,
+            details: "Menú del día actualizado",
+          });
+          return json({ ok: true }, 200, cors);
+        }
+
+        return json({ ok: false, error: "Ruta no encontrada." }, 404, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "rest_daily_menu_error", message: String(err) }));
+        return json({ ok: false, error: "Error en el Menú del Día." }, 500, cors);
+      }
+    }
+
+    // =========================================================================
     // RESTAURANTE · MÓDULOS DE CHEF (Sanidad BPM, pedidos, toma física,
     // ingeniería de menú). Tablas: migrations/2026-12-15-restaurante-chef.sql
     // =========================================================================
