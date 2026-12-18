@@ -65,7 +65,7 @@ export default function LibrarySection({ user, isLight }: LibrarySectionProps) {
       setFiles(data.files || []);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Error cargando la biblioteca."
+        err instanceof Error ? err.message : "Error cargando el manual corporativo."
       );
     } finally {
       setLoading(false);
@@ -83,7 +83,7 @@ export default function LibrarySection({ user, isLight }: LibrarySectionProps) {
       } catch (err) {
         if (active) {
           setError(
-            err instanceof Error ? err.message : "Error cargando la biblioteca."
+            err instanceof Error ? err.message : "Error cargando el manual corporativo."
           );
         }
       } finally {
@@ -175,7 +175,7 @@ export default function LibrarySection({ user, isLight }: LibrarySectionProps) {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl sm:text-4xl">Biblioteca interna</h1>
+          <h1 className="text-3xl sm:text-4xl">Manual corporativo</h1>
           <p className={`text-sm mt-1 ${muted}`}>
             Manuales operativos, Brandbook, formatos, políticas y material fotográfico de Pazionart.
           </p>
@@ -206,7 +206,7 @@ export default function LibrarySection({ user, isLight }: LibrarySectionProps) {
           className={`rounded-2xl border p-5 space-y-4 ${surface}`}
         >
           <div className="flex items-center justify-between gap-3 flex-wrap">
-            <p className="text-sm font-semibold">Nuevo recurso en biblioteca</p>
+            <p className="text-sm font-semibold">Nuevo recurso en manual corporativo</p>
             <div className={`inline-flex p-1 rounded-xl border ${subSurface}`}>
               <button
                 type="button"
@@ -302,7 +302,7 @@ export default function LibrarySection({ user, isLight }: LibrarySectionProps) {
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#8D996E] text-[#151D14] text-xs font-semibold cursor-pointer disabled:opacity-50"
             >
               {uploading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              {uploading ? "Subiendo..." : "Guardar en biblioteca"}
+              {uploading ? "Subiendo..." : "Guardar en manual corporativo"}
             </button>
           </div>
         </form>

@@ -578,7 +578,7 @@ export default function IntranetShell() {
     { id: "reservations", label: "Reservas", icon: CalendarDays },
     { id: "turnovers", label: "Alistamiento chalets", icon: BedDouble },
     { id: "shifts", label: "Turnos del equipo", icon: CalendarClock },
-    { id: "library", label: "Biblioteca", icon: FolderOpen },
+    { id: "library", label: "Manual corporativo", icon: FolderOpen },
     { id: "cena", label: "Cena: inscritos", icon: Sparkles },
     { id: "phones", label: "Números y WhatsApp", icon: Smartphone },
     ...(canManageSignage(user)
