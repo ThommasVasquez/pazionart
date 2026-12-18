@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Download, Loader2, TrendingDown, TrendingUp } from "lucide-react";
 import { formatCop, intranetFetch } from "@/lib/intranet";
+import BudgetPanel from "./BudgetPanel";
 
 interface DayRow {
   date: string;
@@ -330,6 +331,8 @@ export default function ReportsSection({ isLight }: { isLight: boolean }) {
               </Card>
             ))}
           </div>
+
+          <BudgetPanel tone={tone} initialMonth={data.today.slice(0, 7)} />
 
           <Card tone={tone}>
             <div className="flex flex-wrap items-center justify-between gap-2 mb-5">

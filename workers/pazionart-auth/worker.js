@@ -1826,6 +1826,47 @@ var worker_default = {
         return json({ ok: false, error: "No se pudo iniciar sesi\xF3n. Intenta nuevamente." }, 500, cors);
       }
     }
+    if (url.pathname === "/api/reports/budget" && (request.method === "GET" || request.method === "PUT")) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canViewReports) return json({ ok: false, error: "Solo Sandra o Sergio ven el presupuesto." }, 403, cors);
+        const ITEMS = ["restaurante", "tienda", "chalets", "mercado", "proveedores", "servicios", "nomina", "prestaciones", "otros"];
+        const month = String(url.searchParams.get("month") || "");
+        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return json({ ok: false, error: "Mes no v\xE1lido." }, 400, cors);
+        if (request.method === "PUT") {
+          const body = await request.json().catch(() => null);
+          const nowIso = new Date().toISOString();
+          const stmts = [];
+          for (const k of ITEMS) {
+            if (body?.items?.[k] === void 0) continue;
+            const v = Math.max(0, Math.min(1e11, Math.round(Number(body.items[k]) || 0)));
+            stmts.push(v ? env.DB.prepare("INSERT OR REPLACE INTO monthly_budgets (month, item, amount_cop, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)").bind(month, k, v, authUser.name, nowIso)
+              : env.DB.prepare("DELETE FROM monthly_budgets WHERE month = ? AND item = ?").bind(month, k));
+          }
+          if (stmts.length) await env.DB.batch(stmts);
+          await logAudit(env, authUser, { action: "budget_updated", category: "reports", targetLabel: "Presupuesto " + month, details: stmts.length + " rubros" });
+          return json({ ok: true }, 200, cors);
+        }
+        const rows = (await env.DB.prepare("SELECT item, amount_cop FROM monthly_budgets WHERE month = ?").bind(month).all()).results || [];
+        const prevMonth = (() => { const [y, m] = month.split("-").map(Number); return m === 1 ? y - 1 + "-12" : y + "-" + String(m - 1).padStart(2, "0"); })();
+        const prev = (await env.DB.prepare("SELECT item, amount_cop FROM monthly_budgets WHERE month = ?").bind(prevMonth).all()).results || [];
+        const lastDay = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
+        const today = todayBogotaIso();
+        const from = month + "-01", end = month + "-" + String(lastDay).padStart(2, "0");
+        const to = today < end ? today : end;
+        const actual = to >= from ? await computeReport(env, from, to) : null;
+        return json({
+          ok: true, month, today, daysInMonth: lastDay, daysElapsed: actual ? actual.days : 0,
+          budget: Object.fromEntries(rows.map((r) => [r.item, r.amount_cop])),
+          previousBudget: Object.fromEntries(prev.map((r) => [r.item, r.amount_cop])),
+          actual: actual ? { restaurante: actual.totals.restaurant, tienda: actual.totals.shop, chalets: actual.totals.chalets, mercado: actual.expenses.mercado, proveedores: actual.expenses.proveedores, servicios: actual.expenses.servicios, nomina: actual.expenses.nomina, prestaciones: actual.expenses.prestaciones, otros: actual.expenses.otros } : null
+        }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "budget_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo cargar el presupuesto." }, 500, cors);
+      }
+    }
     if (url.pathname === "/api/reports/summary" && request.method === "GET") {
       try {
         const authUser = await authenticate(request, env);
