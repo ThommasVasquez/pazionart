@@ -858,7 +858,7 @@ __name(formatEmployee, "formatEmployee");
 var PAYROLL_DEFAULTS = {
   smmlv: "", transport_aid: "", weekly_hours: "42",
   pct_extra_diurna: "25", pct_extra_nocturna: "75", pct_recargo_nocturno: "35", pct_dominical: "90",
-  pct_salud: "4", pct_pension: "4", pct_fsp: "1", pct_incapacidad: "66.67"
+  pct_salud: "4", pct_pension: "4", pct_fsp: "1", pct_incapacidad: "66.67", night_start_hour: "19"
 };
 // unit: h = horas, d = días, $ = valor. self = el empleado puede reportarla (queda pendiente).
 var NOVELTY_TYPES = {
@@ -1489,6 +1489,99 @@ async function guestTemplates(env) {
 }
 __name(guestTemplates, "guestTemplates");
 
+// ---- Turnos del equipo ----
+var SHIFT_AREAS = { restaurante: "Restaurante", cocina: "Cocina", chalets: "Chalets", recepcion: "Recepci\xF3n", tienda: "Tienda", general: "General" };
+/** Festivos de Colombia (Ley 51 de 1983) para un año. */
+var HOLIDAY_CACHE = {};
+function colombianHolidays(year) {
+  if (HOLIDAY_CACHE[year]) return HOLIDAY_CACHE[year];
+  const iso = (d) => d.toISOString().slice(0, 10);
+  const D = (m, d) => new Date(Date.UTC(year, m - 1, d));
+  const plus = (d, n) => new Date(d.getTime() + n * 864e5);
+  const nextMonday = (d) => plus(d, (8 - d.getUTCDay()) % 7);
+  const a = year % 19, b = Math.floor(year / 100), c = year % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31), day = ((h + l - 7 * m + 114) % 31) + 1;
+  const easter = D(month, day);
+  const list = {
+    [iso(D(1, 1))]: "A\xF1o Nuevo", [iso(nextMonday(D(1, 6)))]: "Reyes Magos", [iso(nextMonday(D(3, 19)))]: "San Jos\xE9",
+    [iso(plus(easter, -3))]: "Jueves Santo", [iso(plus(easter, -2))]: "Viernes Santo", [iso(D(5, 1))]: "D\xEDa del Trabajo",
+    [iso(plus(easter, 43))]: "Ascensi\xF3n", [iso(plus(easter, 64))]: "Corpus Christi", [iso(plus(easter, 71))]: "Sagrado Coraz\xF3n",
+    [iso(nextMonday(D(6, 29)))]: "San Pedro y San Pablo", [iso(D(7, 20))]: "Independencia", [iso(D(8, 7))]: "Batalla de Boyac\xE1",
+    [iso(nextMonday(D(8, 15)))]: "Asunci\xF3n", [iso(nextMonday(D(10, 12)))]: "D\xEDa de la Raza", [iso(nextMonday(D(11, 1)))]: "Todos los Santos",
+    [iso(nextMonday(D(11, 11)))]: "Independencia de Cartagena", [iso(D(12, 8))]: "Inmaculada Concepci\xF3n", [iso(D(12, 25))]: "Navidad"
+  };
+  HOLIDAY_CACHE[year] = list;
+  return list;
+}
+__name(colombianHolidays, "colombianHolidays");
+function holidayName(isoDate) {
+  return colombianHolidays(Number(isoDate.slice(0, 4)))[isoDate] || null;
+}
+__name(holidayName, "holidayName");
+function isRestDay(isoDate) {
+  return new Date(isoDate + "T12:00:00Z").getUTCDay() === 0 || Boolean(holidayName(isoDate));
+}
+__name(isRestDay, "isRestDay");
+function mondayOf(isoDate) {
+  const d = new Date(isoDate + "T12:00:00Z");
+  return addDaysIso(isoDate, -((d.getUTCDay() + 6) % 7));
+}
+__name(mondayOf, "mondayOf");
+function shiftMinutes(sh) {
+  const [h1, m1] = sh.start_time.split(":").map(Number), [h2, m2] = sh.end_time.split(":").map(Number);
+  let a = h1 * 60 + m1, b = h2 * 60 + m2;
+  if (b <= a) b += 1440;
+  return { start: a, end: b, worked: Math.max(0, b - a - (Number(sh.break_minutes) || 0)) };
+}
+__name(shiftMinutes, "shiftMinutes");
+/**
+ * Clasifica los minutos trabajados de un empleado: ordinario diurno/nocturno, dominical o festivo,
+ * y extra sobre su jornada semanal (lunes a domingo), en orden cronológico.
+ */
+function classifyShifts(shifts, weeklyHours, nightStart) {
+  const keys = ["ordinario", "recargo_nocturno", "dominical_diurno", "dominical_nocturno", "extra_diurna", "extra_nocturna", "extra_dominical_diurna", "extra_dominical_nocturna"];
+  const byWeek = {};
+  for (const sh of [...shifts].sort((x, y) => (x.shift_date + x.start_time).localeCompare(y.shift_date + y.start_time))) {
+    (byWeek[mondayOf(sh.shift_date)] ||= []).push(sh);
+  }
+  const perShift = {};
+  const limit = (Number(weeklyHours) || 42) * 60;
+  for (const list of Object.values(byWeek)) {
+    let used = 0;
+    for (const sh of list) {
+      const { start, end, worked } = shiftMinutes(sh);
+      const out = Object.fromEntries(keys.map((k) => [k, 0]));
+      let breakLeft = (end - start) - worked;
+      for (let t = start; t < end; t++) {
+        const dayOffset = Math.floor(t / 1440), minuteOfDay = t % 1440;
+        const date = dayOffset ? addDaysIso(sh.shift_date, dayOffset) : sh.shift_date;
+        const night = minuteOfDay >= nightStart * 60 || minuteOfDay < 6 * 60;
+        // El descanso se descuenta de las horas diurnas del turno.
+        if (breakLeft > 0 && !night) { breakLeft--; continue; }
+        const rest = isRestDay(date);
+        const extra = used >= limit;
+        used++;
+        const k = extra ? (rest ? (night ? "extra_dominical_nocturna" : "extra_dominical_diurna") : night ? "extra_nocturna" : "extra_diurna")
+          : rest ? (night ? "dominical_nocturno" : "dominical_diurno") : night ? "recargo_nocturno" : "ordinario";
+        out[k]++;
+      }
+      // Si el descanso no cupo en horas diurnas, se descuenta de lo último registrado.
+      while (breakLeft-- > 0) { const k = keys.slice().reverse().find((x) => out[x] > 0); if (!k) break; out[k]--; }
+      perShift[sh.id] = out;
+    }
+  }
+  const total = Object.fromEntries(keys.map((k) => [k, 0]));
+  for (const o of Object.values(perShift)) for (const k of keys) total[k] += o[k];
+  return { perShift, total };
+}
+__name(classifyShifts, "classifyShifts");
+function formatShift(r) {
+  const { worked } = shiftMinutes(r);
+  return { id: r.id, employeeId: r.employee_id, date: r.shift_date, start: r.start_time, end: r.end_time, breakMinutes: r.break_minutes, area: r.area, notes: r.notes, minutes: worked };
+}
+__name(formatShift, "formatShift");
+
 // ---- Calendarios iCal (Airbnb / Booking) ----
 var ICAL_CHALETS = { susurros: "Chalet Susurros", aroma: "Chalet Aroma", bruma: "Chalet Bruma" };
 var ICAL_PLATFORMS = { airbnb: "Airbnb", booking: "Booking" };
@@ -1749,6 +1842,160 @@ var worker_default = {
       } catch (err) {
         console.error(JSON.stringify({ event: "reports_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo generar el reporte." }, 500, cors);
+      }
+    }
+    // ---- Turnos del equipo ----
+    if (url.pathname.startsWith("/api/shifts")) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        const admin = Boolean(authUser.canManageOperations);
+        const payrollAdmin = Boolean(authUser.canManagePayroll);
+        const nowIso = new Date().toISOString();
+        const today = todayBogotaIso();
+        const timeOk = (v) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v || ""));
+        const cfg = await getPayrollSettings(env);
+        const nightStart = Math.min(23, Math.max(18, Number(cfg.night_start_hour) || 19));
+        const employees = (await env.DB.prepare("SELECT id, user_id, full_name, job_title, contract_type, weekly_hours, status, exit_date FROM employee_records WHERE status = 'activo' OR exit_date >= ? ORDER BY full_name").bind(addDaysIso(today, -62)).all()).results || [];
+        const overlaps = async (empId, date, start, end, exceptId) => {
+          const near = (await env.DB.prepare("SELECT * FROM staff_shifts WHERE employee_id = ? AND shift_date BETWEEN ? AND ? AND id != ?").bind(empId, addDaysIso(date, -1), addDaysIso(date, 1), exceptId || "").all()).results || [];
+          const abs = (d, sh) => { const m = shiftMinutes(sh); const off = isoDaysBetween(date, d) * 1440; return [off + m.start, off + m.end]; };
+          const [a1, b1] = abs(date, { start_time: start, end_time: end, break_minutes: 0 });
+          return near.some((sh) => { const [a2, b2] = abs(sh.shift_date, sh); return a1 < b2 && a2 < b1; });
+        };
+        const parse = (body, partial) => {
+          const d = {};
+          if (body.employeeId !== void 0) { if (!employees.some((e) => e.id === body.employeeId)) return { error: "Persona no encontrada." }; d.employee_id = body.employeeId; }
+          if (body.date !== void 0) { if (!isIsoDate(body.date)) return { error: "Fecha no v\xE1lida." }; d.shift_date = body.date; }
+          if (body.start !== void 0) { if (!timeOk(body.start)) return { error: "Hora de inicio no v\xE1lida." }; d.start_time = body.start; }
+          if (body.end !== void 0) { if (!timeOk(body.end)) return { error: "Hora de salida no v\xE1lida." }; d.end_time = body.end; }
+          if (body.breakMinutes !== void 0) d.break_minutes = Math.max(0, Math.min(240, Math.round(Number(body.breakMinutes) || 0)));
+          if (body.area !== void 0) d.area = SHIFT_AREAS[body.area] ? body.area : "general";
+          if (body.notes !== void 0) d.notes = String(body.notes || "").slice(0, 200);
+          if (!partial && (!d.employee_id || !d.shift_date || !d.start_time || !d.end_time)) return { error: "Completa persona, fecha, entrada y salida." };
+          return { data: d };
+        };
+
+        if (url.pathname === "/api/shifts" && request.method === "GET") {
+          const week = mondayOf(isIsoDate(url.searchParams.get("week") || "") ? url.searchParams.get("week") : today);
+          const end = addDaysIso(week, 6);
+          const rows = (await env.DB.prepare("SELECT * FROM staff_shifts WHERE shift_date BETWEEN ? AND ? ORDER BY shift_date, start_time").bind(week, end).all()).results || [];
+          const days = Array.from({ length: 7 }, (_, i) => { const d = addDaysIso(week, i); return { date: d, holiday: holidayName(d) }; });
+          const me = employees.find((e) => e.user_id === authUser.id);
+          const summary = {};
+          for (const e of employees) {
+            if (!admin && !payrollAdmin && e.id !== me?.id) continue;
+            const mine = rows.filter((r) => r.employee_id === e.id);
+            if (!mine.length) continue;
+            const weekly = Number(e.weekly_hours) || Number(cfg.weekly_hours) || 42;
+            summary[e.id] = { ...classifyShifts(mine, weekly, nightStart).total, weeklyHours: weekly };
+          }
+          return json({
+            ok: true, today, week, days, nightStart, canEdit: admin, canPayroll: payrollAdmin, myEmployeeId: me?.id || null, areas: SHIFT_AREAS,
+            employees: employees.filter((e) => e.status === "activo" || rows.some((r) => r.employee_id === e.id)).map((e) => ({ id: e.id, name: e.full_name, jobTitle: e.job_title, contractType: e.contract_type, userId: e.user_id || null })),
+            shifts: rows.map(formatShift), summary
+          }, 200, cors);
+        }
+        if (url.pathname === "/api/shifts" && request.method === "POST") {
+          if (!admin) return json({ ok: false, error: "Solo Direcci\xF3n arma los turnos." }, 403, cors);
+          const p = parse((await request.json().catch(() => null)) || {}, false);
+          if (p.error) return json({ ok: false, error: p.error }, 400, cors);
+          const d = p.data;
+          if (await overlaps(d.employee_id, d.shift_date, d.start_time, d.end_time)) return json({ ok: false, error: "Se cruza con otro turno de la misma persona." }, 409, cors);
+          const id = makeId("shf");
+          const cols = Object.keys(d);
+          await env.DB.prepare("INSERT INTO staff_shifts (id, " + cols.join(", ") + ", created_by, created_at, updated_at) VALUES (?, " + cols.map(() => "?").join(", ") + ", ?, ?, ?)").bind(id, ...cols.map((c) => d[c]), authUser.id, nowIso, nowIso).run();
+          return json({ ok: true, id }, 201, cors);
+        }
+        if (url.pathname === "/api/shifts/copy-week" && request.method === "POST") {
+          if (!admin) return json({ ok: false, error: "Solo Direcci\xF3n arma los turnos." }, 403, cors);
+          const body = await request.json().catch(() => null);
+          if (!isIsoDate(body?.from || "") || !isIsoDate(body?.to || "")) return json({ ok: false, error: "Semanas no v\xE1lidas." }, 400, cors);
+          const from = mondayOf(body.from), to = mondayOf(body.to);
+          if (from === to) return json({ ok: false, error: "Elige otra semana." }, 400, cors);
+          const existing = await env.DB.prepare("SELECT COUNT(*) AS n FROM staff_shifts WHERE shift_date BETWEEN ? AND ?").bind(to, addDaysIso(to, 6)).first();
+          if (Number(existing?.n) > 0) return json({ ok: false, error: "La semana de destino ya tiene turnos." }, 409, cors);
+          const src = (await env.DB.prepare("SELECT * FROM staff_shifts WHERE shift_date BETWEEN ? AND ?").bind(from, addDaysIso(from, 6)).all()).results || [];
+          const active = new Set(employees.filter((e) => e.status === "activo").map((e) => e.id));
+          const stmts = src.filter((r) => active.has(r.employee_id)).map((r) => env.DB.prepare(
+            "INSERT INTO staff_shifts (id, employee_id, shift_date, start_time, end_time, break_minutes, area, notes, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+          ).bind(makeId("shf"), r.employee_id, addDaysIso(r.shift_date, isoDaysBetween(from, to)), r.start_time, r.end_time, r.break_minutes, r.area, r.notes, authUser.id, nowIso, nowIso));
+          for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
+          return json({ ok: true, copied: stmts.length }, 201, cors);
+        }
+        if (url.pathname === "/api/shifts/publish" && request.method === "POST") {
+          if (!admin) return json({ ok: false, error: "Solo Direcci\xF3n publica los turnos." }, 403, cors);
+          const body = await request.json().catch(() => null);
+          const week = mondayOf(isIsoDate(body?.week || "") ? body.week : today);
+          const rows = (await env.DB.prepare("SELECT DISTINCT employee_id FROM staff_shifts WHERE shift_date BETWEEN ? AND ?").bind(week, addDaysIso(week, 6)).all()).results || [];
+          const ids = rows.map((r) => employees.find((e) => e.id === r.employee_id)?.user_id).filter(Boolean);
+          const n = await notifyUsers(env, authUser, ids, { kind: "task_assigned", title: "Tus turnos de la semana del " + fmtGuestDate(week), body: "Ya est\xE1 publicado tu horario. M\xEDralo en Turnos del equipo.", section: "shifts" }).catch(() => 0);
+          await logAudit(env, authUser, { action: "shifts_published", category: "operations", targetLabel: "Semana del " + week, details: (n || 0) + " personas notificadas" });
+          return json({ ok: true, notified: n || 0 }, 200, cors);
+        }
+        if (url.pathname === "/api/shifts/payroll" && (request.method === "GET" || request.method === "POST")) {
+          if (!payrollAdmin) return json({ ok: false, error: "Solo Direcci\xF3n." }, 403, cors);
+          const period = String(url.searchParams.get("period") || "");
+          const range = payrollPeriodRange(period);
+          if (!range) return json({ ok: false, error: "Quincena no v\xE1lida." }, 400, cors);
+          // Se clasifica con semanas completas para que las extras salgan bien, y luego se toma solo lo de la quincena.
+          const rows = (await env.DB.prepare("SELECT * FROM staff_shifts WHERE shift_date BETWEEN ? AND ?").bind(mondayOf(range.start), range.end).all()).results || [];
+          const result = [];
+          for (const e of employees) {
+            if (e.contract_type === "prestacion") continue;
+            const mine = rows.filter((r) => r.employee_id === e.id);
+            if (!mine.length) continue;
+            const weekly = Number(e.weekly_hours) || Number(cfg.weekly_hours) || 42;
+            const { perShift } = classifyShifts(mine, weekly, nightStart);
+            const tot = {};
+            let count = 0;
+            for (const sh of mine) {
+              if (sh.shift_date < range.start) continue;
+              count++;
+              for (const [k, v] of Object.entries(perShift[sh.id])) tot[k] = (tot[k] || 0) + v;
+            }
+            if (!count) continue;
+            result.push({ employeeId: e.id, name: e.full_name, shifts: count, hours: Object.fromEntries(Object.entries(tot).map(([k, v]) => [k, Math.round(v / 6) / 10])) });
+          }
+          if (request.method === "GET") return json({ ok: true, period, result, nightStart }, 200, cors);
+          const closed = await env.DB.prepare("SELECT status FROM payroll_periods WHERE id = ?").bind(period).first();
+          if (closed?.status === "cerrada") return json({ ok: false, error: "Esa quincena ya est\xE1 cerrada." }, 409, cors);
+          const stmts = [env.DB.prepare("DELETE FROM payroll_novelties WHERE period_id = ? AND notes LIKE '[Turnos]%'").bind(period)];
+          let created = 0;
+          for (const r of result) {
+            for (const [type, hours] of Object.entries(r.hours)) {
+              if (type === "ordinario" || !(hours > 0) || !NOVELTY_TYPES[type]) continue;
+              created++;
+              stmts.push(env.DB.prepare(
+                "INSERT INTO payroll_novelties (id, employee_id, period_id, type, date_from, date_to, quantity, amount_cop, notes, status, requested_by, reviewed_by, reviewed_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, 'aprobada', ?, ?, ?, ?, ?)"
+              ).bind(makeId("nov"), r.employeeId, period, type, range.start, range.end, hours, "[Turnos] Calculado de " + r.shifts + " turnos", authUser.id, authUser.id, nowIso, nowIso, nowIso));
+            }
+          }
+          for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
+          await logAudit(env, authUser, { action: "shifts_to_payroll", category: "payroll", targetLabel: "Quincena " + period, details: created + " novedades desde turnos" });
+          return json({ ok: true, created }, 201, cors);
+        }
+        const one = url.pathname.match(/^\/api\/shifts\/([A-Za-z0-9_-]+)$/);
+        if (one && (request.method === "PATCH" || request.method === "DELETE")) {
+          if (!admin) return json({ ok: false, error: "Solo Direcci\xF3n arma los turnos." }, 403, cors);
+          const sh = await env.DB.prepare("SELECT * FROM staff_shifts WHERE id = ?").bind(one[1]).first();
+          if (!sh) return json({ ok: false, error: "Turno no encontrado." }, 404, cors);
+          if (request.method === "DELETE") {
+            await env.DB.prepare("DELETE FROM staff_shifts WHERE id = ?").bind(sh.id).run();
+            return json({ ok: true }, 200, cors);
+          }
+          const p = parse((await request.json().catch(() => null)) || {}, true);
+          if (p.error) return json({ ok: false, error: p.error }, 400, cors);
+          const m = { ...sh, ...p.data };
+          if (await overlaps(m.employee_id, m.shift_date, m.start_time, m.end_time, sh.id)) return json({ ok: false, error: "Se cruza con otro turno de la misma persona." }, 409, cors);
+          const cols = Object.keys(p.data);
+          if (cols.length) await env.DB.prepare("UPDATE staff_shifts SET " + cols.map((c) => c + " = ?").join(", ") + ", updated_at = ? WHERE id = ?").bind(...cols.map((c) => p.data[c]), nowIso, sh.id).run();
+          return json({ ok: true }, 200, cors);
+        }
+        return json({ ok: false, error: "Not found" }, 404, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "shifts_error", message: String(err) }));
+        return json({ ok: false, error: "Error en turnos." }, 500, cors);
       }
     }
     // ---- Mensajes a huéspedes ----

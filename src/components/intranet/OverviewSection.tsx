@@ -69,6 +69,7 @@ export type IntranetSectionId =
   | "reports"
   | "cash"
   | "turnovers"
+  | "shifts"
   | "announcements"
   | "content"
   | "restaurant"
