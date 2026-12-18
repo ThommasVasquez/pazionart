@@ -437,7 +437,7 @@ export default function DailyMenuTab({ user, styles, isLight }: Props) {
           </div>
           <p className={`text-xs ${muted}`}>
             10 piezas originales sin modificar (Lunes a Viernes × 2 semanas). También respaldadas en{" "}
-            <span className="font-medium text-current">Banco de contenido</span>.
+            <span className="font-medium text-current">Biblioteca de contenido</span>.
           </p>
         </div>
 

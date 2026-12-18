@@ -269,7 +269,7 @@ export default function ContentBankSection({
       setError(
         err instanceof Error
           ? err.message
-          : "Error cargando el banco de contenido."
+          : "Error cargando la biblioteca de contenido."
       );
     } finally {
       setLoading(false);
@@ -298,7 +298,7 @@ export default function ContentBankSection({
           setError(
             err instanceof Error
               ? err.message
-              : "Error cargando el banco de contenido."
+              : "Error cargando la biblioteca de contenido."
           );
         }
       } finally {
@@ -509,8 +509,8 @@ export default function ContentBankSection({
           setShowAssetForm(false);
           flashNotice(
             uploaded === 1
-              ? "1 archivo subido al Banco de contenido."
-              : `${uploaded} archivos subidos al Banco de contenido.`
+              ? "1 archivo subido a la Biblioteca de contenido."
+              : `${uploaded} archivos subidos a la Biblioteca de contenido.`
           );
         } else {
           // Mantener solo los que fallaron en la cola para reintentar
@@ -542,7 +542,7 @@ export default function ContentBankSection({
         setAssetExternalUrl("");
         setShowAssetForm(false);
         await reloadContent();
-        flashNotice("Enlace guardado en el Banco de contenido.");
+        flashNotice("Enlace guardado en la Biblioteca de contenido.");
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo subir la pieza.");
@@ -834,7 +834,7 @@ export default function ContentBankSection({
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl sm:text-4xl">Banco de contenido</h1>
+          <h1 className="text-3xl sm:text-4xl">Biblioteca de contenido</h1>
           <p className={`text-sm mt-1 ${muted}`}>
             Estudio creativo de Pazionart: fotos, Reels, jingles, calendario editorial con aprobación y copys listos.
           </p>
@@ -901,7 +901,7 @@ export default function ContentBankSection({
       {loading ? (
         <div className="py-14 flex items-center justify-center gap-2 text-xs">
           <Loader2 className="w-4 h-4 animate-spin text-[#8D996E]" />
-          <span className={muted}>Abriendo banco de contenido...</span>
+          <span className={muted}>Abriendo biblioteca de contenido...</span>
         </div>
       ) : (
         <>
@@ -974,7 +974,7 @@ export default function ContentBankSection({
 
               {/* Ruta de carpetas */}
               {searching ? (
-                <p className={`text-xs ${muted}`}>Buscando en todas las carpetas del banco.</p>
+                <p className={`text-xs ${muted}`}>Buscando en todas las carpetas de la biblioteca.</p>
               ) : (
                 <nav aria-label="Carpetas" className="flex flex-wrap items-center gap-1 text-xs">
                   <button
@@ -984,7 +984,7 @@ export default function ContentBankSection({
                       currentFolderId === null ? "font-semibold" : muted
                     }`}
                   >
-                    <Home className="w-3.5 h-3.5" /> Banco
+                    <Home className="w-3.5 h-3.5" /> Biblioteca
                   </button>
                   {breadcrumb.map((f, i) => (
                     <span key={f.id} className="inline-flex items-center gap-1">
@@ -1032,7 +1032,7 @@ export default function ContentBankSection({
                         aria-label="Carpeta padre"
                         className={`sm:max-w-[260px] px-3 py-2.5 rounded-xl border text-xs ${inputCls}`}
                       >
-                        <option value="">Ubicación: Banco (principal)</option>
+                        <option value="">Ubicación: Biblioteca (principal)</option>
                         {folderOptions.map((f) => (
                           <option key={f.id} value={f.id}>
                             Dentro de: {f.label}
@@ -1212,7 +1212,7 @@ export default function ContentBankSection({
                 >
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <p className="text-sm font-semibold">
-                      Subir uno o varios archivos {breadcrumb.length ? `a "${breadcrumb[breadcrumb.length - 1].name}"` : "al banco creativo"}
+                      Subir uno o varios archivos {breadcrumb.length ? `a "${breadcrumb[breadcrumb.length - 1].name}"` : "a la biblioteca de contenido"}
                     </p>
                     <div className={`inline-flex p-1 rounded-xl border ${subSurface}`}>
                       <button
@@ -1452,7 +1452,7 @@ export default function ContentBankSection({
                     ? "Ninguna pieza coincide con este filtro."
                     : currentFolderId
                       ? "Esta carpeta está vacía. Sube material aquí o comparte su link público."
-                      : "Aún no hay piezas sueltas en el banco. Sube tus primeras fotos, Reels o enlaces de Canva."}
+                      : "Aún no hay piezas sueltas en la biblioteca. Sube tus primeras fotos, Reels o enlaces de Canva."}
                 </div>
               ) : (() => {
                 const visibleIds = new Set(filteredAssets.map((a) => a.id));
@@ -1531,7 +1531,7 @@ export default function ContentBankSection({
                                     onChange={(e) => setBulkMoveTarget(e.target.value)}
                                     className={`px-2.5 py-1.5 rounded-lg border text-xs ${inputCls}`}
                                   >
-                                    <option value="">Banco (sin carpeta)</option>
+                                    <option value="">Biblioteca (sin carpeta)</option>
                                     {folderOptions.map((f) => (
                                       <option key={f.id} value={f.id}>
                                         {f.label}
@@ -1679,7 +1679,7 @@ export default function ContentBankSection({
                                       onChange={(e) => void handleMoveAsset(asset.id, e.target.value)}
                                       className={`flex-1 min-w-0 px-2 py-1 rounded-lg border text-[11px] ${inputCls}`}
                                     >
-                                      <option value="">Banco (sin carpeta)</option>
+                                      <option value="">Biblioteca (sin carpeta)</option>
                                       {folderOptions.map((f) => (
                                         <option key={f.id} value={f.id}>
                                           {f.label}

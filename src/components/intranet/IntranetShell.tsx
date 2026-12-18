@@ -37,6 +37,8 @@ import {
   Banknote,
   BedDouble,
   CalendarClock,
+  ShieldCheck,
+  Wrench,
   ExternalLink,
   MailOpen,
 } from "lucide-react";
@@ -62,6 +64,8 @@ import ReportsSection from "./ReportsSection";
 import CashSection from "./CashSection";
 import TurnoversSection from "./TurnoversSection";
 import ShiftsSection from "./ShiftsSection";
+import ComplianceSection from "./ComplianceSection";
+import MaintenanceSection from "./MaintenanceSection";
 import AnnouncementsSection from "./AnnouncementsSection";
 import ContentBankSection from "./ContentBankSection";
 import RestaurantControlSection from "./RestaurantControlSection";
@@ -95,6 +99,8 @@ const DEEP_LINK_SECTIONS: IntranetSectionId[] = [
   "cash",
   "turnovers",
   "shifts",
+  "maintenance",
+  "compliance",
   "platforms",
   "operations",
   "reservations",
@@ -109,10 +115,10 @@ const WEBMAIL_URL = "https://powermail.energysoftmedia.com/";
 const NAV_GROUPS: Array<{ id: string; label: string; items: IntranetSectionId[] }> = [
   { id: "comunicacion", label: "Comunicación", items: ["announcements", "phones"] },
   { id: "redes", label: "Redes y contenido", items: ["content", "platforms", "signage"] },
-  { id: "operacion", label: "Operación", items: ["operations", "shifts", "reservations", "turnovers"] },
+  { id: "operacion", label: "Operación", items: ["operations", "shifts", "reservations", "turnovers", "maintenance"] },
   { id: "restaurante", label: "Restaurante y tienda", items: ["restaurant", "shop", "cash"] },
   { id: "recursos", label: "Recursos y comunidad", items: ["library", "cena"] },
-  { id: "admin", label: "Administración", items: ["reports", "payroll", "payables", "audit", "users"] },
+  { id: "admin", label: "Administración", items: ["reports", "payroll", "payables", "compliance", "audit", "users"] },
 ];
 
 export default function IntranetShell() {
@@ -569,7 +575,7 @@ export default function IntranetShell() {
   }> = [
     { id: "overview", label: "Resumen", icon: LayoutDashboard },
     { id: "announcements", label: "Anuncios", icon: Megaphone },
-    { id: "content", label: "Banco de contenido", icon: Clapperboard },
+    { id: "content", label: "Biblioteca de contenido", icon: Clapperboard },
     { id: "restaurant", label: "Control restaurante", icon: UtensilsCrossed },
     { id: "shop", label: "Tienda y ventas (POS)", icon: Store },
     { id: "cash", label: "Cierre de caja", icon: Banknote },
@@ -578,6 +584,7 @@ export default function IntranetShell() {
     { id: "reservations", label: "Reservas", icon: CalendarDays },
     { id: "turnovers", label: "Alistamiento chalets", icon: BedDouble },
     { id: "shifts", label: "Turnos del equipo", icon: CalendarClock },
+    { id: "maintenance", label: "Mantenimiento", icon: Wrench },
     { id: "library", label: "Manual corporativo", icon: FolderOpen },
     { id: "cena", label: "Cena: inscritos", icon: Sparkles },
     { id: "phones", label: "Números y WhatsApp", icon: Smartphone },
@@ -594,6 +601,9 @@ export default function IntranetShell() {
       : []),
     ...(user.canManagePayables
       ? [{ id: "payables" as const, label: "Cuentas por pagar", icon: Receipt }]
+      : []),
+    ...(user.canManageOperations
+      ? [{ id: "compliance" as const, label: "Vencimientos legales", icon: ShieldCheck }]
       : []),
     { id: "audit", label: "Bitácora", icon: History },
     ...(user.canManageUsers || user.canManageTeam
@@ -956,6 +966,10 @@ export default function IntranetShell() {
           {activeSection === "turnovers" && <TurnoversSection team={team} isLight={isLight} />}
 
           {activeSection === "shifts" && <ShiftsSection isLight={isLight} />}
+
+          {activeSection === "maintenance" && <MaintenanceSection team={team} isLight={isLight} />}
+
+          {activeSection === "compliance" && user.canManageOperations && <ComplianceSection team={team} isLight={isLight} />}
 
           {activeSection === "payroll" && (
             <PayrollSection user={user} team={team} isLight={isLight} />

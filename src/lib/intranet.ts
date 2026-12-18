@@ -13,7 +13,7 @@ export interface PazionartUser {
   avatarUrl?: string | null;
   jobTitle?: string;
   phone?: string;
-  notifyPrefs?: Partial<Record<"mention" | "task_assigned" | "comment" | "apaziona" | "content_assigned" | "reservation" | "payroll" | "payables", boolean>>;
+  notifyPrefs?: Partial<Record<"mention" | "task_assigned" | "comment" | "apaziona" | "content_assigned" | "reservation" | "payroll" | "payables" | "maintenance" | "compliance", boolean>>;
   canChangeOwnPassword?: boolean;
   canManageUsers?: boolean;
   canManageTeam?: boolean;
@@ -477,6 +477,14 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   turnover_done: "Chalet alistado",
   shifts_published: "Turnos publicados",
   budget_updated: "Presupuesto actualizado",
+  compliance_created: "Trámite legal agregado",
+  compliance_updated: "Trámite legal editado",
+  compliance_archived: "Trámite legal archivado",
+  compliance_renewed: "Trámite legal renovado",
+  compliance_file_uploaded: "Documento de trámite subido",
+  maintenance_reported: "Arreglo reportado",
+  maintenance_resolved: "Arreglo resuelto",
+  maintenance_expense: "Gasto de mantenimiento registrado",
   shifts_to_payroll: "Horas de turnos pasadas a nómina",
   guest_message_sent: "Mensaje a huésped enviado",
   guest_template_updated: "Plantilla de mensaje editada",
@@ -523,9 +531,9 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   reservation_deleted: "Reserva eliminada",
   file_uploaded: "Documento agregado",
   file_deleted: "Documento eliminado",
-  content_uploaded: "Pieza subida al Banco de Contenido",
-  content_folder_created: "Carpeta creada en el Banco de Contenido",
-  content_folder_deleted: "Carpeta eliminada del Banco de Contenido",
+  content_uploaded: "Pieza subida a la Biblioteca de contenido",
+  content_folder_created: "Carpeta creada en la Biblioteca de contenido",
+  content_folder_deleted: "Carpeta eliminada de la Biblioteca de contenido",
   content_upload_link: "Link público de subida actualizado",
   phone_line_created: "Línea telefónica registrada",
   phone_line_updated: "Línea telefónica actualizada",
