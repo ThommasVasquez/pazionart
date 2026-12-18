@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, AtSign, Bell, CalendarCheck, Wallet, CheckCheck, CheckSquare, Clapperboard, MessageCircle } from "lucide-react";
+import { AlertTriangle, AtSign, Bell, CalendarCheck, Wallet, Receipt, CheckCheck, CheckSquare, Clapperboard, MessageCircle } from "lucide-react";
 import { timeAgo, type NotificationItem } from "@/lib/notifications";
 import { PazionartHeart } from "./ApazionaButton";
 
@@ -12,6 +12,7 @@ const KIND_ICON: Record<string, typeof Bell> = {
   comment: MessageCircle,
   reservation: CalendarCheck,
   payroll: Wallet,
+  payables: Receipt,
 };
 
 interface BellProps {
