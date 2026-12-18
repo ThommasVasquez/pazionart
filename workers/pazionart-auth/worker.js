@@ -209,7 +209,7 @@ __name(registerRecipeSale, "registerRecipeSale");
 // Claves: secretos VAPID_PUBLIC_KEY (base64url, 65 bytes) y VAPID_PRIVATE_JWK.
 // ===========================================================================
 var PUSH_HOSTS = [/(^|\.)fcm\.googleapis\.com$/, /(^|\.)push\.apple\.com$/, /(^|\.)push\.services\.mozilla\.com$/, /(^|\.)notify\.windows\.com$/];
-var NOTIFY_PREF_KINDS = ["mention", "task_assigned", "comment", "apaziona", "content_assigned", "reservation", "payroll", "payables"];
+var NOTIFY_PREF_KINDS = ["mention", "task_assigned", "comment", "apaziona", "content_assigned", "reservation", "payroll", "payables", "maintenance", "compliance"];
 // Precios oficiales de reservas web (COP). Deben coincidir con lo que muestra la página.
 var WEB_BOOKING_PRICES = {
   susurros: { code: "SUSURR", label: "Chalet Susurros", full: 28e4, deposit: 14e4 },
@@ -1450,6 +1450,132 @@ async function remindTurnovers(env) {
 }
 __name(remindTurnovers, "remindTurnovers");
 
+// ---- Vencimientos legales (permisos, certificados, pólizas) ----
+var COMPLIANCE_CATEGORIES = { empresa: "Empresa", restaurante: "Restaurante", chalets: "Chalets", equipo: "Equipo", seguridad: "Seguridad", seguros: "Seguros", otro: "Otro" };
+// Sugeridos para un negocio de hospedaje y restaurante en Colombia. Solo traen fecha los que la ley fija igual para todos.
+var COMPLIANCE_SUGGESTED = [
+  { key: "camara", title: "Renovaci\xF3n de la matr\xEDcula mercantil", category: "empresa", authority: "C\xE1mara de Comercio", recur: 12, fixed: "03-31", hint: "Se renueva hasta el 31 de marzo de cada a\xF1o." },
+  { key: "rnt", title: "Actualizaci\xF3n del Registro Nacional de Turismo (RNT)", category: "chalets", authority: "C\xE1mara de Comercio", recur: 12, fixed: "03-31", hint: "Se actualiza entre el 1 de enero y el 31 de marzo." },
+  { key: "sanitario", title: "Concepto sanitario del restaurante", category: "restaurante", authority: "Secretar\xEDa de Salud", recur: 12 },
+  { key: "manipulacion", title: "Cursos de manipulaci\xF3n de alimentos del equipo", category: "equipo", authority: "Entidad certificada", recur: 12 },
+  { key: "extintores", title: "Recarga y revisi\xF3n de extintores", category: "seguridad", authority: "Proveedor certificado", recur: 12 },
+  { key: "bomberos", title: "Certificado de inspecci\xF3n de Bomberos", category: "seguridad", authority: "Cuerpo de Bomberos", recur: 12 },
+  { key: "tanques", title: "Lavado y desinfecci\xF3n de tanques de agua", category: "restaurante", authority: "Proveedor certificado", recur: 6 },
+  { key: "plagas", title: "Control de plagas (fumigaci\xF3n)", category: "restaurante", authority: "Proveedor certificado", recur: 6 },
+  { key: "musica", title: "Licencia de m\xFAsica (Sayco Acinpro)", category: "empresa", authority: "OSA / Sayco Acinpro", recur: 12 },
+  { key: "sgsst", title: "Plan anual y autoevaluaci\xF3n del SG-SST", category: "equipo", authority: "ARL / Ministerio del Trabajo", recur: 12 },
+  { key: "polizas", title: "P\xF3lizas de seguro", category: "seguros", authority: "Aseguradora", recur: 12 },
+  { key: "dian", title: "Resoluci\xF3n de numeraci\xF3n de facturaci\xF3n electr\xF3nica", category: "empresa", authority: "DIAN", recur: 0, hint: "Revisa la vigencia en la resoluci\xF3n actual." }
+];
+function addMonthsIso(iso, n) {
+  const [y, m, d] = iso.split("-").map(Number);
+  const first = new Date(Date.UTC(y, m - 1 + n, 1));
+  const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  return first.toISOString().slice(0, 8) + String(Math.min(d, last)).padStart(2, "0");
+}
+__name(addMonthsIso, "addMonthsIso");
+function nextFixedDate(mmdd, today) {
+  const y = Number(today.slice(0, 4));
+  return today <= y + "-" + mmdd ? y + "-" + mmdd : y + 1 + "-" + mmdd;
+}
+__name(nextFixedDate, "nextFixedDate");
+function complianceStage(it, today) {
+  if (!it.due_date) return "";
+  const d = isoDaysBetween(today, it.due_date);
+  if (d < 0) return "vencido:" + mondayOf(today); // vencido: se repite una vez por semana
+  if (d <= 1) return "1";
+  if (d <= 7) return "7";
+  if (d <= 15) return "15";
+  if (d <= (Number(it.remind_days) || 30)) return "aviso";
+  return "";
+}
+__name(complianceStage, "complianceStage");
+function formatCompliance(r, today) {
+  const days = r.due_date ? isoDaysBetween(today, r.due_date) : null;
+  const state = days === null ? "sin_fecha" : days < 0 ? "vencido" : days <= (Number(r.remind_days) || 30) ? "por_vencer" : "vigente";
+  return {
+    id: r.id, title: r.title, category: r.category, authority: r.authority, dueDate: r.due_date || null, daysLeft: days, state,
+    recurMonths: r.recur_months, remindDays: r.remind_days, responsibleId: r.responsible_id || null, responsibleName: r.responsible_name || "",
+    notes: r.notes, hasFile: Boolean(r.file_key), fileName: r.file_name || "", archived: Boolean(r.archived), renewals: Number(r.renewals) || 0
+  };
+}
+__name(formatCompliance, "formatCompliance");
+/** Recordatorio diario: 30 (o lo configurado), 15, 7 y 1 día antes; vencidos, una vez por semana. */
+async function remindCompliance(env) {
+  const today = todayBogotaIso();
+  const rows = (await env.DB.prepare("SELECT * FROM compliance_items WHERE archived = 0 AND due_date IS NOT NULL").all()).results || [];
+  const users = (await env.DB.prepare("SELECT id, email FROM users WHERE disabled = 0").all()).results || [];
+  const tops = users.filter((u) => isTopAccount(u)).map((u) => u.id);
+  const sys = { id: "compliance", name: "Vencimientos" };
+  const updates = [];
+  for (const it of rows) {
+    const stage = complianceStage(it, today);
+    if (!stage || stage === it.reminded_stage) continue;
+    const d = isoDaysBetween(today, it.due_date);
+    await notifyUsers(env, sys, [it.responsible_id, ...tops], {
+      kind: "compliance", urgent: d <= 7,
+      title: d < 0 ? "⚠️ Vencido: " + it.title : d === 0 ? "Vence hoy: " + it.title : "Vence en " + d + (d === 1 ? " d\xEDa" : " d\xEDas") + ": " + it.title,
+      body: (it.authority ? it.authority + " \xB7 " : "") + "fecha l\xEDmite " + it.due_date,
+      section: "compliance"
+    }).catch(() => {});
+    updates.push(env.DB.prepare("UPDATE compliance_items SET reminded_stage = ? WHERE id = ?").bind(stage, it.id));
+  }
+  if (updates.length) await env.DB.batch(updates);
+}
+__name(remindCompliance, "remindCompliance");
+
+// ---- Mantenimiento de chalets, restaurante y zonas comunes ----
+var MAINT_LOCATIONS = { susurros: "Chalet Susurros", aroma: "Chalet Aroma", bruma: "Chalet Bruma", restaurante: "Restaurante", tienda: "Tienda", zonas: "Zonas comunes", general: "General" };
+var MAINT_PRIORITIES = ["baja", "media", "alta", "urgente"];
+var MAINT_STATUSES = ["abierto", "en_proceso", "esperando", "resuelto", "descartado"];
+var MAINT_MAX_PHOTOS = 6;
+function maintLocationOfChalet(name) {
+  const n = String(name || "").toLowerCase();
+  return ["susurros", "aroma", "bruma"].find((k) => n.includes(k)) || "general";
+}
+__name(maintLocationOfChalet, "maintLocationOfChalet");
+function formatTicket(t) {
+  return {
+    id: t.id, location: t.location, title: t.title, description: t.description, priority: t.priority, status: t.status,
+    blocksRental: Boolean(t.blocks_rental), assigneeId: t.assignee_id || null, assigneeName: t.assignee_name || "",
+    reportedBy: t.reported_by, reporterName: t.reporter_name || "", source: t.source, dueDate: t.due_date || null,
+    vendor: t.vendor, costCop: t.cost_cop, payableId: t.payable_id || null, resolution: t.resolution,
+    resolvedByName: t.resolved_by_name, resolvedAt: t.resolved_at, photos: (safeJsonParse(t.photos_json, []) || []).length,
+    createdAt: t.created_at, updatedAt: t.updated_at
+  };
+}
+__name(formatTicket, "formatTicket");
+/** Desde el alistamiento: si quien limpia reporta daños o faltantes, queda un arreglo pendiente. */
+async function ticketFromTurnover(env, actor, t, issues) {
+  const text = String(issues || "").trim();
+  if (!text) return;
+  const nowIso = new Date().toISOString();
+  await env.DB.prepare(
+    "INSERT OR IGNORE INTO maintenance_tickets (id, location, title, description, priority, reported_by, source, source_ref, photos_json, created_at, updated_at) VALUES (?, ?, ?, ?, 'media', ?, 'alistamiento', ?, ?, ?, ?)"
+  ).bind(makeId("mnt"), maintLocationOfChalet(t.chalet), ("Novedad del alistamiento: " + text).slice(0, 120), text + "\n\nReportado al alistar tras la salida del " + t.checkout_date + ".", actor.id, t.id, t.photos_json || "[]", nowIso, nowIso).run();
+}
+__name(ticketFromTurnover, "ticketFromTurnover");
+/** Recordatorio diario: arreglos con fecha vencida y chalets bloqueados con huéspedes por llegar. */
+async function remindMaintenance(env) {
+  const today = todayBogotaIso();
+  const users = (await env.DB.prepare("SELECT id, email FROM users WHERE disabled = 0").all()).results || [];
+  const tops = users.filter((u) => isTopAccount(u)).map((u) => u.id);
+  const sys = { id: "maintenance", name: "Mantenimiento" };
+  const late = (await env.DB.prepare("SELECT * FROM maintenance_tickets WHERE status IN ('abierto','en_proceso','esperando') AND due_date IS NOT NULL AND due_date < ? AND reminded = 0").bind(today).all()).results || [];
+  for (const t of late) {
+    await notifyUsers(env, sys, [t.assignee_id, ...tops], { kind: "maintenance", urgent: t.priority === "urgente" || Boolean(t.blocks_rental), title: "Arreglo atrasado: " + t.title, body: (MAINT_LOCATIONS[t.location] || t.location) + " \xB7 deb\xEDa estar el " + t.due_date, section: "maintenance" }).catch(() => {});
+  }
+  if (late.length) await env.DB.batch(late.map((t) => env.DB.prepare("UPDATE maintenance_tickets SET reminded = 1 WHERE id = ?").bind(t.id)));
+  const blocked = (await env.DB.prepare("SELECT * FROM maintenance_tickets WHERE status IN ('abierto','en_proceso','esperando') AND blocks_rental = 1").all()).results || [];
+  for (const t of blocked) {
+    const label = MAINT_LOCATIONS[t.location];
+    if (!label || !["susurros", "aroma", "bruma"].includes(t.location)) continue;
+    const next = await nextArrival(env, label, today);
+    if (!next || next.check_in > addDaysIso(today, 3)) continue;
+    await notifyUsers(env, sys, [t.assignee_id, ...tops], { kind: "maintenance", urgent: true, title: "⚠️ " + label + " tiene un arreglo pendiente y llega hu\xE9sped " + (next.check_in === today ? "hoy" : "el " + next.check_in), body: t.title + (next.guest_name ? " \xB7 llega " + next.guest_name : ""), section: "maintenance" }).catch(() => {});
+  }
+}
+__name(remindMaintenance, "remindMaintenance");
 // ---- Mensajes a huéspedes ----
 var GUEST_MESSAGE_KINDS = {
   confirmacion: { label: "Confirmaci\xF3n de reserva", when: "Al reservar" },
@@ -1774,6 +1900,8 @@ var worker_default = {
     if (sched.getUTCHours() === 13 && sched.getUTCMinutes() < 5) {
       ctx.waitUntil(remindPayables(env).catch((err) => console.error(JSON.stringify({ event: "payables_cron_error", message: String(err) }))));
       ctx.waitUntil(remindTurnovers(env).catch((err) => console.error(JSON.stringify({ event: "turnovers_cron_error", message: String(err) }))));
+      ctx.waitUntil(remindCompliance(env).catch((err) => console.error(JSON.stringify({ event: "compliance_cron_error", message: String(err) }))));
+      ctx.waitUntil(remindMaintenance(env).catch((err) => console.error(JSON.stringify({ event: "maintenance_cron_error", message: String(err) }))));
     }
     if (new Date(event.scheduledTime).getUTCMinutes() % 15 === 0) {
       ctx.waitUntil(syncAllIcalFeeds(env).catch((err) => console.error(JSON.stringify({ event: "ical_cron_error", message: String(err) }))));
@@ -2039,6 +2167,291 @@ var worker_default = {
         return json({ ok: false, error: "Error en turnos." }, 500, cors);
       }
     }
+    // ---- Vencimientos legales ----
+    if (url.pathname.startsWith("/api/compliance")) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageOperations) return json({ ok: false, error: "Solo Direcci\xF3n ve los vencimientos legales." }, 403, cors);
+        const nowIso = new Date().toISOString();
+        const today = todayBogotaIso();
+        const load = (id) => env.DB.prepare("SELECT * FROM compliance_items WHERE id = ?").bind(id).first();
+        const readFields = async (body, partial) => {
+          const d = {};
+          if (!partial || body.title !== void 0) {
+            d.title = String(body.title || "").trim().slice(0, 140);
+            if (!d.title) return { error: "Escribe el nombre del tr\xE1mite." };
+          }
+          if (!partial || body.category !== void 0) d.category = COMPLIANCE_CATEGORIES[body.category] ? body.category : "otro";
+          if (!partial || body.authority !== void 0) d.authority = String(body.authority || "").trim().slice(0, 100);
+          if (!partial || body.dueDate !== void 0) {
+            if (body.dueDate && !isIsoDate(body.dueDate)) return { error: "Fecha no v\xE1lida." };
+            d.due_date = body.dueDate || null;
+          }
+          if (!partial || body.recurMonths !== void 0) d.recur_months = Math.max(0, Math.min(120, Math.round(Number(body.recurMonths) || 0)));
+          if (!partial || body.remindDays !== void 0) d.remind_days = Math.max(1, Math.min(180, Math.round(Number(body.remindDays) || 30)));
+          if (!partial || body.responsibleId !== void 0) {
+            const uid = body.responsibleId ? String(body.responsibleId) : null;
+            if (uid && !(await env.DB.prepare("SELECT id FROM users WHERE id = ? AND disabled = 0").bind(uid).first())) return { error: "Persona no encontrada." };
+            d.responsible_id = uid;
+          }
+          if (!partial || body.notes !== void 0) d.notes = String(body.notes || "").slice(0, 1000);
+          return { d };
+        };
+        if (url.pathname === "/api/compliance" && request.method === "GET") {
+          const archived = url.searchParams.get("archived") === "1" ? 1 : 0;
+          const rows = (await env.DB.prepare(
+            "SELECT c.*, u.name AS responsible_name, (SELECT COUNT(*) FROM compliance_renewals r WHERE r.item_id = c.id) AS renewals FROM compliance_items c LEFT JOIN users u ON u.id = c.responsible_id WHERE c.archived = ? ORDER BY c.due_date IS NULL DESC, c.due_date ASC"
+          ).bind(archived).all()).results || [];
+          const existing = new Set(((await env.DB.prepare("SELECT title FROM compliance_items").all()).results || []).map((r) => r.title));
+          const suggestions = COMPLIANCE_SUGGESTED.filter((s) => !existing.has(s.title)).map((s) => ({ key: s.key, title: s.title, category: s.category, authority: s.authority, recurMonths: s.recur, dueDate: s.fixed ? nextFixedDate(s.fixed, today) : null, hint: s.hint || "" }));
+          return json({ ok: true, today, items: rows.map((r) => formatCompliance(r, today)), suggestions, categories: COMPLIANCE_CATEGORIES }, 200, cors);
+        }
+        if (url.pathname === "/api/compliance" && request.method === "POST") {
+          const body = await request.json().catch(() => null) || {};
+          if (Array.isArray(body.suggested)) {
+            const pick = COMPLIANCE_SUGGESTED.filter((s) => body.suggested.includes(s.key));
+            const existing = new Set(((await env.DB.prepare("SELECT title FROM compliance_items").all()).results || []).map((r) => r.title));
+            const stmts = pick.filter((s) => !existing.has(s.title)).map((s) => env.DB.prepare(
+              "INSERT INTO compliance_items (id, title, category, authority, due_date, recur_months, remind_days, notes, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 30, ?, ?, ?, ?)"
+            ).bind(makeId("cmp"), s.title, s.category, s.authority, s.fixed ? nextFixedDate(s.fixed, today) : null, s.recur, s.hint || "", authUser.id, nowIso, nowIso));
+            if (stmts.length) await env.DB.batch(stmts);
+            await logAudit(env, authUser, { action: "compliance_created", category: "compliance", targetLabel: stmts.length + " tr\xE1mites sugeridos", details: pick.map((s) => s.title).join(", ").slice(0, 300) });
+            return json({ ok: true, created: stmts.length }, 201, cors);
+          }
+          const r = await readFields(body, false);
+          if (r.error) return json({ ok: false, error: r.error }, 400, cors);
+          const id = makeId("cmp");
+          const d = r.d;
+          await env.DB.prepare("INSERT INTO compliance_items (id, title, category, authority, due_date, recur_months, remind_days, responsible_id, notes, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(id, d.title, d.category, d.authority, d.due_date, d.recur_months, d.remind_days, d.responsible_id, d.notes, authUser.id, nowIso, nowIso).run();
+          await logAudit(env, authUser, { action: "compliance_created", category: "compliance", targetLabel: d.title, details: d.due_date ? "Vence " + d.due_date : "Sin fecha" });
+          return json({ ok: true, id }, 201, cors);
+        }
+        const fileMatch = url.pathname.match(/^\/api\/compliance\/(renewals\/)?([A-Za-z0-9_-]+)\/file$/);
+        if (fileMatch) {
+          const isRenewal = Boolean(fileMatch[1]);
+          const row = isRenewal ? await env.DB.prepare("SELECT * FROM compliance_renewals WHERE id = ?").bind(fileMatch[2]).first() : await load(fileMatch[2]);
+          if (!row) return json({ ok: false, error: "No encontrado." }, 404, cors);
+          if (request.method === "GET") {
+            if (!row.file_key) return json({ ok: false, error: "Sin documento." }, 404, cors);
+            const obj = await env.FILES.get(row.file_key);
+            if (!obj) return json({ ok: false, error: "Documento no encontrado." }, 404, cors);
+            return new Response(obj.body, { status: 200, headers: { ...cors, "Content-Type": obj.httpMetadata?.contentType || "application/octet-stream", "Content-Disposition": 'inline; filename="' + String(row.file_name || "documento").replace(/[^\w.\- ]/g, "_") + '"', "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox", "Cache-Control": "private, no-store" } });
+          }
+          if (request.method === "POST" && !isRenewal) {
+            const buf = new Uint8Array(await request.arrayBuffer());
+            if (!buf.length || buf.length > 8 * 1024 * 1024) return json({ ok: false, error: "El archivo debe pesar menos de 8 MB." }, 400, cors);
+            const sig = Array.from(buf.slice(0, 4), (b) => b.toString(16).padStart(2, "0")).join("");
+            const type = sig === "25504446" ? ["application/pdf", "pdf"] : sig.startsWith("ffd8ff") ? ["image/jpeg", "jpg"] : sig === "89504e47" ? ["image/png", "png"] : sig === "52494646" ? ["image/webp", "webp"] : null;
+            if (!type) return json({ ok: false, error: "Sube el documento en PDF, JPG, PNG o WEBP." }, 400, cors);
+            const key = "compliance/" + row.id + "/" + makeId("f") + "." + type[1];
+            await env.FILES.put(key, buf, { httpMetadata: { contentType: type[0] } });
+            // El documento anterior se conserva si quedó en el historial de una renovación.
+            if (row.file_key && !(await env.DB.prepare("SELECT id FROM compliance_renewals WHERE file_key = ?").bind(row.file_key).first())) await env.FILES.delete(row.file_key).catch(() => {});
+            const fname = String(url.searchParams.get("name") || "documento." + type[1]).slice(0, 120);
+            await env.DB.prepare("UPDATE compliance_items SET file_key = ?, file_name = ?, updated_at = ? WHERE id = ?").bind(key, fname, nowIso, row.id).run();
+            await logAudit(env, authUser, { action: "compliance_file_uploaded", category: "compliance", targetLabel: row.title, details: fname });
+            return json({ ok: true }, 200, cors);
+          }
+        }
+        const renewMatch = url.pathname.match(/^\/api\/compliance\/([A-Za-z0-9_-]+)\/renewals$/);
+        if (renewMatch && request.method === "GET") {
+          const rows = (await env.DB.prepare("SELECT r.*, u.name AS user_name FROM compliance_renewals r LEFT JOIN users u ON u.id = r.renewed_by WHERE r.item_id = ? ORDER BY r.created_at DESC").bind(renewMatch[1]).all()).results || [];
+          return json({ ok: true, renewals: rows.map((r) => ({ id: r.id, previousDue: r.previous_due, newDue: r.new_due, note: r.note, hasFile: Boolean(r.file_key), fileName: r.file_name || "", userName: r.user_name || "", createdAt: r.created_at })) }, 200, cors);
+        }
+        const renewPost = url.pathname.match(/^\/api\/compliance\/([A-Za-z0-9_-]+)\/renew$/);
+        if (renewPost && request.method === "POST") {
+          const it = await load(renewPost[1]);
+          if (!it) return json({ ok: false, error: "Tr\xE1mite no encontrado." }, 404, cors);
+          const body = await request.json().catch(() => null) || {};
+          let newDue = body.dueDate || null;
+          if (newDue && !isIsoDate(newDue)) return json({ ok: false, error: "Fecha no v\xE1lida." }, 400, cors);
+          if (!newDue && it.recur_months > 0) newDue = addMonthsIso(it.due_date && it.due_date > today ? it.due_date : today, it.recur_months);
+          if (!newDue) return json({ ok: false, error: "Indica la nueva fecha de vencimiento." }, 400, cors);
+          if (newDue <= today) return json({ ok: false, error: "La nueva fecha debe ser posterior a hoy." }, 400, cors);
+          await env.DB.batch([
+            env.DB.prepare("INSERT INTO compliance_renewals (id, item_id, previous_due, new_due, note, file_key, file_name, renewed_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+              .bind(makeId("cmr"), it.id, it.due_date || null, newDue, String(body.note || "").slice(0, 500), it.file_key || null, it.file_name || null, authUser.id, nowIso),
+            env.DB.prepare("UPDATE compliance_items SET due_date = ?, file_key = NULL, file_name = NULL, reminded_stage = '', updated_at = ? WHERE id = ?").bind(newDue, nowIso, it.id)
+          ]);
+          await logAudit(env, authUser, { action: "compliance_renewed", category: "compliance", targetLabel: it.title, details: "Nueva fecha " + newDue });
+          return json({ ok: true, dueDate: newDue }, 200, cors);
+        }
+        const one = url.pathname.match(/^\/api\/compliance\/([A-Za-z0-9_-]+)$/);
+        if (one && request.method === "PATCH") {
+          const it = await load(one[1]);
+          if (!it) return json({ ok: false, error: "Tr\xE1mite no encontrado." }, 404, cors);
+          const body = await request.json().catch(() => null) || {};
+          const r = await readFields(body, true);
+          if (r.error) return json({ ok: false, error: r.error }, 400, cors);
+          const sets = r.d;
+          if (body.archived !== void 0) sets.archived = body.archived ? 1 : 0;
+          if (sets.due_date !== void 0 && sets.due_date !== it.due_date) sets.reminded_stage = "";
+          if (sets.remind_days !== void 0) sets.reminded_stage = "";
+          const cols = Object.keys(sets);
+          if (!cols.length) return json({ ok: true }, 200, cors);
+          await env.DB.prepare("UPDATE compliance_items SET " + cols.map((c) => c + " = ?").join(", ") + ", updated_at = ? WHERE id = ?").bind(...cols.map((c) => sets[c]), nowIso, it.id).run();
+          if (sets.responsible_id && sets.responsible_id !== it.responsible_id) {
+            await notifyUsers(env, authUser, [sets.responsible_id], { kind: "compliance", title: "Quedaste a cargo de: " + (sets.title || it.title), body: (sets.due_date !== void 0 ? sets.due_date : it.due_date) ? "Vence el " + (sets.due_date !== void 0 ? sets.due_date : it.due_date) : "Falta poner la fecha de vencimiento", section: "compliance" }).catch(() => {});
+          }
+          await logAudit(env, authUser, { action: sets.archived === 1 ? "compliance_archived" : "compliance_updated", category: "compliance", targetLabel: sets.title || it.title, details: "Cambi\xF3: " + cols.filter((c) => c !== "reminded_stage").join(", ") });
+          return json({ ok: true }, 200, cors);
+        }
+        return json({ ok: false, error: "Not found" }, 404, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "compliance_error", message: String(err) }));
+        return json({ ok: false, error: "Error en vencimientos." }, 500, cors);
+      }
+    }
+
+    // ---- Mantenimiento ----
+    if (url.pathname.startsWith("/api/maintenance")) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        const admin = Boolean(authUser.canManageOperations);
+        const nowIso = new Date().toISOString();
+        const today = todayBogotaIso();
+        const load = (id) => env.DB.prepare("SELECT t.*, a.name AS assignee_name, r.name AS reporter_name FROM maintenance_tickets t LEFT JOIN users a ON a.id = t.assignee_id LEFT JOIN users r ON r.id = t.reported_by WHERE t.id = ?").bind(id).first();
+        const tops = async () => ((await env.DB.prepare("SELECT id, email FROM users WHERE disabled = 0").all()).results || []).filter((u) => isTopAccount(u)).map((u) => u.id);
+        if (url.pathname === "/api/maintenance" && request.method === "GET") {
+          const closed = url.searchParams.get("scope") === "cerrados";
+          const rows = (await env.DB.prepare(
+            "SELECT t.*, a.name AS assignee_name, r.name AS reporter_name FROM maintenance_tickets t LEFT JOIN users a ON a.id = t.assignee_id LEFT JOIN users r ON r.id = t.reported_by WHERE " +
+              (closed ? "t.status IN ('resuelto','descartado') ORDER BY t.resolved_at DESC, t.updated_at DESC LIMIT 60" : "t.status NOT IN ('resuelto','descartado') ORDER BY t.blocks_rental DESC, CASE t.priority WHEN 'urgente' THEN 0 WHEN 'alta' THEN 1 WHEN 'media' THEN 2 ELSE 3 END, t.created_at ASC LIMIT 150")
+          ).all()).results || [];
+          const spent = await env.DB.prepare("SELECT COALESCE(SUM(cost_cop), 0) AS total, COUNT(*) AS n FROM maintenance_tickets WHERE status = 'resuelto' AND resolved_at >= ?").bind(today.slice(0, 7) + "-01").first();
+          return json({ ok: true, today, tickets: rows.map(formatTicket), locations: MAINT_LOCATIONS, canManage: admin, canExpense: Boolean(authUser.canManagePayables), myId: authUser.id, monthSpent: Number(spent?.total) || 0, monthResolved: Number(spent?.n) || 0 }, 200, cors);
+        }
+        if (url.pathname === "/api/maintenance" && request.method === "POST") {
+          const body = await request.json().catch(() => null) || {};
+          const location = MAINT_LOCATIONS[body.location] ? body.location : null;
+          const title = String(body.title || "").trim().slice(0, 120);
+          if (!location || !title) return json({ ok: false, error: "Indica el lugar y qu\xE9 hay que arreglar." }, 400, cors);
+          const priority = MAINT_PRIORITIES.includes(body.priority) ? body.priority : "media";
+          const blocks = body.blocksRental && ["susurros", "aroma", "bruma"].includes(location) ? 1 : 0;
+          const id = makeId("mnt");
+          await env.DB.prepare("INSERT INTO maintenance_tickets (id, location, title, description, priority, blocks_rental, reported_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(id, location, title, String(body.description || "").slice(0, 2000), priority, blocks, authUser.id, nowIso, nowIso).run();
+          await notifyUsers(env, authUser, await tops(), {
+            kind: "maintenance", urgent: priority === "urgente" || Boolean(blocks),
+            title: (blocks ? "⚠️ " : "") + "Arreglo reportado en " + MAINT_LOCATIONS[location] + ": " + title,
+            body: "Por " + authUser.name + " \xB7 prioridad " + priority + (blocks ? " \xB7 el chalet no se puede ocupar" : ""), section: "maintenance"
+          }).catch(() => {});
+          await logAudit(env, authUser, { action: "maintenance_reported", category: "operations", targetLabel: MAINT_LOCATIONS[location], details: title });
+          return json({ ok: true, id }, 201, cors);
+        }
+        const photoGet = url.pathname.match(/^\/api\/maintenance\/([A-Za-z0-9_-]+)\/photos\/(\d+)$/);
+        if (photoGet && request.method === "GET") {
+          const t = await load(photoGet[1]);
+          const key = t && (safeJsonParse(t.photos_json, []) || [])[Number(photoGet[2])];
+          if (!key) return json({ ok: false, error: "Foto no encontrada." }, 404, cors);
+          const obj = await env.FILES.get(key);
+          if (!obj) return json({ ok: false, error: "Foto no encontrada." }, 404, cors);
+          return new Response(obj.body, { status: 200, headers: { ...cors, "Content-Type": obj.httpMetadata?.contentType || "image/jpeg", "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=3600" } });
+        }
+        const photoPost = url.pathname.match(/^\/api\/maintenance\/([A-Za-z0-9_-]+)\/photos$/);
+        if (photoPost && request.method === "POST") {
+          const t = await load(photoPost[1]);
+          if (!t) return json({ ok: false, error: "Arreglo no encontrado." }, 404, cors);
+          const photos = safeJsonParse(t.photos_json, []) || [];
+          if (photos.length >= MAINT_MAX_PHOTOS) return json({ ok: false, error: "M\xE1ximo " + MAINT_MAX_PHOTOS + " fotos." }, 400, cors);
+          const buf = new Uint8Array(await request.arrayBuffer());
+          if (!buf.length || buf.length > 6 * 1024 * 1024) return json({ ok: false, error: "La foto debe pesar menos de 6 MB." }, 400, cors);
+          const sig = Array.from(buf.slice(0, 4), (b) => b.toString(16).padStart(2, "0")).join("");
+          const type = sig.startsWith("ffd8ff") ? ["image/jpeg", "jpg"] : sig === "89504e47" ? ["image/png", "png"] : sig === "52494646" ? ["image/webp", "webp"] : null;
+          if (!type) return json({ ok: false, error: "Sube la foto en JPG, PNG o WEBP." }, 400, cors);
+          const key = "maintenance/" + t.id + "/" + makeId("p") + "." + type[1];
+          await env.FILES.put(key, buf, { httpMetadata: { contentType: type[0] } });
+          photos.push(key);
+          await env.DB.prepare("UPDATE maintenance_tickets SET photos_json = ?, updated_at = ? WHERE id = ?").bind(JSON.stringify(photos), nowIso, t.id).run();
+          return json({ ok: true, photos: photos.length }, 201, cors);
+        }
+        const expMatch = url.pathname.match(/^\/api\/maintenance\/([A-Za-z0-9_-]+)\/expense$/);
+        if (expMatch && request.method === "POST") {
+          if (!authUser.canManagePayables) return json({ ok: false, error: "Solo Sandra o Sergio registran el gasto." }, 403, cors);
+          const t = await load(expMatch[1]);
+          if (!t) return json({ ok: false, error: "Arreglo no encontrado." }, 404, cors);
+          if (t.payable_id) return json({ ok: false, error: "El gasto de este arreglo ya est\xE1 registrado." }, 409, cors);
+          if (!(t.cost_cop > 0)) return json({ ok: false, error: "Primero indica el costo del arreglo." }, 400, cors);
+          const body = await request.json().catch(() => null) || {};
+          const paid = body.mode === "pagado";
+          const due = isIsoDate(body.dueDate) ? body.dueDate : today;
+          const method = PAY_METHODS.includes(body.method) ? body.method : "efectivo";
+          const loc = LOCATIONS[t.location] ? t.location : "general";
+          const pid = makeId("pay");
+          const stmts = [env.DB.prepare(
+            "INSERT INTO payables (id, kind, area, location, payee_name, concept, issue_date, due_date, amount_cop, estimated, status, source, source_ref, notes, created_by, created_at, updated_at) VALUES (?, 'otro', ?, ?, ?, ?, ?, ?, ?, 0, ?, 'mantenimiento', ?, '', ?, ?, ?)"
+          ).bind(pid, areaOfLocation(loc), loc, t.vendor || "Mantenimiento", ("Mantenimiento: " + t.title).slice(0, 160), today, paid ? today : due, t.cost_cop, paid ? "pagada" : "pendiente", t.id, authUser.id, nowIso, nowIso),
+          env.DB.prepare("UPDATE maintenance_tickets SET payable_id = ?, updated_at = ? WHERE id = ?").bind(pid, nowIso, t.id)];
+          if (paid) stmts.push(env.DB.prepare("INSERT INTO payable_payments (id, payable_id, amount_cop, paid_at, method, reference, created_by, created_at) VALUES (?, ?, ?, ?, ?, '', ?, ?)").bind(makeId("pp"), pid, t.cost_cop, today, method, authUser.id, nowIso));
+          await env.DB.batch(stmts);
+          await logAudit(env, authUser, { action: "maintenance_expense", category: "payables", targetLabel: t.title, details: new Intl.NumberFormat("es-CO").format(t.cost_cop) + " COP \xB7 " + (paid ? "pagado (" + method + ")" : "por pagar, vence " + due) });
+          return json({ ok: true, payableId: pid }, 201, cors);
+        }
+        const one = url.pathname.match(/^\/api\/maintenance\/([A-Za-z0-9_-]+)$/);
+        if (one && request.method === "PATCH") {
+          const t = await load(one[1]);
+          if (!t) return json({ ok: false, error: "Arreglo no encontrado." }, 404, cors);
+          const mine = t.assignee_id === authUser.id;
+          const isReporter = t.reported_by === authUser.id;
+          if (!admin && !mine && !isReporter) return json({ ok: false, error: "Solo Direcci\xF3n o la persona encargada modifican este arreglo." }, 403, cors);
+          const body = await request.json().catch(() => null) || {};
+          const sets = {};
+          const adminOnly = ["assigneeId", "priority", "dueDate", "blocksRental", "location"].filter((k) => body[k] !== void 0);
+          if (adminOnly.length && !admin) return json({ ok: false, error: "Solo Direcci\xF3n asigna, prioriza o bloquea un chalet." }, 403, cors);
+          if (body.assigneeId !== void 0) {
+            const uid = body.assigneeId ? String(body.assigneeId) : null;
+            if (uid && !(await env.DB.prepare("SELECT id FROM users WHERE id = ? AND disabled = 0").bind(uid).first())) return json({ ok: false, error: "Persona no encontrada." }, 400, cors);
+            sets.assignee_id = uid;
+          }
+          if (body.priority !== void 0) sets.priority = MAINT_PRIORITIES.includes(body.priority) ? body.priority : t.priority;
+          if (body.location !== void 0 && MAINT_LOCATIONS[body.location]) sets.location = body.location;
+          if (body.dueDate !== void 0) {
+            if (body.dueDate && !isIsoDate(body.dueDate)) return json({ ok: false, error: "Fecha no v\xE1lida." }, 400, cors);
+            sets.due_date = body.dueDate || null;
+            sets.reminded = 0;
+          }
+          if (body.blocksRental !== void 0) sets.blocks_rental = body.blocksRental && ["susurros", "aroma", "bruma"].includes(sets.location || t.location) ? 1 : 0;
+          if (body.title !== void 0 && (admin || isReporter)) { sets.title = String(body.title || "").trim().slice(0, 120) || t.title; }
+          if (body.description !== void 0 && (admin || isReporter || mine)) sets.description = String(body.description || "").slice(0, 2000);
+          if (body.vendor !== void 0 && (admin || mine)) sets.vendor = String(body.vendor || "").trim().slice(0, 120);
+          if (body.costCop !== void 0 && (admin || mine)) {
+            if (t.payable_id) return json({ ok: false, error: "El gasto ya pas\xF3 a cuentas por pagar: corr\xEDgelo all\xE1." }, 409, cors);
+            sets.cost_cop = Math.max(0, Math.min(1e10, Math.round(Number(body.costCop) || 0)));
+          }
+          if (body.resolution !== void 0 && (admin || mine)) sets.resolution = String(body.resolution || "").slice(0, 1000);
+          if (body.status !== void 0) {
+            if (!MAINT_STATUSES.includes(body.status)) return json({ ok: false, error: "Estado no v\xE1lido." }, 400, cors);
+            if (!admin && !mine) return json({ ok: false, error: "Solo la persona encargada o Direcci\xF3n cambian el estado." }, 403, cors);
+            if (body.status === "descartado" && !admin) return json({ ok: false, error: "Solo Direcci\xF3n descarta un arreglo." }, 403, cors);
+            if (["resuelto", "descartado"].includes(t.status) && !["resuelto", "descartado"].includes(body.status) && !admin) return json({ ok: false, error: "Solo Direcci\xF3n reabre un arreglo." }, 403, cors);
+            if (body.status === "resuelto" && !String(sets.resolution !== void 0 ? sets.resolution : t.resolution).trim()) return json({ ok: false, error: "Cuenta qu\xE9 se hizo para resolverlo." }, 400, cors);
+            sets.status = body.status;
+            if (["resuelto", "descartado"].includes(body.status) && !["resuelto", "descartado"].includes(t.status)) { sets.resolved_at = nowIso; sets.resolved_by_name = authUser.name; }
+            if (!["resuelto", "descartado"].includes(body.status)) { sets.resolved_at = null; sets.resolved_by_name = ""; }
+          }
+          const cols = Object.keys(sets);
+          if (!cols.length) return json({ ok: true }, 200, cors);
+          await env.DB.prepare("UPDATE maintenance_tickets SET " + cols.map((c) => c + " = ?").join(", ") + ", updated_at = ? WHERE id = ?").bind(...cols.map((c) => sets[c]), nowIso, t.id).run();
+          const place = MAINT_LOCATIONS[sets.location || t.location] || t.location;
+          if (sets.assignee_id && sets.assignee_id !== t.assignee_id) {
+            await notifyUsers(env, authUser, [sets.assignee_id], { kind: "maintenance", urgent: (sets.priority || t.priority) === "urgente", title: "Te asignaron un arreglo en " + place, body: (sets.title || t.title) + ((sets.due_date !== void 0 ? sets.due_date : t.due_date) ? " \xB7 para el " + (sets.due_date !== void 0 ? sets.due_date : t.due_date) : ""), section: "maintenance" }).catch(() => {});
+          }
+          if (sets.status === "resuelto" && t.status !== "resuelto") {
+            await notifyUsers(env, authUser, [t.reported_by, ...(await tops())], { kind: "maintenance", title: "Arreglo resuelto en " + place, body: (sets.title || t.title) + " \xB7 " + String(sets.resolution !== void 0 ? sets.resolution : t.resolution).slice(0, 140), section: "maintenance" }).catch(() => {});
+            await logAudit(env, authUser, { action: "maintenance_resolved", category: "operations", targetLabel: place, details: (sets.title || t.title) + ((sets.cost_cop ?? t.cost_cop) ? " \xB7 " + new Intl.NumberFormat("es-CO").format(sets.cost_cop ?? t.cost_cop) + " COP" : "") });
+          }
+          return json({ ok: true }, 200, cors);
+        }
+        return json({ ok: false, error: "Not found" }, 404, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "maintenance_error", message: String(err) }));
+        return json({ ok: false, error: "Error en mantenimiento." }, 500, cors);
+      }
+    }
+
     // ---- Mensajes a huéspedes ----
     if (url.pathname.startsWith("/api/guest-messages")) {
       try {
@@ -2193,6 +2606,7 @@ var worker_default = {
               body: "Alistado por " + authUser.name + (issues.trim() ? " \xB7 Novedades: " + issues.slice(0, 160) : ""),
               section: "turnovers"
             }).catch(() => {});
+            await ticketFromTurnover(env, authUser, t, issues).catch((err) => console.error(JSON.stringify({ event: "turnover_ticket_error", message: String(err) })));
             await logAudit(env, authUser, { action: "turnover_done", category: "operations", targetLabel: t.chalet, details: "Salida del " + t.checkout_date + (issues.trim() ? " \xB7 con novedades" : "") });
           }
           return json({ ok: true }, 200, cors);
