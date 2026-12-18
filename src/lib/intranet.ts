@@ -13,7 +13,7 @@ export interface PazionartUser {
   avatarUrl?: string | null;
   jobTitle?: string;
   phone?: string;
-  notifyPrefs?: Partial<Record<"mention" | "task_assigned" | "comment" | "apaziona" | "content_assigned" | "reservation" | "payroll", boolean>>;
+  notifyPrefs?: Partial<Record<"mention" | "task_assigned" | "comment" | "apaziona" | "content_assigned" | "reservation" | "payroll" | "payables", boolean>>;
   canChangeOwnPassword?: boolean;
   canManageUsers?: boolean;
   canManageTeam?: boolean;
@@ -24,6 +24,7 @@ export interface PazionartUser {
   canViewFullAudit?: boolean;
   canViewTeamAudit?: boolean;
   canManagePayroll?: boolean;
+  canManagePayables?: boolean;
   lastLoginAt?: string | null;
   previousLoginAt?: string | null;
 }
@@ -471,6 +472,15 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   payroll_period_closed: "Quincena cerrada",
   payroll_period_reopened: "Quincena reabierta",
   payroll_benefit_paid: "Prestación pagada",
+  payable_created: "Cuenta por pagar registrada",
+  payable_updated: "Cuenta por pagar editada",
+  payable_paid: "Pago a proveedor o servicio",
+  payable_payment_deleted: "Pago anulado",
+  payable_voided: "Cuenta por pagar anulada",
+  payable_restored: "Cuenta por pagar restaurada",
+  payable_file_uploaded: "Factura adjuntada",
+  utility_service_created: "Servicio público registrado",
+  utility_service_updated: "Servicio público editado",
   payroll_benefit_unpaid: "Pago de prestación anulado",
   signage_media_uploaded: "Pantallas TV: archivo subido",
   signage_media_deleted: "Pantallas TV: archivo eliminado",

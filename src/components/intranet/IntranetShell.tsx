@@ -32,6 +32,7 @@ import {
   X,
   MonitorPlay,
   Wallet,
+  Receipt,
 } from "lucide-react";
 import LogoTexto from "@/components/LogoTexto";
 import ThemeSwitch from "@/components/ThemeSwitch";
@@ -50,6 +51,7 @@ import {
 import { canManageSignage } from "@/lib/signage";
 import OverviewSection, { type IntranetSectionId } from "./OverviewSection";
 import PayrollSection from "./PayrollSection";
+import PayablesSection from "./PayablesSection";
 import AnnouncementsSection from "./AnnouncementsSection";
 import ContentBankSection from "./ContentBankSection";
 import RestaurantControlSection from "./RestaurantControlSection";
@@ -94,7 +96,7 @@ const NAV_GROUPS: Array<{ id: string; label: string; items: IntranetSectionId[] 
   { id: "operacion", label: "Operación", items: ["operations", "reservations"] },
   { id: "restaurante", label: "Restaurante y tienda", items: ["restaurant", "shop"] },
   { id: "recursos", label: "Recursos y comunidad", items: ["library", "cena"] },
-  { id: "admin", label: "Administración", items: ["payroll", "audit", "users"] },
+  { id: "admin", label: "Administración", items: ["payroll", "payables", "audit", "users"] },
 ];
 
 export default function IntranetShell() {
@@ -568,6 +570,9 @@ export default function IntranetShell() {
       label: user.canManagePayroll ? "Nómina" : "Mi ficha laboral",
       icon: Wallet,
     },
+    ...(user.canManagePayables
+      ? [{ id: "payables" as const, label: "Cuentas por pagar", icon: Receipt }]
+      : []),
     { id: "audit", label: "Bitácora", icon: History },
     ...(user.canManageUsers || user.canManageTeam
       ? [{ id: "users" as const, label: "Equipo y cuentas", icon: Users }]
@@ -903,6 +908,8 @@ export default function IntranetShell() {
           {activeSection === "operations" && (
             <OperationsSection user={user} team={team} isLight={isLight} />
           )}
+
+          {activeSection === "payables" && user.canManagePayables && <PayablesSection isLight={isLight} />}
 
           {activeSection === "payroll" && (
             <PayrollSection user={user} team={team} isLight={isLight} />

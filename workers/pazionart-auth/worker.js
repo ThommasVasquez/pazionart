@@ -132,6 +132,7 @@ function formatUser(row, fallbackLastLoginIso = null) {
     canViewFullAudit: isTop,
     canViewTeamAudit: isAdminOrSuper,
     canManagePayroll: isTop,
+    canManagePayables: isTop,
     lastLoginAt: row.last_login_at || fallbackLastLoginIso || null,
     previousLoginAt: row.previous_login_at || null
   };
@@ -207,7 +208,7 @@ __name(registerRecipeSale, "registerRecipeSale");
 // Claves: secretos VAPID_PUBLIC_KEY (base64url, 65 bytes) y VAPID_PRIVATE_JWK.
 // ===========================================================================
 var PUSH_HOSTS = [/(^|\.)fcm\.googleapis\.com$/, /(^|\.)push\.apple\.com$/, /(^|\.)push\.services\.mozilla\.com$/, /(^|\.)notify\.windows\.com$/];
-var NOTIFY_PREF_KINDS = ["mention", "task_assigned", "comment", "apaziona", "content_assigned", "reservation", "payroll"];
+var NOTIFY_PREF_KINDS = ["mention", "task_assigned", "comment", "apaziona", "content_assigned", "reservation", "payroll", "payables"];
 // Precios oficiales de reservas web (COP). Deben coincidir con lo que muestra la página.
 var WEB_BOOKING_PRICES = {
   susurros: { code: "SUSURR", label: "Chalet Susurros", full: 28e4, deposit: 14e4 },
@@ -1117,6 +1118,93 @@ async function computeBenefits(env, asOf) {
 }
 __name(computeBenefits, "computeBenefits");
 
+// ---- Cuentas por pagar: proveedores, servicios públicos y otros gastos ----
+var PAYABLES_SINCE = "2026-12-18"; // compras a crédito desde aquí pasan solas a cuentas por pagar
+var UTILITY_TYPES = { energia: "Energ\xEDa", agua: "Agua y alcantarillado", gas: "Gas", internet: "Internet", telefonia: "Telefon\xEDa", tv: "Televisi\xF3n", aseo: "Aseo", administracion: "Administraci\xF3n", otro: "Otro" };
+var LOCATIONS = { restaurante: "Restaurante", susurros: "Chalet Susurros", aroma: "Chalet Aroma", bruma: "Chalet Bruma", tienda: "Tienda", general: "General" };
+var AREAS = ["restaurante", "chalets", "tienda", "general"];
+var PAY_METHODS = ["transferencia", "efectivo", "tarjeta", "pse", "debito_automatico", "otro"];
+function areaOfLocation(loc) {
+  return ["susurros", "aroma", "bruma"].includes(loc) ? "chalets" : AREAS.includes(loc) ? loc : "general";
+}
+__name(areaOfLocation, "areaOfLocation");
+function clampDueDate(ym, day) {
+  const [y, m] = ym.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return ym + "-" + String(Math.min(Math.max(1, day), last)).padStart(2, "0");
+}
+__name(clampDueDate, "clampDueDate");
+/** Crea las facturas del mes de cada servicio activo y trae las compras a crédito nuevas. */
+async function syncPayables(env, today) {
+  const nowIso = new Date().toISOString();
+  const ym = today.slice(0, 7);
+  const stmts = [];
+  const services = (await env.DB.prepare("SELECT * FROM utility_services WHERE active = 1").all()).results || [];
+  for (const sv of services) {
+    const last = await env.DB.prepare("SELECT amount_cop FROM payables WHERE service_id = ? AND estimated = 0 ORDER BY due_date DESC LIMIT 1").bind(sv.id).first();
+    const amount = Number(last?.amount_cop) || Number(sv.estimated_cop) || 0;
+    stmts.push(env.DB.prepare(
+      "INSERT OR IGNORE INTO payables (id, kind, area, location, payee_name, service_id, concept, due_date, amount_cop, estimated, status, source, source_ref, notes, created_by, created_at, updated_at) VALUES (?, 'servicio', ?, ?, ?, ?, ?, ?, ?, 1, 'pendiente', 'servicio', ?, '', 'sistema', ?, ?)"
+    ).bind(makeId("pay"), areaOfLocation(sv.location), sv.location, sv.provider || sv.name, sv.id, (UTILITY_TYPES[sv.type] || sv.type) + " \xB7 " + (LOCATIONS[sv.location] || sv.location) + " \xB7 " + ym, clampDueDate(ym, Number(sv.due_day) || 15), amount, sv.id + ":" + ym, nowIso, nowIso));
+  }
+  const credit = (await env.DB.prepare("SELECT * FROM rest_purchases WHERE payment_method = 'credito' AND purchase_date >= ? AND id NOT IN (SELECT source_ref FROM payables WHERE source = 'compra')").bind(PAYABLES_SINCE).all().catch(() => ({ results: [] }))).results || [];
+  for (const pu of credit) {
+    stmts.push(env.DB.prepare(
+      "INSERT OR IGNORE INTO payables (id, kind, area, location, payee_name, supplier_id, concept, invoice_ref, issue_date, due_date, amount_cop, estimated, status, source, source_ref, notes, created_by, created_at, updated_at) VALUES (?, 'proveedor', 'restaurante', 'restaurante', ?, ?, 'Compra de mercado a cr\xE9dito', ?, ?, ?, ?, 0, 'pendiente', 'compra', ?, ?, ?, ?, ?)"
+    ).bind(makeId("pay"), pu.supplier_name || "Proveedor", pu.supplier_id || null, pu.invoice_ref || "", pu.purchase_date, addDaysIso(pu.purchase_date, 30), pu.total_cop, pu.id, "Vencimiento estimado a 30 d\xEDas: aj\xFAstalo seg\xFAn el proveedor.", pu.created_by, nowIso, nowIso));
+  }
+  for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
+}
+__name(syncPayables, "syncPayables");
+/** Recordatorio diario (8 a. m. Bogotá): facturas que vencen en 3 días o ya vencidas. */
+async function remindPayables(env) {
+  const today = todayBogotaIso();
+  await syncPayables(env, today);
+  const soon = addDaysIso(today, 3);
+  const rows = (await env.DB.prepare(
+    "SELECT p.*, COALESCE((SELECT SUM(amount_cop) FROM payable_payments WHERE payable_id = p.id), 0) AS paid FROM payables p WHERE p.status = 'pendiente' AND p.due_date <= ?"
+  ).bind(soon).all()).results || [];
+  const due = rows.filter((r) => r.due_date >= today && r.reminded_stage === "");
+  const overdue = rows.filter((r) => r.due_date < today && r.reminded_stage !== "vencida");
+  if (!due.length && !overdue.length) return;
+  const users = (await env.DB.prepare("SELECT id, email, role FROM users WHERE disabled = 0").all()).results || [];
+  const ids = users.filter((u) => isTopAccount(u)).map((u) => u.id);
+  const fmt = (n) => new Intl.NumberFormat("es-CO").format(n);
+  const sys = { id: "cxp", name: "Cuentas por pagar" };
+  if (overdue.length) {
+    const total = overdue.reduce((a, r) => a + r.amount_cop - r.paid, 0);
+    await notifyUsers(env, sys, ids, { kind: "payables", urgent: true, title: "⚠️ " + overdue.length + (overdue.length === 1 ? " cuenta vencida" : " cuentas vencidas") + " por pagar", body: overdue.slice(0, 3).map((r) => r.payee_name).join(", ") + (overdue.length > 3 ? "…" : "") + " \xB7 " + fmt(total) + " COP", section: "payables" }).catch(() => {});
+  }
+  if (due.length) {
+    const total = due.reduce((a, r) => a + r.amount_cop - r.paid, 0);
+    await notifyUsers(env, sys, ids, { kind: "payables", title: due.length + (due.length === 1 ? " cuenta vence" : " cuentas vencen") + " en los pr\xF3ximos 3 d\xEDas", body: due.slice(0, 3).map((r) => r.payee_name + " (" + r.due_date.slice(5) + ")").join(", ") + " \xB7 " + fmt(total) + " COP", section: "payables" }).catch(() => {});
+  }
+  const stmts = [
+    ...due.map((r) => env.DB.prepare("UPDATE payables SET reminded_stage = 'pronto' WHERE id = ?").bind(r.id)),
+    ...overdue.map((r) => env.DB.prepare("UPDATE payables SET reminded_stage = 'vencida' WHERE id = ?").bind(r.id))
+  ];
+  for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
+}
+__name(remindPayables, "remindPayables");
+function formatPayable(r) {
+  const paid = Number(r.paid) || 0;
+  return {
+    id: r.id, kind: r.kind, area: r.area, location: r.location, payeeName: r.payee_name, supplierId: r.supplier_id || null,
+    serviceId: r.service_id || null, concept: r.concept, invoiceRef: r.invoice_ref, issueDate: r.issue_date || null, dueDate: r.due_date,
+    amountCop: r.amount_cop, paidCop: paid, balanceCop: Math.max(0, r.amount_cop - paid), estimated: Boolean(r.estimated), status: r.status,
+    source: r.source, hasFile: Boolean(r.file_key), fileName: r.file_name || null, notes: r.notes, createdAt: r.created_at, updatedAt: r.updated_at
+  };
+}
+__name(formatPayable, "formatPayable");
+function formatUtilityService(r) {
+  return {
+    id: r.id, name: r.name, type: r.type, typeLabel: UTILITY_TYPES[r.type] || r.type, location: r.location, locationLabel: LOCATIONS[r.location] || r.location,
+    provider: r.provider, accountNumber: r.account_number, dueDay: r.due_day, estimatedCop: r.estimated_cop, autopay: Boolean(r.autopay),
+    active: Boolean(r.active), notes: r.notes
+  };
+}
+__name(formatUtilityService, "formatUtilityService");
+
 // ---- Calendarios iCal (Airbnb / Booking) ----
 var ICAL_CHALETS = { susurros: "Chalet Susurros", aroma: "Chalet Aroma", bruma: "Chalet Bruma" };
 var ICAL_PLATFORMS = { airbnb: "Airbnb", booking: "Booking" };
@@ -1305,6 +1393,10 @@ var worker_default = {
   async scheduled(event, env, ctx) {
     env = { ...env, __ctx: ctx };
     ctx.waitUntil(pushDueNotifications(env).catch((err) => console.error(JSON.stringify({ event: "push_cron_error", message: String(err) }))));
+    const sched = new Date(event.scheduledTime);
+    if (sched.getUTCHours() === 13 && sched.getUTCMinutes() < 5) {
+      ctx.waitUntil(remindPayables(env).catch((err) => console.error(JSON.stringify({ event: "payables_cron_error", message: String(err) }))));
+    }
     if (new Date(event.scheduledTime).getUTCMinutes() % 15 === 0) {
       ctx.waitUntil(syncAllIcalFeeds(env).catch((err) => console.error(JSON.stringify({ event: "ical_cron_error", message: String(err) }))));
     }
@@ -1354,6 +1446,194 @@ var worker_default = {
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_login_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo iniciar sesi\xF3n. Intenta nuevamente." }, 500, cors);
+      }
+    }
+    // ---- Cuentas por pagar ----
+    if (url.pathname.startsWith("/api/payables")) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManagePayables) return json({ ok: false, error: "Solo Sandra o Sergio ven las cuentas por pagar." }, 403, cors);
+        const nowIso = new Date().toISOString();
+        const today = todayBogotaIso();
+        const withPaid = "SELECT p.*, COALESCE((SELECT SUM(amount_cop) FROM payable_payments WHERE payable_id = p.id), 0) AS paid FROM payables p";
+        const loadOne = async (id) => env.DB.prepare(withPaid + " WHERE p.id = ? LIMIT 1").bind(id).first();
+        const refreshStatus = async (id) => {
+          const r = await loadOne(id);
+          if (!r || r.status === "anulada") return;
+          const st = Number(r.paid) >= r.amount_cop && r.amount_cop > 0 ? "pagada" : "pendiente";
+          if (st !== r.status) await env.DB.prepare("UPDATE payables SET status = ?, updated_at = ? WHERE id = ?").bind(st, nowIso, id).run();
+        };
+        const parseBill = (body, isCreate) => {
+          const out = {};
+          if (body.payeeName !== void 0) out.payee_name = String(body.payeeName || "").trim().slice(0, 120);
+          if (body.concept !== void 0) out.concept = String(body.concept || "").trim().slice(0, 200);
+          if (body.invoiceRef !== void 0) out.invoice_ref = String(body.invoiceRef || "").trim().slice(0, 60);
+          if (body.notes !== void 0) out.notes = String(body.notes || "").trim().slice(0, 500);
+          if (body.kind !== void 0) { if (!["proveedor", "servicio", "otro"].includes(body.kind)) return { error: "Tipo no v\xE1lido." }; out.kind = body.kind; }
+          if (body.location !== void 0) { if (!LOCATIONS[body.location]) return { error: "Sede no v\xE1lida." }; out.location = body.location; out.area = areaOfLocation(body.location); }
+          if (body.issueDate !== void 0) { if (body.issueDate && !isIsoDate(body.issueDate)) return { error: "Fecha de factura no v\xE1lida." }; out.issue_date = body.issueDate || null; }
+          if (body.dueDate !== void 0) { if (!isIsoDate(body.dueDate)) return { error: "Indica la fecha de vencimiento." }; out.due_date = body.dueDate; }
+          if (body.amountCop !== void 0) { const n = Math.round(Number(body.amountCop)); if (!(n > 0 && n <= 5e9)) return { error: "Indica el valor." }; out.amount_cop = n; out.estimated = 0; }
+          if (body.supplierId !== void 0) out.supplier_id = body.supplierId ? String(body.supplierId).slice(0, 60) : null;
+          if (isCreate && (!out.payee_name || !out.due_date || !out.amount_cop || !out.kind || !out.location)) return { error: "Completa a qui\xE9n se paga, valor, vencimiento, tipo y sede." };
+          if (out.payee_name !== void 0 && !out.payee_name) return { error: "Indica a qui\xE9n se le paga." };
+          return { data: out };
+        };
+
+        if (url.pathname === "/api/payables" && request.method === "GET") {
+          await syncPayables(env, today);
+          const status = url.searchParams.get("status") || "abiertas";
+          let where = "";
+          if (status === "abiertas") where = " WHERE p.status = 'pendiente'";
+          else if (status === "pagadas") where = " WHERE p.status = 'pagada' AND p.updated_at >= '" + addDaysIso(today, -120) + "'";
+          else if (status === "anuladas") where = " WHERE p.status = 'anulada'";
+          const rows = (await env.DB.prepare(withPaid + where + " ORDER BY p.due_date ASC LIMIT 500").all()).results || [];
+          const monthStart = today.slice(0, 8) + "01";
+          const paidMonth = await env.DB.prepare("SELECT COALESCE(SUM(amount_cop), 0) AS t FROM payable_payments WHERE paid_at >= ?").bind(monthStart).first();
+          const open = (await env.DB.prepare(withPaid + " WHERE p.status = 'pendiente'").all()).results || [];
+          const bal = (r) => Math.max(0, r.amount_cop - (Number(r.paid) || 0));
+          const summary = {
+            overdue: open.filter((r) => r.due_date < today).reduce((a, r) => a + bal(r), 0),
+            overdueCount: open.filter((r) => r.due_date < today).length,
+            week: open.filter((r) => r.due_date >= today && r.due_date <= addDaysIso(today, 7)).reduce((a, r) => a + bal(r), 0),
+            weekCount: open.filter((r) => r.due_date >= today && r.due_date <= addDaysIso(today, 7)).length,
+            totalOpen: open.reduce((a, r) => a + bal(r), 0),
+            paidThisMonth: Number(paidMonth?.t) || 0
+          };
+          const suppliers = (await env.DB.prepare("SELECT id, name, category, phone FROM rest_suppliers ORDER BY name").all().catch(() => ({ results: [] }))).results || [];
+          return json({ ok: true, today, summary, payables: rows.map(formatPayable), suppliers }, 200, cors);
+        }
+        if (url.pathname === "/api/payables" && request.method === "POST") {
+          const body = await request.json().catch(() => null);
+          const parsed = parseBill(body || {}, true);
+          if (parsed.error) return json({ ok: false, error: parsed.error }, 400, cors);
+          const d = parsed.data;
+          const id = makeId("pay");
+          const cols = Object.keys(d);
+          await env.DB.prepare("INSERT INTO payables (id, " + cols.join(", ") + ", status, source, created_by, created_at, updated_at) VALUES (?, " + cols.map(() => "?").join(", ") + ", 'pendiente', 'manual', ?, ?, ?)").bind(id, ...cols.map((c) => d[c]), authUser.id, nowIso, nowIso).run();
+          await logAudit(env, authUser, { action: "payable_created", category: "payables", targetLabel: d.payee_name, details: (d.concept || d.kind) + " \xB7 vence " + d.due_date });
+          return json({ ok: true, id }, 201, cors);
+        }
+        const fileMatch = url.pathname.match(/^\/api\/payables\/([A-Za-z0-9_-]+)\/file$/);
+        if (fileMatch) {
+          const bill = await loadOne(fileMatch[1]);
+          if (!bill) return json({ ok: false, error: "Cuenta no encontrada." }, 404, cors);
+          if (request.method === "GET") {
+            if (!bill.file_key) return json({ ok: false, error: "Sin archivo." }, 404, cors);
+            const obj = await env.FILES.get(bill.file_key);
+            if (!obj) return json({ ok: false, error: "Archivo no encontrado." }, 404, cors);
+            return new Response(obj.body, { status: 200, headers: { ...cors, "Content-Type": obj.httpMetadata?.contentType || "application/octet-stream", "Content-Disposition": 'inline; filename="' + String(bill.file_name || "factura").replace(/[^\w.\- ]/g, "_") + '"', "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox", "Cache-Control": "private, no-store" } });
+          }
+          if (request.method === "POST") {
+            const buf = new Uint8Array(await request.arrayBuffer());
+            if (!buf.length || buf.length > 8 * 1024 * 1024) return json({ ok: false, error: "El archivo debe pesar menos de 8 MB." }, 400, cors);
+            const sig = Array.from(buf.slice(0, 4), (b) => b.toString(16).padStart(2, "0")).join("");
+            const type = sig === "25504446" ? ["application/pdf", "pdf"] : sig.startsWith("ffd8ff") ? ["image/jpeg", "jpg"] : sig === "89504e47" ? ["image/png", "png"] : sig === "52494646" ? ["image/webp", "webp"] : null;
+            if (!type) return json({ ok: false, error: "Sube la factura en PDF, JPG, PNG o WEBP." }, 400, cors);
+            const key = "payables/" + bill.id + "/" + makeId("f") + "." + type[1];
+            await env.FILES.put(key, buf, { httpMetadata: { contentType: type[0] } });
+            if (bill.file_key) await env.FILES.delete(bill.file_key).catch(() => {});
+            const fname = String(url.searchParams.get("name") || "factura." + type[1]).slice(0, 120);
+            await env.DB.prepare("UPDATE payables SET file_key = ?, file_name = ?, updated_at = ? WHERE id = ?").bind(key, fname, nowIso, bill.id).run();
+            await logAudit(env, authUser, { action: "payable_file_uploaded", category: "payables", targetLabel: bill.payee_name, details: fname });
+            return json({ ok: true }, 200, cors);
+          }
+        }
+        const payMatch = url.pathname.match(/^\/api\/payables\/([A-Za-z0-9_-]+)\/payments$/);
+        if (payMatch && request.method === "GET") {
+          const rows = (await env.DB.prepare("SELECT pp.*, u.name AS user_name FROM payable_payments pp LEFT JOIN users u ON u.id = pp.created_by WHERE pp.payable_id = ? ORDER BY pp.paid_at").bind(payMatch[1]).all()).results || [];
+          return json({ ok: true, payments: rows.map((r) => ({ id: r.id, amountCop: r.amount_cop, paidAt: r.paid_at, method: r.method, reference: r.reference, userName: r.user_name || "" })) }, 200, cors);
+        }
+        if (payMatch && request.method === "POST") {
+          const bill = await loadOne(payMatch[1]);
+          if (!bill) return json({ ok: false, error: "Cuenta no encontrada." }, 404, cors);
+          if (bill.status !== "pendiente") return json({ ok: false, error: "Esta cuenta no est\xE1 pendiente." }, 409, cors);
+          const body = await request.json().catch(() => null);
+          const amount = Math.round(Number(body?.amountCop));
+          const balance = bill.amount_cop - (Number(bill.paid) || 0);
+          if (!(amount > 0)) return json({ ok: false, error: "Indica el valor pagado." }, 400, cors);
+          if (amount > balance) return json({ ok: false, error: "El pago supera el saldo pendiente." }, 400, cors);
+          const paidAt = isIsoDate(body?.paidAt) ? body.paidAt : today;
+          const method = PAY_METHODS.includes(body?.method) ? body.method : "transferencia";
+          await env.DB.prepare("INSERT INTO payable_payments (id, payable_id, amount_cop, paid_at, method, reference, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(makeId("pp"), bill.id, amount, paidAt, method, String(body?.reference || "").trim().slice(0, 80), authUser.id, nowIso).run();
+          await refreshStatus(bill.id);
+          await logAudit(env, authUser, { action: "payable_paid", category: "payables", targetLabel: bill.payee_name, details: new Intl.NumberFormat("es-CO").format(amount) + " COP \xB7 " + method + (amount < balance ? " (abono)" : "") });
+          return json({ ok: true }, 201, cors);
+        }
+        const ppDel = url.pathname.match(/^\/api\/payables\/payments\/([A-Za-z0-9_-]+)$/);
+        if (ppDel && request.method === "DELETE") {
+          const pp = await env.DB.prepare("SELECT pp.*, p.payee_name FROM payable_payments pp JOIN payables p ON p.id = pp.payable_id WHERE pp.id = ?").bind(ppDel[1]).first();
+          if (!pp) return json({ ok: false, error: "Pago no encontrado." }, 404, cors);
+          await env.DB.prepare("DELETE FROM payable_payments WHERE id = ?").bind(pp.id).run();
+          await refreshStatus(pp.payable_id);
+          await logAudit(env, authUser, { action: "payable_payment_deleted", category: "payables", targetLabel: pp.payee_name, details: new Intl.NumberFormat("es-CO").format(pp.amount_cop) + " COP anulado" });
+          return json({ ok: true }, 200, cors);
+        }
+        const billMatch = url.pathname.match(/^\/api\/payables\/([A-Za-z0-9_-]+)$/);
+        if (billMatch && request.method === "PATCH") {
+          const bill = await loadOne(billMatch[1]);
+          if (!bill) return json({ ok: false, error: "Cuenta no encontrada." }, 404, cors);
+          const body = await request.json().catch(() => null);
+          if (body?.status === "anulada" || body?.status === "pendiente") {
+            await env.DB.prepare("UPDATE payables SET status = ?, updated_at = ? WHERE id = ?").bind(body.status, nowIso, bill.id).run();
+            if (body.status === "pendiente") await refreshStatus(bill.id);
+            await logAudit(env, authUser, { action: body.status === "anulada" ? "payable_voided" : "payable_restored", category: "payables", targetLabel: bill.payee_name, details: bill.concept });
+            return json({ ok: true }, 200, cors);
+          }
+          const parsed = parseBill(body || {}, false);
+          if (parsed.error) return json({ ok: false, error: parsed.error }, 400, cors);
+          const d = parsed.data;
+          const cols = Object.keys(d);
+          if (!cols.length) return json({ ok: true }, 200, cors);
+          if (d.due_date && d.due_date !== bill.due_date) d.reminded_stage = "";
+          const allCols = Object.keys(d);
+          await env.DB.prepare("UPDATE payables SET " + allCols.map((c) => c + " = ?").join(", ") + ", updated_at = ? WHERE id = ?").bind(...allCols.map((c) => d[c]), nowIso, bill.id).run();
+          await refreshStatus(bill.id);
+          await logAudit(env, authUser, { action: "payable_updated", category: "payables", targetLabel: d.payee_name || bill.payee_name, details: "Cambi\xF3: " + cols.join(", ") });
+          return json({ ok: true }, 200, cors);
+        }
+        if (url.pathname === "/api/payables/services" && request.method === "GET") {
+          const rows = (await env.DB.prepare("SELECT * FROM utility_services ORDER BY active DESC, location, type").all()).results || [];
+          return json({ ok: true, services: rows.map(formatUtilityService), types: UTILITY_TYPES, locations: LOCATIONS }, 200, cors);
+        }
+        const svMatch = url.pathname.match(/^\/api\/payables\/services(?:\/([A-Za-z0-9_-]+))?$/);
+        if (svMatch && (request.method === "POST" || request.method === "PATCH")) {
+          const body = await request.json().catch(() => null) || {};
+          const d = {};
+          if (body.name !== void 0) d.name = String(body.name || "").trim().slice(0, 100);
+          if (body.type !== void 0) { if (!UTILITY_TYPES[body.type]) return json({ ok: false, error: "Tipo no v\xE1lido." }, 400, cors); d.type = body.type; }
+          if (body.location !== void 0) { if (!LOCATIONS[body.location]) return json({ ok: false, error: "Sede no v\xE1lida." }, 400, cors); d.location = body.location; }
+          if (body.provider !== void 0) d.provider = String(body.provider || "").trim().slice(0, 80);
+          if (body.accountNumber !== void 0) d.account_number = String(body.accountNumber || "").trim().slice(0, 60);
+          if (body.dueDay !== void 0) { const n = Math.round(Number(body.dueDay)); if (!(n >= 1 && n <= 31)) return json({ ok: false, error: "El d\xEDa de pago va de 1 a 31." }, 400, cors); d.due_day = n; }
+          if (body.estimatedCop !== void 0) d.estimated_cop = Math.max(0, Math.round(Number(body.estimatedCop) || 0));
+          if (body.autopay !== void 0) d.autopay = body.autopay ? 1 : 0;
+          if (body.active !== void 0) d.active = body.active ? 1 : 0;
+          if (body.notes !== void 0) d.notes = String(body.notes || "").trim().slice(0, 300);
+          const cols = Object.keys(d);
+          if (request.method === "POST" && !svMatch[1]) {
+            if (!d.type || !d.location || !d.due_day) return json({ ok: false, error: "Completa tipo, sede y d\xEDa de pago." }, 400, cors);
+            if (!d.name) d.name = UTILITY_TYPES[d.type] + " \xB7 " + LOCATIONS[d.location];
+            const id = makeId("svc");
+            const c2 = Object.keys(d);
+            await env.DB.prepare("INSERT INTO utility_services (id, " + c2.join(", ") + ", created_by, created_at, updated_at) VALUES (?, " + c2.map(() => "?").join(", ") + ", ?, ?, ?)").bind(id, ...c2.map((c) => d[c]), authUser.id, nowIso, nowIso).run();
+            await logAudit(env, authUser, { action: "utility_service_created", category: "payables", targetLabel: d.name, details: d.provider || "" });
+            await syncPayables(env, today);
+            return json({ ok: true, id }, 201, cors);
+          }
+          if (request.method === "PATCH" && svMatch[1]) {
+            const sv = await env.DB.prepare("SELECT * FROM utility_services WHERE id = ?").bind(svMatch[1]).first();
+            if (!sv) return json({ ok: false, error: "Servicio no encontrado." }, 404, cors);
+            if (cols.length) await env.DB.prepare("UPDATE utility_services SET " + cols.map((c) => c + " = ?").join(", ") + ", updated_at = ? WHERE id = ?").bind(...cols.map((c) => d[c]), nowIso, sv.id).run();
+            await logAudit(env, authUser, { action: "utility_service_updated", category: "payables", targetLabel: d.name || sv.name, details: "Cambi\xF3: " + cols.join(", ") });
+            return json({ ok: true }, 200, cors);
+          }
+        }
+        return json({ ok: false, error: "Not found" }, 404, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "payables_error", message: String(err) }));
+        return json({ ok: false, error: "Error en cuentas por pagar." }, 500, cors);
       }
     }
     // ---- Nómina: parámetros, novedades, quincenas y desprendibles ----
