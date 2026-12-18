@@ -168,6 +168,57 @@ export function shiftPayrollPeriod(id: string, delta: number) {
   return `${ny}-${String(Math.floor(idx / 2) + 1).padStart(2, "0")}-Q${(idx % 2) + 1}`;
 }
 
+export interface BenefitPayment {
+  id: string;
+  amount_cop: number;
+  paid_at: string;
+  period_label: string;
+}
+
+export interface BenefitBase {
+  salary: number;
+  variable: number;
+  aux: number;
+  total: number;
+}
+
+export interface EmployeeBenefits {
+  employeeId: string;
+  userId: string | null;
+  fullName: string;
+  jobTitle: string;
+  startDate: string;
+  status: "activo" | "retirado";
+  exitDate: string | null;
+  monthlyPayCop: number;
+  severanceFund: string;
+  prima: { period: string; due: string; daysNow: number; daysFull: number; base: BenefitBase; accrued: number; projected: number; paid: BenefitPayment | null };
+  cesantias: { period: string; due: string; daysNow: number; daysFull: number; base: BenefitBase; accrued: number; projected: number; paid: BenefitPayment | null };
+  intereses: { period: string; due: string; accrued: number; projected: number; paid: BenefitPayment | null };
+  previousYear: {
+    period: string;
+    days: number;
+    base: BenefitBase;
+    cesantias: number;
+    cesantiasDue: string;
+    cesantiasPaid: BenefitPayment | null;
+    intereses: number;
+    interesesDue: string;
+    interesesPaid: BenefitPayment | null;
+  } | null;
+  vacaciones: { earned: number; taken: number; pending: number; value: number };
+  dotacion: { applies: boolean; period: string };
+}
+
+export interface BenefitsData {
+  asOf: string;
+  semester: { id: string; start: string; end: string; due: string };
+  year: string;
+  settingsMissing: boolean;
+  nextDotacion: string;
+  employees: EmployeeBenefits[];
+}
+
 export const CONTRACT_TYPE_LABELS: Record<ContractType, string> = {
   indefinido: "Término indefinido",
   fijo: "Término fijo",
@@ -419,6 +470,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   payroll_novelty_deleted: "Novedad de nómina eliminada",
   payroll_period_closed: "Quincena cerrada",
   payroll_period_reopened: "Quincena reabierta",
+  payroll_benefit_paid: "Prestación pagada",
+  payroll_benefit_unpaid: "Pago de prestación anulado",
   signage_media_uploaded: "Pantallas TV: archivo subido",
   signage_media_deleted: "Pantallas TV: archivo eliminado",
   signage_playlist_created: "Pantallas TV: playlist creada",
