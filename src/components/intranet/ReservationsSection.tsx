@@ -21,6 +21,7 @@ import {
   type ReservationItem,
 } from "@/lib/intranet";
 import CalendarSyncPanel from "./CalendarSyncPanel";
+import ReservationPricePanel from "./ReservationPricePanel";
 
 interface ReservationsSectionProps {
   user: PazionartUser;
@@ -264,6 +265,10 @@ export default function ReservationsSection({
 
       {user.canManageReservations && (
         <CalendarSyncPanel isLight={isLight} onSynced={() => void loadReservations()} />
+      )}
+
+      {user.canManageReservations && (
+        <ReservationPricePanel reservations={reservations} isLight={isLight} onSaved={() => void loadReservations()} />
       )}
 
       {error && (
