@@ -1451,6 +1451,114 @@ async function remindTurnovers(env) {
 }
 __name(remindTurnovers, "remindTurnovers");
 
+// ---- Correo (PowerMail por JMAP, RFC 8620/8621) ----
+var POWERMAIL_DEFAULT_URL = "https://powermail.energysoftmedia.com";
+var JMAP_USING = ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:ietf:params:jmap:submission"];
+function b64encode(bytes) {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  return btoa(s);
+}
+__name(b64encode, "b64encode");
+function b64decode(str) {
+  const bin = atob(str);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+__name(b64decode, "b64decode");
+async function mailCryptoKey(env) {
+  if (!env.MAIL_CRED_KEY) throw new Error("MAIL_CRED_KEY no configurada");
+  return crypto.subtle.importKey("raw", b64decode(env.MAIL_CRED_KEY), "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+__name(mailCryptoKey, "mailCryptoKey");
+async function encryptSecret(env, plain) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const enc = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await mailCryptoKey(env), new TextEncoder().encode(plain));
+  return { iv: b64encode(iv), enc: b64encode(new Uint8Array(enc)) };
+}
+__name(encryptSecret, "encryptSecret");
+async function decryptSecret(env, iv, enc) {
+  const dec = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64decode(iv) }, await mailCryptoKey(env), b64decode(enc));
+  return new TextDecoder().decode(dec);
+}
+__name(decryptSecret, "decryptSecret");
+function powermailBase(env) {
+  return String(env.POWERMAIL_URL || POWERMAIL_DEFAULT_URL).replace(/\/+$/, "");
+}
+__name(powermailBase, "powermailBase");
+function basicAuth(password) {
+  return "Basic " + btoa("intranet:" + password);
+}
+__name(basicAuth, "basicAuth");
+var MailError = class extends Error {
+  constructor(message, status = 502) { super(message); this.status = status; }
+};
+__name(MailError, "MailError");
+async function jmapSession(env, password) {
+  const res = await fetch(powermailBase(env) + "/jmap/session", { headers: { Authorization: basicAuth(password), Accept: "application/json" } });
+  if (res.status === 401 || res.status === 403) throw new MailError("PowerMail no acept\xF3 esa contrase\xF1a de app. Revisa que la copiaste completa y que tenga JMAP activado.", 400);
+  if (!res.ok) throw new MailError("PowerMail no responde (" + res.status + "). Intenta en un momento.");
+  const s = await res.json();
+  const base = powermailBase(env);
+  const abs = (u) => !u ? "" : /^https?:\/\//.test(u) ? u : base + (u.startsWith("/") ? "" : "/") + u;
+  const accountId = s.primaryAccounts?.["urn:ietf:params:jmap:mail"] || Object.keys(s.accounts || {})[0];
+  if (!accountId || !s.apiUrl) throw new MailError("PowerMail respondi\xF3 sin cuenta de correo.");
+  return { accountId, apiUrl: abs(s.apiUrl), downloadUrl: abs(s.downloadUrl || "/jmap/download/{accountId}/{blobId}/{name}?type={type}"), uploadUrl: abs(s.uploadUrl || "/jmap/upload/{accountId}/"), username: s.username || "" };
+}
+__name(jmapSession, "jmapSession");
+async function mailLinkFor(env, userId) {
+  const link = await env.DB.prepare("SELECT * FROM mail_links WHERE user_id = ?").bind(userId).first();
+  if (!link) return null;
+  link.password = await decryptSecret(env, link.cred_iv, link.cred_enc);
+  return link;
+}
+__name(mailLinkFor, "mailLinkFor");
+/** Llama a la API JMAP; devuelve las respuestas por id de llamada y lanza si alguna falla. */
+async function jmap(link, calls) {
+  const res = await fetch(link.api_url, {
+    method: "POST",
+    headers: { Authorization: basicAuth(link.password), "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ using: JMAP_USING, methodCalls: calls })
+  });
+  if (res.status === 401 || res.status === 403) throw new MailError("La contrase\xF1a de app ya no sirve (se revoc\xF3 o cambi\xF3 la clave de PowerMail). Con\xE9ctate de nuevo.", 401);
+  if (!res.ok) throw new MailError("PowerMail respondi\xF3 con error " + res.status + ".");
+  const data = await res.json();
+  const out = {};
+  for (const [name, args, id] of data.methodResponses || []) {
+    if (name === "error") throw new MailError("PowerMail: " + (args?.description || args?.type || "error"), 502);
+    out[id] = args;
+  }
+  return out;
+}
+__name(jmap, "jmap");
+function parseAddressList(v) {
+  const list = Array.isArray(v) ? v : String(v || "").split(/[,;]\s*/);
+  const out = [];
+  for (const raw of list) {
+    const s = String(raw || "").trim();
+    if (!s) continue;
+    const m = s.match(/^\s*"?([^"<]*?)"?\s*<\s*([^>\s]+@[^>\s]+)\s*>\s*$/);
+    const email = (m ? m[2] : s).trim();
+    if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email)) throw new MailError("Direcci\xF3n no v\xE1lida: " + s, 400);
+    out.push(m && m[1].trim() ? { name: m[1].trim(), email } : { email });
+  }
+  return out;
+}
+__name(parseAddressList, "parseAddressList");
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+__name(escapeHtml, "escapeHtml");
+var MAIL_LIST_PROPS = ["id", "threadId", "mailboxIds", "keywords", "from", "to", "subject", "receivedAt", "preview", "hasAttachment"];
+function formatMailItem(e) {
+  return {
+    id: e.id, threadId: e.threadId, mailboxIds: Object.keys(e.mailboxIds || {}), from: e.from || [], to: e.to || [], subject: e.subject || "",
+    receivedAt: e.receivedAt, preview: e.preview || "", hasAttachment: Boolean(e.hasAttachment),
+    seen: Boolean(e.keywords?.$seen), flagged: Boolean(e.keywords?.$flagged), draft: Boolean(e.keywords?.$draft)
+  };
+}
+__name(formatMailItem, "formatMailItem");
 // ---- Reparto de propinas ----
 /** Propinas de las cuentas cerradas en el rango (fechas de Bogotá), por medio de pago. */
 async function tipsInRange(env, start, end) {
@@ -2199,6 +2307,174 @@ var worker_default = {
         return json({ ok: false, error: "Error en turnos." }, 500, cors);
       }
     }
+    // ---- Correo dentro de la intranet ----
+    if (url.pathname === "/api/mail" || url.pathname.startsWith("/api/mail/")) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        const nowIso = new Date().toISOString();
+        if (url.pathname === "/api/mail/link" && request.method === "POST") {
+          const body = await request.json().catch(() => null) || {};
+          const password = String(body.password || "").replace(/\s+/g, "");
+          if (password.length < 8 || password.length > 200) return json({ ok: false, error: "Pega la contrase\xF1a de app de PowerMail." }, 400, cors);
+          const sess = await jmapSession(env, password);
+          const probe = { password, api_url: sess.apiUrl };
+          const r = await jmap(probe, [["Identity/get", { accountId: sess.accountId }, "i"]]);
+          const email = r.i?.list?.[0]?.email || sess.username || "";
+          const c = await encryptSecret(env, password);
+          await env.DB.prepare(
+            "INSERT INTO mail_links (user_id, mail_email, account_id, api_url, download_url, upload_url, cred_iv, cred_enc, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET mail_email = excluded.mail_email, account_id = excluded.account_id, api_url = excluded.api_url, download_url = excluded.download_url, upload_url = excluded.upload_url, cred_iv = excluded.cred_iv, cred_enc = excluded.cred_enc, updated_at = excluded.updated_at"
+          ).bind(authUser.id, email, sess.accountId, sess.apiUrl, sess.downloadUrl, sess.uploadUrl, c.iv, c.enc, nowIso, nowIso).run();
+          await logAudit(env, authUser, { action: "mail_linked", category: "auth", targetLabel: email || "Correo", details: "Buz\xF3n de PowerMail conectado" });
+          return json({ ok: true, email }, 200, cors);
+        }
+        if (url.pathname === "/api/mail/link" && request.method === "DELETE") {
+          await env.DB.prepare("DELETE FROM mail_links WHERE user_id = ?").bind(authUser.id).run();
+          await logAudit(env, authUser, { action: "mail_unlinked", category: "auth", targetLabel: "Correo", details: "Buz\xF3n desconectado" });
+          return json({ ok: true }, 200, cors);
+        }
+        const link = await mailLinkFor(env, authUser.id);
+        if (url.pathname === "/api/mail" && request.method === "GET") {
+          if (!link) return json({ ok: true, linked: false, webmailUrl: powermailBase(env) }, 200, cors);
+          const r = await jmap(link, [
+            ["Mailbox/get", { accountId: link.account_id, properties: ["id", "name", "role", "parentId", "sortOrder", "unreadEmails", "totalEmails"] }, "m"],
+            ["Identity/get", { accountId: link.account_id }, "i"]
+          ]);
+          return json({
+            ok: true, linked: true, email: link.mail_email, webmailUrl: powermailBase(env),
+            mailboxes: (r.m?.list || []).map((m) => ({ id: m.id, name: m.name, role: m.role || null, parentId: m.parentId || null, sortOrder: m.sortOrder || 0, unread: m.unreadEmails || 0, total: m.totalEmails || 0 })),
+            identities: (r.i?.list || []).map((i) => ({ id: i.id, name: i.name || "", email: i.email }))
+          }, 200, cors);
+        }
+        if (!link) return json({ ok: false, error: "Conecta primero tu buz\xF3n de PowerMail." }, 409, cors);
+        const acct = link.account_id;
+        if (url.pathname === "/api/mail/messages" && request.method === "GET") {
+          const mailboxId = String(url.searchParams.get("mailbox") || "");
+          const q = String(url.searchParams.get("q") || "").trim().slice(0, 200);
+          const position = Math.max(0, Math.min(10000, Number(url.searchParams.get("position")) || 0));
+          const filter = {};
+          if (url.searchParams.get("flagged") === "1") filter.hasKeyword = "$flagged";
+          else if (mailboxId) filter.inMailbox = mailboxId;
+          if (q) filter.text = q;
+          const r = await jmap(link, [
+            ["Email/query", { accountId: acct, filter, sort: [{ property: "receivedAt", isAscending: false }], position, limit: 40, calculateTotal: true }, "q"],
+            ["Email/get", { accountId: acct, "#ids": { resultOf: "q", name: "Email/query", path: "/ids" }, properties: MAIL_LIST_PROPS }, "g"]
+          ]);
+          const byId = new Map((r.g?.list || []).map((e) => [e.id, e]));
+          return json({ ok: true, total: r.q?.total ?? null, position, messages: (r.q?.ids || []).map((id) => byId.get(id)).filter(Boolean).map(formatMailItem) }, 200, cors);
+        }
+        const blobMatch = url.pathname.match(/^\/api\/mail\/blob\/([A-Za-z0-9_\-.=:]+)$/);
+        if (blobMatch && request.method === "GET") {
+          const name = String(url.searchParams.get("name") || "archivo").replace(/[\/\\]/g, "_").slice(0, 150);
+          const type = String(url.searchParams.get("type") || "application/octet-stream").slice(0, 100);
+          const dl = link.download_url.replace("{accountId}", encodeURIComponent(acct)).replace("{blobId}", encodeURIComponent(blobMatch[1])).replace("{name}", encodeURIComponent(name)).replace("{type}", encodeURIComponent(type));
+          const res = await fetch(dl, { headers: { Authorization: basicAuth(link.password) } });
+          if (!res.ok) return json({ ok: false, error: "No se pudo descargar el adjunto." }, 502, cors);
+          return new Response(res.body, { status: 200, headers: { ...cors, "Content-Type": res.headers.get("Content-Type") || type, "Content-Disposition": "attachment; filename*=UTF-8''" + encodeURIComponent(name), "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox", "Cache-Control": "private, no-store" } });
+        }
+        const msgMatch = url.pathname.match(/^\/api\/mail\/messages\/([A-Za-z0-9_\-.=:]+)$/);
+        if (msgMatch && request.method === "GET") {
+          const id = msgMatch[1];
+          const r = await jmap(link, [["Email/get", {
+            accountId: acct, ids: [id],
+            properties: [...MAIL_LIST_PROPS, "cc", "bcc", "replyTo", "messageId", "references", "inReplyTo", "sentAt", "htmlBody", "textBody", "attachments", "bodyValues"],
+            fetchHTMLBodyValues: true, fetchTextBodyValues: true, maxBodyValueBytes: 1048576
+          }, "g"]]);
+          const e = r.g?.list?.[0];
+          if (!e) return json({ ok: false, error: "Mensaje no encontrado." }, 404, cors);
+          const val = (parts) => (parts || []).map((p) => (p.partId && e.bodyValues?.[p.partId]?.value) || "").join("\n");
+          const html = (e.htmlBody || []).some((p) => p.type === "text/html") ? val((e.htmlBody || []).filter((p) => p.type === "text/html")) : "";
+          const text = val(e.textBody);
+          if (!e.keywords?.$seen) await jmap(link, [["Email/set", { accountId: acct, update: { [id]: { "keywords/$seen": true } } }, "s"]]).catch(() => {});
+          return json({
+            ok: true, message: {
+              ...formatMailItem(e), seen: true, cc: e.cc || [], bcc: e.bcc || [], replyTo: e.replyTo || [], messageId: e.messageId || [], references: e.references || [], sentAt: e.sentAt || null,
+              html, text,
+              attachments: (e.attachments || []).filter((a) => a.blobId).map((a) => ({ blobId: a.blobId, name: a.name || "adjunto", type: a.type || "application/octet-stream", size: a.size || 0, cid: a.cid || null, inline: a.disposition === "inline" }))
+            }
+          }, 200, cors);
+        }
+        if (msgMatch && request.method === "POST") {
+          const id = msgMatch[1];
+          const body = await request.json().catch(() => null) || {};
+          const patch = {};
+          if (body.seen !== void 0) patch["keywords/$seen"] = body.seen ? true : null;
+          if (body.flagged !== void 0) patch["keywords/$flagged"] = body.flagged ? true : null;
+          let destroy = false;
+          if (body.moveTo) {
+            const mb = await jmap(link, [["Mailbox/get", { accountId: acct, properties: ["id", "role"] }, "m"], ["Email/get", { accountId: acct, ids: [id], properties: ["mailboxIds"] }, "e"]]);
+            const boxes = mb.m?.list || [];
+            const target = boxes.find((b) => b.id === body.moveTo) || boxes.find((b) => b.role === body.moveTo);
+            if (!target) return json({ ok: false, error: "Carpeta no encontrada." }, 400, cors);
+            const current = Object.keys(mb.e?.list?.[0]?.mailboxIds || {});
+            // Borrar desde la papelera o el spam: se elimina definitivamente.
+            if (target.role === "trash" && current.some((c) => boxes.find((b) => b.id === c && (b.role === "trash" || b.role === "junk")))) destroy = true;
+            else patch.mailboxIds = { [target.id]: true };
+          }
+          const r = await jmap(link, [["Email/set", destroy ? { accountId: acct, destroy: [id] } : { accountId: acct, update: { [id]: patch } }, "s"]]);
+          const fail = r.s?.notUpdated?.[id] || r.s?.notDestroyed?.[id];
+          if (fail) return json({ ok: false, error: "PowerMail no lo permiti\xF3: " + (fail.description || fail.type) }, 400, cors);
+          return json({ ok: true, destroyed: destroy }, 200, cors);
+        }
+        if (url.pathname === "/api/mail/send" && request.method === "POST") {
+          const body = await request.json().catch(() => null) || {};
+          const to = parseAddressList(body.to), cc = parseAddressList(body.cc), bcc = parseAddressList(body.bcc);
+          if (!to.length) return json({ ok: false, error: "Escribe al menos un destinatario." }, 400, cors);
+          if (to.length + cc.length + bcc.length > 50) return json({ ok: false, error: "M\xE1ximo 50 destinatarios." }, 400, cors);
+          const subject = String(body.subject || "").slice(0, 300);
+          const text = String(body.text || "").slice(0, 200000);
+          const atts = Array.isArray(body.attachments) ? body.attachments.slice(0, 10) : [];
+          const meta = await jmap(link, [
+            ["Identity/get", { accountId: acct }, "i"],
+            ["Mailbox/get", { accountId: acct, properties: ["id", "role"] }, "m"]
+          ]);
+          const identities = meta.i?.list || [];
+          const identity = identities.find((i) => i.id === body.identityId) || identities.find((i) => i.email === link.mail_email) || identities[0];
+          if (!identity) return json({ ok: false, error: "Tu buz\xF3n no tiene una identidad para enviar." }, 400, cors);
+          const drafts = (meta.m?.list || []).find((b) => b.role === "drafts");
+          if (!drafts) return json({ ok: false, error: "Tu buz\xF3n no tiene carpeta de borradores." }, 400, cors);
+          let totalBytes = 0;
+          const uploaded = [];
+          for (const a of atts) {
+            const bytes = b64decode(String(a.base64 || ""));
+            totalBytes += bytes.length;
+            if (totalBytes > 15 * 1024 * 1024) return json({ ok: false, error: "Los adjuntos no pueden pasar de 15 MB en total." }, 400, cors);
+            const type = String(a.type || "application/octet-stream").slice(0, 100);
+            const up = await fetch(link.upload_url.replace("{accountId}", encodeURIComponent(acct)), { method: "POST", headers: { Authorization: basicAuth(link.password), "Content-Type": type }, body: bytes });
+            if (!up.ok) return json({ ok: false, error: "No se pudo subir el adjunto " + (a.name || "") + "." }, 502, cors);
+            const uj = await up.json();
+            uploaded.push({ blobId: uj.blobId, type, name: String(a.name || "adjunto").slice(0, 150), disposition: "attachment" });
+          }
+          const html = '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5">' + escapeHtml(text).replace(/\r?\n/g, "<br>") + "</div>";
+          const draft = {
+            mailboxIds: { [drafts.id]: true }, keywords: { $draft: true, $seen: true },
+            from: [{ name: identity.name || authUser.name, email: identity.email }], to, subject,
+            bodyValues: { t: { value: text }, h: { value: html } },
+            textBody: [{ partId: "t", type: "text/plain" }], htmlBody: [{ partId: "h", type: "text/html" }]
+          };
+          if (cc.length) draft.cc = cc;
+          if (bcc.length) draft.bcc = bcc;
+          if (uploaded.length) draft.attachments = uploaded;
+          const inReplyTo = (Array.isArray(body.inReplyTo) ? body.inReplyTo : []).map(String).filter(Boolean).slice(0, 5);
+          if (inReplyTo.length) draft.inReplyTo = inReplyTo;
+          const refs = (Array.isArray(body.references) ? body.references : []).map(String).filter(Boolean).slice(-20);
+          if (refs.length) draft.references = refs;
+          const r = await jmap(link, [
+            ["Email/set", { accountId: acct, create: { d: draft } }, "c"],
+            ["EmailSubmission/set", { accountId: acct, create: { s: { identityId: identity.id, emailId: "#d" } } }, "s"]
+          ]);
+          const notCreated = r.c?.notCreated?.d || r.s?.notCreated?.s;
+          if (notCreated) return json({ ok: false, error: "PowerMail no envi\xF3 el correo: " + (notCreated.description || notCreated.type) }, 400, cors);
+          return json({ ok: true }, 200, cors);
+        }
+        return json({ ok: false, error: "Not found" }, 404, cors);
+      } catch (err) {
+        if (err instanceof MailError) return json({ ok: false, error: err.message }, err.status, cors);
+        console.error(JSON.stringify({ event: "mail_error", message: String(err) }));
+        return json({ ok: false, error: "Error con el correo." }, 500, cors);
+      }
+    }
+
     // ---- Reparto de propinas ----
     if (url.pathname === "/api/tips" && ["GET", "POST", "DELETE"].includes(request.method)) {
       try {
