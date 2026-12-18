@@ -21,6 +21,15 @@ import {
   type PazionartUser,
   type TeamMember,
 } from "@/lib/intranet";
+import { MyPayrollPanel, NoveltiesTab, PeriodTab, SettingsTab, type Tone } from "./PayrollPeriods";
+
+const TABS = [
+  { id: "fichas", label: "Fichas" },
+  { id: "novedades", label: "Novedades" },
+  { id: "quincena", label: "Quincena y desprendibles" },
+  { id: "parametros", label: "Parámetros" },
+] as const;
+type TabId = (typeof TABS)[number]["id"];
 
 interface PayrollSectionProps {
   user: PazionartUser;
@@ -84,7 +93,7 @@ export default function PayrollSection({ user, team, isLight }: PayrollSectionPr
     : "bg-[#1B251A] border-[#8D996E]/15 text-[#F5F2ED]";
   const muted = isLight ? "text-[#1A2219]/60" : "text-[#F5F2ED]/55";
 
-  if (!user.canManagePayroll) return <MyEmployeeRecord surface={surface} muted={muted} />;
+  if (!user.canManagePayroll) return <MyEmployeeRecord surface={surface} muted={muted} isLight={isLight} />;
   return <PayrollManager team={team} isLight={isLight} surface={surface} muted={muted} />;
 }
 
@@ -102,6 +111,13 @@ function PayrollManager({
   const [employees, setEmployees] = useState<EmployeeRecord[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<"activo" | "retirado">("activo");
+  const [tab, setTab] = useState<TabId>("fichas");
+  const tone: Tone = {
+    isLight,
+    surface,
+    muted,
+    field: isLight ? "bg-white border-[#1A2219]/15 text-[#1A2219]" : "bg-[#0F150E] border-[#8D996E]/20 text-[#F5F2ED]",
+  };
   const [editing, setEditing] = useState<EmployeeRecord | "new" | null>(null);
   const [today] = useState(getTodayBogota);
 
@@ -140,17 +156,38 @@ function PayrollManager({
         <div>
           <h1 className="text-3xl sm:text-4xl">Nómina</h1>
           <p className={`text-sm mt-1 ${muted}`}>
-            Fichas laborales del equipo. La intranet prepara la información y el contador liquida y reporta a la DIAN.
+            La intranet prepara fichas, novedades y quincenas; el contador valida y reporta la nómina electrónica a la DIAN.
           </p>
         </div>
-        <button
+        {tab === "fichas" && <button
           type="button"
           onClick={() => setEditing("new")}
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] text-xs font-semibold cursor-pointer self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" /> Nueva ficha
-        </button>
+        </button>}
       </div>
+
+      <div className="flex gap-1 overflow-x-auto border-b border-[#8D996E]/20">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setTab(t.id)}
+            className={`px-3.5 py-2 text-sm font-semibold whitespace-nowrap border-b-2 -mb-px cursor-pointer ${
+              tab === t.id ? "border-[#A45D41] text-[#A45D41]" : `border-transparent ${muted}`
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "novedades" && <NoveltiesTab tone={tone} employees={employees || []} />}
+      {tab === "quincena" && <PeriodTab tone={tone} />}
+      {tab === "parametros" && <SettingsTab tone={tone} />}
+
+      {tab === "fichas" && (<>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {[
@@ -258,6 +295,8 @@ function PayrollManager({
           })}
         </div>
       )}
+
+      </>)}
 
       {editing && (
         <EmployeeForm
@@ -461,7 +500,7 @@ function EmployeeForm({
   );
 }
 
-function MyEmployeeRecord({ surface, muted }: { surface: string; muted: string }) {
+function MyEmployeeRecord({ surface, muted, isLight }: { surface: string; muted: string; isLight: boolean }) {
   const [state, setState] = useState<{ loading: boolean; employee: EmployeeRecord | null; error?: string }>({ loading: true, employee: null });
 
   useEffect(() => {
@@ -514,6 +553,17 @@ function MyEmployeeRecord({ surface, muted }: { surface: string; muted: string }
             </div>
           ))}
         </div>
+      )}
+      {e && (
+        <MyPayrollPanel
+          contractType={e.contractType}
+          tone={{
+            isLight,
+            surface,
+            muted,
+            field: isLight ? "bg-white border-[#1A2219]/15 text-[#1A2219]" : "bg-[#0F150E] border-[#8D996E]/20 text-[#F5F2ED]",
+          }}
+        />
       )}
     </div>
   );
