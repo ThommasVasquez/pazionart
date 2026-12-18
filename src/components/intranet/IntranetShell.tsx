@@ -39,7 +39,6 @@ import {
   CalendarClock,
   ShieldCheck,
   Wrench,
-  ExternalLink,
   MailOpen,
 } from "lucide-react";
 import LogoTexto from "@/components/LogoTexto";
@@ -66,6 +65,7 @@ import TurnoversSection from "./TurnoversSection";
 import ShiftsSection from "./ShiftsSection";
 import ComplianceSection from "./ComplianceSection";
 import MaintenanceSection from "./MaintenanceSection";
+import MailSection from "./MailSection";
 import AnnouncementsSection from "./AnnouncementsSection";
 import ContentBankSection from "./ContentBankSection";
 import RestaurantControlSection from "./RestaurantControlSection";
@@ -106,11 +106,10 @@ const DEEP_LINK_SECTIONS: IntranetSectionId[] = [
   "reservations",
   "library",
   "phones",
+  "mail",
 ];
 
 /** Grupos del menú lateral. Lo que no esté en un grupo (Resumen) va arriba, suelto. */
-// PowerMail no se deja incrustar (X-Frame-Options: SAMEORIGIN): se abre en otra pestaña.
-const WEBMAIL_URL = "https://powermail.energysoftmedia.com/";
 
 const SIDEBAR_KEY = "pazionart_sidebar_width";
 const SIDEBAR_DEFAULT = 256;
@@ -119,7 +118,7 @@ const SIDEBAR_MAX = 440;
 const clampSidebar = (w: number) => Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, w)));
 
 const NAV_GROUPS: Array<{ id: string; label: string; items: IntranetSectionId[] }> = [
-  { id: "comunicacion", label: "Comunicación", items: ["announcements", "phones"] },
+  { id: "comunicacion", label: "Comunicación", items: ["announcements", "mail", "phones"] },
   { id: "redes", label: "Redes y contenido", items: ["content", "platforms", "signage"] },
   { id: "operacion", label: "Operación", items: ["operations", "shifts", "reservations", "turnovers", "maintenance"] },
   { id: "restaurante", label: "Restaurante y tienda", items: ["restaurant", "shop", "cash"] },
@@ -629,6 +628,7 @@ export default function IntranetShell() {
     { id: "library", label: "Manual corporativo", icon: FolderOpen },
     { id: "cena", label: "Cena: inscritos", icon: Sparkles },
     { id: "phones", label: "Números y WhatsApp", icon: Smartphone },
+    { id: "mail", label: "Correo", icon: MailOpen },
     ...(canManageSignage(user)
       ? [{ id: "signage" as const, label: "Pantallas TV", icon: MonitorPlay }]
       : []),
@@ -775,22 +775,6 @@ export default function IntranetShell() {
               {!collapsed && (
                 <div id={listId} className="mt-1 space-y-1">
                   {group.items.map(renderNavItem)}
-                  {group.id === "comunicacion" && (
-                    <a
-                      href={WEBMAIL_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={() => setMobileNavOpen(false)}
-                      title="Abre PowerMail en otra pestaña"
-                      className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${
-                        isLight ? "text-[#1A2219]/75 hover:bg-[#F7F5EE] hover:text-[#1A2219]" : "text-[#F5F2ED]/75 hover:bg-[#222E21] hover:text-[#F5F2ED]"
-                      }`}
-                    >
-                      <MailOpen className="w-4 h-4 shrink-0" />
-                      <span className="truncate flex-1">Correo</span>
-                      <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-50" />
-                    </a>
-                  )}
                 </div>
               )}
             </div>
@@ -1030,6 +1014,7 @@ export default function IntranetShell() {
           {activeSection === "shifts" && <ShiftsSection isLight={isLight} />}
 
           {activeSection === "maintenance" && <MaintenanceSection team={team} isLight={isLight} />}
+          {activeSection === "mail" && <MailSection isLight={isLight} />}
 
           {activeSection === "compliance" && user.canManageOperations && <ComplianceSection team={team} isLight={isLight} />}
 

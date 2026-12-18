@@ -478,6 +478,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   shifts_published: "Turnos publicados",
   budget_updated: "Presupuesto actualizado",
   tips_distributed: "Propinas repartidas",
+  mail_linked: "Buzón de correo conectado",
+  mail_unlinked: "Buzón de correo desconectado",
   tips_deleted: "Reparto de propinas anulado",
   compliance_created: "Trámite legal agregado",
   compliance_updated: "Trámite legal editado",
