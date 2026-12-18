@@ -474,6 +474,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   payroll_period_reopened: "Quincena reabierta",
   payroll_benefit_paid: "Prestación pagada",
   cash_closed: "Caja cerrada",
+  turnover_done: "Chalet alistado",
   cash_reopened: "Caja reabierta",
   payable_created: "Cuenta por pagar registrada",
   payable_updated: "Cuenta por pagar editada",
