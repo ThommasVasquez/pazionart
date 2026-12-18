@@ -22,11 +22,13 @@ import {
   type TeamMember,
 } from "@/lib/intranet";
 import { MyPayrollPanel, NoveltiesTab, PeriodTab, SettingsTab, type Tone } from "./PayrollPeriods";
+import { BenefitsTab, MyBenefitsCard } from "./PayrollBenefits";
 
 const TABS = [
   { id: "fichas", label: "Fichas" },
   { id: "novedades", label: "Novedades" },
   { id: "quincena", label: "Quincena y desprendibles" },
+  { id: "prestaciones", label: "Prestaciones" },
   { id: "parametros", label: "Parámetros" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
@@ -185,6 +187,7 @@ function PayrollManager({
 
       {tab === "novedades" && <NoveltiesTab tone={tone} employees={employees || []} />}
       {tab === "quincena" && <PeriodTab tone={tone} />}
+      {tab === "prestaciones" && <BenefitsTab tone={tone} />}
       {tab === "parametros" && <SettingsTab tone={tone} />}
 
       {tab === "fichas" && (<>
@@ -553,6 +556,11 @@ function MyEmployeeRecord({ surface, muted, isLight }: { surface: string; muted:
             </div>
           ))}
         </div>
+      )}
+      {e && e.contractType !== "prestacion" && (
+        <MyBenefitsCard
+          tone={{ isLight, surface, muted, field: "" }}
+        />
       )}
       {e && (
         <MyPayrollPanel

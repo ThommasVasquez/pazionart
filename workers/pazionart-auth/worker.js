@@ -1022,6 +1022,101 @@ function formatNovelty(r) {
 }
 __name(formatNovelty, "formatNovelty");
 
+// ---- Nómina, fase 4: prestaciones sociales (Colombia) ----
+var BENEFIT_LABELS = { prima: "Prima de servicios", cesantias: "Cesant\xEDas", intereses: "Intereses sobre cesant\xEDas", dotacion: "Dotaci\xF3n" };
+/** Días entre dos fechas (inclusive) en base 360 / 30 días por mes. */
+function days360(fromIso, toIso) {
+  if (!fromIso || !toIso || toIso < fromIso) return 0;
+  const p = (iso) => {
+    const y = Number(iso.slice(0, 4)), m = Number(iso.slice(5, 7)), d = Number(iso.slice(8, 10));
+    const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    return [y, m, d === last ? 30 : Math.min(d, 30)];
+  };
+  const [y1, m1, d1] = p(fromIso), [y2, m2, d2] = p(toIso);
+  return Math.max(0, (y2 - y1) * 360 + (m2 - m1) * 30 + (d2 - d1) + 1);
+}
+__name(days360, "days360");
+var VARIABLE_PAY_LABELS = null;
+function variablePayLabels() {
+  if (!VARIABLE_PAY_LABELS) VARIABLE_PAY_LABELS = new Set(Object.values(NOVELTY_TYPES).filter((t) => t.unit === "h" || (t.unit === "$" && t.salarial)).map((t) => t.label));
+  return VARIABLE_PAY_LABELS;
+}
+__name(variablePayLabels, "variablePayLabels");
+async function computeBenefits(env, asOf) {
+  const cfg = await getPayrollSettings(env);
+  const smmlv = Number(cfg.smmlv) || 0, aux = Number(cfg.transport_aid) || 0;
+  const y = Number(asOf.slice(0, 4));
+  const h2 = asOf.slice(5) >= "07-01";
+  const sem = h2 ? { id: y + "-H2", start: y + "-07-01", end: y + "-12-31", due: y + "-12-20" } : { id: y + "-H1", start: y + "-01-01", end: y + "-06-30", due: y + "-06-30" };
+  const year = { id: String(y), start: y + "-01-01", end: y + "-12-31" };
+  const prevYear = { id: String(y - 1), start: y - 1 + "-01-01", end: y - 1 + "-12-31" };
+  const emps = (await env.DB.prepare("SELECT * FROM employee_records WHERE contract_type != 'prestacion' AND start_date <= ? AND (status = 'activo' OR exit_date >= ?) ORDER BY full_name").bind(asOf, prevYear.start).all()).results || [];
+  const novs = (await env.DB.prepare("SELECT employee_id, type, date_from, quantity FROM payroll_novelties WHERE status = 'aprobada' AND type IN ('licencia_no_remunerada', 'ausencia', 'vacaciones')").all()).results || [];
+  const periods = (await env.DB.prepare("SELECT id, results_json FROM payroll_periods WHERE id >= ?").bind(prevYear.id + "-01-Q1").all()).results || [];
+  const pays = (await env.DB.prepare("SELECT * FROM payroll_benefit_payments").all()).results || [];
+  const varLabels = variablePayLabels();
+  const out = [];
+  for (const e of emps) {
+    const exit = e.status === "retirado" ? e.exit_date : null;
+    const monthly = Number(e.monthly_pay_cop) || 0;
+    const withAux = smmlv && aux && monthly <= 2 * smmlv;
+    const unpaid = (from, to) => novs.filter((n) => n.employee_id === e.id && n.type !== "vacaciones" && n.date_from >= from && n.date_from <= to).reduce((a, n) => a + (Number(n.quantity) || 0), 0);
+    // Promedio mensual de lo variable (extras, recargos, comisiones) en quincenas cerradas del rango.
+    const variableAvg = (from, to) => {
+      let total = 0, quincenas = 0;
+      for (const p of periods) {
+        const r = payrollPeriodRange(p.id);
+        if (!r || r.start < from || r.end > to) continue;
+        const row = (safeJsonParse(p.results_json, []) || []).find((x) => x.employeeId === e.id);
+        if (!row) continue;
+        quincenas++;
+        total += row.earnings.filter((l) => varLabels.has(l.label)).reduce((a, l) => a + l.amount, 0);
+      }
+      return quincenas ? total / (quincenas / 2) : 0;
+    };
+    const span = (range, until) => {
+      const from = e.start_date > range.start ? e.start_date : range.start;
+      let to = until < range.end ? until : range.end;
+      if (exit && exit < to) to = exit;
+      return { from, to, days: Math.max(0, days360(from, to) - unpaid(from, to)) };
+    };
+    const base = (range) => {
+      const v = variableAvg(range.start, range.end);
+      return { salary: monthly, variable: Math.round(v), aux: withAux ? aux : 0, total: Math.round(monthly + v + (withAux ? aux : 0)) };
+    };
+    const paid = (kind, label) => pays.find((x) => x.employee_id === e.id && x.kind === kind && x.period_label === label) || null;
+    const R = Math.round;
+    const semNow = span(sem, asOf), semFull = span(sem, sem.end), semBase = base(sem);
+    const yNow = span(year, asOf), yFull = span(year, year.end), yBase = base(year);
+    const ces = (d, b) => R(b.total * d / 360);
+    const int = (d, b) => R(ces(d, b) * 0.12 * d / 360);
+    const prevSpan = span(prevYear, prevYear.end), prevBase = base(prevYear);
+    const allDays = Math.max(0, days360(e.start_date, exit && exit < asOf ? exit : asOf) - unpaid(e.start_date, asOf));
+    const vacEarned = Math.round(allDays * 15 / 360 * 100) / 100;
+    const vacTaken = novs.filter((n) => n.employee_id === e.id && n.type === "vacaciones").reduce((a, n) => a + (Number(n.quantity) || 0), 0);
+    const vacPending = Math.round((vacEarned - vacTaken) * 100) / 100;
+    const months = days360(e.start_date, asOf) / 30;
+    out.push({
+      employeeId: e.id, userId: e.user_id || null, fullName: e.full_name, jobTitle: e.job_title, contractType: e.contract_type,
+      startDate: e.start_date, status: e.status, exitDate: exit, monthlyPayCop: monthly, severanceFund: e.severance_fund,
+      prima: { period: sem.id, due: sem.due, daysNow: semNow.days, daysFull: semFull.days, base: semBase, accrued: R(semBase.total * semNow.days / 360), projected: R(semBase.total * semFull.days / 360), paid: paid("prima", sem.id) },
+      cesantias: { period: year.id, due: y + 1 + "-02-14", daysNow: yNow.days, daysFull: yFull.days, base: yBase, accrued: ces(yNow.days, yBase), projected: ces(yFull.days, yBase), paid: paid("cesantias", year.id) },
+      intereses: { period: year.id, due: y + 1 + "-01-31", accrued: int(yNow.days, yBase), projected: int(yFull.days, yBase), paid: paid("intereses", year.id) },
+      previousYear: prevSpan.days > 0 ? {
+        period: prevYear.id, days: prevSpan.days, base: prevBase,
+        cesantias: ces(prevSpan.days, prevBase), cesantiasDue: y + "-02-14", cesantiasPaid: paid("cesantias", prevYear.id),
+        intereses: int(prevSpan.days, prevBase), interesesDue: y + "-01-31", interesesPaid: paid("intereses", prevYear.id)
+      } : null,
+      vacaciones: { earned: vacEarned, taken: vacTaken, pending: vacPending, value: R(monthly / 30 * Math.max(0, vacPending)) },
+      dotacion: { applies: Boolean(withAux && months >= 3), period: asOf.slice(0, 7) }
+    });
+  }
+  const dotDates = [y + "-04-30", y + "-08-31", y + "-12-20"];
+  const nextDot = dotDates.find((d) => d >= asOf) || y + 1 + "-04-30";
+  return { asOf, semester: sem, year: year.id, settingsMissing: !smmlv || !aux, nextDotacion: nextDot, employees: out };
+}
+__name(computeBenefits, "computeBenefits");
+
 // ---- Calendarios iCal (Airbnb / Booking) ----
 var ICAL_CHALETS = { susurros: "Chalet Susurros", aroma: "Chalet Aroma", bruma: "Chalet Bruma" };
 var ICAL_PLATFORMS = { airbnb: "Airbnb", booking: "Booking" };
@@ -1271,6 +1366,47 @@ var worker_default = {
         const myEmp = await env.DB.prepare("SELECT id, full_name FROM employee_records WHERE user_id = ? LIMIT 1").bind(authUser.id).first();
         const directorIds = async () => (await env.DB.prepare("SELECT id, email, role FROM users WHERE disabled = 0").all()).results.filter((u) => isTopAccount(u)).map((u) => u.id);
 
+        if (url.pathname === "/api/payroll/benefits" && request.method === "GET") {
+          const asOf = isIsoDate(url.searchParams.get("asOf") || "") ? url.searchParams.get("asOf") : todayBogotaIso();
+          const data = await computeBenefits(env, asOf);
+          if (!top) {
+            data.employees = myEmp ? data.employees.filter((x) => x.employeeId === myEmp.id) : [];
+          }
+          return json({ ok: true, ...data }, 200, cors);
+        }
+        if (url.pathname === "/api/payroll/benefits/payments" && request.method === "POST") {
+          if (!top) return json({ ok: false, error: "No autorizado." }, 403, cors);
+          const body = await request.json().catch(() => null);
+          const kind = String(body?.kind || "");
+          if (!BENEFIT_LABELS[kind]) return json({ ok: false, error: "Tipo no v\xE1lido." }, 400, cors);
+          const periodLabel = String(body?.periodLabel || "").slice(0, 10);
+          if (!/^\d{4}(-H[12]|-\d{2})?$/.test(periodLabel)) return json({ ok: false, error: "Periodo no v\xE1lido." }, 400, cors);
+          const paidAt = String(body?.paidAt || todayBogotaIso());
+          if (!isIsoDate(paidAt)) return json({ ok: false, error: "Fecha no v\xE1lida." }, 400, cors);
+          const amount = Math.max(0, Math.round(Number(body?.amountCop) || 0));
+          const emp = await env.DB.prepare("SELECT id, full_name, user_id FROM employee_records WHERE id = ? LIMIT 1").bind(String(body?.employeeId || "")).first();
+          if (!emp) return json({ ok: false, error: "Persona no encontrada." }, 404, cors);
+          try {
+            await env.DB.prepare("INSERT INTO payroll_benefit_payments (id, employee_id, kind, period_label, amount_cop, paid_at, notes, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(makeId("bpay"), emp.id, kind, periodLabel, amount, paidAt, String(body?.notes || "").slice(0, 300), authUser.id, nowIso).run();
+          } catch (err) {
+            if (String(err).includes("UNIQUE")) return json({ ok: false, error: "Ya est\xE1 registrado ese pago." }, 409, cors);
+            throw err;
+          }
+          await logAudit(env, authUser, { action: "payroll_benefit_paid", category: "payroll", targetLabel: emp.full_name, details: BENEFIT_LABELS[kind] + " " + periodLabel });
+          if (emp.user_id && kind !== "cesantias") {
+            await notifyUsers(env, authUser, [emp.user_id], { kind: "payroll", title: BENEFIT_LABELS[kind] + " pagada", body: (amount ? new Intl.NumberFormat("es-CO").format(amount) + " COP \xB7 " : "") + "periodo " + periodLabel, section: "payroll" }).catch(() => {});
+          }
+          return json({ ok: true }, 201, cors);
+        }
+        const bpMatch = url.pathname.match(/^\/api\/payroll\/benefits\/payments\/([A-Za-z0-9_-]+)$/);
+        if (bpMatch && request.method === "DELETE") {
+          if (!top) return json({ ok: false, error: "No autorizado." }, 403, cors);
+          const row = await env.DB.prepare("SELECT b.*, e.full_name FROM payroll_benefit_payments b JOIN employee_records e ON e.id = b.employee_id WHERE b.id = ?").bind(bpMatch[1]).first();
+          if (!row) return json({ ok: false, error: "Pago no encontrado." }, 404, cors);
+          await env.DB.prepare("DELETE FROM payroll_benefit_payments WHERE id = ?").bind(row.id).run();
+          await logAudit(env, authUser, { action: "payroll_benefit_unpaid", category: "payroll", targetLabel: row.full_name, details: BENEFIT_LABELS[row.kind] + " " + row.period_label + " (pago anulado)" });
+          return json({ ok: true }, 200, cors);
+        }
         if (url.pathname === "/api/payroll/catalog" && request.method === "GET") {
           return json({ ok: true, types: Object.entries(NOVELTY_TYPES).map(([id, t]) => ({ id, ...t })) }, 200, cors);
         }
