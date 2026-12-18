@@ -21,6 +21,8 @@ import {
   RESTAURANT_DEPOSIT,
   createWompiCheckout,
   fetchChaletAvailability,
+  fetchStayQuote,
+  type StayQuote,
   formatCOP,
 } from "@/lib/wompiConfig";
 
@@ -100,6 +102,18 @@ export default function BookingModal({
     };
   }, [isOpen, isRestaurant, chaletKey]);
 
+  // Precio según temporada (puentes, Semana Santa, fin de año…): lo calcula el servidor.
+  const [quote, setQuote] = useState<StayQuote | null>(null);
+  useEffect(() => {
+    if (!isOpen || isRestaurant || !checkIn || !checkOut || checkOut <= checkIn) return;
+    let active = true;
+    fetchStayQuote(chaletKey, checkIn, checkOut).then((q) => active && setQuote(q));
+    return () => {
+      active = false;
+      setQuote(null);
+    };
+  }, [isOpen, isRestaurant, chaletKey, checkIn, checkOut]);
+
   // Modo de pago: "deposit" (50% anticipo) o "full" (100% noche completa)
   const [paymentMode, setPaymentMode] = useState<"deposit" | "full">("deposit");
   const [isPayingWithWompi, setIsPayingWithWompi] = useState(false);
@@ -150,6 +164,7 @@ export default function BookingModal({
     if (chalet.toLowerCase().includes("aroma")) chaletKey = "Chalet Aroma";
     if (chalet.toLowerCase().includes("bruma")) chaletKey = "Chalet Bruma";
 
+    if (quote) return paymentMode === "deposit" ? quote.deposit : quote.total;
     const prices = CHALET_PRICES[chaletKey] || CHALET_PRICES["Chalet Susurros"];
     return (paymentMode === "deposit" ? prices.deposit : prices.full) * nights;
   };
@@ -158,6 +173,10 @@ export default function BookingModal({
   const chaletPrices =
     CHALET_PRICES[chalet.toLowerCase().includes("aroma") ? "Chalet Aroma" : chalet.toLowerCase().includes("bruma") ? "Chalet Bruma" : "Chalet Susurros"];
   const nightsLabel = nights > 1 ? (isEn ? `${nights} nights` : `${nights} noches`) : null;
+  const depositShown = quote ? quote.deposit : chaletPrices.deposit * nights;
+  const fullShown = quote ? quote.total : chaletPrices.full * nights;
+  const seasonNames = quote ? Array.from(new Set(quote.perNight.filter((n) => n.season).map((n) => n.season))) : [];
+  const tooShort = Boolean(quote && quote.nights < quote.minNights);
   const currentAmountInCents = currentAmount * 100;
 
   // Manejo del pago seguro con Wompi
@@ -184,6 +203,10 @@ export default function BookingModal({
     if (!isRestaurant) {
       if (!checkIn || !checkOut || checkOut <= checkIn) {
         setErrorMessage(isEn ? "Choose your check-in and check-out dates." : "Elige la fecha de llegada y de salida.");
+        return;
+      }
+      if (tooShort && quote) {
+        setErrorMessage(isEn ? `The minimum stay for those dates is ${quote.minNights} nights.` : `En esas fechas la estadía mínima es de ${quote.minNights} noches.`);
         return;
       }
       if (datesClash) {
@@ -492,7 +515,7 @@ export default function BookingModal({
                         {t.modal.deposit50}
                       </span>
                       <span className="text-sm sm:text-base font-bold block mt-0.5">
-                        {formatCOP(chaletPrices.deposit * nights)}
+                        {formatCOP(depositShown)}
                       </span>
                       <span className="text-[9px] opacity-80 block">
                         {nightsLabel ? `${nightsLabel} · ` : ""}
@@ -513,7 +536,7 @@ export default function BookingModal({
                         {t.modal.fullNight100}
                       </span>
                       <span className="text-sm sm:text-base font-bold block mt-0.5">
-                        {formatCOP(chaletPrices.full * nights)}
+                        {formatCOP(fullShown)}
                       </span>
                       <span className="text-[9px] opacity-80 block">
                         {nightsLabel ? `${nightsLabel} · ` : ""}
@@ -521,6 +544,17 @@ export default function BookingModal({
                       </span>
                     </button>
                   </div>
+                  {seasonNames.length > 0 && (
+                    <p className="mt-2 text-[10px] text-[#D48B6A]">
+                      {isEn ? "Season rate: " : "Tarifa de temporada: "}
+                      {seasonNames.join(" · ")}
+                    </p>
+                  )}
+                  {tooShort && quote && (
+                    <p className="mt-1 text-[10px] text-red-300">
+                      {isEn ? `Minimum stay for these dates: ${quote.minNights} nights.` : `Estadía mínima en estas fechas: ${quote.minNights} noches.`}
+                    </p>
+                  )}
                 </div>
               )}
 

@@ -1756,6 +1756,76 @@ async function guestTemplates(env) {
 }
 __name(guestTemplates, "guestTemplates");
 
+// ---- Precios por temporada ----
+var SEASON_CHALETS = ["susurros", "aroma", "bruma"];
+function roundCop(n) {
+  return Math.round(n / 1e3) * 1e3;
+}
+__name(roundCop, "roundCop");
+async function seasonsBetween(env, from, to) {
+  return (await env.DB.prepare("SELECT * FROM price_seasons WHERE start_date <= ? AND end_date >= ? ORDER BY start_date").bind(to, from).all().catch(() => ({ results: [] }))).results || [];
+}
+__name(seasonsBetween, "seasonsBetween");
+/** Cotiza una estadía: precio de cada noche con su temporada, total, abono (50 %) y el mínimo de noches que aplica. */
+async function quoteStay(env, product, checkIn, checkOut) {
+  const item = WEB_BOOKING_PRICES[product];
+  const nights = isoDaysBetween(checkIn, checkOut);
+  const seasons = (await seasonsBetween(env, checkIn, addDaysIso(checkOut, -1))).filter((s) => s.chalets === "todos" || s.chalets.split(",").includes(product));
+  const perNight = [];
+  let minNights = 1, minSeason = null;
+  for (let i = 0; i < nights; i++) {
+    const date = addDaysIso(checkIn, i);
+    const here = seasons.filter((s) => s.start_date <= date && s.end_date >= date);
+    // Si se cruzan varias temporadas manda el mayor recargo.
+    const best = here.reduce((a, s) => !a || s.pct > a.pct ? s : a, null);
+    perNight.push({ date, price: roundCop(item.full * (1 + (best ? best.pct : 0) / 100)), season: best ? best.name : null, pct: best ? best.pct : 0 });
+    for (const s of here) if (s.min_nights > minNights) { minNights = s.min_nights; minSeason = s.name; }
+  }
+  const total = perNight.reduce((a, n) => a + n.price, 0);
+  return { nights, perNight, total, deposit: Math.round(total / 2), base: item.full, minNights, minSeason };
+}
+__name(quoteStay, "quoteStay");
+function formatSeason(s) {
+  return { id: s.id, name: s.name, startDate: s.start_date, endDate: s.end_date, chalets: s.chalets === "todos" ? "todos" : s.chalets.split(","), pct: s.pct, minNights: s.min_nights, sourceKey: s.source_key, createdByName: s.created_by_name };
+}
+__name(formatSeason, "formatSeason");
+/** Temporadas típicas del año: puentes festivos, Semana Santa, mitad de año y fin de año. */
+function suggestedSeasons(year) {
+  const out = [];
+  const hol = { ...colombianHolidays(year) };
+  for (const [date, name] of Object.entries(hol).sort()) {
+    const dow = new Date(date + "T12:00:00Z").getUTCDay();
+    if (dow === 1) out.push({ key: "puente-" + date, name: "Puente de " + name, startDate: addDaysIso(date, -3), endDate: addDaysIso(date, -1), pct: 25, minNights: 2 });
+  }
+  const jueves = Object.entries(hol).find(([, n]) => n === "Jueves Santo")?.[0];
+  if (jueves) out.push({ key: "semana-santa-" + year, name: "Semana Santa " + year, startDate: addDaysIso(jueves, -1), endDate: addDaysIso(jueves, 2), pct: 30, minNights: 2 });
+  out.push({ key: "mitad-" + year, name: "Vacaciones de mitad de a\xF1o " + year, startDate: year + "-06-20", endDate: year + "-07-15", pct: 15, minNights: 1 });
+  out.push({ key: "alta-" + year, name: "Temporada alta fin de a\xF1o " + year, startDate: year + "-12-15", endDate: (year + 1) + "-01-11", pct: 30, minNights: 2 });
+  out.push({ key: "fin-" + year, name: "Navidad y A\xF1o Nuevo " + year, startDate: year + "-12-23", endDate: (year + 1) + "-01-01", pct: 50, minNights: 3 });
+  return out.sort((a, b) => a.startDate.localeCompare(b.startDate));
+}
+__name(suggestedSeasons, "suggestedSeasons");
+function cleanSeason(body, prev = {}) {
+  const name = String(body.name ?? prev.name ?? "").trim().slice(0, 80);
+  const startDate = String(body.startDate ?? prev.start_date ?? "");
+  const endDate = String(body.endDate ?? prev.end_date ?? "");
+  if (!name) return { error: "Ponle un nombre a la temporada." };
+  if (!isIsoDate(startDate) || !isIsoDate(endDate) || endDate < startDate) return { error: "Revisa las fechas: la \xFAltima noche no puede ser antes de la primera." };
+  if (isoDaysBetween(startDate, endDate) > 366) return { error: "Una temporada no puede durar m\xE1s de un a\xF1o." };
+  const pct = Math.round(Number(body.pct ?? prev.pct ?? 0));
+  if (!(pct >= -50 && pct <= 200)) return { error: "El ajuste va de -50 % a 200 %." };
+  const minNights = Math.round(Number(body.minNights ?? prev.min_nights ?? 1));
+  if (!(minNights >= 1 && minNights <= 14)) return { error: "El m\xEDnimo de noches va de 1 a 14." };
+  let chalets = body.chalets ?? (prev.chalets ? (prev.chalets === "todos" ? "todos" : prev.chalets.split(",")) : "todos");
+  if (Array.isArray(chalets)) {
+    chalets = chalets.filter((c) => SEASON_CHALETS.includes(c));
+    if (!chalets.length) return { error: "Elige al menos un chalet." };
+    chalets = chalets.length === SEASON_CHALETS.length ? "todos" : chalets.join(",");
+  } else chalets = "todos";
+  return { name, startDate, endDate, pct, minNights, chalets };
+}
+__name(cleanSeason, "cleanSeason");
+
 // ---- Portal del huésped: check-in digital y encuesta ----
 var GUEST_SITE_URL = "https://pazionart.com";
 var GUEST_DOC_TYPES = { CC: "C\xE9dula de ciudadan\xEDa", CE: "C\xE9dula de extranjer\xEDa", PA: "Pasaporte", TI: "Tarjeta de identidad", RC: "Registro civil", PEP: "PEP", PPT: "PPT", DE: "Documento extranjero" };
@@ -3904,6 +3974,75 @@ var worker_default = {
     // Secretos: WOMPI_INTEGRITY_SECRET, WOMPI_EVENTS_SECRET.
     // URL de eventos en Wompi: https://pazionart-auth.energysoftmedia.workers.dev/api/public/wompi/events
     // =========================================================================
+    // ---- Cotización pública (precios por temporada) ----
+    if (request.method === "GET" && url.pathname === "/api/public/quote") {
+      try {
+        const product = String(url.searchParams.get("chalet") || "");
+        const checkIn = String(url.searchParams.get("checkIn") || ""), checkOut = String(url.searchParams.get("checkOut") || "");
+        if (!SEASON_CHALETS.includes(product)) return json({ ok: false, error: "Chalet no v\xE1lido." }, 400, cors);
+        if (!isIsoDate(checkIn) || !isIsoDate(checkOut) || checkOut <= checkIn || isoDaysBetween(checkIn, checkOut) > 30) return json({ ok: false, error: "Fechas no v\xE1lidas." }, 400, cors);
+        const q = await quoteStay(env, product, checkIn, checkOut);
+        return json({ ok: true, ...q }, 200, { ...cors, "Cache-Control": "public, max-age=60" });
+      } catch (err) {
+        console.error(JSON.stringify({ event: "quote_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo cotizar." }, 500, cors);
+      }
+    }
+    // ---- Temporadas (intranet) ----
+    if (url.pathname === "/api/price-seasons" || url.pathname.startsWith("/api/price-seasons/")) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageReservations) return json({ ok: false, error: "No autorizado." }, 403, cors);
+        const nowIso = new Date().toISOString();
+        const today = todayBogotaIso();
+        if (url.pathname === "/api/price-seasons" && request.method === "GET") {
+          const year = Number(url.searchParams.get("year")) || Number(today.slice(0, 4));
+          const rows = (await env.DB.prepare("SELECT * FROM price_seasons WHERE end_date >= ? ORDER BY start_date").bind(addDaysIso(today, -1)).all()).results || [];
+          const keys = new Set(rows.map((r) => r.source_key).filter(Boolean));
+          const suggestions = [...suggestedSeasons(year), ...suggestedSeasons(year + 1)].filter((s) => s.endDate >= today && !keys.has(s.key));
+          return json({ ok: true, today, base: Object.fromEntries(SEASON_CHALETS.map((c) => [c, { label: WEB_BOOKING_PRICES[c].label, full: WEB_BOOKING_PRICES[c].full }])), seasons: rows.map(formatSeason), suggestions }, 200, cors);
+        }
+        if (url.pathname === "/api/price-seasons" && request.method === "POST") {
+          const body = await request.json().catch(() => null) || {};
+          const list = Array.isArray(body.suggested) ? body.suggested : [body];
+          const year = Number(today.slice(0, 4));
+          const pool = Object.fromEntries([...suggestedSeasons(year), ...suggestedSeasons(year + 1)].map((s) => [s.key, s]));
+          let created = 0;
+          for (const raw of list.slice(0, 40)) {
+            const base = raw && raw.key ? pool[raw.key] : null;
+            if (raw && raw.key && !base) continue;
+            const c = cleanSeason({ ...(base || {}), ...raw });
+            if (c.error) return json({ ok: false, error: c.error }, 400, cors);
+            const res = await env.DB.prepare("INSERT OR IGNORE INTO price_seasons (id, name, start_date, end_date, chalets, pct, min_nights, source_key, created_by_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(makeId("tmp"), c.name, c.startDate, c.endDate, c.chalets, c.pct, c.minNights, base ? base.key : null, authUser.name, nowIso, nowIso).run();
+            created += res.meta?.changes || 0;
+          }
+          if (created) await logAudit(env, authUser, { action: "price_season_created", category: "reservations", targetLabel: list.length === 1 ? cleanSeason({ ...(pool[list[0]?.key] || {}), ...list[0] }).name || "Temporada" : created + " temporadas", details: "Precios por temporada" });
+          return json({ ok: true, created }, 200, cors);
+        }
+        const one = url.pathname.match(/^\/api\/price-seasons\/([A-Za-z0-9_-]+)$/);
+        if (one) {
+          const prev = await env.DB.prepare("SELECT * FROM price_seasons WHERE id = ?").bind(one[1]).first();
+          if (!prev) return json({ ok: false, error: "Temporada no encontrada." }, 404, cors);
+          if (request.method === "DELETE") {
+            await env.DB.prepare("DELETE FROM price_seasons WHERE id = ?").bind(prev.id).run();
+            await logAudit(env, authUser, { action: "price_season_deleted", category: "reservations", targetLabel: prev.name, details: prev.start_date + " a " + prev.end_date });
+            return json({ ok: true }, 200, cors);
+          }
+          if (request.method === "PATCH") {
+            const c = cleanSeason(await request.json().catch(() => null) || {}, prev);
+            if (c.error) return json({ ok: false, error: c.error }, 400, cors);
+            await env.DB.prepare("UPDATE price_seasons SET name = ?, start_date = ?, end_date = ?, chalets = ?, pct = ?, min_nights = ?, updated_at = ? WHERE id = ?").bind(c.name, c.startDate, c.endDate, c.chalets, c.pct, c.minNights, nowIso, prev.id).run();
+            await logAudit(env, authUser, { action: "price_season_updated", category: "reservations", targetLabel: c.name, details: (c.pct > 0 ? "+" : "") + c.pct + " % \xB7 m\xEDn. " + c.minNights + " noches" });
+            return json({ ok: true }, 200, cors);
+          }
+        }
+        return json({ ok: false, error: "Not found" }, 404, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "seasons_error", message: String(err) }));
+        return json({ ok: false, error: "Error con las temporadas." }, 500, cors);
+      }
+    }
     if (request.method === "POST" && url.pathname === "/api/public/wompi/checkout") {
       try {
         if (!env.WOMPI_INTEGRITY_SECRET) {
@@ -3929,8 +4068,12 @@ var worker_default = {
           if ((Date.parse(checkOut) - Date.parse(checkIn)) / 864e5 > 30) return json({ ok: false, error: "Para estad\xEDas de m\xE1s de 30 noches escr\xEDbenos por WhatsApp." }, 400, cors);
           if (await findChaletOverlap(env, item.label, checkIn, checkOut)) return json({ ok: false, error: "Esas fechas ya están reservadas. Elige otras o escríbenos por WhatsApp." }, 409, cors);
         }
-        const nights = item.restaurant ? 1 : Math.round((Date.parse(checkOut) - Date.parse(checkIn)) / 864e5);
-        const amountCop = item.restaurant ? item.deposit : (mode === "full" ? item.full : item.deposit) * nights;
+        let amountCop = item.deposit;
+        if (!item.restaurant) {
+          const q = await quoteStay(env, product, checkIn, checkOut);
+          if (q.nights < q.minNights) return json({ ok: false, error: "En esas fechas (" + q.minSeason + ") la estad\xEDa m\xEDnima es de " + q.minNights + " noches." }, 400, cors);
+          amountCop = mode === "full" ? q.total : q.deposit;
+        }
         const amountInCents = amountCop * 100;
         const rand = crypto.getRandomValues(new Uint8Array(4));
         const reference = "PAZ-" + item.code + "-" + Date.now().toString(36).toUpperCase() + "-" + Array.from(rand, (b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
