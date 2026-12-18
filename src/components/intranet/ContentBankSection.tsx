@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import {
   Calendar,
   Check,
+  CheckSquare,
   ChevronRight,
   Folder,
   FolderInput,
@@ -24,6 +25,7 @@ import {
   Plus,
   Search,
   Sparkles,
+  Square,
   Star,
   Trash2,
   Upload,
@@ -184,17 +186,29 @@ export default function ContentBankSection({
   const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
-  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploadState, setUploadState] = useState<{
+    index: number;
+    total: number;
+    fileName: string;
+    progress: number;
+  } | null>(null);
+  const [dragOver, setDragOver] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  // Selección múltiple en la bóveda
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkMoveTarget, setBulkMoveTarget] = useState<string>("");
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   // Filtros bóveda
   const [spaceFilter, setSpaceFilter] = useState("all");
   const [formatFilter, setFormatFilter] = useState("all");
   const [search, setSearch] = useState("");
 
-  // Form subir pieza a bóveda
+  // Form subir pieza(s) a bóveda
   const [showAssetForm, setShowAssetForm] = useState(false);
   const [assetMode, setAssetMode] = useState<"file" | "link">("file");
   const [assetTitle, setAssetTitle] = useState("");
@@ -203,7 +217,7 @@ export default function ContentBankSection({
   const [assetFormat, setAssetFormat] = useState("reel_9_16");
   const [assetMood, setAssetMood] = useState("romantico");
   const [assetTags, setAssetTags] = useState("");
-  const [assetFile, setAssetFile] = useState<File | null>(null);
+  const [assetFiles, setAssetFiles] = useState<File[]>([]);
   const [assetExternalUrl, setAssetExternalUrl] = useState("");
 
   // Form calendario editorial
@@ -401,27 +415,99 @@ export default function ContentBankSection({
     } catch {}
   };
 
+  const flashNotice = (msg: string) => {
+    setNotice(msg);
+    setTimeout(() => setNotice((cur) => (cur === msg ? null : cur)), 4000);
+  };
+
+  const appendSelectedFiles = (list: FileList | File[] | null) => {
+    if (!list || list.length === 0) return;
+    const incoming = Array.from(list);
+    setAssetFiles((prev) => {
+      const seen = new Set(prev.map((f) => `${f.name}::${f.size}::${f.lastModified}`));
+      const next = [...prev];
+      for (const f of incoming) {
+        const sig = `${f.name}::${f.size}::${f.lastModified}`;
+        if (!seen.has(sig)) {
+          seen.add(sig);
+          next.push(f);
+        }
+      }
+      return next;
+    });
+  };
+
+  const removeQueuedFile = (idx: number) => {
+    setAssetFiles((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const cleanFileTitle = (name: string) => name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim() || name;
+
   const handleUploadAsset = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     setError(null);
     try {
       if (assetMode === "file") {
-        if (!assetFile) throw new Error("Selecciona un archivo para subir.");
-        setUploadProgress(0);
-        await uploadContentFileChunked(assetFile, {
-          meta: {
-            title: assetTitle.trim(),
-            description: assetDesc.trim(),
-            space: assetSpace,
-            format: assetFormat,
-            mood: assetMood,
-            tags: assetTags.trim(),
-            folderId: currentFolderId,
-          },
-          onProgress: setUploadProgress,
-        });
+        if (assetFiles.length === 0) throw new Error("Selecciona uno o varios archivos para subir.");
+        const total = assetFiles.length;
+        const baseTitle = assetTitle.trim();
+        const failed: string[] = [];
+        let uploaded = 0;
+
+        for (let i = 0; i < total; i++) {
+          const file = assetFiles[i];
+          const computedTitle =
+            total === 1
+              ? baseTitle || cleanFileTitle(file.name)
+              : baseTitle
+                ? `${baseTitle} · ${cleanFileTitle(file.name)}`
+                : cleanFileTitle(file.name);
+          setUploadState({ index: i + 1, total, fileName: file.name, progress: 0 });
+          try {
+            await uploadContentFileChunked(file, {
+              meta: {
+                title: computedTitle,
+                description: assetDesc.trim(),
+                space: assetSpace,
+                format: assetFormat,
+                mood: assetMood,
+                tags: assetTags.trim(),
+                folderId: currentFolderId,
+              },
+              onProgress: (p) =>
+                setUploadState({ index: i + 1, total, fileName: file.name, progress: p }),
+            });
+            uploaded += 1;
+          } catch (err) {
+            failed.push(`${file.name}: ${err instanceof Error ? err.message : "error"}`);
+          }
+        }
+
         void reloadStorage();
+        await reloadContent();
+
+        if (failed.length === 0) {
+          setAssetTitle("");
+          setAssetDesc("");
+          setAssetTags("");
+          setAssetFiles([]);
+          setShowAssetForm(false);
+          flashNotice(
+            uploaded === 1
+              ? "1 archivo subido al Banco de contenido."
+              : `${uploaded} archivos subidos al Banco de contenido.`
+          );
+        } else {
+          // Mantener solo los que fallaron en la cola para reintentar
+          const failedNames = new Set(failed.map((f) => f.split(":")[0]));
+          setAssetFiles((prev) => prev.filter((f) => failedNames.has(f.name)));
+          setError(
+            `Se subieron ${uploaded} de ${total}. Con error: ${failed.slice(0, 3).join(" | ")}${
+              failed.length > 3 ? ` (+${failed.length - 3} más)` : ""
+            }`
+          );
+        }
       } else {
         await intranetFetch("/api/content/assets", {
           method: "POST",
@@ -436,19 +522,127 @@ export default function ContentBankSection({
             folderId: currentFolderId,
           }),
         });
+        setAssetTitle("");
+        setAssetDesc("");
+        setAssetTags("");
+        setAssetExternalUrl("");
+        setShowAssetForm(false);
+        await reloadContent();
+        flashNotice("Enlace guardado en el Banco de contenido.");
       }
-      setAssetTitle("");
-      setAssetDesc("");
-      setAssetTags("");
-      setAssetFile(null);
-      setAssetExternalUrl("");
-      setShowAssetForm(false);
-      await reloadContent();
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo subir la pieza.");
     } finally {
       setSaving(false);
-      setUploadProgress(null);
+      setUploadState(null);
+    }
+  };
+
+  const toggleSelectAsset = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const handleBulkMove = async (ids: string[], targetFolderId: string) => {
+    if (ids.length === 0) return;
+    setBulkBusy(true);
+    setError(null);
+    try {
+      await Promise.all(
+        ids.map((id) =>
+          intranetFetch(`/api/content/assets/${encodeURIComponent(id)}`, {
+            method: "PATCH",
+            body: JSON.stringify({ folderId: targetFolderId || null }),
+          })
+        )
+      );
+      const count = ids.length;
+      setSelectedIds((prev) => prev.filter((id) => !ids.includes(id)));
+      setBulkMoveTarget("");
+      await reloadContent();
+      flashNotice(`${count} archivo${count === 1 ? "" : "s"} movido${count === 1 ? "" : "s"}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudieron mover los archivos.");
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleBulkFeatured = async (ids: string[], featured: boolean) => {
+    if (ids.length === 0) return;
+    setBulkBusy(true);
+    setError(null);
+    try {
+      await Promise.all(
+        ids.map((id) =>
+          intranetFetch(`/api/content/assets/${encodeURIComponent(id)}`, {
+            method: "PATCH",
+            body: JSON.stringify({ featured }),
+          })
+        )
+      );
+      const count = ids.length;
+      setSelectedIds((prev) => prev.filter((id) => !ids.includes(id)));
+      await reloadContent();
+      flashNotice(
+        featured
+          ? `${count} pieza${count === 1 ? "" : "s"} destacada${count === 1 ? "" : "s"}.`
+          : `Destacado quitado a ${count} pieza${count === 1 ? "" : "s"}.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo actualizar el destacado.");
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleBulkDownload = async (selectedList: ContentAssetItem[]) => {
+    if (selectedList.length === 0) return;
+    setBulkBusy(true);
+    setError(null);
+    try {
+      for (let i = 0; i < selectedList.length; i++) {
+        await downloadContentAsset(selectedList[i]);
+        if (i < selectedList.length - 1) {
+          await new Promise((r) => setTimeout(r, 350));
+        }
+      }
+      flashNotice(`Descargando ${selectedList.length} archivo${selectedList.length === 1 ? "" : "s"}...`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudieron descargar todos los archivos.");
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleBulkDelete = async (ids: string[]) => {
+    if (ids.length === 0) return;
+    if (
+      !window.confirm(
+        `¿Eliminar ${ids.length} archivo${ids.length === 1 ? "" : "s"} seleccionado${ids.length === 1 ? "" : "s"}? Esta acción no se puede deshacer.`
+      )
+    )
+      return;
+    setBulkBusy(true);
+    setError(null);
+    try {
+      await Promise.all(
+        ids.map((id) =>
+          intranetFetch(`/api/content/assets/${encodeURIComponent(id)}`, {
+            method: "DELETE",
+          })
+        )
+      );
+      const count = ids.length;
+      setSelectedIds((prev) => prev.filter((id) => !ids.includes(id)));
+      await reloadContent();
+      void reloadStorage();
+      flashNotice(`${count} archivo${count === 1 ? "" : "s"} eliminado${count === 1 ? "" : "s"}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudieron eliminar los archivos.");
+    } finally {
+      setBulkBusy(false);
     }
   };
 
@@ -682,6 +876,11 @@ export default function ContentBankSection({
       {error && (
         <div className="p-3 rounded-xl bg-red-500/12 border border-red-500/25 text-xs text-red-400">
           {error}
+        </div>
+      )}
+      {notice && (
+        <div className="p-3 rounded-xl bg-emerald-500/12 border border-emerald-500/25 text-xs text-emerald-500">
+          {notice}
         </div>
       )}
 
@@ -964,7 +1163,7 @@ export default function ContentBankSection({
                 >
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <p className="text-sm font-semibold">
-                      Agregar pieza {breadcrumb.length ? `a "${breadcrumb[breadcrumb.length - 1].name}"` : "al banco creativo"}
+                      Subir uno o varios archivos {breadcrumb.length ? `a "${breadcrumb[breadcrumb.length - 1].name}"` : "al banco creativo"}
                     </p>
                     <div className={`inline-flex p-1 rounded-xl border ${subSurface}`}>
                       <button
@@ -974,7 +1173,7 @@ export default function ContentBankSection({
                           assetMode === "file" ? "bg-[#8D996E] text-[#151D14]" : muted
                         }`}
                       >
-                        Archivo (hasta 2 GB)
+                        Archivos (múltiples · hasta 2 GB c/u)
                       </button>
                       <button
                         type="button"
@@ -994,7 +1193,11 @@ export default function ContentBankSection({
                       required={assetMode === "link"}
                       value={assetTitle}
                       onChange={(e) => setAssetTitle(e.target.value)}
-                      placeholder="Título (ej. Reel Jacuzzi Neblina)"
+                      placeholder={
+                        assetMode === "file" && assetFiles.length > 1
+                          ? "Prefijo opcional para todos (o dejar vacío)"
+                          : "Título (opcional si subes archivos)"
+                      }
                       className={`px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
                     />
                     <select
@@ -1033,22 +1236,112 @@ export default function ContentBankSection({
                   </div>
 
                   {assetMode === "file" ? (
-                    <label
-                      className={`flex flex-col items-center justify-center gap-1.5 p-6 rounded-xl border-2 border-dashed cursor-pointer hover:border-[#8D996E] ${subSurface}`}
-                    >
-                      <Upload className="w-5 h-5 text-[#8D996E]" />
-                      <span className="text-xs font-medium">
-                        {assetFile
-                          ? `${assetFile.name} (${formatBytes(assetFile.size)})`
-                          : "Sube foto HD, video vertical Reel, audio/jingle o diseño PDF"}
-                      </span>
-                      <input
-                        type="file"
-                        accept="image/*,video/*,audio/*,application/pdf,.zip"
-                        className="hidden"
-                        onChange={(e) => setAssetFile(e.target.files?.[0] || null)}
-                      />
-                    </label>
+                    <div className="space-y-2.5">
+                      <label
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          setDragOver(true);
+                        }}
+                        onDragLeave={() => setDragOver(false)}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          setDragOver(false);
+                          appendSelectedFiles(e.dataTransfer.files);
+                        }}
+                        className={`flex flex-col items-center justify-center gap-1.5 p-6 rounded-xl border-2 border-dashed cursor-pointer transition-colors ${
+                          dragOver
+                            ? "border-[#8D996E] bg-[#8D996E]/10"
+                            : `hover:border-[#8D996E] ${subSurface}`
+                        }`}
+                      >
+                        <Upload className="w-5 h-5 text-[#8D996E]" />
+                        <span className="text-xs font-medium text-center">
+                          {assetFiles.length > 0
+                            ? `${assetFiles.length} archivo${assetFiles.length === 1 ? "" : "s"} listo${assetFiles.length === 1 ? "" : "s"} (${formatBytes(assetFiles.reduce((s, f) => s + f.size, 0))}) · Haz clic o arrastra para agregar más`
+                            : "Selecciona o arrastra uno o varios archivos (fotos HD, Reels, audios o PDF)"}
+                        </span>
+                        <input
+                          type="file"
+                          multiple
+                          accept="image/*,video/*,audio/*,application/pdf,.zip"
+                          className="hidden"
+                          onChange={(e) => {
+                            appendSelectedFiles(e.target.files);
+                            e.currentTarget.value = "";
+                          }}
+                        />
+                      </label>
+
+                      {assetFiles.length > 0 && (
+                        <div className={`rounded-xl border p-3 space-y-2 ${subSurface}`}>
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-semibold">
+                              Cola de subida ({assetFiles.length} archivo{assetFiles.length === 1 ? "" : "s"})
+                            </span>
+                            {!saving && (
+                              <button
+                                type="button"
+                                onClick={() => setAssetFiles([])}
+                                className="text-red-400 hover:underline cursor-pointer"
+                              >
+                                Quitar todos
+                              </button>
+                            )}
+                          </div>
+                          <ul className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
+                            {assetFiles.map((f, idx) => (
+                              <li
+                                key={`${f.name}-${f.size}-${f.lastModified}`}
+                                className="flex items-center justify-between gap-2 text-xs px-2.5 py-1.5 rounded-lg bg-black/10"
+                              >
+                                <span className="truncate font-medium">{f.name}</span>
+                                <span className="flex items-center gap-2 shrink-0">
+                                  <span className={`text-[11px] ${muted}`}>{formatBytes(f.size)}</span>
+                                  {!saving && (
+                                    <button
+                                      type="button"
+                                      onClick={() => removeQueuedFile(idx)}
+                                      aria-label={`Quitar ${f.name}`}
+                                      className="p-0.5 rounded hover:bg-red-500/15 text-red-400 cursor-pointer"
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      {uploadState && (
+                        <div className={`rounded-xl border p-3 space-y-1.5 ${subSurface}`}>
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="truncate font-medium">
+                              Subiendo {uploadState.index} de {uploadState.total}: {uploadState.fileName}
+                            </span>
+                            <span className="font-semibold text-[#8D996E] shrink-0">
+                              {Math.round(uploadState.progress * 100)} %
+                            </span>
+                          </div>
+                          <div className="h-1.5 w-full rounded-full bg-current/10 overflow-hidden">
+                            <div
+                              className="h-full bg-[#8D996E] transition-all duration-150"
+                              style={{
+                                width: `${Math.min(
+                                  100,
+                                  Math.round(
+                                    ((uploadState.index - 1 + uploadState.progress) /
+                                      uploadState.total) *
+                                      100
+                                  )
+                                )}%`,
+                              }}
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   ) : (
                     <input
                       type="url"
@@ -1080,21 +1373,24 @@ export default function ContentBankSection({
                   <div className="flex justify-end gap-2">
                     <button
                       type="button"
+                      disabled={saving}
                       onClick={() => setShowAssetForm(false)}
-                      className={`px-4 py-2 rounded-xl border text-xs cursor-pointer ${subSurface}`}
+                      className={`px-4 py-2 rounded-xl border text-xs cursor-pointer disabled:opacity-50 ${subSurface}`}
                     >
                       Cancelar
                     </button>
                     <button
                       type="submit"
-                      disabled={saving}
+                      disabled={saving || (assetMode === "file" && assetFiles.length === 0)}
                       className="px-4 py-2 rounded-xl bg-[#8D996E] text-[#151D14] text-xs font-semibold cursor-pointer disabled:opacity-50"
                     >
                       {saving
-                        ? uploadProgress !== null
-                          ? `Subiendo… ${Math.round(uploadProgress * 100)} %`
+                        ? uploadState
+                          ? `Subiendo ${uploadState.index}/${uploadState.total} (${Math.round(uploadState.progress * 100)} %)`
                           : "Subiendo..."
-                        : "Guardar pieza"}
+                        : assetMode === "file" && assetFiles.length > 1
+                          ? `Subir ${assetFiles.length} archivos`
+                          : "Guardar pieza"}
                     </button>
                   </div>
                 </form>
@@ -1109,119 +1405,271 @@ export default function ContentBankSection({
                       ? "Esta carpeta está vacía. Sube material aquí o comparte su link público."
                       : "Aún no hay piezas sueltas en el banco. Sube tus primeras fotos, Reels o enlaces de Canva."}
                 </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-                  {filteredAssets.map((asset) => (
+              ) : (() => {
+                const visibleIds = new Set(filteredAssets.map((a) => a.id));
+                const activeSelectedIds = selectedIds.filter((id) => visibleIds.has(id));
+                const selectedAssets = filteredAssets.filter((a) => activeSelectedIds.includes(a.id));
+                const allSelected =
+                  filteredAssets.length > 0 && activeSelectedIds.length === filteredAssets.length;
+
+                return (
+                  <div className="space-y-3">
+                    {/* Barra de selección múltiple */}
                     <div
-                      key={asset.id}
-                      className={`rounded-2xl border overflow-hidden flex flex-col justify-between ${surface}`}
+                      className={`rounded-2xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 ${
+                        activeSelectedIds.length > 0
+                          ? "border-[#8D996E]/60 bg-[#8D996E]/10"
+                          : surface
+                      }`}
                     >
-                      <div>
-                        <AssetThumbnail asset={asset} isLight={isLight} />
-                        <div className="p-4 space-y-2">
-                          <div className="flex items-start justify-between gap-2">
-                            <p className="text-sm font-semibold leading-snug">
-                              {asset.title}
-                            </p>
-                            {user.canManageLibrary && (
-                              <div className="flex items-center gap-1 shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={() => handleToggleFeatured(asset)}
-                                  title="Destacar pieza"
-                                  className={`p-1 rounded-md cursor-pointer ${
-                                    asset.featured === 1
-                                      ? "text-amber-400"
-                                      : `${muted} hover:text-amber-400`
-                                  }`}
-                                >
-                                  <Star
-                                    className="w-3.5 h-3.5"
-                                    fill={asset.featured === 1 ? "currentColor" : "none"}
-                                  />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteAsset(asset.id)}
-                                  title="Eliminar"
-                                  className="p-1 rounded-md text-red-400 hover:bg-red-500/12 cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            )}
-                          </div>
-
-                          <div className="flex flex-wrap gap-1.5">
-                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-[#8D996E]/15 text-[#8D996E]">
-                              {CONTENT_SPACE_LABELS[asset.space] || asset.space}
-                            </span>
-                            <span className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-[#A45D41]/15 text-[#A45D41]">
-                              {CONTENT_FORMAT_LABELS[asset.format] || asset.format}
-                            </span>
-                            <span className={`text-[10px] px-2 py-0.5 rounded-md border ${subSurface} ${muted}`}>
-                              {CONTENT_MOOD_LABELS[asset.mood] || asset.mood}
-                            </span>
-                          </div>
-
-                          {asset.description && (
-                            <p className={`text-xs line-clamp-2 ${muted}`}>
-                              {asset.description}
-                            </p>
-                          )}
-
-                          {searching && asset.folder_id && folderById.has(asset.folder_id) && (
-                            <p className={`text-[11px] inline-flex items-center gap-1 ${muted}`}>
-                              <Folder className="w-3 h-3" /> {folderPath(asset.folder_id)}
-                            </p>
-                          )}
-
-                          {user.canManageLibrary && folders.length > 0 && (
-                            <label className={`flex items-center gap-1.5 text-[11px] ${muted}`}>
-                              <FolderInput className="w-3.5 h-3.5 shrink-0" />
-                              <span className="sr-only">Mover a carpeta</span>
-                              <select
-                                value={asset.folder_id ?? ""}
-                                onChange={(e) => void handleMoveAsset(asset.id, e.target.value)}
-                                className={`flex-1 min-w-0 px-2 py-1 rounded-lg border text-[11px] ${inputCls}`}
-                              >
-                                <option value="">Banco (sin carpeta)</option>
-                                {folderOptions.map((f) => (
-                                  <option key={f.id} value={f.id}>
-                                    {f.label}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="px-4 py-3 border-t border-[#8D996E]/12 flex items-center justify-between gap-2">
-                        <span className={`text-[11px] truncate ${muted}`}>
-                          {asset.uploaded_by_name}
-                          {asset.size_bytes > 0 ? ` · ${formatBytes(asset.size_bytes)}` : ""}
-                        </span>
+                      <div className="flex items-center gap-2.5 text-xs">
                         <button
                           type="button"
-                          onClick={() => void downloadContentAsset(asset)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#8D996E] hover:bg-[#A6B285] text-[#151D14] text-xs font-semibold cursor-pointer shrink-0"
+                          onClick={() =>
+                            setSelectedIds(
+                              allSelected ? [] : filteredAssets.map((a) => a.id)
+                            )
+                          }
+                          className="inline-flex items-center gap-1.5 font-semibold cursor-pointer hover:text-[#8D996E]"
                         >
-                          {asset.storage_type === "link" ? (
-                            <>
-                              <ExternalLink className="w-3.5 h-3.5" /> Abrir
-                            </>
+                          {allSelected ? (
+                            <CheckSquare className="w-4 h-4 text-[#8D996E]" />
                           ) : (
+                            <Square className={`w-4 h-4 ${muted}`} />
+                          )}
+                          <span>
+                            {allSelected
+                              ? "Quitar selección"
+                              : `Seleccionar todos (${filteredAssets.length})`}
+                          </span>
+                        </button>
+
+                        {activeSelectedIds.length > 0 && (
+                          <>
+                            <span className={`text-[11px] font-semibold text-[#8D996E]`}>
+                              · {activeSelectedIds.length} seleccionado{activeSelectedIds.length === 1 ? "" : "s"}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedIds([])}
+                              className={`text-[11px] underline cursor-pointer ${muted}`}
+                            >
+                              Limpiar
+                            </button>
+                          </>
+                        )}
+                      </div>
+
+                      {activeSelectedIds.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={bulkBusy}
+                            onClick={() => void handleBulkDownload(selectedAssets)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#8D996E] hover:bg-[#A6B285] text-[#151D14] text-xs font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Descargar ({activeSelectedIds.length})</span>
+                          </button>
+
+                          {user.canManageLibrary && (
                             <>
-                              <Download className="w-3.5 h-3.5" /> Descargar
+                              {folders.length > 0 && (
+                                <div className="inline-flex items-center gap-1">
+                                  <select
+                                    value={bulkMoveTarget}
+                                    disabled={bulkBusy}
+                                    onChange={(e) => setBulkMoveTarget(e.target.value)}
+                                    className={`px-2.5 py-1.5 rounded-lg border text-xs ${inputCls}`}
+                                  >
+                                    <option value="">Banco (sin carpeta)</option>
+                                    {folderOptions.map((f) => (
+                                      <option key={f.id} value={f.id}>
+                                        {f.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <button
+                                    type="button"
+                                    disabled={bulkBusy}
+                                    onClick={() => void handleBulkMove(activeSelectedIds, bulkMoveTarget)}
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer disabled:opacity-50 ${surface} hover:border-[#8D996E]`}
+                                  >
+                                    <FolderInput className="w-3.5 h-3.5 text-[#8D996E]" />
+                                    <span>Mover</span>
+                                  </button>
+                                </div>
+                              )}
+
+                              <button
+                                type="button"
+                                disabled={bulkBusy}
+                                onClick={() => void handleBulkFeatured(activeSelectedIds, true)}
+                                title="Destacar seleccionados"
+                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer disabled:opacity-50 ${surface} hover:border-amber-400`}
+                              >
+                                <Star className="w-3.5 h-3.5 text-amber-400" />
+                                <span className="hidden sm:inline">Destacar</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={bulkBusy}
+                                onClick={() => void handleBulkDelete(activeSelectedIds)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-500/15 hover:bg-red-500/25 text-red-400 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Eliminar ({activeSelectedIds.length})</span>
+                              </button>
                             </>
                           )}
-                        </button>
-                      </div>
+                        </div>
+                      )}
                     </div>
-                  ))}
-                </div>
-              )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+                      {filteredAssets.map((asset) => {
+                        const isSelected = activeSelectedIds.includes(asset.id);
+                        return (
+                          <div
+                            key={asset.id}
+                            className={`rounded-2xl border overflow-hidden flex flex-col justify-between transition-all ${surface} ${
+                              isSelected ? "ring-2 ring-[#8D996E] border-[#8D996E]" : ""
+                            }`}
+                          >
+                            <div>
+                              <div className="relative group">
+                                <AssetThumbnail asset={asset} isLight={isLight} />
+                                <button
+                                  type="button"
+                                  onClick={() => toggleSelectAsset(asset.id)}
+                                  aria-label={
+                                    isSelected
+                                      ? `Quitar selección de ${asset.title}`
+                                      : `Seleccionar ${asset.title}`
+                                  }
+                                  className={`absolute top-2.5 left-2.5 w-7 h-7 rounded-lg flex items-center justify-center border transition-all cursor-pointer backdrop-blur-sm ${
+                                    isSelected
+                                      ? "bg-[#8D996E] border-[#8D996E] text-[#151D14] opacity-100"
+                                      : activeSelectedIds.length > 0
+                                        ? "bg-black/55 border-white/40 text-white opacity-100"
+                                        : "bg-black/45 border-white/35 text-white opacity-85 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100"
+                                  }`}
+                                >
+                                  {isSelected ? (
+                                    <Check className="w-4 h-4 stroke-[2.5]" />
+                                  ) : (
+                                    <Square className="w-4 h-4" />
+                                  )}
+                                </button>
+                              </div>
+                              <div className="p-4 space-y-2">
+                                <div className="flex items-start justify-between gap-2">
+                                  <p className="text-sm font-semibold leading-snug">
+                                    {asset.title}
+                                  </p>
+                                  {user.canManageLibrary && (
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleToggleFeatured(asset)}
+                                        title="Destacar pieza"
+                                        className={`p-1 rounded-md cursor-pointer ${
+                                          asset.featured === 1
+                                            ? "text-amber-400"
+                                            : `${muted} hover:text-amber-400`
+                                        }`}
+                                      >
+                                        <Star
+                                          className="w-3.5 h-3.5"
+                                          fill={asset.featured === 1 ? "currentColor" : "none"}
+                                        />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDeleteAsset(asset.id)}
+                                        title="Eliminar"
+                                        className="p-1 rounded-md text-red-400 hover:bg-red-500/12 cursor-pointer"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div className="flex flex-wrap gap-1.5">
+                                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-[#8D996E]/15 text-[#8D996E]">
+                                    {CONTENT_SPACE_LABELS[asset.space] || asset.space}
+                                  </span>
+                                  <span className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-[#A45D41]/15 text-[#A45D41]">
+                                    {CONTENT_FORMAT_LABELS[asset.format] || asset.format}
+                                  </span>
+                                  <span className={`text-[10px] px-2 py-0.5 rounded-md border ${subSurface} ${muted}`}>
+                                    {CONTENT_MOOD_LABELS[asset.mood] || asset.mood}
+                                  </span>
+                                </div>
+
+                                {asset.description && (
+                                  <p className={`text-xs line-clamp-2 ${muted}`}>
+                                    {asset.description}
+                                  </p>
+                                )}
+
+                                {searching && asset.folder_id && folderById.has(asset.folder_id) && (
+                                  <p className={`text-[11px] inline-flex items-center gap-1 ${muted}`}>
+                                    <Folder className="w-3 h-3" /> {folderPath(asset.folder_id)}
+                                  </p>
+                                )}
+
+                                {user.canManageLibrary && folders.length > 0 && (
+                                  <label className={`flex items-center gap-1.5 text-[11px] ${muted}`}>
+                                    <FolderInput className="w-3.5 h-3.5 shrink-0" />
+                                    <span className="sr-only">Mover a carpeta</span>
+                                    <select
+                                      value={asset.folder_id ?? ""}
+                                      onChange={(e) => void handleMoveAsset(asset.id, e.target.value)}
+                                      className={`flex-1 min-w-0 px-2 py-1 rounded-lg border text-[11px] ${inputCls}`}
+                                    >
+                                      <option value="">Banco (sin carpeta)</option>
+                                      {folderOptions.map((f) => (
+                                        <option key={f.id} value={f.id}>
+                                          {f.label}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </label>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="px-4 py-3 border-t border-[#8D996E]/12 flex items-center justify-between gap-2">
+                              <span className={`text-[11px] truncate ${muted}`}>
+                                {asset.uploaded_by_name}
+                                {asset.size_bytes > 0 ? ` · ${formatBytes(asset.size_bytes)}` : ""}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => void downloadContentAsset(asset)}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#8D996E] hover:bg-[#A6B285] text-[#151D14] text-xs font-semibold cursor-pointer shrink-0"
+                              >
+                                {asset.storage_type === "link" ? (
+                                  <>
+                                    <ExternalLink className="w-3.5 h-3.5" /> Abrir
+                                  </>
+                                ) : (
+                                  <>
+                                    <Download className="w-3.5 h-3.5" /> Descargar
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           )}
 
