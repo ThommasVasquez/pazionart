@@ -879,6 +879,7 @@ var NOVELTY_TYPES = {
   ausencia: { unit: "d", label: "Ausencia no justificada", self: false },
   bonificacion_salarial: { unit: "$", label: "Bonificaci\xF3n salarial", self: false, earn: true, salarial: true },
   bonificacion_no_salarial: { unit: "$", label: "Bonificaci\xF3n no salarial", self: false, earn: true },
+  propina: { unit: "$", label: "Propinas", self: false, earn: true, tip: true },
   comision: { unit: "$", label: "Comisi\xF3n", self: false, earn: true, salarial: true },
   anticipo: { unit: "$", label: "Anticipo de n\xF3mina", self: false },
   prestamo: { unit: "$", label: "Cuota de pr\xE9stamo", self: false },
@@ -1313,7 +1314,7 @@ async function computeReport(env, from, to) {
   for (const p of periods) {
     const r = payrollPeriodRange(p.id);
     if (!r || r.end < from || r.end > to) continue;
-    const v = (safeJsonParse(p.results_json, []) || []).reduce((a, x) => a + (Number(x.totalEarnings) || 0), 0);
+    const v = (safeJsonParse(p.results_json, []) || []).reduce((a, x) => a + (Number(x.totalEarnings) || 0) - (x.earnings || []).filter((l) => l.label === NOVELTY_TYPES.propina.label).reduce((s, l) => s + (Number(l.amount) || 0), 0), 0);
     expenses.nomina += v; bump(r.end, "gastos", v);
   }
   const bp = await all("SELECT paid_at AS d, amount_cop FROM payroll_benefit_payments WHERE paid_at BETWEEN ? AND ?", from, to);
@@ -1450,6 +1451,37 @@ async function remindTurnovers(env) {
 }
 __name(remindTurnovers, "remindTurnovers");
 
+// ---- Reparto de propinas ----
+/** Propinas de las cuentas cerradas en el rango (fechas de Bogotá), por medio de pago. */
+async function tipsInRange(env, start, end) {
+  const b = bogotaUtcBounds(start, end);
+  const rows = (await env.DB.prepare("SELECT payment_method, COUNT(*) AS n, COALESCE(SUM(tip_cop), 0) AS tips FROM rest_tickets WHERE status = 'cerrada' AND tip_cop > 0 AND closed_at >= ? AND closed_at < ? GROUP BY payment_method").bind(b.start, b.end).all()).results || [];
+  const byMethod = {};
+  let total = 0, tickets = 0;
+  for (const r of rows) { byMethod[r.payment_method || "otro"] = Number(r.tips) || 0; total += Number(r.tips) || 0; tickets += Number(r.n) || 0; }
+  return { total, tickets, byMethod };
+}
+__name(tipsInRange, "tipsInRange");
+/** Minutos trabajados por ficha en el rango, según los turnos. */
+async function shiftMinutesInRange(env, start, end) {
+  const rows = (await env.DB.prepare("SELECT * FROM staff_shifts WHERE shift_date BETWEEN ? AND ?").bind(start, end).all()).results || [];
+  const out = {};
+  for (const r of rows) out[r.employee_id] = (out[r.employee_id] || 0) + shiftMinutes(r).worked;
+  return out;
+}
+__name(shiftMinutesInRange, "shiftMinutesInRange");
+/** Reparte un total en pesos enteros por pesos; lo que sobra del redondeo va a los decimales más altos. */
+function splitByWeights(total, weights) {
+  const sum = weights.reduce((a, w) => a + w, 0);
+  if (!(sum > 0) || !(total > 0)) return weights.map(() => 0);
+  const raw = weights.map((w) => total * w / sum);
+  const base = raw.map(Math.floor);
+  let rest = total - base.reduce((a, v) => a + v, 0);
+  const order = raw.map((v, i) => [v - Math.floor(v), i]).sort((a, b) => b[0] - a[0]);
+  for (let k = 0; rest > 0 && k < order.length; k++, rest--) base[order[k][1]] += 1;
+  return base;
+}
+__name(splitByWeights, "splitByWeights");
 // ---- Vencimientos legales (permisos, certificados, pólizas) ----
 var COMPLIANCE_CATEGORIES = { empresa: "Empresa", restaurante: "Restaurante", chalets: "Chalets", equipo: "Equipo", seguridad: "Seguridad", seguros: "Seguros", otro: "Otro" };
 // Sugeridos para un negocio de hospedaje y restaurante en Colombia. Solo traen fecha los que la ley fija igual para todos.
@@ -2167,6 +2199,81 @@ var worker_default = {
         return json({ ok: false, error: "Error en turnos." }, 500, cors);
       }
     }
+    // ---- Reparto de propinas ----
+    if (url.pathname === "/api/tips" && ["GET", "POST", "DELETE"].includes(request.method)) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManagePayroll) return json({ ok: false, error: "Solo Sandra o Sergio reparten las propinas." }, 403, cors);
+        const periodId = String(url.searchParams.get("period") || payrollPeriodOf(todayBogotaIso()));
+        const range = payrollPeriodRange(periodId);
+        if (!range) return json({ ok: false, error: "Quincena no v\xE1lida." }, 400, cors);
+        const nowIso = new Date().toISOString();
+        const closed = await env.DB.prepare("SELECT id FROM payroll_periods WHERE id = ?").bind(periodId).first();
+        const saved = await env.DB.prepare("SELECT d.*, u.name AS user_name FROM tip_distributions d LEFT JOIN users u ON u.id = d.created_by WHERE d.period_id = ?").bind(periodId).first();
+        if (request.method === "GET") {
+          const tips = await tipsInRange(env, range.start, range.end);
+          const minutes = await shiftMinutesInRange(env, range.start, range.end);
+          const emps = (await env.DB.prepare("SELECT id, full_name, job_title, contract_type, user_id FROM employee_records WHERE start_date <= ? AND (status = 'activo' OR (exit_date IS NOT NULL AND exit_date >= ?)) ORDER BY full_name").bind(range.end, range.start).all()).results || [];
+          return json({
+            ok: true, periodId, start: range.start, end: range.end, payrollClosed: Boolean(closed), tips,
+            employees: emps.map((e) => ({ id: e.id, name: e.full_name, jobTitle: e.job_title, contractType: e.contract_type, hours: Math.round((minutes[e.id] || 0) / 6) / 10 })),
+            saved: saved ? { method: saved.method, tipsCop: saved.tips_cop, extraCop: saved.extra_cop, totalCop: saved.total_cop, payout: saved.payout, lines: safeJsonParse(saved.lines_json, []) || [], notes: saved.notes, userName: saved.user_name || "", createdAt: saved.created_at } : null
+          }, 200, cors);
+        }
+        if (closed && saved?.payout === "nomina") return json({ ok: false, error: "La quincena ya se cerr\xF3: el reparto pagado en n\xF3mina no se puede cambiar." }, 409, cors);
+        const dropNovelties = env.DB.prepare("DELETE FROM payroll_novelties WHERE period_id = ? AND type = 'propina' AND notes LIKE '[Propinas]%'").bind(periodId);
+        if (request.method === "DELETE") {
+          if (!saved) return json({ ok: true }, 200, cors);
+          await env.DB.batch([dropNovelties, env.DB.prepare("DELETE FROM tip_distributions WHERE period_id = ?").bind(periodId)]);
+          await logAudit(env, authUser, { action: "tips_deleted", category: "payroll", targetLabel: "Propinas " + periodId, details: "Reparto anulado" });
+          return json({ ok: true }, 200, cors);
+        }
+        const body = await request.json().catch(() => null) || {};
+        const method = body.method === "iguales" ? "iguales" : "horas";
+        const payout = body.payout === "aparte" ? "aparte" : "nomina";
+        if (payout === "nomina" && closed) return json({ ok: false, error: "La quincena ya se cerr\xF3: rep\xE1rtelas aparte o en la siguiente." }, 409, cors);
+        const extra = Math.max(0, Math.min(1e9, Math.round(Number(body.extraCop) || 0)));
+        const tips = await tipsInRange(env, range.start, range.end);
+        const total = tips.total + extra;
+        if (!(total > 0)) return json({ ok: false, error: "No hay propinas para repartir en esta quincena." }, 400, cors);
+        const minutes = await shiftMinutesInRange(env, range.start, range.end);
+        const emps = new Map(((await env.DB.prepare("SELECT id, full_name, user_id FROM employee_records").all()).results || []).map((e) => [e.id, e]));
+        const parts = (Array.isArray(body.participants) ? body.participants : [])
+          .map((p) => ({ id: String(p.employeeId || ""), points: Math.max(0, Math.min(10, Number(p.points) || 0)) }))
+          .filter((p, i, arr) => emps.has(p.id) && p.points > 0 && arr.findIndex((q) => q.id === p.id) === i);
+        if (!parts.length) return json({ ok: false, error: "Elige qui\xE9nes participan del reparto." }, 400, cors);
+        const hours = parts.map((p) => (minutes[p.id] || 0) / 60);
+        if (method === "horas" && parts.some((p, i) => !hours[i])) {
+          const sin = parts.filter((p, i) => !hours[i]).map((p) => emps.get(p.id).full_name);
+          return json({ ok: false, error: "Sin turnos en esta quincena: " + sin.join(", ") + ". Qu\xEDtalos o reparte en partes iguales." }, 400, cors);
+        }
+        const weights = parts.map((p, i) => method === "horas" ? hours[i] * p.points : p.points);
+        const amounts = splitByWeights(total, weights);
+        const lines = parts.map((p, i) => ({ employeeId: p.id, name: emps.get(p.id).full_name, hours: Math.round(hours[i] * 10) / 10, points: p.points, amountCop: amounts[i] }));
+        const stmts = [dropNovelties, env.DB.prepare("DELETE FROM tip_distributions WHERE period_id = ?").bind(periodId),
+          env.DB.prepare("INSERT INTO tip_distributions (id, period_id, method, tips_cop, extra_cop, total_cop, payout, lines_json, notes, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(makeId("tip"), periodId, method, tips.total, extra, total, payout, JSON.stringify(lines), String(body.notes || "").slice(0, 500), authUser.id, nowIso)];
+        if (payout === "nomina") {
+          for (const l of lines) if (l.amountCop > 0) stmts.push(env.DB.prepare(
+            "INSERT INTO payroll_novelties (id, employee_id, period_id, type, date_from, quantity, amount_cop, notes, status, requested_by, reviewed_by, reviewed_at, created_at, updated_at) VALUES (?, ?, ?, 'propina', ?, 0, ?, ?, 'aprobada', ?, ?, ?, ?, ?)"
+          ).bind(makeId("nov"), l.employeeId, periodId, range.end, l.amountCop, "[Propinas] " + (method === "horas" ? l.hours + " h" : "partes iguales") + (l.points !== 1 ? " \xB7 " + l.points + " puntos" : ""), authUser.id, authUser.id, nowIso, nowIso, nowIso));
+        }
+        await env.DB.batch(stmts);
+        const fmt = (v) => new Intl.NumberFormat("es-CO").format(v);
+        const ids = lines.map((l) => emps.get(l.employeeId).user_id).filter(Boolean);
+        for (const l of lines) {
+          const uid = emps.get(l.employeeId).user_id;
+          if (uid && l.amountCop > 0) await notifyUsers(env, authUser, [uid], { kind: "payroll", title: "Propinas de la quincena: $" + fmt(l.amountCop), body: (payout === "nomina" ? "Llegan con tu pago de n\xF3mina" : "Se entregan aparte de la n\xF3mina") + " \xB7 total repartido $" + fmt(total) + " entre " + lines.length, section: "payroll" }).catch(() => {});
+        }
+        await logAudit(env, authUser, { action: "tips_distributed", category: "payroll", targetLabel: "Propinas " + periodId, details: "$" + fmt(total) + " entre " + lines.length + " \xB7 " + (method === "horas" ? "por horas" : "partes iguales") + " \xB7 " + (payout === "nomina" ? "en n\xF3mina" : "aparte") + (ids.length ? "" : "") });
+        return json({ ok: true, lines, totalCop: total }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "tips_error", message: String(err) }));
+        return json({ ok: false, error: "Error al repartir las propinas." }, 500, cors);
+      }
+    }
+
     // ---- Vencimientos legales ----
     if (url.pathname.startsWith("/api/compliance")) {
       try {

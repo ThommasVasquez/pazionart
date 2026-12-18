@@ -112,6 +112,12 @@ const DEEP_LINK_SECTIONS: IntranetSectionId[] = [
 // PowerMail no se deja incrustar (X-Frame-Options: SAMEORIGIN): se abre en otra pestaña.
 const WEBMAIL_URL = "https://powermail.energysoftmedia.com/";
 
+const SIDEBAR_KEY = "pazionart_sidebar_width";
+const SIDEBAR_DEFAULT = 256;
+const SIDEBAR_MIN = 220;
+const SIDEBAR_MAX = 440;
+const clampSidebar = (w: number) => Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, w)));
+
 const NAV_GROUPS: Array<{ id: string; label: string; items: IntranetSectionId[] }> = [
   { id: "comunicacion", label: "Comunicación", items: ["announcements", "phones"] },
   { id: "redes", label: "Redes y contenido", items: ["content", "platforms", "signage"] },
@@ -142,6 +148,41 @@ export default function IntranetShell() {
   const [offline, setOffline] = useState(false);
   const [openAnnComposer, setOpenAnnComposer] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  // Ancho del menú lateral en escritorio: se ajusta arrastrando su borde y se recuerda en este equipo.
+  const [sidebarWidth, setSidebarWidth] = useState(SIDEBAR_DEFAULT);
+  useEffect(() => {
+    const saved = Number(window.localStorage.getItem(SIDEBAR_KEY));
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- leer localStorage solo es posible ya montado
+    if (saved) setSidebarWidth(clampSidebar(saved));
+  }, []);
+  const saveSidebarWidth = (w: number) => {
+    const v = clampSidebar(w);
+    setSidebarWidth(v);
+    window.localStorage.setItem(SIDEBAR_KEY, String(v));
+  };
+  const startSidebarResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const handle = e.currentTarget;
+    handle.setPointerCapture(e.pointerId);
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+    let last = sidebarWidth;
+    const move = (ev: PointerEvent) => {
+      last = clampSidebar(ev.clientX);
+      setSidebarWidth(last);
+    };
+    const up = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      handle.removeEventListener("pointercancel", up);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      saveSidebarWidth(last);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+    handle.addEventListener("pointercancel", up);
+  };
   // Grupos plegados del menú lateral; se recuerdan en este navegador.
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(() => {
     if (typeof window === "undefined") return {};
@@ -829,12 +870,33 @@ export default function IntranetShell() {
   }
 
   return (
-    <div className={`min-h-screen flex ${canvasBg}`}>
+    <div className={`min-h-screen flex ${canvasBg}`} style={{ "--sbw": `${sidebarWidth}px` } as React.CSSProperties}>
       {/* Sidebar escritorio */}
       <aside
-        className={`hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 border-r z-30 ${sidebarBg}`}
+        className={`hidden lg:flex lg:flex-col lg:w-[var(--sbw)] lg:fixed lg:inset-y-0 border-r z-30 ${sidebarBg}`}
       >
         {sidebarContent}
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Ajustar el ancho del menú"
+          aria-valuemin={SIDEBAR_MIN}
+          aria-valuemax={SIDEBAR_MAX}
+          aria-valuenow={sidebarWidth}
+          tabIndex={0}
+          title="Arrastra para ajustar el ancho · doble clic para restablecer"
+          onPointerDown={startSidebarResize}
+          onDoubleClick={() => saveSidebarWidth(SIDEBAR_DEFAULT)}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+              e.preventDefault();
+              saveSidebarWidth(sidebarWidth + (e.key === "ArrowRight" ? 16 : -16));
+            }
+          }}
+          className="group absolute inset-y-0 -right-1.5 w-3 cursor-col-resize touch-none focus:outline-none"
+        >
+          <span className="absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 bg-transparent transition-colors group-hover:bg-[#A45D41]/60 group-focus-visible:bg-[#A45D41] group-active:bg-[#A45D41]" />
+        </div>
       </aside>
 
       {showProfile && (
@@ -868,7 +930,7 @@ export default function IntranetShell() {
       )}
 
       {/* Contenido principal */}
-      <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
+      <div className="flex-1 lg:pl-[var(--sbw)] flex flex-col min-w-0">
         {/* Barra superior móvil */}
         <header
           className={`lg:hidden sticky top-0 z-20 px-4 h-14 border-b flex items-center justify-between gap-3 ${sidebarBg}`}
