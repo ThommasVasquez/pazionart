@@ -1342,6 +1342,42 @@ async function computeReport(env, from, to) {
 }
 __name(computeReport, "computeReport");
 
+// ---- Cierre de caja diario (restaurante + tienda) ----
+async function computeCashDay(env, day) {
+  const { start, end } = bogotaUtcBounds(day, day);
+  const all = async (sql, ...b) => (await env.DB.prepare(sql).bind(...b).all().catch(() => ({ results: [] }))).results || [];
+  const tickets = await all("SELECT payment_method, subtotal_cop, tip_cop FROM rest_tickets WHERE status = 'cerrada' AND closed_at >= ? AND closed_at < ?", start, end);
+  const sales = await all("SELECT payment_method, total_cop FROM shop_sales WHERE status = 'completada' AND substr(sale_date, 1, 10) = ?", day);
+  const open = await all("SELECT table_no FROM rest_tickets WHERE status = 'abierta'");
+  const m = { efectivo: 0, tarjeta: 0, transferencia: 0, mixto: 0 };
+  const out = { restaurant: { ...m }, tips: { ...m }, shop: { efectivo: 0, tarjeta: 0, transferencia: 0, otros: 0 }, tickets: tickets.length, shopSales: sales.length };
+  for (const t of tickets) {
+    const k = m[t.payment_method] !== void 0 ? t.payment_method : "mixto";
+    out.restaurant[k] += Number(t.subtotal_cop) || 0;
+    out.tips[k] += Number(t.tip_cop) || 0;
+  }
+  for (const r of sales) {
+    const k = ["efectivo", "tarjeta", "transferencia"].includes(r.payment_method) ? r.payment_method : "otros";
+    out.shop[k] += Number(r.total_cop) || 0;
+  }
+  const by = (k) => out.restaurant[k] + out.tips[k] + (out.shop[k] || 0);
+  out.expected = { efectivo: by("efectivo"), tarjeta: by("tarjeta"), transferencia: by("transferencia"), mixto: by("mixto") };
+  out.expected.total = out.expected.efectivo + out.expected.tarjeta + out.expected.transferencia + out.expected.mixto;
+  out.openTables = open.map((r) => r.table_no);
+  return out;
+}
+__name(computeCashDay, "computeCashDay");
+function formatCashClosing(r) {
+  if (!r) return null;
+  return {
+    day: r.day, expected: safeJsonParse(r.expected_json, {}), openingCash: r.opening_cash, cashOut: r.cash_out, cashOutNotes: r.cash_out_notes,
+    countedCash: r.counted_cash, countedCard: r.counted_card, countedTransfer: r.counted_transfer,
+    diffCash: r.diff_cash, diffCard: r.diff_card, diffTransfer: r.diff_transfer, diffTotal: r.diff_total,
+    notes: r.notes, closedByName: r.closed_by_name, closedAt: r.closed_at
+  };
+}
+__name(formatCashClosing, "formatCashClosing");
+
 // ---- Calendarios iCal (Airbnb / Booking) ----
 var ICAL_CHALETS = { susurros: "Chalet Susurros", aroma: "Chalet Aroma", bruma: "Chalet Bruma" };
 var ICAL_PLATFORMS = { airbnb: "Airbnb", booking: "Booking" };
@@ -1601,6 +1637,81 @@ var worker_default = {
       } catch (err) {
         console.error(JSON.stringify({ event: "reports_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo generar el reporte." }, 500, cors);
+      }
+    }
+    // ---- Cierre de caja ----
+    if (url.pathname.startsWith("/api/cash/")) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        const admin = Boolean(authUser.canManageOperations);
+        const today = todayBogotaIso();
+        if (url.pathname === "/api/cash/day" && request.method === "GET") {
+          const day = isIsoDate(url.searchParams.get("day") || "") ? url.searchParams.get("day") : today;
+          if (!admin && day !== today && day !== addDaysIso(today, -1)) return json({ ok: false, error: "Solo puedes ver la caja de hoy o de ayer." }, 403, cors);
+          const closing = await env.DB.prepare("SELECT * FROM cash_closings WHERE day = ?").bind(day).first();
+          const live = await computeCashDay(env, day);
+          const last = await env.DB.prepare("SELECT counted_cash, opening_cash FROM cash_closings WHERE day < ? ORDER BY day DESC LIMIT 1").bind(day).first();
+          return json({ ok: true, today, day, live, closing: formatCashClosing(closing), canReopen: admin, suggestedOpening: Number(last?.opening_cash) || 0 }, 200, cors);
+        }
+        if (url.pathname === "/api/cash/close" && request.method === "POST") {
+          const body = await request.json().catch(() => null);
+          const day = isIsoDate(body?.day || "") ? body.day : today;
+          if (day > today) return json({ ok: false, error: "No puedes cerrar un d\xEDa futuro." }, 400, cors);
+          if (!admin && day !== today && day !== addDaysIso(today, -1)) return json({ ok: false, error: "Solo puedes cerrar la caja de hoy o de ayer." }, 403, cors);
+          const n = (v) => Math.max(0, Math.min(1e9, Math.round(Number(v) || 0)));
+          const live = await computeCashDay(env, day);
+          if (day === today && live.openTables.length) return json({ ok: false, error: "Hay mesas abiertas (" + live.openTables.join(", ") + "). C\xF3bralas o an\xFAlalas antes de cerrar la caja." }, 409, cors);
+          const opening = n(body?.openingCash), cashOut = n(body?.cashOut);
+          const cCash = n(body?.countedCash), cCard = n(body?.countedCard), cTransfer = n(body?.countedTransfer);
+          const e = live.expected;
+          const diffCash = cCash - (opening + e.efectivo - cashOut);
+          const diffCard = cCard - e.tarjeta;
+          const diffTransfer = cTransfer - e.transferencia;
+          // Lo cobrado como "mixto" se reparte entre los tres medios: el total lo cuadra.
+          const diffTotal = cCash - opening + cashOut + cCard + cTransfer - e.total;
+          const notes = String(body?.notes || "").trim().slice(0, 500);
+          const cashOutNotes = String(body?.cashOutNotes || "").trim().slice(0, 300);
+          if (cashOut > 0 && !cashOutNotes) return json({ ok: false, error: "Explica en qu\xE9 se usaron las salidas de efectivo." }, 400, cors);
+          if (Math.abs(diffTotal) >= 1000 && !notes) return json({ ok: false, error: "La caja no cuadra: escribe una nota explicando la diferencia." }, 400, cors);
+          const nowIso = new Date().toISOString();
+          try {
+            await env.DB.prepare("INSERT INTO cash_closings (day, expected_json, opening_cash, cash_out, cash_out_notes, counted_cash, counted_card, counted_transfer, diff_cash, diff_card, diff_transfer, diff_total, notes, closed_by, closed_by_name, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+              .bind(day, JSON.stringify(live), opening, cashOut, cashOutNotes, cCash, cCard, cTransfer, diffCash, diffCard, diffTransfer, diffTotal, notes, authUser.id, authUser.name, nowIso).run();
+          } catch (err) {
+            if (String(err).includes("UNIQUE") || String(err).includes("PRIMARY")) return json({ ok: false, error: "La caja de ese d\xEDa ya est\xE1 cerrada." }, 409, cors);
+            throw err;
+          }
+          const fmt = (v) => (v > 0 ? "+" : "") + new Intl.NumberFormat("es-CO").format(v);
+          await logAudit(env, authUser, { action: "cash_closed", category: "operations", targetLabel: "Caja del " + day, details: "Esperado " + new Intl.NumberFormat("es-CO").format(e.total) + " \xB7 diferencia " + fmt(diffTotal) });
+          if (Math.abs(diffTotal) >= 5000 || Math.abs(diffCash) >= 5000) {
+            const users = (await env.DB.prepare("SELECT id, email FROM users WHERE disabled = 0").all()).results || [];
+            await notifyUsers(env, authUser, users.filter((u) => isTopAccount(u)).map((u) => u.id), {
+              kind: "task_assigned", urgent: Math.abs(diffTotal) >= 50000,
+              title: "Caja del " + day + " con diferencia de " + fmt(diffTotal) + " COP",
+              body: "Cerrada por " + authUser.name + ". Efectivo " + fmt(diffCash) + ", tarjeta " + fmt(diffCard) + ", transferencia " + fmt(diffTransfer) + (notes ? " \xB7 " + notes.slice(0, 140) : ""),
+              section: "cash"
+            }).catch(() => {});
+          }
+          return json({ ok: true, diffTotal }, 201, cors);
+        }
+        const reopen = url.pathname.match(/^\/api\/cash\/close\/(\d{4}-\d{2}-\d{2})$/);
+        if (reopen && request.method === "DELETE") {
+          if (!admin) return json({ ok: false, error: "Solo Direcci\xF3n puede reabrir una caja." }, 403, cors);
+          const r = await env.DB.prepare("DELETE FROM cash_closings WHERE day = ?").bind(reopen[1]).run();
+          if (!r.meta?.changes) return json({ ok: false, error: "Esa caja no est\xE1 cerrada." }, 404, cors);
+          await logAudit(env, authUser, { action: "cash_reopened", category: "operations", targetLabel: "Caja del " + reopen[1], details: "Reabierta" });
+          return json({ ok: true }, 200, cors);
+        }
+        if (url.pathname === "/api/cash/history" && request.method === "GET") {
+          if (!admin) return json({ ok: false, error: "No autorizado." }, 403, cors);
+          const rows = (await env.DB.prepare("SELECT * FROM cash_closings ORDER BY day DESC LIMIT 60").all()).results || [];
+          return json({ ok: true, closings: rows.map(formatCashClosing) }, 200, cors);
+        }
+        return json({ ok: false, error: "Not found" }, 404, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "cash_error", message: String(err) }));
+        return json({ ok: false, error: "Error en el cierre de caja." }, 500, cors);
       }
     }
     // ---- Cuentas por pagar ----
