@@ -79,7 +79,7 @@ function TemplatesModal({ data, isLight, onClose, onSaved }: { data: Data; isLig
           <div>
             <p className="text-lg font-semibold font-sans">Plantillas de mensajes</p>
             <p className={`text-xs mt-0.5 ${muted}`}>
-              Usa {"{nombre}"}, {"{chalet}"}, {"{llegada}"}, {"{salida}"}, {"{noches}"} y {"{personas}"}; se reemplazan con los datos de cada reserva. Completa lo que está entre corchetes.
+              Usa {"{nombre}"}, {"{chalet}"}, {"{llegada}"}, {"{salida}"}, {"{noches}"}, {"{personas}"} y {"{enlace}"} (check-in en línea antes de llegar, encuesta después de salir); se reemplazan con los datos de cada reserva. Completa lo que está entre corchetes.
             </p>
           </div>
           <button type="button" onClick={onClose} aria-label="Cerrar" className="p-1.5 rounded-lg hover:bg-[#8D996E]/15 cursor-pointer">

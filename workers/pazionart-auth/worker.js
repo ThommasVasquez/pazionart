@@ -1723,16 +1723,16 @@ var GUEST_MESSAGE_KINDS = {
   resena: { label: "Gracias y rese\xF1a", when: "Despu\xE9s de la salida" }
 };
 var GUEST_MESSAGE_DEFAULTS = {
-  confirmacion: "Hola {nombre}, \xA1gracias por elegir Pazionart! \u{1F33F}\n\nTu reserva en {chalet} est\xE1 confirmada:\n\u2022 Llegada: {llegada}\n\u2022 Salida: {salida} ({noches})\n\nCualquier cosa que necesites, escr\xEDbenos por aqu\xED. \xA1Te esperamos!",
-  llegada: "Hola {nombre}, ya casi es tu llegada a {chalet} \u2728\n\n\u2022 Llegada: {llegada} desde las [hora de check-in]\n\u2022 Salida: {salida} hasta las [hora de check-out]\n\n[Escribe aqu\xED c\xF3mo llegar, el enlace de Google Maps y lo que deben saber al llegar.]\n\n\xBFA qu\xE9 hora calculas llegar? As\xED te recibimos.",
-  resena: "Hola {nombre}, gracias por quedarte en {chalet} \u{1F49A}\n\nFue un gusto recibirte. Si disfrutaste tu estad\xEDa, nos ayudar\xEDa much\xEDsimo una rese\xF1a:\n[Pega aqu\xED el enlace de rese\xF1as de Google]\n\n\xA1Vuelve pronto!"
+  confirmacion: "Hola {nombre}, \xA1gracias por elegir Pazionart! \u{1F33F}\n\nTu reserva en {chalet} est\xE1 confirmada:\n\u2022 Llegada: {llegada}\n\u2022 Salida: {salida} ({noches})\n\nPara agilizar tu llegada, haz tu check-in en l\xEDnea (2 minutos):\n{enlace}\n\nCualquier cosa que necesites, escr\xEDbenos por aqu\xED. \xA1Te esperamos!",
+  llegada: "Hola {nombre}, ya casi es tu llegada a {chalet} \u2728\n\n\u2022 Llegada: {llegada} desde las [hora de check-in]\n\u2022 Salida: {salida} hasta las [hora de check-out]\n\n[Escribe aqu\xED c\xF3mo llegar, el enlace de Google Maps y lo que deben saber al llegar.]\n\nSi a\xFAn no has hecho tu check-in en l\xEDnea, aqu\xED lo haces: {enlace}\n\n\xBFA qu\xE9 hora calculas llegar? As\xED te recibimos.",
+  resena: "Hola {nombre}, gracias por quedarte en {chalet} \u{1F49A}\n\nFue un gusto recibirte. \xBFNos cuentas c\xF3mo te fue? Es solo un minuto:\n{enlace}\n\n\xA1Vuelve pronto!"
 };
 function fmtGuestDate(iso) {
   if (!iso) return "";
   return new Date(iso + "T12:00:00Z").toLocaleDateString("es-CO", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
 }
 __name(fmtGuestDate, "fmtGuestDate");
-function renderGuestMessage(tpl, r) {
+function renderGuestMessage(tpl, r, link = "") {
   const out = r.check_out || addDaysIso(r.check_in, 1);
   const n = Math.max(1, isoDaysBetween(r.check_in, out));
   const generic = /^Reserva (Airbnb|Booking)$/.test(r.guest_name || "");
@@ -1744,6 +1744,7 @@ function renderGuestMessage(tpl, r) {
     .replace(/\{salida\}/g, fmtGuestDate(out))
     .replace(/\{noches\}/g, n + (n === 1 ? " noche" : " noches"))
     .replace(/\{personas\}/g, String(r.guests_count || ""))
+    .replace(/\{enlace\}/g, link)
     .replace(/Hola ,/g, "Hola,");
 }
 __name(renderGuestMessage, "renderGuestMessage");
@@ -1754,6 +1755,78 @@ async function guestTemplates(env) {
   return t;
 }
 __name(guestTemplates, "guestTemplates");
+
+// ---- Portal del huésped: check-in digital y encuesta ----
+var GUEST_SITE_URL = "https://pazionart.com";
+var GUEST_DOC_TYPES = { CC: "C\xE9dula de ciudadan\xEDa", CE: "C\xE9dula de extranjer\xEDa", PA: "Pasaporte", TI: "Tarjeta de identidad", RC: "Registro civil", PEP: "PEP", PPT: "PPT", DE: "Documento extranjero" };
+var GUEST_TRIP_REASONS = ["vacaciones", "negocios", "visita_familiar", "evento", "salud", "otro"];
+var GUEST_TRANSPORTS = ["carro_propio", "carro_alquilado", "taxi_app", "bus", "moto", "avion", "otro"];
+var GUEST_RATING_KEYS = ["limpieza", "atencion", "comodidad", "ubicacion", "restaurante"];
+var GUEST_SETTING_KEYS = ["review_google", "review_tripadvisor", "checkin_time", "checkout_time", "arrival_info"];
+async function guestPortalToken(env, reservationId) {
+  const row = await env.DB.prepare("SELECT token FROM guest_portal WHERE reservation_id = ?").bind(reservationId).first();
+  if (row) return row.token;
+  const bytes = crypto.getRandomValues(new Uint8Array(18));
+  const token = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  await env.DB.prepare("INSERT OR IGNORE INTO guest_portal (reservation_id, token, created_at) VALUES (?, ?, ?)").bind(reservationId, token, new Date().toISOString()).run();
+  const again = await env.DB.prepare("SELECT token FROM guest_portal WHERE reservation_id = ?").bind(reservationId).first();
+  return again.token;
+}
+__name(guestPortalToken, "guestPortalToken");
+function guestPortalUrl(token) {
+  return GUEST_SITE_URL + "/huesped?t=" + encodeURIComponent(token);
+}
+__name(guestPortalUrl, "guestPortalUrl");
+async function guestSettings(env) {
+  const rows = (await env.DB.prepare("SELECT key, value FROM guest_settings").all().catch(() => ({ results: [] }))).results || [];
+  const out = { review_google: "", review_tripadvisor: "", checkin_time: "15:00", checkout_time: "12:00", arrival_info: "" };
+  for (const r of rows) if (GUEST_SETTING_KEYS.includes(r.key)) out[r.key] = r.value;
+  return out;
+}
+__name(guestSettings, "guestSettings");
+function cleanText(v, max) {
+  return String(v ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max);
+}
+__name(cleanText, "cleanText");
+function cleanGuest(g) {
+  const docType = GUEST_DOC_TYPES[g?.docType] ? g.docType : "";
+  const nationality = /^[A-Z]{2}$/.test(String(g?.nationality || "")) ? g.nationality : "";
+  const residenceCountry = /^[A-Z]{2}$/.test(String(g?.residenceCountry || "")) ? g.residenceCountry : "";
+  const birthDate = isIsoDate(g?.birthDate) ? g.birthDate : "";
+  return {
+    firstName: cleanText(g?.firstName, 60), lastName: cleanText(g?.lastName, 60), docType,
+    docNumber: cleanText(g?.docNumber, 30).replace(/\s+/g, "").toUpperCase(), nationality, birthDate,
+    residenceCity: cleanText(g?.residenceCity, 60), residenceCountry
+  };
+}
+__name(cleanGuest, "cleanGuest");
+function guestStage(r, today) {
+  const out = r.check_out || addDaysIso(r.check_in, 1);
+  if (r.status === "cancelada") return "cancelada";
+  if (today > out) return "despues";
+  if (today >= r.check_in) return "durante";
+  return "antes";
+}
+__name(guestStage, "guestStage");
+function formatCheckin(c) {
+  if (!c) return null;
+  return {
+    guests: safeJsonParse(c.guests_json, []), email: c.email, phone: c.phone, originCity: c.origin_city, nextDestination: c.next_destination,
+    tripReason: c.trip_reason, transport: c.transport, vehiclePlate: c.vehicle_plate, arrivalTime: c.arrival_time, requests: c.requests,
+    completedAt: c.completed_at, updatedAt: c.updated_at, reportedSireAt: c.reported_sire_at, reportedTraAt: c.reported_tra_at, reportedByName: c.reported_by_name
+  };
+}
+__name(formatCheckin, "formatCheckin");
+function formatSurvey(s) {
+  if (!s) return null;
+  return { score: s.score, ratings: safeJsonParse(s.ratings_json, {}), comment: s.comment, recommend: s.recommend, createdAt: s.created_at, followedUpAt: s.followed_up_at, followedUpByName: s.followed_up_by_name, followUpNote: s.follow_up_note };
+}
+__name(formatSurvey, "formatSurvey");
+function csvCell(v) {
+  const s = String(v ?? "");
+  return /[",;\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+__name(csvCell, "csvCell");
 
 // ---- Turnos del equipo ----
 var SHIFT_AREAS = { restaurante: "Restaurante", cocina: "Cocina", chalets: "Chalets", recepcion: "Recepci\xF3n", tienda: "Tienda", general: "General" };
@@ -2835,6 +2908,191 @@ var worker_default = {
       }
     }
 
+    // ---- Portal del huésped (público, por enlace) ----
+    const portalMatch = url.pathname.match(/^\/api\/public\/guest\/([A-Za-z0-9_-]{20,40})(\/checkin|\/survey)?$/);
+    if (portalMatch) {
+      try {
+        const link = await env.DB.prepare("SELECT reservation_id FROM guest_portal WHERE token = ?").bind(portalMatch[1]).first();
+        const r = link && await env.DB.prepare("SELECT * FROM reservations WHERE id = ?").bind(link.reservation_id).first();
+        if (!r) return json({ ok: false, error: "Enlace no v\xE1lido." }, 404, cors);
+        const today = todayBogotaIso();
+        const nowIso = new Date().toISOString();
+        const out = r.check_out || addDaysIso(r.check_in, 1);
+        const stage = guestStage(r, today);
+        const generic = /^Reserva (Airbnb|Booking)$/.test(r.guest_name || "");
+        if (!portalMatch[2] && request.method === "GET") {
+          const [c, s, st] = await Promise.all([
+            env.DB.prepare("SELECT * FROM guest_checkins WHERE reservation_id = ?").bind(r.id).first(),
+            env.DB.prepare("SELECT * FROM guest_surveys WHERE reservation_id = ?").bind(r.id).first(),
+            guestSettings(env)
+          ]);
+          const fc = formatCheckin(c);
+          return json({
+            ok: true, stage,
+            reservation: { space: r.space_name, checkIn: r.check_in, checkOut: out, guestsCount: r.guests_count || 1, guestName: generic ? "" : r.guest_name, source: r.source },
+            // Lo ya enviado vuelve para poder corregirlo hasta el día de salida; el documento se muestra enmascarado.
+            checkin: fc && { ...fc, guests: fc.guests.map((g) => ({ ...g, docNumber: g.docNumber ? "•••" + g.docNumber.slice(-3) : "" })), reportedSireAt: void 0, reportedTraAt: void 0, reportedByName: void 0 },
+            surveyDone: Boolean(s),
+            info: { checkinTime: st.checkin_time, checkoutTime: st.checkout_time, arrivalInfo: st.arrival_info, reviewGoogle: st.review_google, reviewTripadvisor: st.review_tripadvisor },
+            docTypes: GUEST_DOC_TYPES, tripReasons: GUEST_TRIP_REASONS, transports: GUEST_TRANSPORTS, ratingKeys: GUEST_RATING_KEYS
+          }, 200, cors);
+        }
+        if (portalMatch[2] === "/checkin" && request.method === "POST") {
+          if (stage === "despues" || stage === "cancelada") return json({ ok: false, error: "Esta reserva ya termin\xF3." }, 409, cors);
+          const body = await request.json().catch(() => null) || {};
+          if (!body.consent) return json({ ok: false, error: "Debes autorizar el tratamiento de tus datos para continuar." }, 400, cors);
+          const prev = await env.DB.prepare("SELECT * FROM guest_checkins WHERE reservation_id = ?").bind(r.id).first();
+          const prevGuests = prev ? safeJsonParse(prev.guests_json, []) : [];
+          const list = (Array.isArray(body.guests) ? body.guests : []).slice(0, 20).map((g, i) => {
+            const c = cleanGuest(g);
+            // Si el documento llega enmascarado es porque no lo cambiaron: se conserva el anterior.
+            if (String(g?.docNumber || "").startsWith("•") && prevGuests[i]) c.docNumber = prevGuests[i].docNumber;
+            return c;
+          });
+          if (!list.length) return json({ ok: false, error: "Agrega al menos a una persona." }, 400, cors);
+          for (const [i, g] of list.entries()) {
+            const who = i === 0 ? "l titular" : " la persona " + (i + 1);
+            if (!g.firstName || !g.lastName) return json({ ok: false, error: "Falta el nombre de" + who + "." }, 400, cors);
+            if (!g.docType || !g.docNumber) return json({ ok: false, error: "Falta el documento de" + who + "." }, 400, cors);
+            if (!g.nationality) return json({ ok: false, error: "Falta la nacionalidad de" + who + "." }, 400, cors);
+            if (!g.birthDate || g.birthDate > today || g.birthDate < "1900-01-01") return json({ ok: false, error: "Revisa la fecha de nacimiento de" + who + "." }, 400, cors);
+          }
+          const email = cleanText(body.email, 120);
+          if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ ok: false, error: "El correo no es v\xE1lido." }, 400, cors);
+          const phone = cleanText(body.phone, 30);
+          if (!phone) return json({ ok: false, error: "Escribe un tel\xE9fono o WhatsApp de contacto." }, 400, cors);
+          const arrival = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(body.arrivalTime || "")) ? body.arrivalTime : "";
+          const vals = [JSON.stringify(list), email, phone, cleanText(body.originCity, 80), cleanText(body.nextDestination, 80),
+            GUEST_TRIP_REASONS.includes(body.tripReason) ? body.tripReason : "", GUEST_TRANSPORTS.includes(body.transport) ? body.transport : "",
+            cleanText(body.vehiclePlate, 10).toUpperCase(), arrival, cleanText(body.requests, 600)];
+          if (prev) {
+            await env.DB.prepare("UPDATE guest_checkins SET guests_json = ?, email = ?, phone = ?, origin_city = ?, next_destination = ?, trip_reason = ?, transport = ?, vehicle_plate = ?, arrival_time = ?, requests = ?, consent_at = ?, updated_at = ? WHERE reservation_id = ?").bind(...vals, nowIso, nowIso, r.id).run();
+          } else {
+            await env.DB.prepare("INSERT INTO guest_checkins (reservation_id, guests_json, email, phone, origin_city, next_destination, trip_reason, transport, vehicle_plate, arrival_time, requests, consent_at, completed_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(r.id, ...vals, nowIso, nowIso, nowIso).run();
+            if (r.guests_count !== list.length || generic) {
+              await env.DB.prepare("UPDATE reservations SET guests_count = ?, guest_name = CASE WHEN guest_name LIKE 'Reserva %' THEN ? ELSE guest_name END, guest_contact = CASE WHEN COALESCE(guest_contact, '') = '' THEN ? ELSE guest_contact END, updated_at = ? WHERE id = ?").bind(list.length, list[0].firstName + " " + list[0].lastName, phone, nowIso, r.id).run();
+            }
+            const admins = ((await env.DB.prepare("SELECT id FROM users WHERE role IN ('admin', 'superadmin')").all()).results || []).map((u) => u.id);
+            const actor = { id: "huesped", name: list[0].firstName + " " + list[0].lastName };
+            await notifyUsers(env, actor, admins, { kind: "reservation", title: "Check-in listo: " + r.space_name, body: actor.name + " \xB7 " + list.length + (list.length === 1 ? " persona" : " personas") + " \xB7 llega el " + r.check_in + (arrival ? " a las " + arrival : ""), section: "reservations" }).catch(() => {});
+          }
+          return json({ ok: true }, 200, cors);
+        }
+        if (portalMatch[2] === "/survey" && request.method === "POST") {
+          if (stage === "antes") return json({ ok: false, error: "La encuesta se abre cuando empiece tu estad\xEDa." }, 409, cors);
+          const exists = await env.DB.prepare("SELECT 1 FROM guest_surveys WHERE reservation_id = ?").bind(r.id).first();
+          if (exists) return json({ ok: false, error: "Ya recibimos tu opini\xF3n. \xA1Gracias!" }, 409, cors);
+          const body = await request.json().catch(() => null) || {};
+          const score = Math.round(Number(body.score));
+          if (!(score >= 1 && score <= 5)) return json({ ok: false, error: "Elige de 1 a 5 estrellas." }, 400, cors);
+          const ratings = {};
+          for (const k of GUEST_RATING_KEYS) {
+            const v = Math.round(Number(body.ratings?.[k]));
+            if (v >= 1 && v <= 5) ratings[k] = v;
+          }
+          const rec = body.recommend === null || body.recommend === void 0 || body.recommend === "" ? null : Math.round(Number(body.recommend));
+          const comment = cleanText(body.comment, 2000);
+          await env.DB.prepare("INSERT INTO guest_surveys (reservation_id, score, ratings_json, comment, recommend, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(r.id, score, JSON.stringify(ratings), comment, rec >= 0 && rec <= 10 ? rec : null, nowIso).run();
+          const low = score <= 3 || Object.values(ratings).some((v) => v <= 2);
+          const admins = ((await env.DB.prepare("SELECT id FROM users WHERE role IN ('admin', 'superadmin')").all()).results || []).map((u) => u.id);
+          const actor = { id: "huesped", name: r.guest_name };
+          await notifyUsers(env, actor, admins, {
+            kind: "reservation", urgent: low,
+            title: (low ? "⚠️ Hu\xE9sped insatisfecho en " : "Encuesta de ") + r.space_name + ": " + "★".repeat(score) + "☆".repeat(5 - score),
+            body: r.guest_name + (comment ? " \xB7 “" + comment.slice(0, 160) + "”" : ""), section: "reservations"
+          }).catch(() => {});
+          const st = await guestSettings(env);
+          return json({ ok: true, reviewGoogle: st.review_google, reviewTripadvisor: st.review_tripadvisor }, 200, cors);
+        }
+        return json({ ok: false, error: "Not found" }, 404, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "guest_portal_error", message: String(err) }));
+        return json({ ok: false, error: "Algo fall\xF3. Intenta de nuevo en un momento." }, 500, cors);
+      }
+    }
+
+    // ---- Registro de huéspedes y encuestas (intranet) ----
+    if (url.pathname.startsWith("/api/guests/")) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageReservations) return json({ ok: false, error: "No autorizado." }, 403, cors);
+        const nowIso = new Date().toISOString();
+        const today = todayBogotaIso();
+        const linkMatch = url.pathname.match(/^\/api\/guests\/link\/([^/]+)$/);
+        if (linkMatch && request.method === "POST") {
+          const r = await env.DB.prepare("SELECT id, guest_name, space_name, check_in FROM reservations WHERE id = ?").bind(decodeURIComponent(linkMatch[1])).first();
+          if (!r) return json({ ok: false, error: "Reserva no encontrada." }, 404, cors);
+          const token = await guestPortalToken(env, r.id);
+          return json({ ok: true, url: guestPortalUrl(token) }, 200, cors);
+        }
+        if (url.pathname === "/api/guests/registry" && request.method === "GET") {
+          const from = isIsoDate(url.searchParams.get("from")) ? url.searchParams.get("from") : addDaysIso(today, -30);
+          const to = isIsoDate(url.searchParams.get("to")) ? url.searchParams.get("to") : addDaysIso(today, 60);
+          const rows = (await env.DB.prepare(
+            "SELECT r.id, r.space_name, r.guest_name, r.guests_count, r.check_in, COALESCE(r.check_out, date(r.check_in, '+1 day')) AS check_out, r.source, r.status, r.created_by, p.token, c.*, s.score, s.ratings_json, s.comment, s.recommend, s.created_at AS survey_at, s.followed_up_at, s.followed_up_by_name, s.follow_up_note FROM reservations r LEFT JOIN guest_portal p ON p.reservation_id = r.id LEFT JOIN guest_checkins c ON c.reservation_id = r.id LEFT JOIN guest_surveys s ON s.reservation_id = r.id WHERE r.type = 'chalet' AND r.status != 'cancelada' AND NOT (r.created_by = 'ical' AND r.guest_name LIKE 'Bloqueo %') AND r.check_in BETWEEN ? AND ? ORDER BY r.check_in"
+          ).bind(from, to).all()).results || [];
+          const items = rows.map((x) => ({
+            reservationId: x.id, space: x.space_name, guestName: x.guest_name, guestsCount: x.guests_count, checkIn: x.check_in, checkOut: x.check_out, source: x.created_by === "web" ? "web" : x.source,
+            stage: guestStage({ ...x, check_out: x.check_out }, today), link: x.token ? guestPortalUrl(x.token) : null,
+            checkin: x.completed_at ? formatCheckin(x) : null,
+            survey: x.score ? formatSurvey({ score: x.score, ratings_json: x.ratings_json, comment: x.comment, recommend: x.recommend, created_at: x.survey_at, followed_up_at: x.followed_up_at, followed_up_by_name: x.followed_up_by_name, follow_up_note: x.follow_up_note }) : null
+          }));
+          if (url.searchParams.get("format") === "csv") {
+            const head = ["Chalet", "Entrada", "Salida", "Titular de la reserva", "Persona", "Nombres", "Apellidos", "Tipo de documento", "N\xFAmero de documento", "Nacionalidad", "Fecha de nacimiento", "Ciudad de residencia", "Pa\xEDs de residencia", "Extranjero", "Procedencia", "Destino siguiente", "Motivo de viaje", "Transporte", "Placa", "Tel\xE9fono", "Correo", "Reportado SIRE", "Reportado TRA"];
+            const lines = [head.map(csvCell).join(";")];
+            for (const it of items) {
+              if (!it.checkin) continue;
+              it.checkin.guests.forEach((g, i) => {
+                lines.push([it.space, it.checkIn, it.checkOut, it.guestName, i === 0 ? "Titular" : "Acompa\xF1ante " + i, g.firstName, g.lastName, GUEST_DOC_TYPES[g.docType] || g.docType, g.docNumber, g.nationality, g.birthDate, g.residenceCity, g.residenceCountry, g.nationality && g.nationality !== "CO" ? "S\xED" : "No", it.checkin.originCity, it.checkin.nextDestination, it.checkin.tripReason, it.checkin.transport, it.checkin.vehiclePlate, it.checkin.phone, it.checkin.email, it.checkin.reportedSireAt ? it.checkin.reportedSireAt.slice(0, 10) : "", it.checkin.reportedTraAt ? it.checkin.reportedTraAt.slice(0, 10) : ""].map(csvCell).join(";"));
+              });
+            }
+            await logAudit(env, authUser, { action: "guest_registry_exported", category: "reservations", targetLabel: from + " a " + to, details: (lines.length - 1) + " personas" });
+            return new Response("﻿" + lines.join("\r\n"), { status: 200, headers: { ...cors, "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="registro-huespedes-' + from + "-a-" + to + '.csv"', "Cache-Control": "no-store" } });
+          }
+          const surveys = items.filter((i) => i.survey);
+          const avg = surveys.length ? Math.round(surveys.reduce((s, i) => s + i.survey.score, 0) / surveys.length * 10) / 10 : null;
+          return json({ ok: true, from, to, today, items, settings: await guestSettings(env), docTypes: GUEST_DOC_TYPES, summary: { surveys: surveys.length, avgScore: avg, pendingFollowUp: surveys.filter((i) => i.survey.score <= 3 && !i.survey.followedUpAt).length } }, 200, cors);
+        }
+        const repMatch = url.pathname.match(/^\/api\/guests\/registry\/([^/]+)\/reported$/);
+        if (repMatch && request.method === "POST") {
+          const body = await request.json().catch(() => null) || {};
+          const col = body.system === "sire" ? "reported_sire_at" : body.system === "tra" ? "reported_tra_at" : null;
+          if (!col) return json({ ok: false, error: "Sistema no v\xE1lido." }, 400, cors);
+          const id = decodeURIComponent(repMatch[1]);
+          const res = await env.DB.prepare("UPDATE guest_checkins SET " + col + " = ?, reported_by_name = ? WHERE reservation_id = ?").bind(body.done === false ? null : nowIso, authUser.name, id).run();
+          if (!res.meta?.changes) return json({ ok: false, error: "Esa reserva no tiene check-in." }, 404, cors);
+          await logAudit(env, authUser, { action: "guest_registry_reported", category: "reservations", targetLabel: id, details: (body.system === "sire" ? "SIRE" : "TRA") + (body.done === false ? " desmarcado" : " reportado") });
+          return json({ ok: true }, 200, cors);
+        }
+        const fuMatch = url.pathname.match(/^\/api\/guests\/surveys\/([^/]+)\/follow-up$/);
+        if (fuMatch && request.method === "POST") {
+          const body = await request.json().catch(() => null) || {};
+          const note = cleanText(body.note, 1000);
+          const res = await env.DB.prepare("UPDATE guest_surveys SET followed_up_at = ?, followed_up_by_name = ?, follow_up_note = ? WHERE reservation_id = ?").bind(nowIso, authUser.name, note, decodeURIComponent(fuMatch[1])).run();
+          if (!res.meta?.changes) return json({ ok: false, error: "Encuesta no encontrada." }, 404, cors);
+          await logAudit(env, authUser, { action: "guest_survey_followed_up", category: "reservations", targetLabel: decodeURIComponent(fuMatch[1]), details: note.slice(0, 200) });
+          return json({ ok: true }, 200, cors);
+        }
+        if (url.pathname === "/api/guests/settings" && request.method === "PUT") {
+          const body = await request.json().catch(() => null) || {};
+          for (const k of GUEST_SETTING_KEYS) {
+            if (body[k] === void 0) continue;
+            let v = cleanText(body[k], k === "arrival_info" ? 2000 : 300);
+            if (k.startsWith("review_") && v && !/^https:\/\/[^\s]+$/.test(v)) return json({ ok: false, error: "El enlace de rese\xF1as debe empezar con https://" }, 400, cors);
+            if (k.endsWith("_time") && v && !/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) return json({ ok: false, error: "Hora no v\xE1lida." }, 400, cors);
+            await env.DB.prepare("INSERT OR REPLACE INTO guest_settings (key, value, updated_at) VALUES (?, ?, ?)").bind(k, v, nowIso).run();
+          }
+          await logAudit(env, authUser, { action: "guest_settings_updated", category: "reservations", targetLabel: "Portal del hu\xE9sped", details: Object.keys(body).filter((k) => GUEST_SETTING_KEYS.includes(k)).join(", ") });
+          return json({ ok: true, settings: await guestSettings(env) }, 200, cors);
+        }
+        return json({ ok: false, error: "Not found" }, 404, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "guests_error", message: String(err) }));
+        return json({ ok: false, error: "Error en el registro de hu\xE9spedes." }, 500, cors);
+      }
+    }
+
     // ---- Mensajes a huéspedes ----
     if (url.pathname.startsWith("/api/guest-messages")) {
       try {
@@ -2860,7 +3118,7 @@ var worker_default = {
               queue.push({
                 reservationId: r.id, kind, kindLabel: GUEST_MESSAGE_KINDS[kind].label, chalet: r.space_name, guestName: r.guest_name,
                 contact: r.guest_contact || "", source: r.created_by === "web" ? "web" : r.source, checkIn: r.check_in, checkOut: out,
-                text: renderGuestMessage(tpl[kind], r)
+                text: renderGuestMessage(tpl[kind], r, (kind === "confirmacion" || kind === "llegada" || kind === "resena") ? guestPortalUrl(await guestPortalToken(env, r.id)) : "")
               });
             }
           }

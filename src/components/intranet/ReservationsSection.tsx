@@ -23,6 +23,7 @@ import {
 import CalendarSyncPanel from "./CalendarSyncPanel";
 import ReservationPricePanel from "./ReservationPricePanel";
 import GuestMessagesPanel from "./GuestMessagesPanel";
+import GuestRegistryPanel from "./GuestRegistryPanel";
 
 interface ReservationsSectionProps {
   user: PazionartUser;
@@ -273,6 +274,8 @@ export default function ReservationsSection({
       )}
 
       {user.canManageReservations && <GuestMessagesPanel isLight={isLight} refreshKey={reservations.length} />}
+
+      {user.canManageReservations && <GuestRegistryPanel isLight={isLight} refreshKey={reservations.length} />}
 
       {error && (
         <div className="p-3 rounded-xl bg-red-500/12 border border-red-500/25 text-xs text-red-400">
