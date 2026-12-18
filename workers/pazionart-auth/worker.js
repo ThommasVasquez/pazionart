@@ -207,7 +207,7 @@ __name(registerRecipeSale, "registerRecipeSale");
 // Claves: secretos VAPID_PUBLIC_KEY (base64url, 65 bytes) y VAPID_PRIVATE_JWK.
 // ===========================================================================
 var PUSH_HOSTS = [/(^|\.)fcm\.googleapis\.com$/, /(^|\.)push\.apple\.com$/, /(^|\.)push\.services\.mozilla\.com$/, /(^|\.)notify\.windows\.com$/];
-var NOTIFY_PREF_KINDS = ["mention", "task_assigned", "comment", "apaziona", "content_assigned", "reservation"];
+var NOTIFY_PREF_KINDS = ["mention", "task_assigned", "comment", "apaziona", "content_assigned", "reservation", "payroll"];
 // Precios oficiales de reservas web (COP). Deben coincidir con lo que muestra la página.
 var WEB_BOOKING_PRICES = {
   susurros: { code: "SUSURR", label: "Chalet Susurros", full: 28e4, deposit: 14e4 },
@@ -851,6 +851,177 @@ function formatEmployee(r) {
 }
 __name(formatEmployee, "formatEmployee");
 
+// ---- Nómina, fases 2 y 3: novedades, liquidación quincenal y desprendibles ----
+// Valores por defecto editables en «Parámetros» (el contador los valida cada año).
+var PAYROLL_DEFAULTS = {
+  smmlv: "", transport_aid: "", weekly_hours: "42",
+  pct_extra_diurna: "25", pct_extra_nocturna: "75", pct_recargo_nocturno: "35", pct_dominical: "90",
+  pct_salud: "4", pct_pension: "4", pct_fsp: "1", pct_incapacidad: "66.67"
+};
+// unit: h = horas, d = días, $ = valor. self = el empleado puede reportarla (queda pendiente).
+var NOVELTY_TYPES = {
+  extra_diurna: { unit: "h", label: "Hora extra diurna", self: true },
+  extra_nocturna: { unit: "h", label: "Hora extra nocturna", self: true },
+  recargo_nocturno: { unit: "h", label: "Recargo nocturno", self: true },
+  dominical_diurno: { unit: "h", label: "Dominical o festivo diurno", self: true },
+  dominical_nocturno: { unit: "h", label: "Dominical o festivo nocturno", self: true },
+  extra_dominical_diurna: { unit: "h", label: "Extra dominical o festiva diurna", self: true },
+  extra_dominical_nocturna: { unit: "h", label: "Extra dominical o festiva nocturna", self: true },
+  vacaciones: { unit: "d", label: "Vacaciones", self: true },
+  incapacidad_comun: { unit: "d", label: "Incapacidad por enfermedad general", self: true },
+  incapacidad_laboral: { unit: "d", label: "Incapacidad por accidente o enfermedad laboral", self: true },
+  licencia_maternidad: { unit: "d", label: "Licencia de maternidad", self: true },
+  licencia_paternidad: { unit: "d", label: "Licencia de paternidad", self: true },
+  licencia_remunerada: { unit: "d", label: "Licencia remunerada (luto, calamidad, otras)", self: true },
+  licencia_no_remunerada: { unit: "d", label: "Licencia no remunerada", self: true },
+  ausencia: { unit: "d", label: "Ausencia no justificada", self: false },
+  bonificacion_salarial: { unit: "$", label: "Bonificaci\xF3n salarial", self: false, earn: true, salarial: true },
+  bonificacion_no_salarial: { unit: "$", label: "Bonificaci\xF3n no salarial", self: false, earn: true },
+  comision: { unit: "$", label: "Comisi\xF3n", self: false, earn: true, salarial: true },
+  anticipo: { unit: "$", label: "Anticipo de n\xF3mina", self: false },
+  prestamo: { unit: "$", label: "Cuota de pr\xE9stamo", self: false },
+  descuento_otro: { unit: "$", label: "Otro descuento", self: false }
+};
+function payrollPeriodOf(iso) {
+  return iso.slice(0, 7) + "-Q" + (Number(iso.slice(8, 10)) <= 15 ? 1 : 2);
+}
+__name(payrollPeriodOf, "payrollPeriodOf");
+function payrollPeriodRange(id) {
+  const m = String(id).match(/^(\d{4})-(\d{2})-Q([12])$/);
+  if (!m) return null;
+  const y = Number(m[1]), mo = Number(m[2]);
+  if (mo < 1 || mo > 12) return null;
+  const last = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+  const pre = m[1] + "-" + m[2] + "-";
+  return m[3] === "1" ? { start: pre + "01", end: pre + "15", q: 1, last } : { start: pre + "16", end: pre + String(last).padStart(2, "0"), q: 2, last };
+}
+__name(payrollPeriodRange, "payrollPeriodRange");
+async function getPayrollSettings(env) {
+  const rows = await env.DB.prepare("SELECT key, value FROM payroll_settings").all();
+  const out = { ...PAYROLL_DEFAULTS };
+  for (const r of rows.results || []) if (r.key in out) out[r.key] = r.value;
+  return out;
+}
+__name(getPayrollSettings, "getPayrollSettings");
+/** Días del periodo en convención de 30 días (cada quincena vale 15). */
+function payrollActiveDays(range, startIso, exitIso) {
+  const from = startIso > range.start ? startIso : range.start;
+  const to = exitIso && exitIso < range.end ? exitIso : range.end;
+  if (from > to) return 0;
+  const conv = (iso) => {
+    const d = Number(iso.slice(8, 10));
+    return iso === range.end && range.q === 2 ? 30 : Math.min(d, 30);
+  };
+  return Math.max(0, Math.min(15, conv(to) - conv(from) + 1));
+}
+__name(payrollActiveDays, "payrollActiveDays");
+function computePayslip(emp, novelties, cfg, range) {
+  const n = (k) => Number(cfg[k]) || 0;
+  const smmlv = n("smmlv"), aux = n("transport_aid");
+  const monthly = Number(emp.monthly_pay_cop) || 0;
+  const daily = monthly / 30;
+  const active = payrollActiveDays(range, emp.start_date, emp.status === "retirado" ? emp.exit_date : null);
+  const earnings = [], deductions = [], notes = [];
+  const R = Math.round;
+  const mine = novelties.filter((x) => x.employee_id === emp.id && x.status === "aprobada");
+  const amountLines = (isEarn) => {
+    for (const x of mine) {
+      const t = NOVELTY_TYPES[x.type];
+      if (!t || t.unit !== "$" || Boolean(t.earn) !== isEarn) continue;
+      (isEarn ? earnings : deductions).push({ label: t.label, detail: x.notes || "", amount: Number(x.amount_cop) || 0, salarial: Boolean(t.salarial) });
+    }
+  };
+  if (emp.contract_type === "prestacion") {
+    earnings.push({ label: "Honorarios", detail: active + " d\xEDas", amount: R(daily * active), salarial: false });
+    amountLines(true);
+    amountLines(false);
+    notes.push("Contrato de prestaci\xF3n de servicios: la retenci\xF3n en la fuente y la planilla de seguridad social las verifica el contador.");
+    const te = earnings.reduce((a, l) => a + l.amount, 0), td = deductions.reduce((a, l) => a + l.amount, 0);
+    return { active, worked: active, earnings, deductions, totalEarnings: te, totalDeductions: td, net: te - td, ibc: 0, notes };
+  }
+  const weekly = Number(emp.weekly_hours) || n("weekly_hours") || 42;
+  const hourly = monthly / (weekly * 5);
+  let absent = 0;
+  const dayLines = [];
+  for (const x of mine) {
+    const t = NOVELTY_TYPES[x.type];
+    if (!t || t.unit !== "d") continue;
+    const d = Math.max(0, Math.min(Number(x.quantity) || 0, active - absent));
+    absent += d;
+    if (!d) continue;
+    let value = 0, detail = d + (d === 1 ? " d\xEDa" : " d\xEDas");
+    if (x.type === "incapacidad_comun") {
+      value = Math.max(daily * n("pct_incapacidad") / 100, smmlv / 30) * d;
+      detail += " al " + cfg.pct_incapacidad + "% (d\xEDas 1 y 2 los paga la empresa; desde el 3, la EPS)";
+    } else if (["licencia_no_remunerada", "ausencia"].includes(x.type)) {
+      value = 0;
+      detail += " sin pago";
+    } else {
+      value = daily * d;
+      if (x.type === "incapacidad_laboral") detail += " (la reconoce la ARL)";
+      if (x.type.startsWith("licencia_ma") || x.type === "licencia_paternidad") detail += " (la reconoce la EPS)";
+    }
+    dayLines.push({ label: t.label, detail, amount: R(value), salarial: true });
+  }
+  const worked = Math.max(0, active - absent);
+  earnings.push({ label: "Salario b\xE1sico", detail: worked + (worked === 1 ? " d\xEDa trabajado" : " d\xEDas trabajados"), amount: R(daily * worked), salarial: true });
+  earnings.push(...dayLines);
+  const ed = n("pct_extra_diurna") / 100, en = n("pct_extra_nocturna") / 100, rn = n("pct_recargo_nocturno") / 100, dom = n("pct_dominical") / 100;
+  const factors = {
+    extra_diurna: 1 + ed, extra_nocturna: 1 + en, recargo_nocturno: rn, dominical_diurno: dom, dominical_nocturno: dom + rn,
+    extra_dominical_diurna: 1 + ed + dom, extra_dominical_nocturna: 1 + en + dom
+  };
+  const hoursByType = {};
+  for (const x of mine) if (NOVELTY_TYPES[x.type]?.unit === "h") hoursByType[x.type] = (hoursByType[x.type] || 0) + (Number(x.quantity) || 0);
+  for (const [type, h] of Object.entries(hoursByType)) {
+    if (!h) continue;
+    const f = factors[type];
+    earnings.push({ label: NOVELTY_TYPES[type].label, detail: h + " h \xD7 " + R(hourly).toLocaleString("es-CO") + " \xD7 " + Number(f.toFixed(4)), amount: R(hourly * f * h), salarial: true });
+  }
+  amountLines(true);
+  if (smmlv && aux && monthly <= 2 * smmlv && worked > 0) {
+    earnings.push({ label: "Auxilio de transporte", detail: worked + " d\xEDas", amount: R(aux / 30 * worked), salarial: false });
+  }
+  const ibc = earnings.filter((l) => l.salarial).reduce((a, l) => a + l.amount, 0);
+  if (ibc > 0) {
+    deductions.push({ label: "Salud", detail: cfg.pct_salud + "% del IBC", amount: R(ibc * n("pct_salud") / 100) });
+    deductions.push({ label: "Pensi\xF3n", detail: cfg.pct_pension + "% del IBC", amount: R(ibc * n("pct_pension") / 100) });
+    if (smmlv && monthly >= 4 * smmlv) deductions.push({ label: "Fondo de solidaridad pensional", detail: cfg.pct_fsp + "% del IBC", amount: R(ibc * n("pct_fsp") / 100) });
+  }
+  amountLines(false);
+  if (!smmlv || !aux) notes.push("Faltan el salario m\xEDnimo y el auxilio de transporte en Par\xE1metros: el c\xE1lculo puede estar incompleto.");
+  const te = earnings.reduce((a, l) => a + l.amount, 0), td = deductions.reduce((a, l) => a + l.amount, 0);
+  return { active, worked, earnings, deductions, totalEarnings: te, totalDeductions: td, net: te - td, ibc, notes };
+}
+__name(computePayslip, "computePayslip");
+async function computePayrollPeriod(env, periodId) {
+  const range = payrollPeriodRange(periodId);
+  const cfg = await getPayrollSettings(env);
+  const emps = await env.DB.prepare("SELECT * FROM employee_records WHERE start_date <= ? AND (status = 'activo' OR (exit_date IS NOT NULL AND exit_date >= ?)) ORDER BY full_name").bind(range.end, range.start).all();
+  const novs = await env.DB.prepare("SELECT * FROM payroll_novelties WHERE period_id = ?").bind(periodId).all();
+  const results = [];
+  for (const e of emps.results || []) {
+    const slip = computePayslip(e, novs.results || [], cfg, range);
+    if (!slip.active) continue;
+    results.push({
+      employeeId: e.id, userId: e.user_id || null, fullName: e.full_name, documentType: e.document_type, documentNumber: e.document_number,
+      contractType: e.contract_type, jobTitle: e.job_title, monthlyPayCop: e.monthly_pay_cop, bankName: e.bank_name,
+      bankAccountType: e.bank_account_type, bankAccountLast4: String(e.bank_account_number || "").slice(-4), eps: e.eps, pensionFund: e.pension_fund, ...slip
+    });
+  }
+  return { periodId, start: range.start, end: range.end, settings: cfg, results };
+}
+__name(computePayrollPeriod, "computePayrollPeriod");
+function formatNovelty(r) {
+  return {
+    id: r.id, employeeId: r.employee_id, employeeName: r.full_name || null, periodId: r.period_id, type: r.type,
+    typeLabel: NOVELTY_TYPES[r.type]?.label || r.type, unit: NOVELTY_TYPES[r.type]?.unit || "", dateFrom: r.date_from, dateTo: r.date_to || null,
+    quantity: r.quantity, amountCop: r.amount_cop, notes: r.notes, status: r.status, requestedBy: r.requested_by,
+    requestedByName: r.requester_name || null, reviewedAt: r.reviewed_at || null, createdAt: r.created_at
+  };
+}
+__name(formatNovelty, "formatNovelty");
+
 // ---- Calendarios iCal (Airbnb / Booking) ----
 var ICAL_CHALETS = { susurros: "Chalet Susurros", aroma: "Chalet Aroma", bruma: "Chalet Bruma" };
 var ICAL_PLATFORMS = { airbnb: "Airbnb", booking: "Booking" };
@@ -1088,6 +1259,185 @@ var worker_default = {
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_login_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo iniciar sesi\xF3n. Intenta nuevamente." }, 500, cors);
+      }
+    }
+    // ---- Nómina: parámetros, novedades, quincenas y desprendibles ----
+    if (url.pathname.startsWith("/api/payroll/") && !/^\/api\/payroll\/(employees|me)(\/|$)/.test(url.pathname)) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        const top = Boolean(authUser.canManagePayroll);
+        const nowIso = new Date().toISOString();
+        const myEmp = await env.DB.prepare("SELECT id, full_name FROM employee_records WHERE user_id = ? LIMIT 1").bind(authUser.id).first();
+        const directorIds = async () => (await env.DB.prepare("SELECT id, email, role FROM users WHERE disabled = 0").all()).results.filter((u) => isTopAccount(u)).map((u) => u.id);
+
+        if (url.pathname === "/api/payroll/catalog" && request.method === "GET") {
+          return json({ ok: true, types: Object.entries(NOVELTY_TYPES).map(([id, t]) => ({ id, ...t })) }, 200, cors);
+        }
+        if (url.pathname === "/api/payroll/settings") {
+          if (!top) return json({ ok: false, error: "No autorizado." }, 403, cors);
+          if (request.method === "GET") return json({ ok: true, settings: await getPayrollSettings(env) }, 200, cors);
+          if (request.method === "PUT") {
+            const body = await request.json().catch(() => null);
+            const stmts = [];
+            const changed = [];
+            for (const k of Object.keys(PAYROLL_DEFAULTS)) {
+              if (body?.[k] === void 0) continue;
+              const v = String(body[k]).replace(/[^\d.]/g, "").slice(0, 12);
+              if (v && !(Number(v) >= 0)) return json({ ok: false, error: "Valor no v\xE1lido en " + k + "." }, 400, cors);
+              stmts.push(env.DB.prepare("INSERT INTO payroll_settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at").bind(k, v, authUser.id, nowIso));
+              changed.push(k);
+            }
+            if (stmts.length) await env.DB.batch(stmts);
+            await logAudit(env, authUser, { action: "payroll_settings_updated", category: "payroll", targetLabel: "Par\xE1metros de n\xF3mina", details: changed.join(", ") });
+            return json({ ok: true, settings: await getPayrollSettings(env) }, 200, cors);
+          }
+        }
+        if (url.pathname === "/api/payroll/novelties" && request.method === "GET") {
+          const period = url.searchParams.get("period");
+          const status = url.searchParams.get("status");
+          let sql = "SELECT n.*, e.full_name, u.name AS requester_name FROM payroll_novelties n JOIN employee_records e ON e.id = n.employee_id LEFT JOIN users u ON u.id = n.requested_by WHERE 1 = 1";
+          const binds = [];
+          if (!top) {
+            if (!myEmp) return json({ ok: true, novelties: [] }, 200, cors);
+            sql += " AND n.employee_id = ?";
+            binds.push(myEmp.id);
+          }
+          if (period) { sql += " AND n.period_id = ?"; binds.push(period); }
+          if (status) { sql += " AND n.status = ?"; binds.push(status); }
+          const rows = await env.DB.prepare(sql + " ORDER BY n.date_from DESC, n.created_at DESC LIMIT 400").bind(...binds).all();
+          return json({ ok: true, novelties: (rows.results || []).map(formatNovelty) }, 200, cors);
+        }
+        if (url.pathname === "/api/payroll/novelties" && request.method === "POST") {
+          const body = await request.json().catch(() => null);
+          const type = String(body?.type || "");
+          const t = NOVELTY_TYPES[type];
+          if (!t) return json({ ok: false, error: "Tipo de novedad no v\xE1lido." }, 400, cors);
+          const employeeId = top ? String(body?.employeeId || "") : myEmp?.id;
+          if (!employeeId) return json({ ok: false, error: top ? "Elige la persona." : "Todav\xEDa no tienes ficha laboral." }, 400, cors);
+          if (!top && !t.self) return json({ ok: false, error: "Esta novedad la registra Direcci\xF3n." }, 403, cors);
+          const emp = await env.DB.prepare("SELECT id, full_name, contract_type FROM employee_records WHERE id = ? LIMIT 1").bind(employeeId).first();
+          if (!emp) return json({ ok: false, error: "Persona no encontrada." }, 404, cors);
+          if (emp.contract_type === "prestacion" && t.unit !== "$") return json({ ok: false, error: "Los contratistas no tienen horas extra, vacaciones ni incapacidades de n\xF3mina." }, 400, cors);
+          const dateFrom = String(body?.dateFrom || "");
+          const dateTo = body?.dateTo ? String(body.dateTo) : null;
+          if (!isIsoDate(dateFrom) || (dateTo && (!isIsoDate(dateTo) || dateTo < dateFrom))) return json({ ok: false, error: "Revisa las fechas." }, 400, cors);
+          let quantity = 0, amount = 0;
+          if (t.unit === "h") {
+            quantity = Math.round(Number(body?.quantity) * 100) / 100;
+            if (!(quantity > 0 && quantity <= 120)) return json({ ok: false, error: "Indica las horas (m\xE1x. 120)." }, 400, cors);
+          } else if (t.unit === "d") {
+            quantity = Math.round(Number(body?.quantity) * 2) / 2;
+            if (!(quantity > 0 && quantity <= 180)) return json({ ok: false, error: "Indica los d\xEDas." }, 400, cors);
+          } else {
+            amount = Math.round(Number(String(body?.amountCop ?? "").replace(/[^\d.]/g, "")));
+            if (!(amount > 0 && amount <= 1e9)) return json({ ok: false, error: "Indica el valor." }, 400, cors);
+          }
+          const periodId = payrollPeriodOf(dateFrom);
+          const closed = await env.DB.prepare("SELECT id FROM payroll_periods WHERE id = ?").bind(periodId).first();
+          if (closed) return json({ ok: false, error: "Esa quincena ya est\xE1 cerrada. Reg\xEDstrala en la siguiente o pide a Direcci\xF3n reabrirla." }, 409, cors);
+          const id = makeId("nov");
+          const status = top ? "aprobada" : "pendiente";
+          await env.DB.prepare(
+            "INSERT INTO payroll_novelties (id, employee_id, period_id, type, date_from, date_to, quantity, amount_cop, notes, status, requested_by, reviewed_by, reviewed_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+          ).bind(id, emp.id, periodId, type, dateFrom, dateTo, quantity, amount, String(body?.notes || "").trim().slice(0, 400), status, authUser.id, top ? authUser.id : null, top ? nowIso : null, nowIso, nowIso).run();
+          await logAudit(env, authUser, { action: top ? "payroll_novelty_created" : "payroll_novelty_requested", category: "payroll", targetLabel: emp.full_name, details: t.label + " \xB7 " + periodId });
+          if (!top) {
+            await notifyUsers(env, authUser, await directorIds(), {
+              kind: "payroll",
+              title: authUser.name + " report\xF3: " + t.label,
+              body: (t.unit === "h" ? quantity + " h" : quantity + " d\xEDa(s)") + " desde el " + dateFrom + ". Rev\xEDsala en N\xF3mina.",
+              section: "payroll"
+            }).catch(() => {});
+          }
+          return json({ ok: true, id, status }, 201, cors);
+        }
+        const novMatch = url.pathname.match(/^\/api\/payroll\/novelties\/([A-Za-z0-9_-]+)$/);
+        if (novMatch && (request.method === "PATCH" || request.method === "DELETE")) {
+          const nov = await env.DB.prepare("SELECT n.*, e.full_name, e.user_id FROM payroll_novelties n JOIN employee_records e ON e.id = n.employee_id WHERE n.id = ? LIMIT 1").bind(novMatch[1]).first();
+          if (!nov) return json({ ok: false, error: "Novedad no encontrada." }, 404, cors);
+          const closed = await env.DB.prepare("SELECT id FROM payroll_periods WHERE id = ?").bind(nov.period_id).first();
+          if (closed) return json({ ok: false, error: "Esa quincena ya est\xE1 cerrada." }, 409, cors);
+          if (request.method === "DELETE") {
+            const own = !top && nov.requested_by === authUser.id && nov.status === "pendiente";
+            if (!top && !own) return json({ ok: false, error: "No autorizado." }, 403, cors);
+            await env.DB.prepare("DELETE FROM payroll_novelties WHERE id = ?").bind(nov.id).run();
+            await logAudit(env, authUser, { action: "payroll_novelty_deleted", category: "payroll", targetLabel: nov.full_name, details: (NOVELTY_TYPES[nov.type]?.label || nov.type) + " \xB7 " + nov.period_id });
+            return json({ ok: true }, 200, cors);
+          }
+          if (!top) return json({ ok: false, error: "No autorizado." }, 403, cors);
+          const body = await request.json().catch(() => null);
+          const status = body?.status;
+          if (!["aprobada", "rechazada"].includes(status)) return json({ ok: false, error: "Estado no v\xE1lido." }, 400, cors);
+          await env.DB.prepare("UPDATE payroll_novelties SET status = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ? WHERE id = ?").bind(status, authUser.id, nowIso, nowIso, nov.id).run();
+          await logAudit(env, authUser, { action: status === "aprobada" ? "payroll_novelty_approved" : "payroll_novelty_rejected", category: "payroll", targetLabel: nov.full_name, details: (NOVELTY_TYPES[nov.type]?.label || nov.type) + " \xB7 " + nov.period_id });
+          if (nov.user_id && nov.requested_by !== authUser.id) {
+            await notifyUsers(env, authUser, [nov.user_id], {
+              kind: "payroll",
+              title: (status === "aprobada" ? "Aprobada: " : "No aprobada: ") + (NOVELTY_TYPES[nov.type]?.label || nov.type),
+              body: "Desde el " + nov.date_from + (status === "aprobada" ? ". Se incluye en tu n\xF3mina." : ". Habla con Direcci\xF3n si tienes dudas."),
+              section: "payroll"
+            }).catch(() => {});
+          }
+          return json({ ok: true }, 200, cors);
+        }
+        if (url.pathname === "/api/payroll/periods" && request.method === "GET") {
+          const rows = await env.DB.prepare("SELECT id, closed_at, results_json FROM payroll_periods ORDER BY id DESC LIMIT 48").all();
+          const periods = (rows.results || []).map((r) => {
+            const results = safeJsonParse(r.results_json, []) || [];
+            if (top) return { id: r.id, closedAt: r.closed_at, people: results.length, totalNet: results.reduce((a, x) => a + x.net, 0) };
+            const mineRow = myEmp ? results.find((x) => x.employeeId === myEmp.id) : null;
+            return mineRow ? { id: r.id, closedAt: r.closed_at, net: mineRow.net } : null;
+          }).filter(Boolean);
+          return json({ ok: true, periods }, 200, cors);
+        }
+        const perMatch = url.pathname.match(/^\/api\/payroll\/periods\/(\d{4}-\d{2}-Q[12])(\/close)?$/);
+        if (perMatch) {
+          const periodId = perMatch[1];
+          if (!payrollPeriodRange(periodId)) return json({ ok: false, error: "Quincena no v\xE1lida." }, 400, cors);
+          const closedRow = await env.DB.prepare("SELECT * FROM payroll_periods WHERE id = ? LIMIT 1").bind(periodId).first();
+          if (request.method === "GET" && !perMatch[2]) {
+            let data;
+            if (closedRow) {
+              const range = payrollPeriodRange(periodId);
+              data = { periodId, start: range.start, end: range.end, settings: safeJsonParse(closedRow.settings_json, {}), results: safeJsonParse(closedRow.results_json, []), closed: true, closedAt: closedRow.closed_at };
+            } else {
+              if (!top) return json({ ok: false, error: "El desprendible estar\xE1 disponible cuando Direcci\xF3n cierre la quincena." }, 404, cors);
+              data = { ...(await computePayrollPeriod(env, periodId)), closed: false };
+              const pend = await env.DB.prepare("SELECT COUNT(*) AS c FROM payroll_novelties WHERE period_id = ? AND status = 'pendiente'").bind(periodId).first();
+              data.pendingNovelties = pend?.c || 0;
+            }
+            if (!top) {
+              data.results = myEmp ? data.results.filter((x) => x.employeeId === myEmp.id) : [];
+              delete data.settings;
+            }
+            return json({ ok: true, ...data }, 200, cors);
+          }
+          if (!top) return json({ ok: false, error: "No autorizado." }, 403, cors);
+          if (perMatch[2] && request.method === "POST") {
+            if (closedRow) return json({ ok: false, error: "Esa quincena ya est\xE1 cerrada." }, 409, cors);
+            const cfg = await getPayrollSettings(env);
+            if (!Number(cfg.smmlv) || !Number(cfg.transport_aid)) return json({ ok: false, error: "Antes de cerrar, llena el salario m\xEDnimo y el auxilio de transporte en Par\xE1metros." }, 400, cors);
+            const pend = await env.DB.prepare("SELECT COUNT(*) AS c FROM payroll_novelties WHERE period_id = ? AND status = 'pendiente'").bind(periodId).first();
+            if (pend?.c) return json({ ok: false, error: "Hay " + pend.c + " novedad(es) pendiente(s) por aprobar o rechazar." }, 409, cors);
+            const data = await computePayrollPeriod(env, periodId);
+            await env.DB.prepare("INSERT INTO payroll_periods (id, status, settings_json, results_json, closed_by, closed_at) VALUES (?, 'cerrada', ?, ?, ?, ?)").bind(periodId, JSON.stringify(data.settings), JSON.stringify(data.results), authUser.id, nowIso).run();
+            await logAudit(env, authUser, { action: "payroll_period_closed", category: "payroll", targetLabel: "Quincena " + periodId, details: data.results.length + " personas" });
+            const userIds = data.results.map((r) => r.userId).filter(Boolean);
+            await notifyUsers(env, authUser, userIds, { kind: "payroll", title: "Tu desprendible de n\xF3mina est\xE1 listo", body: "Quincena del " + data.start + " al " + data.end + ". \xC1brelo en Mi ficha laboral.", section: "payroll" }).catch(() => {});
+            return json({ ok: true }, 200, cors);
+          }
+          if (!perMatch[2] && request.method === "DELETE") {
+            if (!closedRow) return json({ ok: false, error: "Esa quincena no est\xE1 cerrada." }, 404, cors);
+            await env.DB.prepare("DELETE FROM payroll_periods WHERE id = ?").bind(periodId).run();
+            await logAudit(env, authUser, { action: "payroll_period_reopened", category: "payroll", targetLabel: "Quincena " + periodId, details: "Reabierta para corregir" });
+            return json({ ok: true }, 200, cors);
+          }
+        }
+        return json({ ok: false, error: "Not found" }, 404, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "payroll2_error", message: String(err) }));
+        return json({ ok: false, error: "Error en n\xF3mina." }, 500, cors);
       }
     }
     // ---- Nómina, fase 1: fichas laborales ----

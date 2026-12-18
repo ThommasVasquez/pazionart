@@ -13,7 +13,7 @@ export interface PazionartUser {
   avatarUrl?: string | null;
   jobTitle?: string;
   phone?: string;
-  notifyPrefs?: Partial<Record<"mention" | "task_assigned" | "comment" | "apaziona" | "content_assigned" | "reservation", boolean>>;
+  notifyPrefs?: Partial<Record<"mention" | "task_assigned" | "comment" | "apaziona" | "content_assigned" | "reservation" | "payroll", boolean>>;
   canChangeOwnPassword?: boolean;
   canManageUsers?: boolean;
   canManageTeam?: boolean;
@@ -74,6 +74,98 @@ export interface EmployeeRecord {
   exitReason: string;
   notes?: string;
   updatedAt: string;
+}
+
+export interface PayrollNovelty {
+  id: string;
+  employeeId: string;
+  employeeName: string | null;
+  periodId: string;
+  type: string;
+  typeLabel: string;
+  unit: "h" | "d" | "$" | "";
+  dateFrom: string;
+  dateTo: string | null;
+  quantity: number;
+  amountCop: number;
+  notes: string;
+  status: "pendiente" | "aprobada" | "rechazada";
+  requestedBy: string;
+  requestedByName: string | null;
+  reviewedAt: string | null;
+  createdAt: string;
+}
+
+export interface NoveltyType {
+  id: string;
+  unit: "h" | "d" | "$";
+  label: string;
+  self: boolean;
+  earn?: boolean;
+  salarial?: boolean;
+}
+
+export interface PayslipLine {
+  label: string;
+  detail: string;
+  amount: number;
+  salarial?: boolean;
+}
+
+export interface PayslipResult {
+  employeeId: string;
+  userId: string | null;
+  fullName: string;
+  documentType: string;
+  documentNumber: string;
+  contractType: ContractType;
+  jobTitle: string;
+  monthlyPayCop: number;
+  bankName: string;
+  bankAccountType: string;
+  bankAccountLast4: string;
+  eps: string;
+  pensionFund: string;
+  active: number;
+  worked: number;
+  earnings: PayslipLine[];
+  deductions: PayslipLine[];
+  totalEarnings: number;
+  totalDeductions: number;
+  net: number;
+  ibc: number;
+  notes: string[];
+}
+
+export interface PayrollPeriodData {
+  periodId: string;
+  start: string;
+  end: string;
+  closed: boolean;
+  closedAt?: string;
+  pendingNovelties?: number;
+  settings?: Record<string, string>;
+  results: PayslipResult[];
+}
+
+/** «2026-12-Q2» → quincena que contiene la fecha. */
+export function payrollPeriodOf(iso: string) {
+  return `${iso.slice(0, 7)}-Q${Number(iso.slice(8, 10)) <= 15 ? 1 : 2}`;
+}
+
+export function payrollPeriodLabel(id: string) {
+  const [y, m, q] = id.split("-");
+  const month = new Date(Date.UTC(Number(y), Number(m) - 1, 15)).toLocaleDateString("es-CO", { month: "long", timeZone: "UTC" });
+  const last = new Date(Date.UTC(Number(y), Number(m), 0)).getUTCDate();
+  return q === "Q1" ? `1 al 15 de ${month} ${y}` : `16 al ${last} de ${month} ${y}`;
+}
+
+export function shiftPayrollPeriod(id: string, delta: number) {
+  const [y, m, q] = id.split("-");
+  let idx = Number(y) * 24 + (Number(m) - 1) * 2 + (q === "Q2" ? 1 : 0) + delta;
+  const ny = Math.floor(idx / 24);
+  idx -= ny * 24;
+  return `${ny}-${String(Math.floor(idx / 2) + 1).padStart(2, "0")}-Q${(idx % 2) + 1}`;
 }
 
 export const CONTRACT_TYPE_LABELS: Record<ContractType, string> = {
@@ -319,6 +411,14 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   employee_created: "Ficha laboral creada",
   employee_updated: "Ficha laboral actualizada",
   employee_retired: "Persona retirada",
+  payroll_settings_updated: "Parámetros de nómina actualizados",
+  payroll_novelty_created: "Novedad de nómina registrada",
+  payroll_novelty_requested: "Novedad de nómina reportada",
+  payroll_novelty_approved: "Novedad de nómina aprobada",
+  payroll_novelty_rejected: "Novedad de nómina rechazada",
+  payroll_novelty_deleted: "Novedad de nómina eliminada",
+  payroll_period_closed: "Quincena cerrada",
+  payroll_period_reopened: "Quincena reabierta",
   signage_media_uploaded: "Pantallas TV: archivo subido",
   signage_media_deleted: "Pantallas TV: archivo eliminado",
   signage_playlist_created: "Pantallas TV: playlist creada",
