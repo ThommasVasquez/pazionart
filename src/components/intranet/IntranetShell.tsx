@@ -36,6 +36,7 @@ import {
   ChartColumn,
   Banknote,
   BedDouble,
+  CalendarClock,
 } from "lucide-react";
 import LogoTexto from "@/components/LogoTexto";
 import ThemeSwitch from "@/components/ThemeSwitch";
@@ -58,6 +59,7 @@ import PayablesSection from "./PayablesSection";
 import ReportsSection from "./ReportsSection";
 import CashSection from "./CashSection";
 import TurnoversSection from "./TurnoversSection";
+import ShiftsSection from "./ShiftsSection";
 import AnnouncementsSection from "./AnnouncementsSection";
 import ContentBankSection from "./ContentBankSection";
 import RestaurantControlSection from "./RestaurantControlSection";
@@ -90,6 +92,7 @@ const DEEP_LINK_SECTIONS: IntranetSectionId[] = [
   "shop",
   "cash",
   "turnovers",
+  "shifts",
   "platforms",
   "operations",
   "reservations",
@@ -101,7 +104,7 @@ const DEEP_LINK_SECTIONS: IntranetSectionId[] = [
 const NAV_GROUPS: Array<{ id: string; label: string; items: IntranetSectionId[] }> = [
   { id: "comunicacion", label: "Comunicación", items: ["announcements", "phones"] },
   { id: "redes", label: "Redes y contenido", items: ["content", "platforms", "signage"] },
-  { id: "operacion", label: "Operación", items: ["operations", "reservations", "turnovers"] },
+  { id: "operacion", label: "Operación", items: ["operations", "shifts", "reservations", "turnovers"] },
   { id: "restaurante", label: "Restaurante y tienda", items: ["restaurant", "shop", "cash"] },
   { id: "recursos", label: "Recursos y comunidad", items: ["library", "cena"] },
   { id: "admin", label: "Administración", items: ["reports", "payroll", "payables", "audit", "users"] },
@@ -569,6 +572,7 @@ export default function IntranetShell() {
     { id: "operations", label: "Operación diaria", icon: CheckSquare },
     { id: "reservations", label: "Reservas", icon: CalendarDays },
     { id: "turnovers", label: "Alistamiento chalets", icon: BedDouble },
+    { id: "shifts", label: "Turnos del equipo", icon: CalendarClock },
     { id: "library", label: "Biblioteca", icon: FolderOpen },
     { id: "cena", label: "Cena: inscritos", icon: Sparkles },
     { id: "phones", label: "Números y WhatsApp", icon: Smartphone },
@@ -929,6 +933,8 @@ export default function IntranetShell() {
           {activeSection === "cash" && <CashSection user={user} isLight={isLight} />}
 
           {activeSection === "turnovers" && <TurnoversSection team={team} isLight={isLight} />}
+
+          {activeSection === "shifts" && <ShiftsSection isLight={isLight} />}
 
           {activeSection === "payroll" && (
             <PayrollSection user={user} team={team} isLight={isLight} />

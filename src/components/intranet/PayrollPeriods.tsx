@@ -632,6 +632,7 @@ const SETTING_FIELDS: Array<{ key: string; label: string; hint?: string; money?:
   { key: "pct_extra_diurna", label: "Hora extra diurna (%)" },
   { key: "pct_extra_nocturna", label: "Hora extra nocturna (%)" },
   { key: "pct_recargo_nocturno", label: "Recargo nocturno (%)" },
+  { key: "night_start_hour", label: "Hora de inicio del trabajo nocturno (0–23)", hint: "19 = 7 p. m. según la Ley 2466 de 2025; se usa en Turnos" },
   { key: "pct_dominical", label: "Recargo dominical y festivo (%)", hint: "Sube por etapas con la reforma laboral" },
   { key: "pct_salud", label: "Aporte a salud del empleado (%)" },
   { key: "pct_pension", label: "Aporte a pensión del empleado (%)" },
