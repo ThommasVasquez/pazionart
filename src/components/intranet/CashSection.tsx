@@ -1,0 +1,359 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { AlertTriangle, CheckCircle2, Loader2, LockOpen } from "lucide-react";
+import { formatCop, intranetFetch, type PazionartUser } from "@/lib/intranet";
+
+type Method = "efectivo" | "tarjeta" | "transferencia" | "mixto";
+
+interface CashLive {
+  restaurant: Record<Method, number>;
+  tips: Record<Method, number>;
+  shop: { efectivo: number; tarjeta: number; transferencia: number; otros: number };
+  tickets: number;
+  shopSales: number;
+  expected: Record<Method, number> & { total: number };
+  openTables: number[];
+}
+
+interface Closing {
+  day: string;
+  expected: CashLive;
+  openingCash: number;
+  cashOut: number;
+  cashOutNotes: string;
+  countedCash: number;
+  countedCard: number;
+  countedTransfer: number;
+  diffCash: number;
+  diffCard: number;
+  diffTransfer: number;
+  diffTotal: number;
+  notes: string;
+  closedByName: string;
+  closedAt: string;
+}
+
+interface DayData {
+  today: string;
+  day: string;
+  live: CashLive;
+  closing: Closing | null;
+  canReopen: boolean;
+  suggestedOpening: number;
+}
+
+const toNum = (v: string) => Number(v.replace(/\D/g, "")) || 0;
+
+function addDays(iso: string, n: number) {
+  const d = new Date(iso + "T12:00:00Z");
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+function dayLabel(iso: string, today: string) {
+  if (today && iso === today) return "Hoy";
+  if (today && iso === addDays(today, -1)) return "Ayer";
+  return new Date(iso + "T12:00:00Z").toLocaleDateString("es-CO", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+}
+
+function signed(n: number) {
+  if (n === 0) return "Cuadra";
+  return `${n > 0 ? "Sobran" : "Faltan"} ${formatCop(Math.abs(n))}`;
+}
+
+function DiffBadge({ value }: { value: number }) {
+  const ok = Math.abs(value) < 1000;
+  return (
+    <span className={`inline-flex items-center gap-1 text-xs font-semibold ${ok ? "text-emerald-500" : Math.abs(value) < 5000 ? "text-amber-500" : "text-red-400"}`}>
+      {ok ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AlertTriangle className="w-3.5 h-3.5" />}
+      {ok ? "Cuadra" : signed(value)}
+    </span>
+  );
+}
+
+export default function CashSection({ user, isLight }: { user: PazionartUser; isLight: boolean }) {
+  const surface = isLight ? "bg-white border-[#1A2219]/10 text-[#1A2219]" : "bg-[#1B251A] border-[#8D996E]/15 text-[#F5F2ED]";
+  const muted = isLight ? "text-[#1A2219]/60" : "text-[#F5F2ED]/55";
+  const field = `w-full rounded-lg border px-3 py-2 text-sm focus:outline-none tabular-nums ${
+    isLight ? "bg-white border-[#1A2219]/15 text-[#1A2219]" : "bg-[#0F150E] border-[#8D996E]/20 text-[#F5F2ED]"
+  }`;
+  const admin = Boolean(user.canManageOperations);
+
+  const [day, setDay] = useState<string | null>(null);
+  const [data, setData] = useState<DayData | null>(null);
+  const [history, setHistory] = useState<Closing[] | null>(null);
+  const [tick, setTick] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+
+  const [opening, setOpening] = useState("");
+  const [cashOut, setCashOut] = useState("");
+  const [cashOutNotes, setCashOutNotes] = useState("");
+  const [cash, setCash] = useState("");
+  const [card, setCard] = useState("");
+  const [transfer, setTransfer] = useState("");
+  const [notes, setNotes] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    intranetFetch<DayData>(`/api/cash/day${day ? `?day=${day}` : ""}`)
+      .then((d) => {
+        if (!active) return;
+        setData(d);
+        setError(null);
+        setOpening((prev) => prev || (d.suggestedOpening ? String(d.suggestedOpening) : ""));
+      })
+      .catch((e: Error) => active && setError(e.message));
+    if (admin)
+      intranetFetch<{ closings: Closing[] }>("/api/cash/history")
+        .then((d) => active && setHistory(d.closings))
+        .catch(() => active && setHistory([]));
+    return () => {
+      active = false;
+    };
+  }, [day, tick, admin]);
+
+  const changeDay = (d: string) => {
+    setData(null);
+    setCash("");
+    setCard("");
+    setTransfer("");
+    setNotes("");
+    setCashOut("");
+    setCashOutNotes("");
+    setDay(d);
+  };
+
+  const live = data?.live;
+  const e = live?.expected;
+  const expectedCash = e ? toNum(opening) + e.efectivo - toNum(cashOut) : 0;
+  const filled = cash !== "" && card !== "" && transfer !== "";
+  const diffCash = toNum(cash) - expectedCash;
+  const diffTotal = e ? toNum(cash) - toNum(opening) + toNum(cashOut) + toNum(card) + toNum(transfer) - e.total : 0;
+
+  const close = async () => {
+    if (!data) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await intranetFetch("/api/cash/close", {
+        method: "POST",
+        body: JSON.stringify({
+          day: data.day,
+          openingCash: toNum(opening),
+          cashOut: toNum(cashOut),
+          cashOutNotes,
+          countedCash: toNum(cash),
+          countedCard: toNum(card),
+          countedTransfer: toNum(transfer),
+          notes,
+        }),
+      });
+      setTick((t) => t + 1);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const reopen = async (d: string) => {
+    if (!window.confirm(`¿Reabrir la caja del ${d}? Se borra el arqueo y hay que volver a contar.`)) return;
+    await intranetFetch(`/api/cash/close/${d}`, { method: "DELETE" }).catch((err: Error) => window.alert(err.message));
+    changeDay(d);
+    setTick((t) => t + 1);
+  };
+
+  const label = (t: string, hint?: string) => (
+    <span className={`block text-[11px] mb-1 ${muted}`}>
+      {t}
+      {hint && <span className="opacity-70"> · {hint}</span>}
+    </span>
+  );
+
+  const row = (name: string, value: number, strong = false) => (
+    <div className={`flex justify-between text-sm py-1 ${strong ? "font-semibold border-t border-[#8D996E]/15 mt-1 pt-2" : ""}`}>
+      <span className={strong ? "" : muted}>{name}</span>
+      <span className="tabular-nums">{formatCop(value)}</span>
+    </div>
+  );
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-3xl sm:text-4xl">Cierre de caja</h1>
+        <p className={`text-sm mt-1 ${muted}`}>Al final del día cuenta el efectivo y revisa el datáfono y las transferencias. La intranet lo compara con lo vendido en mesas y tienda.</p>
+      </div>
+
+      {data && (
+        <div className="flex flex-wrap items-center gap-2">
+          {[data.today, addDays(data.today, -1)].map((d) => (
+            <button
+              key={d}
+              type="button"
+              onClick={() => changeDay(d)}
+              className={`px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer ${data.day === d ? "bg-[#8D996E] border-[#8D996E] text-[#151D14]" : `border-[#8D996E]/25 ${muted}`}`}
+            >
+              {dayLabel(d, data.today)}
+            </button>
+          ))}
+          {admin && (
+            <input
+              type="date"
+              aria-label="Otro día"
+              value={data.day}
+              max={data.today}
+              onChange={(ev) => ev.target.value && changeDay(ev.target.value)}
+              className={`rounded-lg border px-2.5 py-1.5 text-xs ${field.replace("w-full ", "")} ${isLight ? "" : "[color-scheme:dark]"} !w-auto`}
+            />
+          )}
+        </div>
+      )}
+
+      {error && <div className="p-3 rounded-xl bg-red-500/12 border border-red-500/25 text-xs text-red-400">{error}</div>}
+
+      {!data || !live || !e ? (
+        !error && <Loader2 className="w-4 h-4 animate-spin" />
+      ) : data.closing ? (
+        <div className={`rounded-2xl border p-5 space-y-4 ${surface}`}>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-lg font-semibold">Caja cerrada · {dayLabel(data.day, data.today)}</p>
+              <p className={`text-xs ${muted}`}>
+                Por {data.closing.closedByName} a las{" "}
+                {new Date(data.closing.closedAt).toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit", timeZone: "America/Bogota" })}
+              </p>
+            </div>
+            <div className="text-right">
+              <DiffBadge value={data.closing.diffTotal} />
+              {data.canReopen && (
+                <button type="button" onClick={() => void reopen(data.day)} className={`mt-1 flex items-center gap-1 text-[11px] underline cursor-pointer ${muted}`}>
+                  <LockOpen className="w-3 h-3" /> Reabrir
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            {[
+              { name: "Efectivo", counted: data.closing.countedCash, diff: data.closing.diffCash, expected: data.closing.openingCash + data.closing.expected.expected.efectivo - data.closing.cashOut },
+              { name: "Tarjeta (datáfono)", counted: data.closing.countedCard, diff: data.closing.diffCard, expected: data.closing.expected.expected.tarjeta },
+              { name: "Transferencias", counted: data.closing.countedTransfer, diff: data.closing.diffTransfer, expected: data.closing.expected.expected.transferencia },
+            ].map((x) => (
+              <div key={x.name} className={`rounded-xl border p-3 ${isLight ? "border-[#1A2219]/10" : "border-[#8D996E]/15"}`}>
+                <p className={`text-[11px] uppercase tracking-wider ${muted}`}>{x.name}</p>
+                <p className="text-lg font-semibold tabular-nums">{formatCop(x.counted)}</p>
+                <p className={`text-[11px] ${muted}`}>Esperado {formatCop(x.expected)}</p>
+                <DiffBadge value={x.diff} />
+              </div>
+            ))}
+          </div>
+          {data.closing.expected.expected.mixto > 0 && (
+            <p className={`text-xs ${muted}`}>Incluye {formatCop(data.closing.expected.expected.mixto)} cobrados como pago mixto: por eso se mira la diferencia total.</p>
+          )}
+          {(data.closing.cashOut > 0 || data.closing.notes) && (
+            <div className={`text-xs space-y-1 ${muted}`}>
+              {data.closing.cashOut > 0 && (
+                <p>
+                  Salidas de efectivo: {formatCop(data.closing.cashOut)} · {data.closing.cashOutNotes}
+                </p>
+              )}
+              {data.closing.notes && <p>Nota: {data.closing.notes}</p>}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="grid gap-4 lg:grid-cols-[1fr_1.2fr]">
+          <div className={`rounded-2xl border p-5 ${surface}`}>
+            <p className="text-sm font-semibold mb-2">Lo vendido {dayLabel(data.day, data.today).toLowerCase()}</p>
+            <p className={`text-xs mb-3 ${muted}`}>
+              {live.tickets} {live.tickets === 1 ? "mesa cobrada" : "mesas cobradas"} · {live.shopSales} {live.shopSales === 1 ? "venta" : "ventas"} de tienda
+            </p>
+            {row("Efectivo (con propinas)", e.efectivo)}
+            {row("Tarjeta (con propinas)", e.tarjeta)}
+            {row("Transferencia (con propinas)", e.transferencia)}
+            {e.mixto > 0 && row("Pago mixto", e.mixto)}
+            {row("Total que debe haber", e.total, true)}
+            <p className={`text-[11px] mt-2 ${muted}`}>
+              Propinas incluidas: {formatCop(live.tips.efectivo + live.tips.tarjeta + live.tips.transferencia + live.tips.mixto)}.
+              {live.shop.otros > 0 && ` La tienda además vendió ${formatCop(live.shop.otros)} por Wompi o cargo a chalet, que no pasan por caja.`}
+            </p>
+            {live.openTables.length > 0 && (
+              <p className="mt-3 text-xs text-amber-500 flex items-start gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                Hay mesas abiertas ({live.openTables.join(", ")}). Cóbralas o anúlalas antes de cerrar{data.day === data.today ? "" : " (para días pasados se cierra igual)"}.
+              </p>
+            )}
+          </div>
+
+          <div className={`rounded-2xl border p-5 space-y-4 ${surface}`}>
+            <p className="text-sm font-semibold">Arqueo</p>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block">
+                {label("Base con la que abrió la caja")}
+                <input inputMode="numeric" value={opening} onChange={(ev) => setOpening(ev.target.value)} placeholder="Ej: 200000" className={field} />
+              </label>
+              <label className="block">
+                {label("Salidas de efectivo", "compras, retiros")}
+                <input inputMode="numeric" value={cashOut} onChange={(ev) => setCashOut(ev.target.value)} placeholder="0" className={field} />
+              </label>
+              {toNum(cashOut) > 0 && (
+                <label className="block col-span-2">
+                  {label("¿En qué se usaron?")}
+                  <input value={cashOutNotes} onChange={(ev) => setCashOutNotes(ev.target.value)} placeholder="Ej: hielo y limones" className={field} />
+                </label>
+              )}
+              <label className="block col-span-2">
+                {label("Efectivo contado en caja", `debería haber ${formatCop(expectedCash)}`)}
+                <input inputMode="numeric" value={cash} onChange={(ev) => setCash(ev.target.value)} className={field} />
+              </label>
+              <label className="block">
+                {label("Cierre del datáfono", `esperado ${formatCop(e.tarjeta)}`)}
+                <input inputMode="numeric" value={card} onChange={(ev) => setCard(ev.target.value)} className={field} />
+              </label>
+              <label className="block">
+                {label("Transferencias recibidas", `esperado ${formatCop(e.transferencia)}`)}
+                <input inputMode="numeric" value={transfer} onChange={(ev) => setTransfer(ev.target.value)} className={field} />
+              </label>
+            </div>
+            {filled && (
+              <div className={`rounded-xl p-3 text-sm flex flex-wrap items-center justify-between gap-2 ${isLight ? "bg-[#F7F5EE]" : "bg-[#151D14]"}`}>
+                <span>Efectivo: <DiffBadge value={diffCash} /></span>
+                <span>Total: <DiffBadge value={diffTotal} /></span>
+              </div>
+            )}
+            <label className="block">
+              {label(filled && Math.abs(diffTotal) >= 1000 ? "Explica la diferencia (obligatorio)" : "Notas")}
+              <textarea value={notes} onChange={(ev) => setNotes(ev.target.value)} rows={2} className={field} />
+            </label>
+            <button
+              type="button"
+              disabled={busy || !filled}
+              onClick={() => void close()}
+              className="w-full inline-flex justify-center items-center gap-2 px-4 py-2.5 rounded-xl bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] text-sm font-semibold cursor-pointer disabled:opacity-50"
+            >
+              {busy && <Loader2 className="w-4 h-4 animate-spin" />} Cerrar caja
+            </button>
+          </div>
+        </div>
+      )}
+
+      {admin && history && history.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-sm font-semibold">Cierres anteriores</p>
+          <div className={`rounded-2xl border divide-y divide-[#8D996E]/12 ${surface}`}>
+            {history.map((c) => (
+              <button key={c.day} type="button" onClick={() => changeDay(c.day)} className="w-full text-left px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 cursor-pointer hover:bg-[#8D996E]/8">
+                <span className="text-sm">
+                  <span className="font-semibold">{dayLabel(c.day, data?.today || "")}</span>
+                  <span className={`text-xs ${muted}`}> · {formatCop(c.expected.expected?.total || 0)} vendido · {c.closedByName}</span>
+                </span>
+                <DiffBadge value={c.diffTotal} />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

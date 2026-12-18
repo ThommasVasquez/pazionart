@@ -34,6 +34,7 @@ import {
   Wallet,
   Receipt,
   ChartColumn,
+  Banknote,
 } from "lucide-react";
 import LogoTexto from "@/components/LogoTexto";
 import ThemeSwitch from "@/components/ThemeSwitch";
@@ -54,6 +55,7 @@ import OverviewSection, { type IntranetSectionId } from "./OverviewSection";
 import PayrollSection from "./PayrollSection";
 import PayablesSection from "./PayablesSection";
 import ReportsSection from "./ReportsSection";
+import CashSection from "./CashSection";
 import AnnouncementsSection from "./AnnouncementsSection";
 import ContentBankSection from "./ContentBankSection";
 import RestaurantControlSection from "./RestaurantControlSection";
@@ -84,6 +86,7 @@ const DEEP_LINK_SECTIONS: IntranetSectionId[] = [
   "content",
   "restaurant",
   "shop",
+  "cash",
   "platforms",
   "operations",
   "reservations",
@@ -96,7 +99,7 @@ const NAV_GROUPS: Array<{ id: string; label: string; items: IntranetSectionId[] 
   { id: "comunicacion", label: "Comunicación", items: ["announcements", "phones"] },
   { id: "redes", label: "Redes y contenido", items: ["content", "platforms", "signage"] },
   { id: "operacion", label: "Operación", items: ["operations", "reservations"] },
-  { id: "restaurante", label: "Restaurante y tienda", items: ["restaurant", "shop"] },
+  { id: "restaurante", label: "Restaurante y tienda", items: ["restaurant", "shop", "cash"] },
   { id: "recursos", label: "Recursos y comunidad", items: ["library", "cena"] },
   { id: "admin", label: "Administración", items: ["reports", "payroll", "payables", "audit", "users"] },
 ];
@@ -558,6 +561,7 @@ export default function IntranetShell() {
     { id: "content", label: "Banco de contenido", icon: Clapperboard },
     { id: "restaurant", label: "Control restaurante", icon: UtensilsCrossed },
     { id: "shop", label: "Tienda y ventas (POS)", icon: Store },
+    { id: "cash", label: "Cierre de caja", icon: Banknote },
     { id: "platforms", label: "Plataformas", icon: Share2 },
     { id: "operations", label: "Operación diaria", icon: CheckSquare },
     { id: "reservations", label: "Reservas", icon: CalendarDays },
@@ -917,6 +921,8 @@ export default function IntranetShell() {
           {activeSection === "payables" && user.canManagePayables && <PayablesSection isLight={isLight} />}
 
           {activeSection === "reports" && user.canViewReports && <ReportsSection isLight={isLight} />}
+
+          {activeSection === "cash" && <CashSection user={user} isLight={isLight} />}
 
           {activeSection === "payroll" && (
             <PayrollSection user={user} team={team} isLight={isLight} />
