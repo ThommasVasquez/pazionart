@@ -1507,7 +1507,7 @@ async function syncIcalFeed(env, feed) {
         await notifyUsers(env, { id: "ical", name: platformName }, ids, {
           kind: "reservation",
           title: "Nueva reserva de " + platformName + ": " + spaceName,
-          body: ev.start + " a " + ev.end + " \xB7 revisa los datos del hu\xE9sped en " + platformName,
+          body: ev.start + " a " + ev.end + " \xB7 ponle el valor y el nombre del hu\xE9sped en Reservas",
           section: "reservations"
         }).catch(() => {});
       }
