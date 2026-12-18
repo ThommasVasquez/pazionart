@@ -22,6 +22,7 @@ import {
 } from "@/lib/intranet";
 import CalendarSyncPanel from "./CalendarSyncPanel";
 import ReservationPricePanel from "./ReservationPricePanel";
+import GuestMessagesPanel from "./GuestMessagesPanel";
 
 interface ReservationsSectionProps {
   user: PazionartUser;
@@ -270,6 +271,8 @@ export default function ReservationsSection({
       {user.canManageReservations && (
         <ReservationPricePanel reservations={reservations} isLight={isLight} onSaved={() => void loadReservations()} />
       )}
+
+      {user.canManageReservations && <GuestMessagesPanel isLight={isLight} refreshKey={reservations.length} />}
 
       {error && (
         <div className="p-3 rounded-xl bg-red-500/12 border border-red-500/25 text-xs text-red-400">

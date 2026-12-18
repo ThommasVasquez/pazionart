@@ -1450,6 +1450,45 @@ async function remindTurnovers(env) {
 }
 __name(remindTurnovers, "remindTurnovers");
 
+// ---- Mensajes a huéspedes ----
+var GUEST_MESSAGE_KINDS = {
+  confirmacion: { label: "Confirmaci\xF3n de reserva", when: "Al reservar" },
+  llegada: { label: "Indicaciones de llegada", when: "1 o 2 d\xEDas antes de llegar" },
+  resena: { label: "Gracias y rese\xF1a", when: "Despu\xE9s de la salida" }
+};
+var GUEST_MESSAGE_DEFAULTS = {
+  confirmacion: "Hola {nombre}, \xA1gracias por elegir Pazionart! \u{1F33F}\n\nTu reserva en {chalet} est\xE1 confirmada:\n\u2022 Llegada: {llegada}\n\u2022 Salida: {salida} ({noches})\n\nCualquier cosa que necesites, escr\xEDbenos por aqu\xED. \xA1Te esperamos!",
+  llegada: "Hola {nombre}, ya casi es tu llegada a {chalet} \u2728\n\n\u2022 Llegada: {llegada} desde las [hora de check-in]\n\u2022 Salida: {salida} hasta las [hora de check-out]\n\n[Escribe aqu\xED c\xF3mo llegar, el enlace de Google Maps y lo que deben saber al llegar.]\n\n\xBFA qu\xE9 hora calculas llegar? As\xED te recibimos.",
+  resena: "Hola {nombre}, gracias por quedarte en {chalet} \u{1F49A}\n\nFue un gusto recibirte. Si disfrutaste tu estad\xEDa, nos ayudar\xEDa much\xEDsimo una rese\xF1a:\n[Pega aqu\xED el enlace de rese\xF1as de Google]\n\n\xA1Vuelve pronto!"
+};
+function fmtGuestDate(iso) {
+  if (!iso) return "";
+  return new Date(iso + "T12:00:00Z").toLocaleDateString("es-CO", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+}
+__name(fmtGuestDate, "fmtGuestDate");
+function renderGuestMessage(tpl, r) {
+  const out = r.check_out || addDaysIso(r.check_in, 1);
+  const n = Math.max(1, isoDaysBetween(r.check_in, out));
+  const generic = /^Reserva (Airbnb|Booking)$/.test(r.guest_name || "");
+  const first = generic ? "" : String(r.guest_name || "").trim().split(/\s+/)[0];
+  return tpl
+    .replace(/\{nombre\}/g, first || "")
+    .replace(/\{chalet\}/g, r.space_name)
+    .replace(/\{llegada\}/g, fmtGuestDate(r.check_in))
+    .replace(/\{salida\}/g, fmtGuestDate(out))
+    .replace(/\{noches\}/g, n + (n === 1 ? " noche" : " noches"))
+    .replace(/\{personas\}/g, String(r.guests_count || ""))
+    .replace(/Hola ,/g, "Hola,");
+}
+__name(renderGuestMessage, "renderGuestMessage");
+async function guestTemplates(env) {
+  const rows = (await env.DB.prepare("SELECT kind, body FROM guest_message_templates").all().catch(() => ({ results: [] }))).results || [];
+  const t = { ...GUEST_MESSAGE_DEFAULTS };
+  for (const r of rows) if (t[r.kind] !== void 0) t[r.kind] = r.body;
+  return t;
+}
+__name(guestTemplates, "guestTemplates");
+
 // ---- Calendarios iCal (Airbnb / Booking) ----
 var ICAL_CHALETS = { susurros: "Chalet Susurros", aroma: "Chalet Aroma", bruma: "Chalet Bruma" };
 var ICAL_PLATFORMS = { airbnb: "Airbnb", booking: "Booking" };
@@ -1710,6 +1749,68 @@ var worker_default = {
       } catch (err) {
         console.error(JSON.stringify({ event: "reports_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo generar el reporte." }, 500, cors);
+      }
+    }
+    // ---- Mensajes a huéspedes ----
+    if (url.pathname.startsWith("/api/guest-messages")) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageReservations) return json({ ok: false, error: "No autorizado." }, 403, cors);
+        const today = todayBogotaIso();
+        const nowIso = new Date().toISOString();
+        if (url.pathname === "/api/guest-messages" && request.method === "GET") {
+          const tpl = await guestTemplates(env);
+          const rows = (await env.DB.prepare(
+            "SELECT r.*, (SELECT GROUP_CONCAT(kind) FROM guest_messages_sent s WHERE s.reservation_id = r.id) AS sent FROM reservations r WHERE r.type = 'chalet' AND r.status != 'cancelada' AND NOT (r.created_by = 'ical' AND r.guest_name LIKE 'Bloqueo %') AND COALESCE(r.check_out, date(r.check_in, '+1 day')) >= ? AND r.check_in <= ? ORDER BY r.check_in"
+          ).bind(addDaysIso(today, -3), addDaysIso(today, 120)).all()).results || [];
+          const queue = [];
+          for (const r of rows) {
+            const sent = new Set(String(r.sent || "").split(",").filter(Boolean));
+            const out = r.check_out || addDaysIso(r.check_in, 1);
+            const due = [];
+            if (!sent.has("confirmacion") && r.check_in >= today && r.created_at >= addDaysIso(today, -14)) due.push("confirmacion");
+            if (!sent.has("llegada") && r.check_in >= today && r.check_in <= addDaysIso(today, 2)) due.push("llegada");
+            if (!sent.has("resena") && out <= today && out >= addDaysIso(today, -3)) due.push("resena");
+            for (const kind of due) {
+              queue.push({
+                reservationId: r.id, kind, kindLabel: GUEST_MESSAGE_KINDS[kind].label, chalet: r.space_name, guestName: r.guest_name,
+                contact: r.guest_contact || "", source: r.created_by === "web" ? "web" : r.source, checkIn: r.check_in, checkOut: out,
+                text: renderGuestMessage(tpl[kind], r)
+              });
+            }
+          }
+          return json({ ok: true, today, queue, templates: Object.entries(GUEST_MESSAGE_KINDS).map(([kind, v]) => ({ kind, ...v, body: tpl[kind], isDefault: tpl[kind] === GUEST_MESSAGE_DEFAULTS[kind] })) }, 200, cors);
+        }
+        if (url.pathname === "/api/guest-messages/sent" && request.method === "POST") {
+          const body = await request.json().catch(() => null);
+          const kind = String(body?.kind || "");
+          if (!GUEST_MESSAGE_KINDS[kind]) return json({ ok: false, error: "Tipo no v\xE1lido." }, 400, cors);
+          const channel = ["whatsapp", "correo", "plataforma", "omitido"].includes(body?.channel) ? body.channel : "whatsapp";
+          const r = await env.DB.prepare("SELECT id, space_name, guest_name FROM reservations WHERE id = ?").bind(String(body?.reservationId || "")).first();
+          if (!r) return json({ ok: false, error: "Reserva no encontrada." }, 404, cors);
+          await env.DB.prepare("INSERT OR REPLACE INTO guest_messages_sent (reservation_id, kind, channel, sent_by_name, sent_at) VALUES (?, ?, ?, ?, ?)").bind(r.id, kind, channel, authUser.name, nowIso).run();
+          if (channel !== "omitido") await logAudit(env, authUser, { action: "guest_message_sent", category: "reservations", targetLabel: r.space_name + " \xB7 " + r.guest_name, details: GUEST_MESSAGE_KINDS[kind].label + " por " + channel });
+          return json({ ok: true }, 200, cors);
+        }
+        const tplMatch = url.pathname.match(/^\/api\/guest-messages\/templates\/([a-z]+)$/);
+        if (tplMatch && request.method === "PUT") {
+          const kind = tplMatch[1];
+          if (!GUEST_MESSAGE_KINDS[kind]) return json({ ok: false, error: "Tipo no v\xE1lido." }, 400, cors);
+          const body = await request.json().catch(() => null);
+          const text = String(body?.body || "").trim().slice(0, 2000);
+          if (!text) {
+            await env.DB.prepare("DELETE FROM guest_message_templates WHERE kind = ?").bind(kind).run();
+          } else {
+            await env.DB.prepare("INSERT OR REPLACE INTO guest_message_templates (kind, body, updated_by, updated_at) VALUES (?, ?, ?, ?)").bind(kind, text, authUser.name, nowIso).run();
+          }
+          await logAudit(env, authUser, { action: "guest_template_updated", category: "reservations", targetLabel: GUEST_MESSAGE_KINDS[kind].label, details: text ? "Plantilla editada" : "Plantilla restaurada" });
+          return json({ ok: true }, 200, cors);
+        }
+        return json({ ok: false, error: "Not found" }, 404, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "guest_messages_error", message: String(err) }));
+        return json({ ok: false, error: "Error en mensajes a hu\xE9spedes." }, 500, cors);
       }
     }
     // ---- Alistamiento de chalets ----
