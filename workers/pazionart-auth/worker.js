@@ -133,6 +133,7 @@ function formatUser(row, fallbackLastLoginIso = null) {
     canViewTeamAudit: isAdminOrSuper,
     canManagePayroll: isTop,
     canManagePayables: isTop,
+    canViewReports: isTop,
     lastLoginAt: row.last_login_at || fallbackLastLoginIso || null,
     previousLoginAt: row.previous_login_at || null
   };
@@ -1205,6 +1206,142 @@ function formatUtilityService(r) {
 }
 __name(formatUtilityService, "formatUtilityService");
 
+// ---- Reportes: ventas, ocupación, gastos y utilidad ----
+function isoDaysBetween(a, b) {
+  return Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 864e5);
+}
+__name(isoDaysBetween, "isoDaysBetween");
+/** Límites UTC de un rango de fechas de Bogotá (UTC-5, sin horario de verano). */
+function bogotaUtcBounds(from, to) {
+  return { start: from + "T05:00:00.000Z", end: addDaysIso(to, 1) + "T05:00:00.000Z" };
+}
+__name(bogotaUtcBounds, "bogotaUtcBounds");
+async function computeReport(env, from, to) {
+  const { start, end } = bogotaUtcBounds(from, to);
+  const days = isoDaysBetween(from, to) + 1;
+  const dayKeys = Array.from({ length: days }, (_, i) => addDaysIso(from, i));
+  const daily = Object.fromEntries(dayKeys.map((d) => [d, { restaurante: 0, tienda: 0, chalets: 0, gastos: 0 }]));
+  const bump = (d, k, v) => { if (daily[d]) daily[d][k] += v; };
+  const all = async (sql, ...b) => (await env.DB.prepare(sql).bind(...b).all().catch(() => ({ results: [] }))).results || [];
+  const bogDay = "substr(datetime(created_at, '-5 hours'), 1, 10)";
+
+  // Restaurante: cada plato vendido (mesa o venta directa) queda como 'venta_receta' sin insumo.
+  const dishes = await all("SELECT " + bogDay + " AS d, recipe_id, recipe_name, -qty_delta AS units, revenue_cop, cost_cop FROM rest_movements WHERE movement_type = 'venta_receta' AND ingredient_id IS NULL AND created_at >= ? AND created_at < ?", start, end);
+  const byDish = {};
+  let restRevenue = 0, restCost = 0, restUnits = 0;
+  for (const r of dishes) {
+    const rev = Number(r.revenue_cop) || 0, cost = Number(r.cost_cop) || 0, u = Number(r.units) || 0;
+    restRevenue += rev; restCost += cost; restUnits += u;
+    bump(r.d, "restaurante", rev);
+    const k = r.recipe_id || r.recipe_name;
+    const x = byDish[k] ||= { name: r.recipe_name, units: 0, revenue: 0, cost: 0 };
+    x.units += u; x.revenue += rev; x.cost += cost;
+  }
+  const tickets = await all("SELECT closed_at, guests, subtotal_cop, tip_cop, payment_method FROM rest_tickets WHERE status = 'cerrada' AND closed_at >= ? AND closed_at < ?", start, end);
+  const weekday = Array(7).fill(0), hours = Array(24).fill(0), methods = {};
+  let tips = 0, guests = 0, ticketSub = 0;
+  for (const t of tickets) {
+    const local = new Date(Date.parse(t.closed_at) - 5 * 36e5);
+    weekday[local.getUTCDay()] += Number(t.subtotal_cop) || 0;
+    hours[local.getUTCHours()] += 1;
+    tips += Number(t.tip_cop) || 0; guests += Number(t.guests) || 0; ticketSub += Number(t.subtotal_cop) || 0;
+    const m = t.payment_method || "otro";
+    methods[m] = (methods[m] || 0) + (Number(t.subtotal_cop) || 0);
+  }
+
+  // Tienda
+  const sales = await all("SELECT substr(sale_date, 1, 10) AS d, channel, payment_method, total_cop, cost_cop, profit_cop, items_json FROM shop_sales WHERE status = 'completada' AND substr(sale_date, 1, 10) BETWEEN ? AND ?", from, to);
+  let shopTotal = 0, shopProfit = 0, shopCost = 0;
+  const byProduct = {}, byChannel = {};
+  for (const r of sales) {
+    const t = Number(r.total_cop) || 0;
+    shopTotal += t; shopProfit += Number(r.profit_cop) || 0; shopCost += Number(r.cost_cop) || 0;
+    bump(r.d, "tienda", t);
+    byChannel[r.channel || "otro"] = (byChannel[r.channel || "otro"] || 0) + t;
+    for (const it of safeJsonParse(r.items_json, []) || []) {
+      const k = it.productId || it.productName;
+      const x = byProduct[k] ||= { name: it.productName || "Producto", units: 0, revenue: 0 };
+      x.units += Number(it.qty) || 0; x.revenue += Number(it.lineTotalCop) || 0;
+    }
+  }
+
+  // Chalets: noches dentro del rango; el valor se reparte por noche.
+  const resv = await all("SELECT space_name, source, created_by, guest_name, check_in, check_out, total_cop FROM reservations WHERE type = 'chalet' AND status != 'cancelada' AND check_in <= ? AND COALESCE(check_out, date(check_in, '+1 day')) > ?", to, from);
+  const chalets = Object.values(ICAL_CHALETS).map((name) => ({ name, nights: 0, blocked: 0, revenue: 0, stays: 0, unpricedNights: 0 }));
+  const bySource = {};
+  for (const r of resv) {
+    const c = chalets.find((x) => x.name === r.space_name);
+    if (!c) continue;
+    const out = r.check_out || addDaysIso(r.check_in, 1);
+    const total = Math.max(1, isoDaysBetween(r.check_in, out));
+    const s0 = r.check_in > from ? r.check_in : from;
+    const e0 = out < addDaysIso(to, 1) ? out : addDaysIso(to, 1);
+    const n = Math.max(0, isoDaysBetween(s0, e0));
+    if (!n) continue;
+    if (r.created_by === "ical" && /^Bloqueo /.test(r.guest_name || "")) { c.blocked += n; continue; }
+    c.nights += n;
+    if (r.check_in >= from) c.stays += 1;
+    const perNight = (Number(r.total_cop) || 0) / total;
+    if (!perNight) c.unpricedNights += n;
+    c.revenue += perNight * n;
+    const src = r.created_by === "web" ? "web" : r.source || "directo";
+    const b = bySource[src] ||= { nights: 0, revenue: 0 };
+    b.nights += n; b.revenue += perNight * n;
+    for (let i = 0; i < n; i++) bump(addDaysIso(s0, i), "chalets", perNight);
+  }
+  for (const c of chalets) {
+    c.revenue = Math.round(c.revenue);
+    c.occupancy = days ? c.nights / Math.max(1, days - c.blocked) : 0;
+    c.adr = c.nights - c.unpricedNights > 0 ? Math.round(c.revenue / (c.nights - c.unpricedNights)) : 0;
+  }
+  for (const k of Object.keys(bySource)) bySource[k].revenue = Math.round(bySource[k].revenue);
+  const chaletRevenue = chalets.reduce((a, c) => a + c.revenue, 0);
+
+  // Gastos pagados en el rango (caja).
+  const expenses = { mercado: 0, proveedores: 0, servicios: 0, otros: 0, nomina: 0, prestaciones: 0 };
+  const byLocation = {};
+  const addLoc = (loc, v) => { byLocation[loc] = (byLocation[loc] || 0) + v; };
+  const pp = await all("SELECT pp.paid_at AS d, pp.amount_cop, p.kind, p.location, p.source FROM payable_payments pp JOIN payables p ON p.id = pp.payable_id WHERE pp.paid_at BETWEEN ? AND ?", from, to);
+  for (const r of pp) {
+    const v = Number(r.amount_cop) || 0;
+    const k = r.source === "compra" ? "mercado" : r.kind === "servicio" ? "servicios" : r.kind === "proveedor" ? "proveedores" : "otros";
+    expenses[k] += v; addLoc(r.location || "general", v); bump(r.d, "gastos", v);
+  }
+  const purch = await all("SELECT purchase_date AS d, total_cop FROM rest_purchases WHERE purchase_date BETWEEN ? AND ? AND (payment_method != 'credito' OR purchase_date < ?)", from, to, PAYABLES_SINCE);
+  for (const r of purch) { const v = Number(r.total_cop) || 0; expenses.mercado += v; addLoc("restaurante", v); bump(r.d, "gastos", v); }
+  const periods = await all("SELECT id, results_json FROM payroll_periods");
+  for (const p of periods) {
+    const r = payrollPeriodRange(p.id);
+    if (!r || r.end < from || r.end > to) continue;
+    const v = (safeJsonParse(p.results_json, []) || []).reduce((a, x) => a + (Number(x.totalEarnings) || 0), 0);
+    expenses.nomina += v; bump(r.end, "gastos", v);
+  }
+  const bp = await all("SELECT paid_at AS d, amount_cop FROM payroll_benefit_payments WHERE paid_at BETWEEN ? AND ?", from, to);
+  for (const r of bp) { const v = Number(r.amount_cop) || 0; expenses.prestaciones += v; bump(r.d, "gastos", v); }
+  const totalExpenses = Object.values(expenses).reduce((a, v) => a + v, 0);
+
+  const income = restRevenue + shopTotal + chaletRevenue;
+  const R = Math.round;
+  return {
+    from, to, days,
+    totals: { income: R(income), expenses: R(totalExpenses), profit: R(income - totalExpenses), restaurant: R(restRevenue), shop: R(shopTotal), chalets: chaletRevenue },
+    restaurant: {
+      revenue: R(restRevenue), foodCost: R(restCost), units: restUnits, tickets: tickets.length, guests, tips: R(tips),
+      avgTicket: tickets.length ? R(ticketSub / tickets.length) : 0,
+      topDishes: Object.values(byDish).sort((a, b) => b.revenue - a.revenue).slice(0, 10).map((x) => ({ ...x, revenue: R(x.revenue), cost: R(x.cost) })),
+      weekday, hours, methods
+    },
+    shop: {
+      revenue: R(shopTotal), profit: R(shopProfit), cost: R(shopCost), sales: sales.length, avgSale: sales.length ? R(shopTotal / sales.length) : 0, byChannel,
+      topProducts: Object.values(byProduct).sort((a, b) => b.revenue - a.revenue).slice(0, 10)
+    },
+    chalets: { list: chalets, bySource, revenue: chaletRevenue, nights: chalets.reduce((a, c) => a + c.nights, 0), unpricedNights: chalets.reduce((a, c) => a + c.unpricedNights, 0) },
+    expenses: { ...Object.fromEntries(Object.entries(expenses).map(([k, v]) => [k, R(v)])), total: R(totalExpenses), byLocation },
+    daily: dayKeys.map((d) => ({ date: d, restaurante: R(daily[d].restaurante), tienda: R(daily[d].tienda), chalets: R(daily[d].chalets), gastos: R(daily[d].gastos) }))
+  };
+}
+__name(computeReport, "computeReport");
+
 // ---- Calendarios iCal (Airbnb / Booking) ----
 var ICAL_CHALETS = { susurros: "Chalet Susurros", aroma: "Chalet Aroma", bruma: "Chalet Bruma" };
 var ICAL_PLATFORMS = { airbnb: "Airbnb", booking: "Booking" };
@@ -1446,6 +1583,24 @@ var worker_default = {
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_login_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo iniciar sesi\xF3n. Intenta nuevamente." }, 500, cors);
+      }
+    }
+    if (url.pathname === "/api/reports/summary" && request.method === "GET") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canViewReports) return json({ ok: false, error: "Solo Sandra o Sergio ven los reportes." }, 403, cors);
+        const today = todayBogotaIso();
+        const from = isIsoDate(url.searchParams.get("from") || "") ? url.searchParams.get("from") : today.slice(0, 8) + "01";
+        const to = isIsoDate(url.searchParams.get("to") || "") ? url.searchParams.get("to") : today;
+        if (to < from || isoDaysBetween(from, to) > 366) return json({ ok: false, error: "Rango no v\xE1lido (m\xE1ximo un a\xF1o)." }, 400, cors);
+        const len = isoDaysBetween(from, to) + 1;
+        const prevTo = addDaysIso(from, -1), prevFrom = addDaysIso(from, -len);
+        const [current, previous] = await Promise.all([computeReport(env, from, to), computeReport(env, prevFrom, prevTo)]);
+        return json({ ok: true, today, current, previous: { from: prevFrom, to: prevTo, totals: previous.totals, restaurant: { tickets: previous.restaurant.tickets, avgTicket: previous.restaurant.avgTicket }, chalets: { nights: previous.chalets.nights } } }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "reports_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo generar el reporte." }, 500, cors);
       }
     }
     // ---- Cuentas por pagar ----

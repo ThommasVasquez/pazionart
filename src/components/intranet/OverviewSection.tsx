@@ -66,6 +66,7 @@ export type IntranetSectionId =
   | "overview"
   | "payroll"
   | "payables"
+  | "reports"
   | "announcements"
   | "content"
   | "restaurant"
