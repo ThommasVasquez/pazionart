@@ -183,6 +183,7 @@ export default function ContentBankSection({
   const [storage, setStorage] = useState<ContentStorageInfo | null>(null);
   const [showFolderForm, setShowFolderForm] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
+  const [newFolderParentId, setNewFolderParentId] = useState("");
   const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
@@ -330,18 +331,31 @@ export default function ContentBankSection({
     };
   }, []);
 
+  const openCreateFolderForm = (parentId: string | null) => {
+    setNewFolderParentId(parentId || "");
+    setNewFolderName("");
+    setShowFolderForm(true);
+  };
+
   const handleCreateFolder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newFolderName.trim()) return;
     setError(null);
+    const parentId = newFolderParentId || null;
     try {
       await intranetFetch("/api/content/folders", {
         method: "POST",
-        body: JSON.stringify({ name: newFolderName.trim(), parentId: currentFolderId }),
+        body: JSON.stringify({ name: newFolderName.trim(), parentId }),
       });
+      const createdName = newFolderName.trim();
       setNewFolderName("");
       setShowFolderForm(false);
       await reloadContent();
+      flashNotice(
+        parentId
+          ? `Subcarpeta "${createdName}" creada.`
+          : `Carpeta "${createdName}" creada.`
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo crear la carpeta.");
     }
@@ -936,11 +950,15 @@ export default function ContentBankSection({
                   <div className="flex flex-wrap gap-2 self-start lg:self-auto">
                     <button
                       type="button"
-                      onClick={() => setShowFolderForm(!showFolderForm)}
+                      onClick={() =>
+                        showFolderForm
+                          ? setShowFolderForm(false)
+                          : openCreateFolderForm(currentFolderId)
+                      }
                       className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl border text-xs font-semibold cursor-pointer ${surface}`}
                     >
                       <FolderPlus className="w-4 h-4 text-[#8D996E]" />
-                      Nueva carpeta
+                      {currentFolderId ? "Nueva subcarpeta" : "Nueva carpeta"}
                     </button>
                     <button
                       type="button"
@@ -989,37 +1007,54 @@ export default function ContentBankSection({
               {showFolderForm && user.canManageLibrary && (
                 <form
                   onSubmit={handleCreateFolder}
-                  className={`rounded-2xl border p-4 flex flex-col sm:flex-row gap-2 sm:items-center ${surface}`}
+                  className={`rounded-2xl border p-4 space-y-3 ${surface}`}
                 >
-                  <FolderPlus className="w-4 h-4 text-[#8D996E] shrink-0 hidden sm:block" />
-                  <input
-                    type="text"
-                    autoFocus
-                    required
-                    maxLength={80}
-                    value={newFolderName}
-                    onChange={(e) => setNewFolderName(e.target.value)}
-                    placeholder={
-                      breadcrumb.length
-                        ? `Nueva carpeta dentro de "${breadcrumb[breadcrumb.length - 1].name}"`
-                        : "Nombre de la carpeta (ej. Navidad 2026)"
-                    }
-                    className={`flex-1 px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
-                  />
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setShowFolderForm(false)}
-                      className={`px-4 py-2 rounded-xl border text-xs cursor-pointer ${subSurface}`}
-                    >
-                      Cancelar
-                    </button>
-                    <button
-                      type="submit"
-                      className="px-4 py-2 rounded-xl bg-[#8D996E] text-[#151D14] text-xs font-semibold cursor-pointer"
-                    >
-                      Crear carpeta
-                    </button>
+                  <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
+                    <FolderPlus className="w-4 h-4 text-[#8D996E] shrink-0 hidden sm:block" />
+                    <input
+                      type="text"
+                      autoFocus
+                      required
+                      maxLength={80}
+                      value={newFolderName}
+                      onChange={(e) => setNewFolderName(e.target.value)}
+                      placeholder={
+                        newFolderParentId && folderById.has(newFolderParentId)
+                          ? `Nombre de la subcarpeta dentro de "${folderPath(newFolderParentId)}"`
+                          : "Nombre de la carpeta (ej. Navidad 2026)"
+                      }
+                      className={`flex-1 px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
+                    />
+                    {folders.length > 0 && (
+                      <select
+                        value={newFolderParentId}
+                        onChange={(e) => setNewFolderParentId(e.target.value)}
+                        aria-label="Carpeta padre"
+                        className={`sm:max-w-[260px] px-3 py-2.5 rounded-xl border text-xs ${inputCls}`}
+                      >
+                        <option value="">Ubicación: Banco (principal)</option>
+                        {folderOptions.map((f) => (
+                          <option key={f.id} value={f.id}>
+                            Dentro de: {f.label}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <div className="flex gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setShowFolderForm(false)}
+                        className={`px-4 py-2 rounded-xl border text-xs cursor-pointer ${subSurface}`}
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="submit"
+                        className="px-4 py-2 rounded-xl bg-[#8D996E] text-[#151D14] text-xs font-semibold cursor-pointer"
+                      >
+                        {newFolderParentId ? "Crear subcarpeta" : "Crear carpeta"}
+                      </button>
+                    </div>
                   </div>
                 </form>
               )}
@@ -1028,6 +1063,8 @@ export default function ContentBankSection({
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
                   {subfolders.map((folder) => {
                     const linkOn = folder.upload_enabled === 1 && !!folder.upload_token;
+                    const childFoldersCount = folders.filter((f) => f.parent_id === folder.id).length;
+                    const piecesCount = countInFolder(folder.id);
                     return (
                       <div key={folder.id} className={`rounded-2xl border p-4 space-y-3 ${surface}`}>
                         <div className="flex items-start justify-between gap-2">
@@ -1065,13 +1102,25 @@ export default function ContentBankSection({
                                   {folder.name}
                                 </span>
                                 <span className={`block text-[11px] ${muted}`}>
-                                  {countInFolder(folder.id)} pieza{countInFolder(folder.id) === 1 ? "" : "s"}
+                                  {childFoldersCount > 0
+                                    ? `${childFoldersCount} subcarpeta${childFoldersCount === 1 ? "" : "s"} · `
+                                    : ""}
+                                  {piecesCount} pieza{piecesCount === 1 ? "" : "s"}
                                 </span>
                               </span>
                             </button>
                           )}
                           {user.canManageLibrary && renamingFolderId !== folder.id && (
                             <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => openCreateFolderForm(folder.id)}
+                                title={`Crear subcarpeta dentro de ${folder.name}`}
+                                aria-label={`Crear subcarpeta dentro de ${folder.name}`}
+                                className={`p-1 rounded-md cursor-pointer text-[#8D996E] hover:bg-[#8D996E]/15`}
+                              >
+                                <FolderPlus className="w-3.5 h-3.5" />
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => {
