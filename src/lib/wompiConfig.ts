@@ -35,6 +35,27 @@ export async function fetchChaletAvailability(
   return Array.isArray(data.busy) ? data.busy : [];
 }
 
+export interface StayQuote {
+  nights: number;
+  total: number;
+  deposit: number;
+  base: number;
+  minNights: number;
+  minSeason: string | null;
+  perNight: { date: string; price: number; season: string | null; pct: number }[];
+}
+
+/** Precio real de la estadía según las temporadas configuradas en la intranet (null si no se pudo consultar). */
+export async function fetchStayQuote(chalet: "susurros" | "aroma" | "bruma", checkIn: string, checkOut: string): Promise<StayQuote | null> {
+  try {
+    const res = await fetch(`${AUTH_BASE}/api/public/quote?chalet=${chalet}&checkIn=${checkIn}&checkOut=${checkOut}`);
+    const data = (await res.json().catch(() => ({}))) as { ok?: boolean } & StayQuote;
+    return res.ok && data.ok ? data : null;
+  } catch {
+    return null;
+  }
+}
+
 export type WebBookingProduct = "susurros" | "aroma" | "bruma" | "restaurante";
 
 /**

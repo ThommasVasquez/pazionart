@@ -24,6 +24,7 @@ import CalendarSyncPanel from "./CalendarSyncPanel";
 import ReservationPricePanel from "./ReservationPricePanel";
 import GuestMessagesPanel from "./GuestMessagesPanel";
 import GuestRegistryPanel from "./GuestRegistryPanel";
+import SeasonsPanel from "./SeasonsPanel";
 
 interface ReservationsSectionProps {
   user: PazionartUser;
@@ -272,6 +273,8 @@ export default function ReservationsSection({
       {user.canManageReservations && (
         <ReservationPricePanel reservations={reservations} isLight={isLight} onSaved={() => void loadReservations()} />
       )}
+
+      {user.canManageReservations && <SeasonsPanel isLight={isLight} />}
 
       {user.canManageReservations && <GuestMessagesPanel isLight={isLight} refreshKey={reservations.length} />}
 
