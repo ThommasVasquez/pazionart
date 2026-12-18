@@ -1378,6 +1378,78 @@ function formatCashClosing(r) {
 }
 __name(formatCashClosing, "formatCashClosing");
 
+// ---- Alistamiento de chalets (limpieza entre huéspedes) ----
+var TURNOVER_CHECKLIST = [
+  ["sabanas", "Cambiar s\xE1banas, fundas y toallas"],
+  ["bano", "Ba\xF1o lavado y desinfectado"],
+  ["cocina", "Cocina, nevera y loza limpias"],
+  ["pisos", "Pisos barridos y trapeados"],
+  ["polvo", "Polvo en muebles, ventanas y espejos"],
+  ["basura", "Basura retirada y canecas limpias"],
+  ["amenities", "Reponer papel, jab\xF3n, champ\xFA, caf\xE9 y agua"],
+  ["camas", "Camas tendidas y cojines en su lugar"],
+  ["revision", "Revisar luces, TV, wifi, agua caliente y llaves"],
+  ["aroma", "Ventilar y dejar el aroma de bienvenida"]
+];
+var TURNOVER_MAX_PHOTOS = 6;
+async function ensureTurnovers(env) {
+  const today = todayBogotaIso();
+  const nowIso = new Date().toISOString();
+  const rows = (await env.DB.prepare(
+    "SELECT id, space_name, guest_name, check_in, COALESCE(check_out, date(check_in, '+1 day')) AS out FROM reservations WHERE type = 'chalet' AND status != 'cancelada' AND COALESCE(check_out, date(check_in, '+1 day')) BETWEEN ? AND ? AND NOT (created_by = 'ical' AND guest_name LIKE 'Bloqueo %')"
+  ).bind(addDaysIso(today, -2), addDaysIso(today, 14)).all()).results || [];
+  const valid = new Set(rows.map((r) => r.id));
+  const stmts = rows.map((r) => env.DB.prepare(
+    "INSERT INTO chalet_turnovers (id, reservation_id, chalet, checkout_date, guest_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(reservation_id) DO UPDATE SET checkout_date = excluded.checkout_date, chalet = excluded.chalet, guest_name = excluded.guest_name WHERE chalet_turnovers.status != 'listo'"
+  ).bind(makeId("trn"), r.id, r.space_name, r.out, r.guest_name, nowIso, nowIso));
+  // Reservas canceladas o borradas: se quita su alistamiento si nadie lo empezó.
+  const pending = (await env.DB.prepare("SELECT id, reservation_id FROM chalet_turnovers WHERE status = 'pendiente' AND checkout_date >= ?").bind(addDaysIso(today, -2)).all()).results || [];
+  for (const t of pending) if (!valid.has(t.reservation_id)) stmts.push(env.DB.prepare("DELETE FROM chalet_turnovers WHERE id = ?").bind(t.id));
+  for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
+}
+__name(ensureTurnovers, "ensureTurnovers");
+async function nextArrival(env, chalet, fromDate) {
+  return env.DB.prepare(
+    "SELECT check_in, guest_name, time_slot FROM reservations WHERE type = 'chalet' AND space_name = ? AND status != 'cancelada' AND check_in >= ? AND NOT (created_by = 'ical' AND guest_name LIKE 'Bloqueo %') ORDER BY check_in ASC LIMIT 1"
+  ).bind(chalet, fromDate).first();
+}
+__name(nextArrival, "nextArrival");
+async function formatTurnover(env, t) {
+  const next = await nextArrival(env, t.chalet, t.checkout_date);
+  const done = safeJsonParse(t.checklist_json, {}) || {};
+  return {
+    id: t.id, reservationId: t.reservation_id, chalet: t.chalet, checkoutDate: t.checkout_date, guestName: t.guest_name, status: t.status,
+    checklist: TURNOVER_CHECKLIST.map(([key, label]) => ({ key, label, done: Boolean(done[key]) })),
+    assigneeId: t.assignee_id || null, assigneeName: t.assignee_name || "", notes: t.notes, issues: t.issues,
+    photos: (safeJsonParse(t.photos_json, []) || []).length, completedByName: t.completed_by_name, completedAt: t.completed_at,
+    nextArrival: next ? { date: next.check_in, guestName: next.guest_name, time: next.time_slot || "" } : null
+  };
+}
+__name(formatTurnover, "formatTurnover");
+/** Recordatorio de la mañana: alistamientos de hoy y atrasados. */
+async function remindTurnovers(env) {
+  await ensureTurnovers(env);
+  const today = todayBogotaIso();
+  const rows = (await env.DB.prepare("SELECT * FROM chalet_turnovers WHERE status != 'listo' AND checkout_date <= ? AND reminded = 0").bind(today).all()).results || [];
+  if (!rows.length) return;
+  const users = (await env.DB.prepare("SELECT id, email, role FROM users WHERE disabled = 0").all()).results || [];
+  const tops = users.filter((u) => isTopAccount(u)).map((u) => u.id);
+  const sys = { id: "turnover", name: "Alistamiento" };
+  for (const t of rows) {
+    const next = await nextArrival(env, t.chalet, t.checkout_date);
+    const late = t.checkout_date < today;
+    const sameDay = next && next.check_in === t.checkout_date;
+    await notifyUsers(env, sys, t.assignee_id ? [t.assignee_id, ...tops] : tops, {
+      kind: "task_assigned", urgent: Boolean(late || sameDay),
+      title: (late ? "Atrasado: alistar " : "Hoy: alistar ") + t.chalet,
+      body: "Sale " + (t.guest_name || "el hu\xE9sped") + (next ? " \xB7 pr\xF3xima llegada " + (sameDay ? "hoy" : next.check_in) + (next.time_slot ? " " + next.time_slot : "") : " \xB7 sin pr\xF3xima llegada"),
+      section: "turnovers"
+    }).catch(() => {});
+  }
+  await env.DB.batch(rows.map((t) => env.DB.prepare("UPDATE chalet_turnovers SET reminded = 1 WHERE id = ?").bind(t.id)));
+}
+__name(remindTurnovers, "remindTurnovers");
+
 // ---- Calendarios iCal (Airbnb / Booking) ----
 var ICAL_CHALETS = { susurros: "Chalet Susurros", aroma: "Chalet Aroma", bruma: "Chalet Bruma" };
 var ICAL_PLATFORMS = { airbnb: "Airbnb", booking: "Booking" };
@@ -1569,6 +1641,7 @@ var worker_default = {
     const sched = new Date(event.scheduledTime);
     if (sched.getUTCHours() === 13 && sched.getUTCMinutes() < 5) {
       ctx.waitUntil(remindPayables(env).catch((err) => console.error(JSON.stringify({ event: "payables_cron_error", message: String(err) }))));
+      ctx.waitUntil(remindTurnovers(env).catch((err) => console.error(JSON.stringify({ event: "turnovers_cron_error", message: String(err) }))));
     }
     if (new Date(event.scheduledTime).getUTCMinutes() % 15 === 0) {
       ctx.waitUntil(syncAllIcalFeeds(env).catch((err) => console.error(JSON.stringify({ event: "ical_cron_error", message: String(err) }))));
@@ -1637,6 +1710,108 @@ var worker_default = {
       } catch (err) {
         console.error(JSON.stringify({ event: "reports_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo generar el reporte." }, 500, cors);
+      }
+    }
+    // ---- Alistamiento de chalets ----
+    if (url.pathname.startsWith("/api/turnovers")) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        const admin = Boolean(authUser.canManageOperations);
+        const nowIso = new Date().toISOString();
+        const today = todayBogotaIso();
+        const load = (id) => env.DB.prepare("SELECT t.*, u.name AS assignee_name FROM chalet_turnovers t LEFT JOIN users u ON u.id = t.assignee_id WHERE t.id = ?").bind(id).first();
+        if (url.pathname === "/api/turnovers" && request.method === "GET") {
+          await ensureTurnovers(env);
+          const done = url.searchParams.get("scope") === "listos";
+          const rows = (await env.DB.prepare(
+            "SELECT t.*, u.name AS assignee_name FROM chalet_turnovers t LEFT JOIN users u ON u.id = t.assignee_id WHERE " +
+              (done ? "t.status = 'listo' ORDER BY t.completed_at DESC LIMIT 30" : "t.status != 'listo' ORDER BY t.checkout_date ASC LIMIT 60")
+          ).all()).results || [];
+          const list = [];
+          for (const r of rows) list.push(await formatTurnover(env, r));
+          return json({ ok: true, today, turnovers: list, canAssign: admin }, 200, cors);
+        }
+        const photoGet = url.pathname.match(/^\/api\/turnovers\/([A-Za-z0-9_-]+)\/photos\/(\d+)$/);
+        if (photoGet && request.method === "GET") {
+          const t = await load(photoGet[1]);
+          const key = t && (safeJsonParse(t.photos_json, []) || [])[Number(photoGet[2])];
+          if (!key) return json({ ok: false, error: "Foto no encontrada." }, 404, cors);
+          const obj = await env.FILES.get(key);
+          if (!obj) return json({ ok: false, error: "Foto no encontrada." }, 404, cors);
+          return new Response(obj.body, { status: 200, headers: { ...cors, "Content-Type": obj.httpMetadata?.contentType || "image/jpeg", "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=3600" } });
+        }
+        const photoPost = url.pathname.match(/^\/api\/turnovers\/([A-Za-z0-9_-]+)\/photos$/);
+        if (photoPost && request.method === "POST") {
+          const t = await load(photoPost[1]);
+          if (!t) return json({ ok: false, error: "Alistamiento no encontrado." }, 404, cors);
+          const photos = safeJsonParse(t.photos_json, []) || [];
+          if (photos.length >= TURNOVER_MAX_PHOTOS) return json({ ok: false, error: "M\xE1ximo " + TURNOVER_MAX_PHOTOS + " fotos." }, 400, cors);
+          const buf = new Uint8Array(await request.arrayBuffer());
+          if (!buf.length || buf.length > 6 * 1024 * 1024) return json({ ok: false, error: "La foto debe pesar menos de 6 MB." }, 400, cors);
+          const sig = Array.from(buf.slice(0, 4), (b) => b.toString(16).padStart(2, "0")).join("");
+          const type = sig.startsWith("ffd8ff") ? ["image/jpeg", "jpg"] : sig === "89504e47" ? ["image/png", "png"] : sig === "52494646" ? ["image/webp", "webp"] : null;
+          if (!type) return json({ ok: false, error: "Sube la foto en JPG, PNG o WEBP." }, 400, cors);
+          const key = "turnovers/" + t.id + "/" + makeId("p") + "." + type[1];
+          await env.FILES.put(key, buf, { httpMetadata: { contentType: type[0] } });
+          photos.push(key);
+          await env.DB.prepare("UPDATE chalet_turnovers SET photos_json = ?, updated_at = ? WHERE id = ?").bind(JSON.stringify(photos), nowIso, t.id).run();
+          return json({ ok: true, photos: photos.length }, 201, cors);
+        }
+        const one = url.pathname.match(/^\/api\/turnovers\/([A-Za-z0-9_-]+)$/);
+        if (one && request.method === "PATCH") {
+          const t = await load(one[1]);
+          if (!t) return json({ ok: false, error: "Alistamiento no encontrado." }, 404, cors);
+          const body = await request.json().catch(() => null) || {};
+          const sets = {};
+          if (body.assigneeId !== void 0) {
+            if (!admin) return json({ ok: false, error: "Solo Direcci\xF3n asigna el alistamiento." }, 403, cors);
+            const uid = body.assigneeId ? String(body.assigneeId) : null;
+            if (uid && !(await env.DB.prepare("SELECT id FROM users WHERE id = ? AND disabled = 0").bind(uid).first())) return json({ ok: false, error: "Persona no encontrada." }, 400, cors);
+            sets.assignee_id = uid;
+          }
+          if (body.checklist && typeof body.checklist === "object") {
+            const cur = safeJsonParse(t.checklist_json, {}) || {};
+            for (const [k] of TURNOVER_CHECKLIST) if (body.checklist[k] !== void 0) cur[k] = Boolean(body.checklist[k]);
+            sets.checklist_json = JSON.stringify(cur);
+            if (t.status === "pendiente") sets.status = "en_proceso";
+          }
+          if (body.notes !== void 0) sets.notes = String(body.notes || "").slice(0, 500);
+          if (body.issues !== void 0) sets.issues = String(body.issues || "").slice(0, 500);
+          if (body.status === "listo") {
+            const cl = sets.checklist_json ? JSON.parse(sets.checklist_json) : safeJsonParse(t.checklist_json, {}) || {};
+            const missing = TURNOVER_CHECKLIST.filter(([k]) => !cl[k]);
+            const notes = sets.notes !== void 0 ? sets.notes : t.notes;
+            if (missing.length && !notes.trim()) return json({ ok: false, error: "Faltan " + missing.length + " puntos de la lista: m\xE1rcalos o explica en la nota por qu\xE9." }, 400, cors);
+            sets.status = "listo"; sets.completed_by_name = authUser.name; sets.completed_at = nowIso;
+          } else if (body.status === "pendiente" && t.status === "listo") {
+            if (!admin) return json({ ok: false, error: "Solo Direcci\xF3n reabre un alistamiento." }, 403, cors);
+            sets.status = "en_proceso"; sets.completed_at = null; sets.completed_by_name = "";
+          }
+          const cols = Object.keys(sets);
+          if (!cols.length) return json({ ok: true }, 200, cors);
+          await env.DB.prepare("UPDATE chalet_turnovers SET " + cols.map((c) => c + " = ?").join(", ") + ", updated_at = ? WHERE id = ?").bind(...cols.map((c) => sets[c]), nowIso, t.id).run();
+          if (sets.assignee_id && sets.assignee_id !== t.assignee_id) {
+            const next = await nextArrival(env, t.chalet, t.checkout_date);
+            await notifyUsers(env, authUser, [sets.assignee_id], { kind: "task_assigned", title: "Te asignaron alistar " + t.chalet, body: "Sale " + (t.guest_name || "el hu\xE9sped") + " el " + t.checkout_date + (next ? " \xB7 pr\xF3xima llegada " + next.check_in : ""), section: "turnovers" }).catch(() => {});
+          }
+          if (sets.status === "listo") {
+            const users = (await env.DB.prepare("SELECT id, email FROM users WHERE disabled = 0").all()).results || [];
+            const issues = sets.issues !== void 0 ? sets.issues : t.issues;
+            await notifyUsers(env, authUser, users.filter((u) => isTopAccount(u)).map((u) => u.id), {
+              kind: "task_assigned", urgent: Boolean(issues.trim()),
+              title: t.chalet + " listo para el pr\xF3ximo hu\xE9sped",
+              body: "Alistado por " + authUser.name + (issues.trim() ? " \xB7 Novedades: " + issues.slice(0, 160) : ""),
+              section: "turnovers"
+            }).catch(() => {});
+            await logAudit(env, authUser, { action: "turnover_done", category: "operations", targetLabel: t.chalet, details: "Salida del " + t.checkout_date + (issues.trim() ? " \xB7 con novedades" : "") });
+          }
+          return json({ ok: true }, 200, cors);
+        }
+        return json({ ok: false, error: "Not found" }, 404, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "turnovers_error", message: String(err) }));
+        return json({ ok: false, error: "Error en el alistamiento." }, 500, cors);
       }
     }
     // ---- Cierre de caja ----
