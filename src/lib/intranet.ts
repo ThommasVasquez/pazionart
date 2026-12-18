@@ -477,6 +477,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   turnover_done: "Chalet alistado",
   shifts_published: "Turnos publicados",
   budget_updated: "Presupuesto actualizado",
+  tips_distributed: "Propinas repartidas",
+  tips_deleted: "Reparto de propinas anulado",
   compliance_created: "Trámite legal agregado",
   compliance_updated: "Trámite legal editado",
   compliance_archived: "Trámite legal archivado",

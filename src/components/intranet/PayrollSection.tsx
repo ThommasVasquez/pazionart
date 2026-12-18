@@ -23,12 +23,14 @@ import {
 } from "@/lib/intranet";
 import { MyPayrollPanel, NoveltiesTab, PeriodTab, SettingsTab, type Tone } from "./PayrollPeriods";
 import { BenefitsTab, MyBenefitsCard } from "./PayrollBenefits";
+import { TipsTab } from "./PayrollTips";
 
 const TABS = [
   { id: "fichas", label: "Fichas" },
   { id: "novedades", label: "Novedades" },
   { id: "quincena", label: "Quincena y desprendibles" },
   { id: "prestaciones", label: "Prestaciones" },
+  { id: "propinas", label: "Propinas" },
   { id: "parametros", label: "Parámetros" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
@@ -188,6 +190,7 @@ function PayrollManager({
       {tab === "novedades" && <NoveltiesTab tone={tone} employees={employees || []} />}
       {tab === "quincena" && <PeriodTab tone={tone} />}
       {tab === "prestaciones" && <BenefitsTab tone={tone} />}
+      {tab === "propinas" && <TipsTab tone={tone} />}
       {tab === "parametros" && <SettingsTab tone={tone} />}
 
       {tab === "fichas" && (<>
