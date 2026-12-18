@@ -33,6 +33,7 @@ import {
   MonitorPlay,
   Wallet,
   Receipt,
+  ChartColumn,
 } from "lucide-react";
 import LogoTexto from "@/components/LogoTexto";
 import ThemeSwitch from "@/components/ThemeSwitch";
@@ -52,6 +53,7 @@ import { canManageSignage } from "@/lib/signage";
 import OverviewSection, { type IntranetSectionId } from "./OverviewSection";
 import PayrollSection from "./PayrollSection";
 import PayablesSection from "./PayablesSection";
+import ReportsSection from "./ReportsSection";
 import AnnouncementsSection from "./AnnouncementsSection";
 import ContentBankSection from "./ContentBankSection";
 import RestaurantControlSection from "./RestaurantControlSection";
@@ -96,7 +98,7 @@ const NAV_GROUPS: Array<{ id: string; label: string; items: IntranetSectionId[] 
   { id: "operacion", label: "Operación", items: ["operations", "reservations"] },
   { id: "restaurante", label: "Restaurante y tienda", items: ["restaurant", "shop"] },
   { id: "recursos", label: "Recursos y comunidad", items: ["library", "cena"] },
-  { id: "admin", label: "Administración", items: ["payroll", "payables", "audit", "users"] },
+  { id: "admin", label: "Administración", items: ["reports", "payroll", "payables", "audit", "users"] },
 ];
 
 export default function IntranetShell() {
@@ -570,6 +572,9 @@ export default function IntranetShell() {
       label: user.canManagePayroll ? "Nómina" : "Mi ficha laboral",
       icon: Wallet,
     },
+    ...(user.canViewReports
+      ? [{ id: "reports" as const, label: "Reportes", icon: ChartColumn }]
+      : []),
     ...(user.canManagePayables
       ? [{ id: "payables" as const, label: "Cuentas por pagar", icon: Receipt }]
       : []),
@@ -910,6 +915,8 @@ export default function IntranetShell() {
           )}
 
           {activeSection === "payables" && user.canManagePayables && <PayablesSection isLight={isLight} />}
+
+          {activeSection === "reports" && user.canViewReports && <ReportsSection isLight={isLight} />}
 
           {activeSection === "payroll" && (
             <PayrollSection user={user} team={team} isLight={isLight} />

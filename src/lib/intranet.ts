@@ -25,6 +25,7 @@ export interface PazionartUser {
   canViewTeamAudit?: boolean;
   canManagePayroll?: boolean;
   canManagePayables?: boolean;
+  canViewReports?: boolean;
   lastLoginAt?: string | null;
   previousLoginAt?: string | null;
 }
