@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Download, Loader2, TrendingDown, TrendingUp } from "lucide-react";
-import { formatCop, intranetFetch } from "@/lib/intranet";
+import { Download, FileSpreadsheet, Loader2, TrendingDown, TrendingUp } from "lucide-react";
+import { formatCop, getApiBase, getStoredToken, intranetFetch } from "@/lib/intranet";
 import BudgetPanel from "./BudgetPanel";
 
 interface DayRow {
@@ -233,6 +233,28 @@ export default function ReportsSection({ isLight }: { isLight: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [showTable, setShowTable] = useState(false);
+  const [exporting, setExporting] = useState(false);
+
+  const downloadAccountant = async () => {
+    if (!data) return;
+    const from = data.current.from, to = data.current.to;
+    setExporting(true);
+    setError(null);
+    try {
+      const res = await fetch(`${getApiBase()}/api/reports/accountant?from=${from}&to=${to}`, { headers: { Authorization: `Bearer ${getStoredToken() || ""}` } });
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || "No se pudo armar el Excel.");
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `pazionart-contador-${from}-a-${to}.xlsx`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setExporting(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -293,6 +315,15 @@ export default function ReportsSection({ isLight }: { isLight: boolean }) {
             <input type="date" aria-label="Hasta" value={r?.to || ""} min={r?.from} onChange={(e) => e.target.value && r && pick({ from: r.from, to: e.target.value })} className={field} />
           </span>
           {loading && <Loader2 className="w-4 h-4 animate-spin" />}
+          <button
+            type="button"
+            onClick={downloadAccountant}
+            disabled={exporting || !r}
+            title="Excel con todas las ventas, gastos, nómina y cierres de caja del rango elegido"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#A45D41] text-white cursor-pointer disabled:opacity-50"
+          >
+            {exporting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileSpreadsheet className="w-3.5 h-3.5" />} Excel para el contador
+          </button>
         </div>
       )}
 
