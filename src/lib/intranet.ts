@@ -13,7 +13,7 @@ export interface PazionartUser {
   avatarUrl?: string | null;
   jobTitle?: string;
   phone?: string;
-  notifyPrefs?: Partial<Record<"mention" | "task_assigned" | "comment" | "apaziona" | "content_assigned" | "reservation" | "payroll" | "payables" | "maintenance" | "compliance", boolean>>;
+  notifyPrefs?: Partial<Record<"mention" | "task_assigned" | "comment" | "apaziona" | "content_assigned" | "reservation" | "payroll" | "payables" | "maintenance" | "compliance" | "inventory", boolean>>;
   canChangeOwnPassword?: boolean;
   canManageUsers?: boolean;
   canManageTeam?: boolean;

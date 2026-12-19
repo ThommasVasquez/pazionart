@@ -136,6 +136,7 @@ const PREF_LABELS: Array<{ key: keyof NonNullable<PazionartUser["notifyPrefs"]>;
   { key: "payables", label: "Cuentas por pagar: vencimientos" },
   { key: "maintenance", label: "Mantenimiento: arreglos reportados y asignados" },
   { key: "compliance", label: "Vencimientos legales" },
+  { key: "inventory", label: "Insumos por acabarse" },
 ];
 
 /** Ajustes de «Mi perfil»: este dispositivo + qué notificaciones llegan al celular. */
