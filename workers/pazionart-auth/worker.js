@@ -1518,6 +1518,7 @@ var AssistantError = class extends Error {
 };
 __name(AssistantError, "AssistantError");
 var ASSISTANT_DEFAULT_MODEL = "gemini-3.8-flash";
+var ASSISTANT_FALLBACK_MODELS = "gemini-3.6-flash";
 var ASSISTANT_DAILY_LIMIT = 80;
 var ASSISTANT_FILE_MAX = 10 * 1024 * 1024;
 var ASSISTANT_INLINE_MAX = 12 * 1024 * 1024;
@@ -1805,7 +1806,10 @@ ${ASSISTANT_MANUAL}`;
 __name(assistantSystemPrompt, "assistantSystemPrompt");
 
 async function askAssistant(env, u, history) {
-  const model = env.GEMINI_MODEL || ASSISTANT_DEFAULT_MODEL;
+  const primary = env.GEMINI_MODEL || ASSISTANT_DEFAULT_MODEL;
+  // Si Google está saturado (503/429) se reintenta y se pasa a un modelo de respaldo; el elegido se mantiene en toda la respuesta.
+  const candidates = [primary, ...String(env.GEMINI_FALLBACK_MODELS ?? ASSISTANT_FALLBACK_MODELS).split(",").map((m) => m.trim()).filter((m) => m && m !== primary)];
+  let model = null;
   const tools = assistantTools(u);
   // Adjuntos de la conversación: se reenvían los más recientes mientras quepan en el límite del pedido.
   const ids = [...new Set(history.flatMap((m) => m.files || []))].slice(-12);
@@ -1844,21 +1848,36 @@ async function askAssistant(env, u, history) {
   const ctx = { files, actions: [] };
   const used = [];
   for (let step = 0; step < 8; step++) {
-    const res = await fetch((env.GEMINI_URL || "https://generativelanguage.googleapis.com") + "/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: assistantSystemPrompt(u) }] },
-        contents,
-        tools: [{ functionDeclarations: tools }],
-        toolConfig: { functionCallingConfig: { mode: "AUTO" } },
-        generationConfig: { maxOutputTokens: 8192, thinkingConfig: { thinkingLevel: env.GEMINI_THINKING || "medium" } }
-      })
+    const payload = JSON.stringify({
+      systemInstruction: { parts: [{ text: assistantSystemPrompt(u) }] },
+      contents,
+      tools: [{ functionDeclarations: tools }],
+      toolConfig: { functionCallingConfig: { mode: "AUTO" } },
+      generationConfig: { maxOutputTokens: 8192, thinkingConfig: { thinkingLevel: env.GEMINI_THINKING || "medium" } }
     });
+    const busy = (st) => st === 429 || st === 500 || st === 503 || st === 504;
+    let res = null, detail = "";
+    for (const m of model ? [model] : candidates) {
+      for (let attempt = 0; attempt < (model ? 3 : 2); attempt++) {
+        if (attempt) await new Promise((r) => setTimeout(r, attempt * 1500));
+        res = await fetch((env.GEMINI_URL || "https://generativelanguage.googleapis.com") + "/v1beta/models/" + encodeURIComponent(m) + ":generateContent", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
+          body: payload
+        });
+        if (res.ok) break;
+        detail = await res.text().catch(() => "");
+        console.error(JSON.stringify({ event: "assistant_gemini_error", status: res.status, model: m, step, attempt, detail: detail.slice(0, 300) }));
+        if (!busy(res.status)) break;
+      }
+      if (res.ok) {
+        model = m;
+        break;
+      }
+      if (!busy(res.status) && res.status !== 404) break;
+    }
     if (!res.ok) {
-      const detail = await res.text().catch(() => "");
-      console.error(JSON.stringify({ event: "assistant_gemini_error", status: res.status, model, detail: detail.slice(0, 400) }));
-      if (res.status === 429) throw new AssistantError("Hay mucha demanda ahora mismo. Intenta en un minuto.", 429);
+      if (busy(res.status)) throw new AssistantError("Google (Gemini) está saturado en este momento. Intenta de nuevo en un minuto.", 503);
       if (res.status === 413 || /payload|too large|size/i.test(detail)) throw new AssistantError("Los adjuntos son muy pesados para leerlos juntos. Empieza una conversación nueva o sube archivos más livianos.", 400);
       if (res.status === 400 || res.status === 401 || res.status === 403 || res.status === 404) throw new AssistantError("El asistente no está bien configurado (clave o modelo de Gemini).", 503);
       throw new AssistantError("El asistente no respondió. Intenta de nuevo.", 502);
