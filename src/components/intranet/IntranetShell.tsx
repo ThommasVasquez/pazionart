@@ -78,6 +78,7 @@ import ProfileModal, { UserAvatar } from "./ProfileModal";
 import { useNotifications, type NotificationItem } from "@/lib/notifications";
 import { disablePush, registerIntranetServiceWorker, resyncPush, setAppBadge } from "@/lib/push";
 import AppInstallCard from "./AppInstallCard";
+import { useInstalledApp } from "@/lib/appMode";
 import { readTabletMode, saveTabletMode, type TabletMode } from "@/lib/restaurantService";
 import ShopPosSection from "./ShopPosSection";
 import PlatformsSection from "./PlatformsSection";
@@ -269,6 +270,8 @@ export default function IntranetShell() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
+  // Dentro de la app instalada no se ofrece ir al sitio público.
+  const installedApp = useInstalledApp();
   const [loginError, setLoginError] = useState<string | null>(null);
 
   // Modal cambio de contraseña propio (todos menos Sandra)
@@ -600,15 +603,17 @@ export default function IntranetShell() {
               {loginLoading ? "Ingresando..." : "Entrar a la Intranet"}
             </button>
 
-            <div className="pt-2 text-center">
-              <Link
-                href="/"
-                className={`inline-flex items-center gap-1.5 text-xs hover:underline ${muted}`}
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                Volver a pazionart.com
-              </Link>
-            </div>
+            {!installedApp && (
+              <div className="pt-2 text-center">
+                <Link
+                  href="/"
+                  className={`inline-flex items-center gap-1.5 text-xs hover:underline ${muted}`}
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  Volver a pazionart.com
+                </Link>
+              </div>
+            )}
           </form>
         </div>
         <div className="mt-10 flex justify-center">
@@ -725,7 +730,7 @@ export default function IntranetShell() {
     <div className="flex flex-col h-full">
       {/* Encabezado marca */}
       <div className="px-5 py-5 border-b border-[#8D996E]/15 flex items-center justify-between gap-2">
-        <Link href="/" className="flex items-center gap-2.5 min-w-0">
+        <Link href={installedApp ? "/intranet" : "/"} className="flex items-center gap-2.5 min-w-0">
           <div className="relative w-8 h-8 shrink-0">
             <Image
               src="/brand/simbolo-pazionart.svg"
@@ -817,14 +822,16 @@ export default function IntranetShell() {
           <UserPen className={`w-4 h-4 shrink-0 ${muted}`} />
         </button>
 
-        <div className="flex items-center justify-between gap-2 pt-1">
-          <Link
-            href="/"
-            className={`inline-flex items-center gap-1.5 text-xs hover:underline ${muted}`}
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Sitio web
-          </Link>
+        <div className={`flex items-center gap-2 pt-1 ${installedApp ? "justify-end" : "justify-between"}`}>
+          {!installedApp && (
+            <Link
+              href="/"
+              className={`inline-flex items-center gap-1.5 text-xs hover:underline ${muted}`}
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Sitio web
+            </Link>
+          )}
           <ThemeSwitch isRestaurante={false} />
         </div>
 
