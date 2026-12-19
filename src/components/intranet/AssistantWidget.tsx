@@ -1,0 +1,262 @@
+"use client";
+
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import Image from "next/image";
+import { ArrowRight, ArrowUp, Loader2, RotateCcw, X } from "lucide-react";
+import { intranetFetch, type PazionartUser } from "@/lib/intranet";
+import type { IntranetSectionId } from "./OverviewSection";
+
+interface Msg {
+  role: "user" | "model";
+  text: string;
+  error?: boolean;
+}
+interface Props {
+  user: PazionartUser;
+  isLight: boolean;
+  sections: Array<{ id: IntranetSectionId; label: string }>;
+  onNavigate: (id: IntranetSectionId) => void;
+}
+
+const STORE = "pazionart_assistant_chat";
+
+function suggestionsFor(user: PazionartUser): string[] {
+  if (user.canViewReports) return ["¿Cómo van las ventas de esta semana?", "¿Qué llegadas tenemos este fin de semana?", "¿Qué cuentas vencen en los próximos 7 días?", "¿Qué insumos se están acabando?"];
+  if (user.canManageOperations) return ["¿Quién trabaja mañana?", "¿Qué llegadas tenemos hoy?", "¿Qué arreglos de mantenimiento están pendientes?", "¿Cómo hago el cierre de caja?"];
+  return ["¿Cuándo es mi próximo turno?", "¿Qué insumos se están acabando?", "¿Cómo tomo un pedido?", "¿Dónde veo mi desprendible de pago?"];
+}
+
+/** Negrita, listas con "- " y enlaces [[seccion]] a partes de la intranet. Todo lo demás es texto plano. */
+function RichText({ text, sections, onNavigate, linkCls }: { text: string; sections: Map<string, string>; onNavigate: (id: IntranetSectionId) => void; linkCls: string }) {
+  const inline = (line: string, key: string): ReactNode[] =>
+    line.split(/(\*\*[^*]+\*\*|\[\[[a-z_]+\]\])/g).map((part, i) => {
+      const bold = part.match(/^\*\*([^*]+)\*\*$/);
+      if (bold) return <strong key={key + i}>{bold[1]}</strong>;
+      const link = part.match(/^\[\[([a-z_]+)\]\]$/);
+      if (link) {
+        const label = sections.get(link[1]);
+        if (!label) return null;
+        return (
+          <button key={key + i} type="button" onClick={() => onNavigate(link[1] as IntranetSectionId)} className={linkCls}>
+            {label} <ArrowRight className="w-3 h-3" />
+          </button>
+        );
+      }
+      return <Fragment key={key + i}>{part}</Fragment>;
+    });
+  const blocks: ReactNode[] = [];
+  let list: string[] = [];
+  const flush = (k: number) => {
+    if (!list.length) return;
+    blocks.push(
+      <ul key={"ul" + k} className="list-disc pl-4 space-y-0.5">
+        {list.map((l, i) => <li key={i}>{inline(l, `l${k}-${i}-`)}</li>)}
+      </ul>
+    );
+    list = [];
+  };
+  text.split("\n").forEach((raw, k) => {
+    const line = raw.trimEnd();
+    const item = line.match(/^\s*[-*•]\s+(.*)$/);
+    if (item) return void list.push(item[1]);
+    flush(k);
+    if (line.trim()) blocks.push(<p key={"p" + k}>{inline(line, `p${k}-`)}</p>);
+  });
+  flush(-1);
+  return <div className="space-y-1.5">{blocks}</div>;
+}
+
+export default function AssistantWidget({ user, isLight, sections, onNavigate }: Props) {
+  const [open, setOpen] = useState(false);
+  const storeKey = `${STORE}_${user.id}`;
+  const [msgs, setMsgs] = useState<Msg[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(storeKey) || "[]");
+      return Array.isArray(saved) ? saved.slice(-30) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<{ configured: boolean; remaining: number } | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const sectionMap = new Map(sections.map((s) => [s.id as string, s.label]));
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(storeKey, JSON.stringify(msgs.filter((m) => !m.error).slice(-30)));
+    } catch {
+      /* sin almacenamiento */
+    }
+  }, [msgs, storeKey]);
+
+  useEffect(() => {
+    if (!open) return;
+    intranetFetch<{ configured: boolean; remaining: number }>("/api/assistant")
+      .then((d) => setStatus({ configured: d.configured, remaining: d.remaining }))
+      .catch(() => setStatus(null));
+    const t = window.setTimeout(() => inputRef.current?.focus(), 50);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" });
+  }, [msgs, busy, open]);
+
+  const ask = async (q: string) => {
+    const text = q.trim();
+    if (!text || busy) return;
+    const next: Msg[] = [...msgs.filter((m) => !m.error), { role: "user", text }];
+    setMsgs(next);
+    setInput("");
+    setBusy(true);
+    try {
+      const d = await intranetFetch<{ text: string; remaining: number }>("/api/assistant", { method: "POST", body: JSON.stringify({ messages: next.slice(-12) }) });
+      setMsgs([...next, { role: "model", text: d.text }]);
+      setStatus((s) => (s ? { ...s, remaining: d.remaining } : s));
+    } catch (e) {
+      setMsgs([...next, { role: "model", text: (e as Error).message || "No pude responder. Intenta de nuevo.", error: true }]);
+    } finally {
+      setBusy(false);
+      inputRef.current?.focus();
+    }
+  };
+
+  const go = (id: IntranetSectionId) => {
+    onNavigate(id);
+    if (window.matchMedia("(max-width: 639px)").matches) setOpen(false);
+  };
+
+  const panel = isLight ? "bg-[#FBF9F5] border-[#1A2219]/10 text-[#1A2219]" : "bg-[#151D14] border-[#8D996E]/25 text-[#F5F2ED]";
+  const bot = isLight ? "bg-white border border-[#1A2219]/8" : "bg-[#1F2A1E] border border-[#8D996E]/15";
+  const muted = isLight ? "text-[#1A2219]/55" : "text-[#F5F2ED]/50";
+  const chip = isLight ? "border-[#A45D41]/30 text-[#A45D41] hover:bg-[#A45D41]/8" : "border-[#D48B6A]/35 text-[#D48B6A] hover:bg-[#D48B6A]/10";
+  const linkCls = `inline-flex items-center gap-1 mx-0.5 px-2 py-0.5 rounded-full text-xs font-semibold align-baseline cursor-pointer ${isLight ? "bg-[#8D996E]/18 text-[#3E4A2C] hover:bg-[#8D996E]/30" : "bg-[#8D996E]/20 text-[#C5CCAE] hover:bg-[#8D996E]/35"}`;
+  const firstName = (user.name || "").split(" ")[0];
+
+  return (
+    <>
+      {!open && (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label="Abrir el asistente de Pazionart"
+          title="Pregúntale al asistente"
+          className="fixed bottom-5 right-5 z-[90] w-14 h-14 rounded-full bg-[#1A2219] border border-[#8D996E]/40 shadow-[0_10px_30px_rgba(0,0,0,0.35)] flex items-center justify-center cursor-pointer transition-transform hover:scale-105 active:scale-95 group"
+        >
+          <span className="absolute inset-0 rounded-full ring-2 ring-[#A45D41]/40 animate-ping [animation-duration:3s] group-hover:hidden" aria-hidden />
+          <Image src="/brand/simbolo-pazionart.svg" alt="" width={34} height={34} />
+        </button>
+      )}
+
+      {open && (
+        <section
+          role="dialog"
+          aria-label="Asistente de Pazionart"
+          className={`fixed z-[95] bottom-0 right-0 sm:bottom-5 sm:right-5 w-full sm:w-[400px] h-[85vh] sm:h-[min(620px,calc(100vh-2.5rem))] flex flex-col rounded-t-3xl sm:rounded-3xl border shadow-[0_20px_60px_rgba(0,0,0,0.4)] overflow-hidden ${panel}`}
+        >
+          <header className="flex items-center gap-3 px-4 py-3 bg-[#1A2219] text-[#F5F2ED]">
+            <span className="w-10 h-10 rounded-full bg-[#F5F2ED]/8 flex items-center justify-center shrink-0">
+              <Image src="/brand/simbolo-pazionart.svg" alt="" width={28} height={28} />
+            </span>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-semibold font-sans">Asistente Pazionart</p>
+              <p className="text-[11px] text-[#C5CCAE]">{busy ? "Consultando…" : "Pregunta por la intranet o por el negocio"}</p>
+            </div>
+            {msgs.length > 0 && (
+              <button type="button" onClick={() => setMsgs([])} aria-label="Nueva conversación" title="Nueva conversación" className="p-2 rounded-lg hover:bg-[#F5F2ED]/10 cursor-pointer">
+                <RotateCcw className="w-4 h-4" />
+              </button>
+            )}
+            <button type="button" onClick={() => setOpen(false)} aria-label="Cerrar el asistente" className="p-2 rounded-lg hover:bg-[#F5F2ED]/10 cursor-pointer">
+              <X className="w-4 h-4" />
+            </button>
+          </header>
+
+          <div ref={listRef} className="flex-1 overflow-y-auto px-4 py-4 space-y-3 text-sm leading-relaxed" aria-live="polite">
+            {msgs.length === 0 && (
+              <div className="space-y-4 pt-2">
+                <div className={`rounded-2xl rounded-tl-md px-3.5 py-2.5 ${bot}`}>
+                  <p>¡Hola{firstName ? `, ${firstName}` : ""}! 🌿 Pregúntame cómo se hace algo en la intranet o pídeme un dato: turnos, reservas, insumos, mesas{user.canViewReports ? ", ventas" : ""}…</p>
+                </div>
+                {status && !status.configured ? (
+                  <p className={`text-xs px-1 ${muted}`}>
+                    {user.canManageUsers ? "Todavía no está activado: falta guardar la clave de Gemini en Cloudflare." : "El asistente se está activando. Muy pronto podrás usarlo."}
+                  </p>
+                ) : (
+                  <div className="flex flex-col items-start gap-2">
+                    {suggestionsFor(user).map((s) => (
+                      <button key={s} type="button" onClick={() => ask(s)} className={`text-left text-xs px-3 py-1.5 rounded-full border cursor-pointer ${chip}`}>
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+            {msgs.map((m, i) =>
+              m.role === "user" ? (
+                <div key={i} className="flex justify-end">
+                  <p className="max-w-[85%] rounded-2xl rounded-tr-md px-3.5 py-2 bg-[#A45D41] text-white whitespace-pre-wrap break-words">{m.text}</p>
+                </div>
+              ) : (
+                <div key={i} className={`max-w-[92%] rounded-2xl rounded-tl-md px-3.5 py-2.5 break-words ${m.error ? "bg-red-500/10 border border-red-500/25 text-red-400" : bot}`}>
+                  <RichText text={m.text} sections={sectionMap} onNavigate={go} linkCls={linkCls} />
+                </div>
+              )
+            )}
+            {busy && (
+              <div className={`inline-flex items-center gap-1.5 rounded-2xl rounded-tl-md px-3.5 py-3 ${bot}`} aria-label="Escribiendo">
+                {[0, 1, 2].map((d) => (
+                  <span key={d} className="w-1.5 h-1.5 rounded-full bg-[#8D996E] animate-bounce" style={{ animationDelay: `${d * 0.15}s` }} />
+                ))}
+              </div>
+            )}
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void ask(input);
+            }}
+            className={`px-3 pt-2 pb-3 border-t ${isLight ? "border-[#1A2219]/8" : "border-[#8D996E]/15"}`}
+          >
+            <div className={`flex items-end gap-2 rounded-2xl border px-3 py-2 ${isLight ? "bg-white border-[#1A2219]/12" : "bg-[#0F150E] border-[#8D996E]/25"}`}>
+              <textarea
+                ref={inputRef}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    void ask(input);
+                  }
+                }}
+                rows={1}
+                maxLength={1500}
+                placeholder="Escribe tu pregunta…"
+                aria-label="Tu pregunta"
+                disabled={status?.configured === false}
+                className="flex-1 resize-none bg-transparent text-sm focus:outline-none max-h-28 placeholder:opacity-50"
+              />
+              <button type="submit" disabled={busy || !input.trim()} aria-label="Enviar" className="w-8 h-8 rounded-full bg-[#A45D41] text-white flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-40">
+                {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowUp className="w-4 h-4" />}
+              </button>
+            </div>
+            <p className={`text-[10px] mt-1.5 px-1 ${muted}`}>
+              Solo consulta, no cambia nada. Puede equivocarse: revisa los datos importantes.{status && status.configured ? ` · Te quedan ${status.remaining} preguntas hoy.` : ""}
+            </p>
+          </form>
+        </section>
+      )}
+    </>
+  );
+}

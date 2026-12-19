@@ -1,5 +1,6 @@
 "use client";
 
+import AssistantWidget from "./AssistantWidget";
 import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
@@ -1147,6 +1148,8 @@ export default function IntranetShell() {
           </form>
         </div>
       )}
+
+      <AssistantWidget user={user} isLight={isLight} sections={navItems.map((n) => ({ id: n.id, label: n.label }))} onNavigate={(id) => handleSelectSection(id)} />
     </div>
   );
 }
