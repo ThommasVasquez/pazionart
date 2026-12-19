@@ -1276,10 +1276,30 @@ function colName(i) {
   return s;
 }
 __name(colName, "colName");
-/** sheets: [{ name, title?, columns: [{ h, w?, money? }], rows: [[...]], total?: boolean }] */
-function buildXlsx(sheets) {
-  // estilos: 0 normal, 1 negrita, 2 pesos, 3 pesos negrita, 4 título
-  const styles = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;$&quot;#,##0"/></numFmts><fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="14"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFEDE6DC"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="1" fillId="2" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+// Logo de Pazionart en crema (para la franja oscura del Excel), PNG 420×183.
+var XLSX_LOGO_B64 = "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";
+/**
+ * Excel con la marca: franja verde oscuro con logo, encabezados terracota, filas alternas crema y totales.
+ * sheets: [{ name, heading?, tab?, columns: [{ h, w?, money?, note? }], rows: [[...] | { kind: "section"|"total"|"result", cells }], total?, empty? }]
+ * meta: { subtitle }
+ */
+function buildXlsx(sheets, meta = {}) {
+  const numFmt = '<numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;$&quot;#,##0;[Red]\-&quot;$&quot;#,##0"/></numFmts>';
+  const font = (o) => "<font>" + (o.b ? "<b/>" : "") + (o.i ? "<i/>" : "") + '<sz val="' + (o.sz || 11) + '"/><color rgb="FF' + o.c + '"/><name val="Calibri"/><family val="2"/></font>';
+  const fonts = [{ c: "1A2219" }, { b: 1, c: "FFFFFF" }, { b: 1, sz: 16, c: "F5F2ED" }, { sz: 10, c: "C5CCAE" }, { b: 1, c: "F5F2ED" }, { b: 1, c: "1A2219" }, { i: 1, sz: 10, c: "7A756C" }];
+  const fill = (c) => '<fill><patternFill patternType="solid"><fgColor rgb="FF' + c + '"/><bgColor indexed="64"/></patternFill></fill>';
+  const fills = '<fills count="6"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' + fill("A45D41") + fill("F7F3EC") + fill("1A2219") + fill("E3E7D6") + "</fills>";
+  const borders = '<borders count="3"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top/><bottom style="thin"><color rgb="FFE4DDD2"/></bottom><diagonal/></border><border><left/><right/><top style="thin"><color rgb="FF1A2219"/></top><bottom style="thin"><color rgb="FFE4DDD2"/></bottom><diagonal/></border></borders>';
+  // [numFmt, font, fill, border, horizontal]
+  const XF = [
+    [0, 0, 0, 0], [0, 1, 2, 1], [0, 1, 2, 1, "right"], [0, 0, 0, 1], [164, 0, 0, 1], [0, 0, 3, 1], [164, 0, 3, 1],
+    [0, 4, 4, 0], [164, 4, 4, 0], [0, 0, 4, 0], [0, 2, 4, 0], [0, 3, 4, 0], [0, 5, 5, 1], [0, 0, 5, 1],
+    [0, 5, 0, 2], [164, 5, 0, 2], [0, 1, 2, 0], [164, 1, 2, 0], [0, 6, 0, 1], [0, 6, 0, 0], [0, 6, 3, 1], [0, 0, 0, 1, "center"], [0, 0, 3, 1, "center"], [0, 1, 2, 1, "center"]
+  ];
+  const S_ = { head: 1, headR: 2, text: 3, money: 4, textZ: 5, moneyZ: 6, totT: 7, totM: 8, band: 9, title: 10, sub: 11, sec: 12, secB: 13, subT: 14, subM: 15, resT: 16, resM: 17, note: 18, empty: 19, noteZ: 20, mid: 21, midZ: 22, headC: 23 };
+  const xf = ([nf, f, fi, b, h]) => '<xf numFmtId="' + nf + '" fontId="' + f + '" fillId="' + fi + '" borderId="' + b + '" xfId="0"' + (nf ? ' applyNumberFormat="1"' : "") + ' applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"' + (h ? ' horizontal="' + h + '"' : "") + "/></xf>";
+  const styles = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' + numFmt + '<fonts count="' + fonts.length + '">' + fonts.map(font).join("") + "</fonts>" + fills + borders + '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="' + XF.length + '">' + XF.map(xf).join("") + '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+
   const used = new Set();
   const names = sheets.map((s) => {
     let n = String(s.name).replace(/[\\/?*[\]:]/g, " ").slice(0, 31) || "Hoja";
@@ -1287,34 +1307,80 @@ function buildXlsx(sheets) {
     used.add(n.toLowerCase());
     return n;
   });
-  const sheetXml = sheets.map((s) => {
+  const logo = Uint8Array.from(atob(XLSX_LOGO_B64), (c) => c.charCodeAt(0));
+  const HEAD = 5; // fila de encabezados de la tabla
+  const defined = [];
+  const sheetXml = sheets.map((s, si) => {
+    const cols = s.columns.slice();
+    // La franja oscura cubre al menos ~80 caracteres de ancho para que quepan título y periodo.
+    let width = cols.reduce((a, c) => a + (c.w || 16), 0);
+    const band = cols.length + Math.max(0, Math.ceil((80 - width) / 14));
+    const widths = Array.from({ length: band }, (_, i) => (cols[i] ? cols[i].w || 16 : 14));
     const rows = [];
     const cell = (r, c, v, st) => {
       const ref = colName(c) + r;
-      if (typeof v === "number" && Number.isFinite(v)) return '<c r="' + ref + '"' + (st ? ' s="' + st + '"' : "") + "><v>" + v + "</v></c>";
-      if (v === null || v === undefined || v === "") return "";
-      return '<c r="' + ref + '" t="inlineStr"' + (st ? ' s="' + st + '"' : "") + '><is><t xml:space="preserve">' + xmlEsc(v) + "</t></is></c>";
+      const sa = st ? ' s="' + st + '"' : "";
+      if (typeof v === "number" && Number.isFinite(v)) return '<c r="' + ref + '"' + sa + "><v>" + v + "</v></c>";
+      if (v === null || v === undefined || v === "") return st ? '<c r="' + ref + '"' + sa + "/>" : "";
+      return '<c r="' + ref + '" t="inlineStr"' + sa + '><is><t xml:space="preserve">' + xmlEsc(v) + "</t></is></c>";
     };
-    let r = 1;
-    if (s.title) { rows.push('<row r="1">' + cell(1, 0, s.title, 4) + "</row>"); r = 3; }
-    const head = r;
-    rows.push('<row r="' + r + '">' + s.columns.map((c, i) => cell(r, i, c.h, 1)).join("") + "</row>");
-    for (const row of s.rows) { r++; const cs = s.columns.map((c, i) => cell(r, i, row[i], c.money ? 2 : 0)).join(""); if (cs) rows.push('<row r="' + r + '">' + cs + "</row>"); }
-    if (s.total && s.rows.length) {
-      const tr = r + 1;
-      rows.push('<row r="' + tr + '">' + s.columns.map((c, i) => i === 0 ? cell(tr, 0, "Total", 1) : c.money ? '<c r="' + colName(i) + tr + '" s="3"><f>SUM(' + colName(i) + (head + 1) + ":" + colName(i) + r + ")</f><v>" + s.rows.reduce((a, row) => a + (Number(row[i]) || 0), 0) + "</v></c>" : cell(tr, i, "", 1)).join("") + "</row>");
+    const bandRow = (r, ht, v, st) => '<row r="' + r + '" ht="' + ht + '" customHeight="1">' + widths.map((_, i) => cell(r, i, i === 0 ? v : "", i === 0 && v ? st : S_.band)).join("") + "</row>";
+    rows.push(bandRow(1, 46, "", S_.band));
+    rows.push(bandRow(2, 24, s.heading || names[si], S_.title));
+    rows.push(bandRow(3, 18, meta.subtitle || "", S_.sub));
+    rows.push(bandRow(4, 8, "", S_.band));
+    rows.push('<row r="' + HEAD + '" ht="22" customHeight="1">' + cols.map((c, i) => cell(HEAD, i, c.h, c.money ? S_.headR : c.center ? S_.headC : S_.head)).join("") + "</row>");
+    let r = HEAD, z = 0;
+    for (const raw of s.rows) {
+      r++;
+      const kind = Array.isArray(raw) ? "" : raw.kind;
+      const row = Array.isArray(raw) ? raw : raw.cells;
+      let st;
+      if (kind === "section") st = () => S_.sec;
+      else if (kind === "total") st = (c) => (c.money ? S_.subM : S_.subT);
+      else if (kind === "result") st = (c) => (c.money ? S_.resM : S_.resT);
+      else if (kind === "space") { rows.push('<row r="' + r + '" ht="8" customHeight="1"/>'); continue; }
+      else { const zebra = z++ % 2 === 1; st = (c) => (c.money ? (zebra ? S_.moneyZ : S_.money) : c.center ? (zebra ? S_.midZ : S_.mid) : c.note ? (zebra ? S_.noteZ : S_.note) : zebra ? S_.textZ : S_.text); }
+      rows.push('<row r="' + r + '" ht="' + (kind ? 20 : 18) + '" customHeight="1">' + cols.map((c, i) => cell(r, i, row[i], kind === "section" && i > 0 ? S_.secB : st(c))).join("") + "</row>");
     }
-    const cols = "<cols>" + s.columns.map((c, i) => '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + (c.w || 16) + '" customWidth="1"/>').join("") + "</cols>";
-    const pane = '<sheetViews><sheetView workbookViewId="0"><pane ySplit="' + head + '" topLeftCell="A' + (head + 1) + '" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>';
-    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' + pane + cols + "<sheetData>" + rows.join("") + "</sheetData></worksheet>";
+    const last = r;
+    if (!s.rows.length) { r++; rows.push('<row r="' + r + '" ht="22" customHeight="1">' + cell(r, 0, s.empty || "Sin movimientos en este periodo.", S_.empty) + "</row>"); }
+    if (s.total && s.rows.length) {
+      r++;
+      const tr = r;
+      rows.push('<row r="' + tr + '" ht="22" customHeight="1">' + cols.map((c, i) => i === 0 ? cell(tr, 0, "Total", S_.totT) : c.money ? '<c r="' + colName(i) + tr + '" s="' + S_.totM + '"><f>SUM(' + colName(i) + (HEAD + 1) + ":" + colName(i) + last + ")</f><v>" + s.rows.reduce((a, row) => a + (Number((Array.isArray(row) ? row : row.cells)[i]) || 0), 0) + "</v></c>" : cell(tr, i, "", S_.totT)).join("") + "</row>");
+    }
+    const q = "'" + names[si].replace(/'/g, "''") + "'";
+    const lastCol = colName(cols.length - 1);
+    const filter = s.total && s.rows.length > 1;
+    if (filter) defined.push('<definedName name="_xlnm._FilterDatabase" localSheetId="' + si + '" hidden="1">' + xmlEsc(q) + "!$A$" + HEAD + ":$" + lastCol + "$" + last + "</definedName>");
+    defined.push('<definedName name="_xlnm.Print_Titles" localSheetId="' + si + '">' + xmlEsc(q) + "!$" + HEAD + ":$" + HEAD + "</definedName>");
+    const colsXml = "<cols>" + widths.map((w, i) => '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>').join("") + "</cols>";
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+      '<sheetPr><tabColor rgb="FF' + (s.tab || "8D996E") + '"/><pageSetUpPr fitToPage="1"/></sheetPr>' +
+      '<sheetViews><sheetView showGridLines="0" workbookViewId="0"' + (si === 0 ? ' tabSelected="1"' : "") + '><pane ySplit="' + HEAD + '" topLeftCell="A' + (HEAD + 1) + '" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
+      '<sheetFormatPr defaultRowHeight="18" customHeight="1"/>' + colsXml + "<sheetData>" + rows.join("") + "</sheetData>" +
+      (filter ? '<autoFilter ref="A' + HEAD + ":" + lastCol + last + '"/>' : "") +
+      '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="1" orientation="landscape" fitToWidth="1" fitToHeight="0"/>' +
+      "<headerFooter><oddFooter>&amp;L&amp;8Pazionart · Santa Elena, Medellín&amp;R&amp;8Página &amp;P de &amp;N</oddFooter></headerFooter>" +
+      '<drawing r:id="rId1"/></worksheet>';
   });
+  const drawing = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><xdr:oneCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>95250</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>76200</xdr:rowOff></xdr:from><xdr:ext cx="1143000" cy="498000"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="Logo Pazionart" descr="Pazionart"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1143000" cy="498000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>';
+  const rels = (items) => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + items.map(([id, type, target]) => '<Relationship Id="' + id + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/' + type + '" Target="' + target + '"/>').join("") + "</Relationships>";
   const files = [
-    { name: "[Content_Types].xml", data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' + sheets.map((_, i) => '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join("") + "</Types>" },
-    { name: "_rels/.rels", data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
-    { name: "xl/workbook.xml", data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' + names.map((n, i) => '<sheet name="' + xmlEsc(n) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>').join("") + '</sheets><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>' },
-    { name: "xl/_rels/workbook.xml.rels", data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + sheets.map((_, i) => '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>').join("") + '<Relationship Id="rId' + (sheets.length + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>' },
+    { name: "[Content_Types].xml", data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>' + sheets.map((_, i) => '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/drawings/drawing' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>').join("") + "</Types>" },
+    { name: "_rels/.rels", data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>' },
+    { name: "docProps/core.xml", data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>' + xmlEsc(meta.title || "Pazionart") + "</dc:title><dc:creator>Pazionart</dc:creator><dcterms:created xsi:type=\"dcterms:W3CDTF\">" + new Date().toISOString().slice(0, 19) + "Z</dcterms:created></cp:coreProperties>" },
+    { name: "xl/workbook.xml", data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' + names.map((n, i) => '<sheet name="' + xmlEsc(n) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>').join("") + "</sheets>" + (defined.length ? "<definedNames>" + defined.join("") + "</definedNames>" : "") + '<calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>' },
+    { name: "xl/_rels/workbook.xml.rels", data: rels([...sheets.map((_, i) => ["rId" + (i + 1), "worksheet", "worksheets/sheet" + (i + 1) + ".xml"]), ["rId" + (sheets.length + 1), "styles", "styles.xml"]]) },
     { name: "xl/styles.xml", data: styles },
-    ...sheetXml.map((x, i) => ({ name: "xl/worksheets/sheet" + (i + 1) + ".xml", data: x }))
+    { name: "xl/media/logo.png", data: logo },
+    ...sheetXml.flatMap((x, i) => [
+      { name: "xl/worksheets/sheet" + (i + 1) + ".xml", data: x },
+      { name: "xl/worksheets/_rels/sheet" + (i + 1) + ".xml.rels", data: rels([["rId1", "drawing", "../drawings/drawing" + (i + 1) + ".xml"]]) },
+      { name: "xl/drawings/drawing" + (i + 1) + ".xml", data: drawing },
+      { name: "xl/drawings/_rels/drawing" + (i + 1) + ".xml.rels", data: rels([["rId1", "image", "../media/logo.png"]]) }
+    ])
   ];
   return zipStore(files);
 }
@@ -1360,59 +1426,59 @@ async function buildAccountantWorkbook(env, from, to) {
   const T = rep.totals, E = rep.expenses;
   const sheets = [
     {
-      name: "Resumen", title: "Pazionart · Paquete para el contador · " + period,
-      columns: [{ h: "Concepto", w: 44 }, { h: "Valor", w: 18, money: true }, { h: "Nota", w: 60 }],
+      name: "Resumen", heading: "Resumen del periodo", tab: "A45D41",
+      columns: [{ h: "Concepto", w: 44 }, { h: "Valor", w: 18, money: true }, { h: "Nota", w: 64, note: true }],
       rows: [
-        ["INGRESOS"],
+        { kind: "section", cells: ["Ingresos"] },
         ["Restaurante (platos vendidos)", T.restaurant, "Detalle en Restaurante cuentas y Restaurante por día"],
         ["Tienda", T.shop, "Detalle en Tienda"],
         ["Chalets (noches del periodo)", T.chalets, "Valor repartido por noche; detalle en Chalets"],
-        ["Total ingresos", T.income, ""],
-        ["", null, ""],
-        ["EGRESOS PAGADOS"],
+        { kind: "total", cells: ["Total ingresos", T.income, ""] },
+        { kind: "space" },
+        { kind: "section", cells: ["Egresos pagados"] },
         ["Mercado e insumos", E.mercado, "Compras de contado y cuentas pagadas de compras"],
         ["Proveedores", E.proveedores, ""],
         ["Servicios públicos", E.servicios, ""],
         ["Otros gastos", E.otros, ""],
         ["Nómina (devengado sin propinas)", E.nomina, "Quincenas cerradas que terminan en el periodo"],
         ["Prestaciones pagadas", E.prestaciones, "Prima, cesantías, intereses, vacaciones"],
-        ["Total egresos", T.expenses, ""],
-        ["", null, ""],
-        ["Resultado (caja)", T.profit, "Ingresos menos egresos pagados; no es la utilidad contable"],
-        ["", null, ""],
-        ["PARA TENER EN CUENTA"],
+        { kind: "total", cells: ["Total egresos", T.expenses, ""] },
+        { kind: "space" },
+        { kind: "result", cells: ["Resultado de caja", T.profit, "Ingresos menos egresos pagados; no es la utilidad contable"] },
+        { kind: "space" },
+        { kind: "section", cells: ["Para tener en cuenta"] },
         ["Propinas recibidas", rep.restaurant.tips, "No son ingreso del negocio: se reparten al equipo (ver Nómina)"],
         ["Pagos web aprobados (Wompi)", web.reduce((a, r) => a + n(r.amount_cop), 0), "Ya incluidos en Chalets; detalle en Pagos web para conciliar con el banco"],
         ["Cuentas por pagar pendientes al cierre", owed.reduce((a, r) => a + n(r.amount_cop) - n(r.paid), 0), "Detalle en Por pagar"]
       ]
     },
     {
-      name: "Restaurante cuentas", total: true,
-      columns: [{ h: "Fecha y hora", w: 18 }, { h: "Mesa", w: 7 }, { h: "Personas", w: 9 }, { h: "Mesero", w: 18 }, { h: "Consumo", w: 14, money: true }, { h: "Propina", w: 12, money: true }, { h: "Total cobrado", w: 14, money: true }, { h: "Medio de pago", w: 20 }, { h: "Cobró", w: 18 }],
+      name: "Restaurante cuentas", heading: "Restaurante · cuentas cobradas", tab: "A45D41", total: true,
+      columns: [{ h: "Fecha y hora", w: 18 }, { h: "Mesa", w: 7, center: true }, { h: "Personas", w: 9, center: true }, { h: "Mesero", w: 18 }, { h: "Consumo", w: 14, money: true }, { h: "Propina", w: 12, money: true }, { h: "Total cobrado", w: 14, money: true }, { h: "Medio de pago", w: 20 }, { h: "Cobró", w: 18 }],
       rows: tickets.map((t) => [bog(t.closed_at), n(t.table_no), n(t.guests), t.waiter_name || "", n(t.subtotal_cop), n(t.tip_cop), n(t.total_cop), m(t.payment_method), t.closed_by_name || ""])
     },
     {
-      name: "Restaurante por día", total: true,
-      columns: [{ h: "Día", w: 12 }, { h: "Platos", w: 9 }, { h: "Ventas", w: 14, money: true }, { h: "Costo de insumos", w: 16, money: true }],
+      name: "Restaurante por día", heading: "Restaurante · ventas por día", tab: "A45D41", total: true,
+      columns: [{ h: "Día", w: 12 }, { h: "Platos", w: 9, center: true }, { h: "Ventas", w: 14, money: true }, { h: "Costo de insumos", w: 16, money: true }],
       rows: restDays.map((d) => [d.d, n(d.u), n(d.rev), n(d.cost)])
     },
     {
-      name: "Tienda", total: true,
+      name: "Tienda", heading: "Tienda · ventas", tab: "D48B6A", total: true,
       columns: [{ h: "Recibo", w: 10 }, { h: "Fecha", w: 18 }, { h: "Canal", w: 12 }, { h: "Medio de pago", w: 20 }, { h: "Cliente", w: 20 }, { h: "Productos", w: 50 }, { h: "Subtotal", w: 13, money: true }, { h: "Descuento", w: 12, money: true }, { h: "Total", w: 13, money: true }, { h: "Costo", w: 12, money: true }, { h: "Vendió", w: 16 }],
       rows: sales.map((s) => [s.receipt_no || "", String(s.sale_date || "").replace("T", " ").slice(0, 16), s.channel || "", m(s.payment_method), s.customer_name || "", (safeJsonParse(s.items_json, []) || []).map((i) => (Number(i.qty) || 0) + "× " + (i.productName || "")).join(", "), n(s.subtotal_cop), n(s.discount_cop), n(s.total_cop), n(s.cost_cop), s.seller_name || ""])
     },
     {
-      name: "Chalets", total: true,
-      columns: [{ h: "Llegada", w: 12 }, { h: "Salida", w: 12 }, { h: "Noches", w: 8 }, { h: "Chalet", w: 18 }, { h: "Huésped", w: 24 }, { h: "Personas", w: 9 }, { h: "Canal", w: 12 }, { h: "Estado", w: 12 }, { h: "Valor estadía", w: 15, money: true }],
+      name: "Chalets", heading: "Chalets · estadías del periodo", tab: "8D996E", total: true,
+      columns: [{ h: "Llegada", w: 12 }, { h: "Salida", w: 12 }, { h: "Noches", w: 8, center: true }, { h: "Chalet", w: 18 }, { h: "Huésped", w: 24 }, { h: "Personas", w: 9, center: true }, { h: "Canal", w: 12 }, { h: "Estado", w: 12 }, { h: "Valor estadía", w: 15, money: true }],
       rows: resv.map((r) => [r.check_in, r.check_out || "", r.check_out ? isoDaysBetween(r.check_in, r.check_out) : 1, r.space_name, r.guest_name || "", n(r.guests_count), r.created_by === "web" ? "web" : r.source || "directo", r.status, n(r.total_cop)])
     },
     {
-      name: "Pagos web", total: true,
+      name: "Pagos web", heading: "Pagos web aprobados (Wompi)", tab: "8D996E", total: true,
       columns: [{ h: "Fecha", w: 18 }, { h: "Referencia", w: 22 }, { h: "Transacción Wompi", w: 22 }, { h: "Producto", w: 20 }, { h: "Tipo", w: 10 }, { h: "Cliente", w: 24 }, { h: "Fechas", w: 22 }, { h: "Valor", w: 14, money: true }],
       rows: web.map((w) => [bog(w.updated_at), w.reference, w.wompi_transaction_id || "", w.product_label, w.mode === "deposit" ? "Anticipo" : "Total", w.guest_name, w.dates_text || "", n(w.amount_cop)])
     },
     {
-      name: "Gastos pagados", total: true,
+      name: "Gastos pagados", heading: "Gastos pagados", tab: "1A2219", total: true,
       columns: [{ h: "Fecha de pago", w: 13 }, { h: "Proveedor / beneficiario", w: 26 }, { h: "Concepto", w: 30 }, { h: "Factura", w: 14 }, { h: "Tipo", w: 11 }, { h: "Área", w: 13 }, { h: "Medio", w: 18 }, { h: "Referencia pago", w: 16 }, { h: "Valor", w: 14, money: true }],
       rows: [
         ...paid.map((p) => [p.paid_at, p.payee_name, p.concept || "", p.invoice_ref || "", p.kind, p.location || p.area || "", m(p.method), p.reference || "", n(p.amount_cop)]),
@@ -1420,27 +1486,29 @@ async function buildAccountantWorkbook(env, from, to) {
       ].sort((a, b) => String(a[0]).localeCompare(String(b[0])))
     },
     {
-      name: "Por pagar", total: true,
+      name: "Por pagar", heading: "Cuentas por pagar pendientes", tab: "1A2219", total: true,
       columns: [{ h: "Proveedor / beneficiario", w: 26 }, { h: "Concepto", w: 30 }, { h: "Factura", w: 14 }, { h: "Emitida", w: 12 }, { h: "Vence", w: 12 }, { h: "Valor", w: 14, money: true }, { h: "Abonado", w: 13, money: true }, { h: "Saldo", w: 14, money: true }],
       rows: owed.map((p) => [p.payee_name, p.concept || "", p.invoice_ref || "", p.issue_date || "", p.due_date, n(p.amount_cop), n(p.paid), n(p.amount_cop) - n(p.paid)])
     },
     {
-      name: "Nómina", total: true,
-      columns: [{ h: "Quincena", w: 12 }, { h: "Nombre", w: 24 }, { h: "Documento", w: 16 }, { h: "Cargo", w: 16 }, { h: "Contrato", w: 12 }, { h: "Días", w: 6 }, { h: "Devengado salarial", w: 16, money: true }, { h: "No salarial (aux. transporte…)", w: 16, money: true }, { h: "Propinas", w: 12, money: true }, { h: "Total devengado", w: 15, money: true }, { h: "IBC", w: 14, money: true }, { h: "Salud empleado", w: 13, money: true }, { h: "Pensión empleado", w: 13, money: true }, { h: "Otras deducciones", w: 14, money: true }, { h: "Neto pagado", w: 14, money: true }, { h: "EPS", w: 14 }, { h: "Fondo de pensión", w: 16 }],
+      name: "Nómina", heading: "Nómina · quincenas cerradas", tab: "5E6B45", total: true,
+      columns: [{ h: "Quincena", w: 12 }, { h: "Nombre", w: 24 }, { h: "Documento", w: 16 }, { h: "Cargo", w: 16 }, { h: "Contrato", w: 12 }, { h: "Días", w: 6, center: true }, { h: "Devengado salarial", w: 16, money: true }, { h: "No salarial (aux. transporte…)", w: 16, money: true }, { h: "Propinas", w: 12, money: true }, { h: "Total devengado", w: 15, money: true }, { h: "IBC", w: 14, money: true }, { h: "Salud empleado", w: 13, money: true }, { h: "Pensión empleado", w: 13, money: true }, { h: "Otras deducciones", w: 14, money: true }, { h: "Neto pagado", w: 14, money: true }, { h: "EPS", w: 14 }, { h: "Fondo de pensión", w: 16 }],
       rows: payrollRows
     },
     {
-      name: "Prestaciones", total: true,
+      name: "Prestaciones", heading: "Prestaciones sociales pagadas", tab: "5E6B45", total: true,
       columns: [{ h: "Fecha de pago", w: 13 }, { h: "Persona", w: 24 }, { h: "Concepto", w: 22 }, { h: "Detalle", w: 30 }, { h: "Valor", w: 14, money: true }],
       rows: benefits.map((b) => [b.paid_at, b.full_name || b.employee_id, { prima: "Prima de servicios", cesantias: "Cesantías", intereses: "Intereses a las cesantías", dotacion: "Dotación", vacaciones: "Vacaciones" }[b.kind] || b.kind, [b.period_label, b.notes].filter(Boolean).join(" · "), n(b.amount_cop)])
     },
     {
-      name: "Cierres de caja", total: true,
+      name: "Cierres de caja", heading: "Cierres de caja", tab: "5E6B45", total: true,
       columns: [{ h: "Día", w: 12 }, { h: "Base", w: 12, money: true }, { h: "Efectivo contado", w: 15, money: true }, { h: "Tarjeta", w: 13, money: true }, { h: "Transferencias", w: 14, money: true }, { h: "Salidas de efectivo", w: 15, money: true }, { h: "Diferencia", w: 12, money: true }, { h: "Cerró", w: 18 }, { h: "Notas", w: 40 }],
       rows: closings.map((c) => [c.day, n(c.opening_cash), n(c.counted_cash), n(c.counted_card), n(c.counted_transfer), n(c.cash_out), n(c.diff_total), c.closed_by_name, [c.cash_out_notes, c.notes].filter(Boolean).join(" · ")])
     }
   ];
-  return buildXlsx(sheets);
+  const fmt = (d) => new Date(d + "T12:00:00Z").toLocaleDateString("es-CO", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  const generated = new Date(Date.now() - 5 * 36e5).toISOString().slice(0, 10);
+  return buildXlsx(sheets, { title: "Pazionart · Paquete para el contador · " + period, subtitle: "Paquete para el contador  ·  " + fmt(from) + " – " + fmt(to) + "  ·  generado el " + fmt(generated) });
 }
 __name(buildAccountantWorkbook, "buildAccountantWorkbook");
 
