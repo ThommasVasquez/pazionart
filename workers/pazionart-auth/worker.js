@@ -1156,7 +1156,7 @@ __name(hhmmLabel, "hhmmLabel");
 async function chaletOrderSettings(env) {
   const rows = (await env.DB.prepare("SELECT key, value FROM rest_settings WHERE key LIKE 'chalet_%'").all().catch(() => ({ results: [] }))).results || [];
   const m = Object.fromEntries(rows.map((r) => [r.key, r.value]));
-  return { enabled: (m.chalet_enabled ?? "1") === "1", open: m.chalet_open || "07:00", close: m.chalet_close || "21:00", requireStay: (m.chalet_require_stay ?? "1") === "1" };
+  return { enabled: (m.chalet_enabled ?? "1") === "1", open: m.chalet_open || "07:00", close: m.chalet_close || "19:00", requireStay: (m.chalet_require_stay ?? "1") === "1" };
 }
 __name(chaletOrderSettings, "chaletOrderSettings");
 async function activeChaletStay(env, key) {
@@ -1204,13 +1204,79 @@ async function notifyChaletReady(env, tableNo, ticketId, batchNo) {
   if (Number(pending?.n) > 0) return;
   const claim = await env.DB.prepare("UPDATE rest_table_requests SET ready_notified_at = ? WHERE ticket_id = ? AND batch_no = ? AND ready_notified_at IS NULL").bind(new Date().toISOString(), ticketId, batchNo).run();
   if (!claim.meta?.changes) return;
-  const sum = await env.DB.prepare("SELECT COALESCE(SUM(qty), 0) AS n, COALESCE(SUM(qty * unit_price_cop), 0) AS total FROM rest_ticket_items WHERE ticket_id = ? AND batch_no = ? AND status != 'anulado'").bind(ticketId, batchNo).first();
+  const sum = await env.DB.prepare("SELECT COALESCE(SUM(CASE WHEN recipe_id = ? THEN 0 ELSE qty END), 0) AS n, COALESCE(SUM(qty * unit_price_cop), 0) AS total FROM rest_ticket_items WHERE ticket_id = ? AND batch_no = ? AND status != 'anulado'").bind(CHALET_FEE_RECIPE, ticketId, batchNo).first();
   await notifyUsers(env, { id: "system", name: "Cocina" }, await waitersOnDuty(env), {
     kind: "chalet_order", title: "\u{1F3E1} Listo para llevar a " + chalet.label,
     body: Number(sum?.n || 0) + " platos \xB7 cobrar " + copText(sum?.total) + " al entregar", section: "restaurant"
   }).catch(() => {});
 }
 __name(notifyChaletReady, "notifyChaletReady");
+var CHALET_FEE_RECIPE = "rec_domicilio_chalet";
+var DOW_ES = ["domingo", "lunes", "martes", "mi\xE9rcoles", "jueves", "viernes", "s\xE1bado"];
+function recipeOptions(raw) {
+  const o = safeJsonParse(raw || "", null);
+  if (!o || !Array.isArray(o.values)) return null;
+  const values = o.values.map((v) => String(v || "").trim()).filter(Boolean).slice(0, 20);
+  return values.length ? { label: String(o.label || "Opci\xF3n").slice(0, 30), values } : null;
+}
+__name(recipeOptions, "recipeOptions");
+function plainLower(t) {
+  return String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+}
+__name(plainLower, "plainLower");
+/** Menú del día que toca hoy (rotación de 2 semanas, lunes a viernes). */
+async function dailyMenuSlotToday(env, todayIso) {
+  const [cfg, rows] = await Promise.all([
+    env.DB.prepare("SELECT week1_anchor_monday FROM rest_daily_menu_config WHERE id = 1").first().catch(() => null),
+    env.DB.prepare("SELECT * FROM rest_daily_menus").all().then((r) => r.results || []).catch(() => [])
+  ]);
+  if (!rows.length) return null;
+  const ms = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || "")); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : Date.UTC(2026, 11, 14); };
+  const mon = (t) => { const d = new Date(t).getUTCDay(); return t - (d === 0 ? 6 : d - 1) * 864e5; };
+  const today = ms(todayIso);
+  const dow = new Date(today).getUTCDay();
+  if (dow === 0 || dow === 6) return null;
+  const weeks = Math.round((mon(today) - mon(ms(cfg?.week1_anchor_monday || todayIso))) / (7 * 864e5));
+  const weekNo = ((weeks % 2) + 2) % 2 === 0 ? 1 : 2;
+  const slot = rows.find((r) => Number(r.week_no) === weekNo && Number(r.day_of_week) === dow);
+  if (!slot) return null;
+  const list = (raw) => { const v = safeJsonParse(raw, []); return Array.isArray(v) ? v.map((x) => String(x || "").trim()).filter(Boolean) : []; };
+  return { soups: list(slot.soups_json), proteins: list(slot.proteins_json), sides: list(slot.sides_json), note: String(slot.special_note || "") };
+}
+__name(dailyMenuSlotToday, "dailyMenuSlotToday");
+/**
+ * Carta de hoy para los chalets: de lunes a viernes, el menú del día (con la sopa a elegir);
+ * fines de semana y festivos, la carta de fin de semana (todo lo demás, sin eventos ni cargos).
+ */
+async function chaletMenuToday(env) {
+  const today = todayBogotaIso();
+  const dow = new Date(today + "T12:00:00Z").getUTCDay();
+  const holiday = holidayName(today);
+  const weekend = dow === 0 || dow === 6 || Boolean(holiday);
+  const rows = (await env.DB.prepare("SELECT * FROM rest_recipes WHERE active = 1 AND sale_price_cop > 0 ORDER BY category ASC, sort_order ASC, name ASC").all()).results || [];
+  const fee = rows.find((r) => r.id === CHALET_FEE_RECIPE) || null;
+  let items, title, daily = null;
+  if (weekend) {
+    items = rows.filter((r) => !["menu_dia", "eventos", "cargos"].includes(r.category)).map((r) => ({ recipe: r, description: String(r.description || ""), options: recipeOptions(r.options_json) }));
+    title = holiday ? "Carta de festivo \xB7 " + holiday : "Carta de fin de semana";
+  } else {
+    daily = await dailyMenuSlotToday(env, today);
+    let menu = rows.filter((r) => r.category === "menu_dia");
+    if (daily?.proteins.length) {
+      const wanted = new Set(daily.proteins.map(plainLower));
+      const todays = menu.filter((r) => wanted.has(plainLower(String(r.name).split("\xB7").pop())));
+      if (todays.length) menu = todays;
+    }
+    const sides = daily?.sides.length ? "Con " + daily.sides.join(", ").replace(/, ([^,]*)$/, " y $1").toLowerCase() : "";
+    const soupText = daily?.soups.length === 1 ? "Sopa: " + daily.soups[0].toLowerCase() : "";
+    const description = [soupText, sides].filter(Boolean).join(" \xB7 ");
+    const options = daily && daily.soups.length > 1 ? { label: "Sopa", values: daily.soups } : null;
+    items = menu.map((r) => ({ recipe: r, description: String(r.description || "") || description, options }));
+    title = "Men\xFA del d\xEDa \xB7 " + DOW_ES[dow];
+  }
+  return { today, weekend, holiday, title, note: daily?.note || "", items, fee };
+}
+__name(chaletMenuToday, "chaletMenuToday");
 /** Estado de los pedidos de un chalet (para la tablet): en cocina → preparando → en camino → entregado. */
 async function chaletOrdersFor(env, tableNo, stay) {
   const rows = stay
@@ -1219,14 +1285,16 @@ async function chaletOrdersFor(env, tableNo, stay) {
   const out = [];
   for (const r of rows) {
     if (!r.ticket_id || !r.batch_no) continue;
-    const items = (await env.DB.prepare("SELECT name, qty, unit_price_cop, status FROM rest_ticket_items WHERE ticket_id = ? AND batch_no = ?").bind(r.ticket_id, r.batch_no).all()).results || [];
-    const live = items.filter((i) => i.status !== "anulado");
+    const items = (await env.DB.prepare("SELECT recipe_id, name, qty, unit_price_cop, status FROM rest_ticket_items WHERE ticket_id = ? AND batch_no = ?").bind(r.ticket_id, r.batch_no).all()).results || [];
+    const billed = items.filter((i) => i.status !== "anulado");
+    const live = billed.filter((i) => i.recipe_id !== CHALET_FEE_RECIPE);
     let status = "en_cocina";
     if (!live.length) status = "anulado";
     else if (live.every((i) => i.status === "entregado")) status = "entregado";
     else if (live.every((i) => i.status === "listo" || i.status === "entregado")) status = "en_camino";
     else if (live.some((i) => i.status !== "en_cocina")) status = "preparando";
-    out.push({ id: r.id, createdAt: r.created_at, status, items: live.map((i) => ({ name: i.name, qty: i.qty })), total: live.reduce((s, i) => s + i.qty * i.unit_price_cop, 0) });
+    const fee = billed.filter((i) => i.recipe_id === CHALET_FEE_RECIPE).reduce((s, i) => s + i.qty * i.unit_price_cop, 0);
+    out.push({ id: r.id, createdAt: r.created_at, status, items: live.map((i) => ({ name: i.name, qty: i.qty })), fee, total: billed.reduce((s, i) => s + i.qty * i.unit_price_cop, 0) });
   }
   return out;
 }
@@ -4065,17 +4133,21 @@ var worker_default = {
         };
         if (url.pathname === "/api/public/carta" && request.method === "GET") {
           const tableNo = await tableOf(url.searchParams.get("m"));
-          const menu = (await env.DB.prepare("SELECT id, name, category, sale_price_cop, available, prep_notes FROM rest_recipes WHERE active = 1 AND sale_price_cop > 0 ORDER BY category ASC, name ASC").all()).results || [];
           const cfg = await env.DB.prepare("SELECT whatsapp_number, lunch_hours, price_cop FROM rest_daily_menu_config WHERE id = 1").first().catch(() => null);
-          let chalet = null, canOrder = tableNo !== null;
+          let chalet = null, canOrder = tableNo !== null, entries;
           if (CHALET_TABLES[tableNo]) {
             const gate = await chaletOrderGate(env, tableNo);
+            const cm = await chaletMenuToday(env);
             canOrder = gate.ok;
-            chalet = { label: gate.chalet.label, open: gate.ok, reason: gate.reason, hours: gate.hours, orders: await chaletOrdersFor(env, tableNo, gate.stay) };
+            entries = cm.items;
+            chalet = { label: gate.chalet.label, open: gate.ok, reason: gate.reason, hours: gate.hours, menuTitle: cm.title, menuNote: cm.note, weekend: cm.weekend, fee: cm.fee ? Number(cm.fee.sale_price_cop) : 0, orders: await chaletOrdersFor(env, tableNo, gate.stay) };
+          } else {
+            const rows = (await env.DB.prepare("SELECT * FROM rest_recipes WHERE active = 1 AND sale_price_cop > 0 AND category != 'cargos' ORDER BY category ASC, sort_order ASC, name ASC").all()).results || [];
+            entries = rows.map((r) => ({ recipe: r, description: String(r.description || ""), options: recipeOptions(r.options_json) }));
           }
           return json({
             ok: true, tableNo, canOrder, chalet,
-            menu: menu.map((r) => ({ id: r.id, name: r.name, category: r.category, price: Number(r.sale_price_cop), available: Number(r.available ?? 1) === 1 })),
+            menu: entries.map(({ recipe: r, description, options }) => ({ id: r.id, name: r.name, category: r.category, group: String(r.menu_group || ""), description, options, price: Number(r.sale_price_cop), available: Number(r.available ?? 1) === 1 })),
             whatsapp: cfg?.whatsapp_number || "", hours: cfg?.lunch_hours || ""
           }, 200, { ...cors, "Cache-Control": "no-store" });
         }
@@ -4094,11 +4166,25 @@ var worker_default = {
           let items = [];
           if (kind === "pedido") {
             const lines = (Array.isArray(body.items) ? body.items : []).slice(0, 30);
+            // En los chalets solo vale la carta de hoy (menú del día entre semana; carta de fin de semana y festivos).
+            const chaletMenu = CHALET_TABLES[tableNo] ? new Map((await chaletMenuToday(env)).items.map((e) => [e.recipe.id, e])) : null;
             for (const line of lines) {
-              const r = await env.DB.prepare("SELECT id, name, sale_price_cop, available, active FROM rest_recipes WHERE id = ?").bind(String(line?.recipeId || "")).first();
-              if (!r || !r.active) continue;
+              const r = await env.DB.prepare("SELECT id, name, category, sale_price_cop, available, active, options_json FROM rest_recipes WHERE id = ?").bind(String(line?.recipeId || "")).first();
+              if (!r || !r.active || r.category === "cargos") continue;
               if (Number(r.available ?? 1) !== 1) return json({ ok: false, error: "Se acab\xF3: " + r.name + ". Qu\xEDtalo de tu pedido." }, 409, cors);
-              items.push({ recipeId: r.id, name: r.name, qty: Math.max(1, Math.min(20, Math.round(Number(line?.qty) || 1))), notes: cleanText(line?.notes, 120), unitPrice: Number(r.sale_price_cop || 0) });
+              let options = recipeOptions(r.options_json);
+              if (chaletMenu) {
+                const entry = chaletMenu.get(r.id);
+                if (!entry) return json({ ok: false, error: r.name + " no est\xE1 en la carta de hoy. Qu\xEDtalo de tu pedido." }, 409, cors);
+                options = entry.options;
+              }
+              let notes = cleanText(line?.notes, 120);
+              if (options) {
+                const pick = options.values.find((v) => v === String(line?.option || ""));
+                if (!pick) return json({ ok: false, error: "Elige " + options.label.toLowerCase() + " para " + r.name + "." }, 400, cors);
+                notes = (options.label + ": " + pick + (notes ? " \xB7 " + notes : "")).slice(0, 150);
+              }
+              items.push({ recipeId: r.id, name: r.name, qty: Math.max(1, Math.min(20, Math.round(Number(line?.qty) || 1))), notes, unitPrice: Number(r.sale_price_cop || 0) });
             }
             if (!items.length) return json({ ok: false, error: "Agrega al menos un plato." }, 400, cors);
           }
@@ -4122,15 +4208,23 @@ var worker_default = {
             const stmts = [];
             for (const it of items) {
               const recipe = await env.DB.prepare("SELECT category FROM rest_recipes WHERE id = ?").bind(it.recipeId).first();
+              // (las opciones elegidas, p. ej. la sopa, ya vienen al inicio de las indicaciones)
               const notesLine = [it.notes, orderNotes && it === items[0] ? "Pedido: " + orderNotes : ""].filter(Boolean).join(" \xB7 ").slice(0, 160);
               stmts.push(env.DB.prepare(
                 "INSERT INTO rest_ticket_items (id, ticket_id, recipe_id, name, category, station, unit_price_cop, qty, notes, status, batch_no, created_by_name, sent_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'en_cocina', ?, ?, ?, ?)"
               ).bind(makeId("tki"), ticket.id, it.recipeId, it.name, recipe?.category || "", recipe?.category === "bebidas" ? "bar" : "cocina", it.unitPrice, it.qty, notesLine, batchNo, who, nowIso, nowIso));
             }
+            // Recargo por domicilio: una línea por pedido, ya «entregada» para que no aparezca en las comandas.
+            const fee = await env.DB.prepare("SELECT id, name, sale_price_cop FROM rest_recipes WHERE id = ? AND active = 1 AND sale_price_cop > 0").bind(CHALET_FEE_RECIPE).first();
+            if (fee) {
+              stmts.push(env.DB.prepare(
+                "INSERT INTO rest_ticket_items (id, ticket_id, recipe_id, name, category, station, unit_price_cop, qty, notes, status, batch_no, created_by_name, sent_at, delivered_at, updated_at) VALUES (?, ?, ?, ?, 'cargos', 'cocina', ?, 1, '', 'entregado', ?, ?, ?, ?, ?)"
+              ).bind(makeId("tki"), ticket.id, fee.id, fee.name, Number(fee.sale_price_cop), batchNo, who, nowIso, nowIso, nowIso));
+            }
             stmts.push(env.DB.prepare("UPDATE rest_tickets SET updated_at = ? WHERE id = ?").bind(nowIso, ticket.id));
             stmts.push(env.DB.prepare("INSERT INTO rest_table_requests (id, table_no, kind, items_json, guest_name, notes, status, handled_by_name, ticket_id, batch_no, reservation_id, created_at, handled_at) VALUES (?, ?, 'pedido', ?, ?, ?, 'aceptado', 'Directo a cocina', ?, ?, ?, ?, ?)").bind(id, tableNo, JSON.stringify(items), guestName, orderNotes, ticket.id, batchNo, gate.stay?.id || null, nowIso, nowIso));
             await env.DB.batch(stmts);
-            const total = items.reduce((s2, it) => s2 + it.unitPrice * it.qty, 0);
+            const total = items.reduce((s2, it) => s2 + it.unitPrice * it.qty, 0) + (fee ? Number(fee.sale_price_cop) : 0);
             const n = items.reduce((s2, it) => s2 + it.qty, 0);
             const job = waitersOnDuty(env).then((ids) => notifyUsers(env, { id: "system", name: label }, ids, {
               kind: "chalet_order", title: "\u{1F3E1} " + label + " pidió " + n + (n === 1 ? " plato" : " platos"),
@@ -7689,7 +7783,7 @@ var worker_default = {
           const [ticketsRes, itemsRes, menuRes, closedRes, dmCfg, dmMenusRes] = await Promise.all([
             env.DB.prepare("SELECT * FROM rest_tickets WHERE status = 'abierta' ORDER BY table_no ASC").all(),
             env.DB.prepare("SELECT i.* FROM rest_ticket_items i JOIN rest_tickets t ON t.id = i.ticket_id WHERE t.status = 'abierta' ORDER BY i.sent_at ASC").all(),
-            env.DB.prepare("SELECT id, name, category, sale_price_cop, available FROM rest_recipes WHERE active = 1 ORDER BY category ASC, name ASC").all(),
+            env.DB.prepare("SELECT id, name, category, sale_price_cop, available FROM rest_recipes WHERE active = 1 AND sale_price_cop > 0 ORDER BY category ASC, sort_order ASC, name ASC").all(),
             env.DB.prepare("SELECT id, table_no, waiter_name, subtotal_cop, tip_cop, total_cop, payment_method, closed_by_name, closed_at FROM rest_tickets WHERE status = 'cerrada' AND closed_at >= ? ORDER BY closed_at DESC").bind(dayStart).all(),
             env.DB.prepare("SELECT * FROM rest_daily_menu_config WHERE id = 1 LIMIT 1").first().catch(() => null),
             env.DB.prepare("SELECT * FROM rest_daily_menus ORDER BY week_no ASC, day_of_week ASC").all().catch(() => ({ results: [] })),
@@ -8033,7 +8127,7 @@ var worker_default = {
           env.DB.prepare("SELECT * FROM rest_ingredients ORDER BY category ASC, name ASC").all(),
           env.DB.prepare("SELECT * FROM rest_suppliers ORDER BY name ASC").all(),
           env.DB.prepare("SELECT * FROM rest_purchases ORDER BY purchase_date DESC, created_at DESC LIMIT 80").all(),
-          env.DB.prepare("SELECT * FROM rest_recipes ORDER BY category ASC, name ASC").all(),
+          env.DB.prepare("SELECT * FROM rest_recipes ORDER BY category ASC, sort_order ASC, name ASC").all(),
           env.DB.prepare("SELECT * FROM rest_movements ORDER BY created_at DESC LIMIT 120").all(),
         ]);
 
@@ -8504,6 +8598,45 @@ var worker_default = {
     }
 
     const restRecMatch = url.pathname.match(/^\/api\/restaurant\/recipes\/([A-Za-z0-9_-]+)$/);
+    if (request.method === "PATCH" && restRecMatch) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageOperations) return json({ ok: false, error: "Solo Direcci\xF3n edita recetas." }, 403, cors);
+        const rec = await env.DB.prepare("SELECT * FROM rest_recipes WHERE id = ?").bind(restRecMatch[1]).first();
+        if (!rec) return json({ ok: false, error: "Receta no encontrada." }, 404, cors);
+        const body = await request.json().catch(() => null) || {};
+        const sets = [], vals = [], changes = [];
+        if (body.name !== void 0) {
+          const name = String(body.name || "").trim().slice(0, 120);
+          if (!name) return json({ ok: false, error: "Escribe el nombre." }, 400, cors);
+          if (name !== rec.name) { sets.push("name = ?"); vals.push(name); changes.push("nombre: " + name); }
+        }
+        if (body.salePriceCop !== void 0) {
+          const price = Math.max(0, Math.min(5e6, Math.round(Number(body.salePriceCop) || 0)));
+          if (price !== Number(rec.sale_price_cop)) { sets.push("sale_price_cop = ?"); vals.push(price); changes.push("precio: " + copText(Number(rec.sale_price_cop)) + " \u2192 " + copText(price)); }
+        }
+        if (body.description !== void 0) {
+          const d = String(body.description || "").trim().slice(0, 200);
+          if (d !== String(rec.description || "")) { sets.push("description = ?"); vals.push(d); changes.push("descripci\xF3n"); }
+        }
+        if (body.menuGroup !== void 0) {
+          const g = String(body.menuGroup || "").trim().slice(0, 40);
+          if (g !== String(rec.menu_group || "")) { sets.push("menu_group = ?"); vals.push(g); changes.push("grupo: " + (g || "ninguno")); }
+        }
+        if (body.options !== void 0) {
+          const values = (Array.isArray(body.options?.values) ? body.options.values : String(body.options?.values || "").split(",")).map((v) => String(v || "").trim().slice(0, 40)).filter(Boolean).slice(0, 20);
+          const raw = values.length ? JSON.stringify({ label: String(body.options?.label || "Opci\xF3n").trim().slice(0, 30) || "Opci\xF3n", values }) : "";
+          if (raw !== String(rec.options_json || "")) { sets.push("options_json = ?"); vals.push(raw); changes.push(values.length ? "opciones: " + values.join(", ") : "sin opciones"); }
+        }
+        if (!sets.length) return json({ ok: true, unchanged: true }, 200, cors);
+        await env.DB.prepare("UPDATE rest_recipes SET " + sets.join(", ") + ", updated_at = ? WHERE id = ?").bind(...vals, new Date().toISOString(), rec.id).run();
+        await logAudit(env, authUser, { action: "recipe_updated", category: "operations", targetLabel: rec.name, details: changes.join(" \xB7 ").slice(0, 300) });
+        return json({ ok: true }, 200, cors);
+      } catch {
+        return json({ ok: false, error: "No se pudo guardar el cambio." }, 500, cors);
+      }
+    }
     if (request.method === "DELETE" && restRecMatch) {
       try {
         const authUser = await authenticate(request, env);
@@ -9240,7 +9373,7 @@ var worker_default = {
             ok: true,
             days,
             since: sinceIso,
-            sales: (salesRes.results || []).map((r) => ({
+            sales: (salesRes.results || []).filter((r) => r.recipe_id !== CHALET_FEE_RECIPE).map((r) => ({
               recipe_id: r.recipe_id,
               recipe_name: r.recipe_name,
               units: Number(r.units || 0),

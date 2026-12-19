@@ -935,6 +935,12 @@ export interface RestRecipe {
   food_cost_pct: number;
   max_servings_available: number | null;
   prep_notes: string;
+  /** Texto para el cliente en la carta (p. ej. «Soda de lychee»). */
+  description?: string;
+  /** JSON {label, values}: el cliente elige una (sabor, sopa…). */
+  options_json?: string;
+  /** Subtítulo dentro de la categoría en la carta (p. ej. «Infusiones»). */
+  menu_group?: string;
 }
 
 export interface RestMovement {
@@ -991,6 +997,7 @@ export const REST_RECIPE_CATEGORIES: Record<string, string> = {
   postres: "Postres",
   desayunos: "Desayunos",
   eventos: "Eventos / Grupos",
+  cargos: "Cargos y domicilios",
 };
 
 export interface DailyMenuConfig {

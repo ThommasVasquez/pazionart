@@ -36,6 +36,7 @@ import MenuEngineeringTab from "@/components/intranet/restaurant/MenuEngineering
 import OrdersCountTab from "@/components/intranet/restaurant/OrdersCountTab";
 import KitchenTab from "@/components/intranet/restaurant/KitchenTab";
 import TakeOrderTab from "@/components/intranet/restaurant/TakeOrderTab";
+import RecipeEditForm from "@/components/intranet/restaurant/RecipeEditForm";
 import type { TabletMode } from "@/lib/restaurantService";
 import { restStyles } from "@/lib/restaurantChef";
 import {
@@ -60,11 +61,21 @@ interface RestaurantControlSectionProps {
 
 type RestTab = "pedido" | "comandas" | "daily_menu" | "inventory" | "purchases" | "recipes" | "kardex" | "suppliers" | "bpm" | "orders" | "menu";
 
+/** «Sabor: Maracuyá, Fresa…» a partir del JSON de opciones de una receta. */
+function recipeOptionsText(raw?: string) {
+  try {
+    const o = JSON.parse(raw || "");
+    if (o && Array.isArray(o.values) && o.values.length) return `${o.label || "Opciones"}: ${o.values.join(", ")}`;
+  } catch {}
+  return "";
+}
+
 export default function RestaurantControlSection({
   user,
   isLight,
   onEnterTabletMode,
 }: RestaurantControlSectionProps) {
+  const [editingRecipeId, setEditingRecipeId] = useState<string | null>(null);
   const [tab, setTab] = useState<RestTab>(() => {
     // Llegar desde un aviso de pedido de chalet (notificación o push) abre «Tomar pedido».
     if (typeof window === "undefined") return "inventory";
@@ -1489,18 +1500,46 @@ export default function RestaurantControlSection({
                           <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-md bg-[#A45D41]/15 text-[#A45D41]">
                             {REST_RECIPE_CATEGORIES[r.category] || r.category}
                           </span>
+                          {r.menu_group && <span className={`ml-1.5 text-[10px] ${muted}`}>{r.menu_group}</span>}
                           <p className="text-base font-semibold mt-1">{r.name}</p>
+                          {r.description && <p className={`text-xs ${muted}`}>{r.description}</p>}
+                          {recipeOptionsText(r.options_json) && <p className="text-xs text-[#A45D41] mt-0.5">{recipeOptionsText(r.options_json)}</p>}
+                          {r.sale_price_cop <= 0 && <p className="text-xs text-amber-500 font-semibold mt-0.5">Sin precio: no aparece en la carta</p>}
                         </div>
                         {user.canManageOperations && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteRecipe(r.id)}
-                            className="p-1.5 rounded-lg text-red-400 hover:bg-red-500/12 cursor-pointer"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                          <div className="flex gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setEditingRecipeId(editingRecipeId === r.id ? null : r.id)}
+                              aria-label={`Editar ${r.name}`}
+                              className={`p-1.5 rounded-lg hover:bg-[#8D996E]/15 cursor-pointer ${muted}`}
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteRecipe(r.id)}
+                              aria-label={`Eliminar ${r.name}`}
+                              className="p-1.5 rounded-lg text-red-400 hover:bg-red-500/12 cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
                         )}
                       </div>
+                      {editingRecipeId === r.id && (
+                        <RecipeEditForm
+                          recipe={r}
+                          isLight={isLight}
+                          onDone={(saved) => {
+                            setEditingRecipeId(null);
+                            if (saved) {
+                              void reloadRestaurant();
+                              flashNotice("Receta actualizada.");
+                            }
+                          }}
+                        />
+                      )}
 
                       <div className="grid grid-cols-3 gap-2">
                         <div className={`p-2.5 rounded-xl border ${subSurface}`}>

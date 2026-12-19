@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Image from "next/image";
 import { CheckCircle2, ChefHat, Clock, Hand, Home, Loader2, Minus, Plus, Receipt, ShoppingBag, X } from "lucide-react";
@@ -14,12 +14,17 @@ interface MenuItem {
   category: string;
   price: number;
   available: boolean;
+  group?: string;
+  description?: string;
+  /** El cliente elige una (sabor, sopa…). */
+  options?: { label: string; values: string[] } | null;
 }
 interface ChaletOrder {
   id: string;
   createdAt: string;
   status: "en_cocina" | "preparando" | "en_camino" | "entregado" | "anulado";
   items: { name: string; qty: number }[];
+  fee?: number;
   total: number;
 }
 interface ChaletInfo {
@@ -27,6 +32,10 @@ interface ChaletInfo {
   open: boolean;
   reason: "" | "closed" | "paused" | "no_stay";
   hours: string;
+  menuTitle?: string;
+  menuNote?: string;
+  weekend?: boolean;
+  fee?: number;
   orders: ChaletOrder[];
 }
 interface Carta {
@@ -40,7 +49,11 @@ interface Carta {
 interface Line {
   qty: number;
   notes: string;
+  option?: string;
 }
+/** Cada opción elegida (p. ej. jugo de mora y de mango) es una línea aparte del pedido. */
+const lineKey = (id: string, option?: string) => (option ? `${id}::${option}` : id);
+const recipeOf = (key: string) => key.split("::")[0];
 
 const CATS: Record<string, { es: string; en: string }> = {
   menu_dia: { es: "Menú del día", en: "Lunch of the day" },
@@ -84,6 +97,12 @@ const T = {
     error: "No se pudo enviar. Llama al mesero, por favor.",
     chaletTag: "Servicio al chalet",
     payOnDelivery: "Te lo llevamos al chalet. Pagas al recibir: efectivo, tarjeta o transferencia.",
+    feeNote: (f: string) => `Domicilio al chalet: ${f} por pedido.`,
+    feeLine: "Domicilio al chalet",
+    subtotal: "Subtotal",
+    withFee: "con domicilio",
+    choose: (l: string) => `Elige ${l.toLowerCase()}:`,
+    addAnother: (l: string) => `Otro ${l.toLowerCase()}:`,
     sendChalet: "Enviar a cocina",
     chaletSent: "¡Listo! Tu pedido ya está en cocina.",
     chaletHours: (h: string) => `Pedidos al chalet: ${h}`,
@@ -120,6 +139,12 @@ const T = {
     error: "Could not send. Please call the waiter.",
     chaletTag: "Chalet room service",
     payOnDelivery: "We bring it to your chalet. Pay on delivery: cash, card or bank transfer.",
+    feeNote: (f: string) => `Chalet delivery: ${f} per order.`,
+    feeLine: "Chalet delivery",
+    subtotal: "Subtotal",
+    withFee: "incl. delivery",
+    choose: (l: string) => `Choose ${l === "Sopa" ? "soup" : l === "Sabor" ? "flavor" : l === "Tipo" ? "type" : l.toLowerCase()}:`,
+    addAnother: (l: string) => `Another ${l === "Sopa" ? "soup" : l === "Sabor" ? "flavor" : l === "Tipo" ? "type" : l.toLowerCase()}:`,
     sendChalet: "Send to the kitchen",
     chaletSent: "Done! Your order is in the kitchen.",
     chaletHours: (h: string) => `Chalet orders: ${h}`,
@@ -144,6 +169,7 @@ function CartaContent() {
   const [data, setData] = useState<Carta | null>(null);
   const [failed, setFailed] = useState(false);
   const [cart, setCart] = useState<Record<string, Line>>({});
+  const [picking, setPicking] = useState<Record<string, boolean>>({});
   const [showCart, setShowCart] = useState(false);
   const [name, setName] = useState("");
   const [notes, setNotes] = useState("");
@@ -206,15 +232,18 @@ function CartaContent() {
   }, [data]);
   const byId = useMemo(() => Object.fromEntries((data?.menu || []).map((m) => [m.id, m])), [data]);
   const count = Object.values(cart).reduce((s, l) => s + l.qty, 0);
-  const total = Object.entries(cart).reduce((s, [id, l]) => s + (byId[id]?.price || 0) * l.qty, 0);
-  const setQty = (id: string, d: number) =>
+  const subtotal = Object.entries(cart).reduce((s, [k, l]) => s + (byId[recipeOf(k)]?.price || 0) * l.qty, 0);
+  const fee = count > 0 ? data?.chalet?.fee || 0 : 0;
+  const total = subtotal + fee;
+  const setQty = (key: string, d: number, option?: string) =>
     setCart((c) => {
-      const q = Math.max(0, Math.min(20, (c[id]?.qty || 0) + d));
+      const q = Math.max(0, Math.min(20, (c[key]?.qty || 0) + d));
       const next = { ...c };
-      if (q === 0) delete next[id];
-      else next[id] = { qty: q, notes: c[id]?.notes || "" };
+      if (q === 0) delete next[key];
+      else next[key] = { qty: q, notes: c[key]?.notes || "", option: option ?? c[key]?.option };
       return next;
     });
+  const linesOf = (id: string) => Object.entries(cart).filter(([k]) => recipeOf(k) === id);
 
   const send = async (kind: "pedido" | "mesero" | "cuenta") => {
     setBusy(kind);
@@ -228,13 +257,14 @@ function CartaContent() {
           kind,
           name,
           notes: kind === "pedido" ? notes : "",
-          items: kind === "pedido" ? Object.entries(cart).map(([recipeId, l]) => ({ recipeId, qty: l.qty, notes: l.notes })) : [],
+          items: kind === "pedido" ? Object.entries(cart).map(([k, l]) => ({ recipeId: recipeOf(k), qty: l.qty, notes: l.notes, option: l.option })) : [],
         }),
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok || !d.ok) throw new Error(d.error || t.error);
       if (kind === "pedido" && d.direct) {
         setCart({});
+        setPicking({});
         setNotes("");
         setShowCart(false);
         setToast(t.chaletSent);
@@ -282,8 +312,13 @@ function CartaContent() {
         {data && !data.canOrder && !data.chalet && <p className="mt-3 text-xs text-[#F5F2ED]/60 px-6">{t.browseNote}</p>}
         {data?.chalet ? (
           <>
+            {data.chalet.menuTitle && <p className="mt-3 text-sm font-semibold text-[#F5F2ED]/90 first-letter:uppercase">{data.chalet.menuTitle}</p>}
+            {data.chalet.menuNote && <p className="text-xs text-[#F5F2ED]/60">{data.chalet.menuNote}</p>}
             {data.chalet.open ? (
-              <p className="mt-4 mx-4 px-4 py-2.5 rounded-2xl bg-[#A45D41]/15 border border-[#A45D41]/35 text-sm text-[#F5F2ED]/85">{t.payOnDelivery}</p>
+              <p className="mt-4 mx-4 px-4 py-2.5 rounded-2xl bg-[#A45D41]/15 border border-[#A45D41]/35 text-sm text-[#F5F2ED]/85">
+                {t.payOnDelivery}
+                {data.chalet.fee ? <span className="block text-xs text-[#F5F2ED]/65 mt-0.5">{t.feeNote(cop(data.chalet.fee))}</span> : null}
+              </p>
             ) : (
               <p className="mt-4 mx-4 px-4 py-2.5 rounded-2xl bg-[#F5F2ED]/5 border border-[#F5F2ED]/15 text-sm text-[#F5F2ED]/80 flex items-center gap-2 justify-center">
                 <Clock className="w-4 h-4 shrink-0 text-[#D48B6A]" /> {data.chalet.reason ? t.closedReason[data.chalet.reason](data.chalet.hours) : ""}
@@ -356,46 +391,94 @@ function CartaContent() {
               {CATS[g.cat]?.[L] || g.cat}
             </p>
             <ul className="divide-y divide-[#F5F2ED]/10">
-              {g.items.map((m) => {
+              {g.items.map((m, i) => {
                 const line = cart[m.id];
+                const opts = m.options && m.options.values.length ? m.options : null;
+                const optLines = opts ? linesOf(m.id) : [];
+                const showPicker = opts && (picking[m.id] || optLines.length > 0);
+                const qtyControls = (key: string, qty: number, label: string, option?: string) => (
+                  <div className="flex items-center gap-2">
+                    <button type="button" aria-label={`− ${label}`} onClick={() => setQty(key, -1, option)} className="w-8 h-8 rounded-full border border-[#F5F2ED]/20 flex items-center justify-center cursor-pointer">
+                      <Minus className="w-4 h-4" />
+                    </button>
+                    <span className="w-5 text-center font-semibold" aria-live="polite">
+                      {qty}
+                    </span>
+                    <button type="button" aria-label={`+ ${label}`} onClick={() => setQty(key, 1, option)} className="w-8 h-8 rounded-full bg-[#A45D41] flex items-center justify-center cursor-pointer">
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  </div>
+                );
+                const notesInput = (key: string, l: Line, label: string) => (
+                  <input
+                    value={l.notes}
+                    onChange={(e) => setCart({ ...cart, [key]: { ...l, notes: e.target.value } })}
+                    placeholder={t.notes}
+                    aria-label={`${t.notes}: ${label}`}
+                    maxLength={120}
+                    className="mt-2 w-full rounded-lg border border-[#F5F2ED]/15 bg-black/20 px-3 py-1.5 text-xs placeholder:text-[#F5F2ED]/35 focus:outline-none focus:border-[#D48B6A]"
+                  />
+                );
+                const newGroup = m.group && m.group !== g.items[i - 1]?.group;
                 return (
-                  <li key={m.id} className={`py-3 ${m.available ? "" : "opacity-50"}`}>
-                    <div className="flex items-center gap-3">
-                      <div className="flex-1 min-w-0">
-                        <p className="text-[15px]">{m.name}</p>
-                        <p className="text-sm text-[#D48B6A]">{m.available ? cop(m.price) : t.soldOut}</p>
-                      </div>
-                      {data?.canOrder &&
-                        m.available &&
-                        (line ? (
-                          <div className="flex items-center gap-2">
-                            <button type="button" aria-label={`− ${m.name}`} onClick={() => setQty(m.id, -1)} className="w-8 h-8 rounded-full border border-[#F5F2ED]/20 flex items-center justify-center cursor-pointer">
-                              <Minus className="w-4 h-4" />
-                            </button>
-                            <span className="w-5 text-center font-semibold" aria-live="polite">
-                              {line.qty}
-                            </span>
-                            <button type="button" aria-label={`+ ${m.name}`} onClick={() => setQty(m.id, 1)} className="w-8 h-8 rounded-full bg-[#A45D41] flex items-center justify-center cursor-pointer">
-                              <Plus className="w-4 h-4" />
-                            </button>
-                          </div>
-                        ) : (
-                          <button type="button" onClick={() => setQty(m.id, 1)} aria-label={`${t.add} ${m.name}`} className="px-4 py-1.5 rounded-full border border-[#D48B6A]/50 text-[#D48B6A] text-xs font-mono uppercase tracking-wider cursor-pointer">
-                            {t.add}
-                          </button>
-                        ))}
-                    </div>
-                    {line && (
-                      <input
-                        value={line.notes}
-                        onChange={(e) => setCart({ ...cart, [m.id]: { ...line, notes: e.target.value } })}
-                        placeholder={t.notes}
-                        aria-label={`${t.notes}: ${m.name}`}
-                        maxLength={120}
-                        className="mt-2 w-full rounded-lg border border-[#F5F2ED]/15 bg-black/20 px-3 py-1.5 text-xs placeholder:text-[#F5F2ED]/35 focus:outline-none focus:border-[#D48B6A]"
-                      />
+                  <Fragment key={m.id}>
+                    {newGroup && (
+                      <li role="presentation" className="pt-5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[#F5F2ED]/55">
+                        {m.group}
+                      </li>
                     )}
-                  </li>
+                    <li className={`py-3 ${m.available ? "" : "opacity-50"}`}>
+                      <div className="flex items-center gap-3">
+                        <div className="flex-1 min-w-0">
+                          <p className="text-[15px]">{m.name}</p>
+                          {m.description && <p className="text-xs text-[#F5F2ED]/55">{m.description}</p>}
+                          <p className="text-sm text-[#D48B6A]">{m.available ? cop(m.price) : t.soldOut}</p>
+                        </div>
+                        {data?.canOrder &&
+                          m.available &&
+                          (opts ? (
+                            !showPicker && (
+                              <button type="button" onClick={() => setPicking({ ...picking, [m.id]: true })} aria-label={`${t.add} ${m.name}`} className="px-4 py-1.5 rounded-full border border-[#D48B6A]/50 text-[#D48B6A] text-xs font-mono uppercase tracking-wider cursor-pointer">
+                                {t.add}
+                              </button>
+                            )
+                          ) : line ? (
+                            qtyControls(m.id, line.qty, m.name)
+                          ) : (
+                            <button type="button" onClick={() => setQty(m.id, 1)} aria-label={`${t.add} ${m.name}`} className="px-4 py-1.5 rounded-full border border-[#D48B6A]/50 text-[#D48B6A] text-xs font-mono uppercase tracking-wider cursor-pointer">
+                              {t.add}
+                            </button>
+                          ))}
+                      </div>
+                      {!opts && line && notesInput(m.id, line, m.name)}
+                      {opts && showPicker && data?.canOrder && (
+                        <div className="mt-2 space-y-2">
+                          {optLines.map(([key, l]) => (
+                            <div key={key} className="rounded-xl bg-[#F5F2ED]/[0.04] px-3 py-2">
+                              <div className="flex items-center gap-3">
+                                <span className="flex-1 text-sm">{l.option}</span>
+                                {qtyControls(key, l.qty, `${m.name} ${l.option}`, l.option)}
+                              </div>
+                              {notesInput(key, l, `${m.name} ${l.option}`)}
+                            </div>
+                          ))}
+                          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={t.choose(opts.label)}>
+                            <span className="text-xs text-[#F5F2ED]/60 mr-1">{optLines.length ? t.addAnother(opts.label) : t.choose(opts.label)}</span>
+                            {opts.values.map((v) => (
+                              <button
+                                key={v}
+                                type="button"
+                                onClick={() => setQty(lineKey(m.id, v), 1, v)}
+                                className="px-3 py-1.5 rounded-full border border-[#D48B6A]/45 text-xs cursor-pointer hover:bg-[#A45D41]/25"
+                              >
+                                {v}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </li>
+                  </Fragment>
                 );
               })}
             </ul>
@@ -437,16 +520,29 @@ function CartaContent() {
               </button>
             </div>
             <ul className="divide-y divide-[#F5F2ED]/10">
-              {Object.entries(cart).map(([id, l]) => (
-                <li key={id} className="py-2.5 flex items-center gap-3 text-sm">
+              {Object.entries(cart).map(([key, l]) => (
+                <li key={key} className="py-2.5 flex items-center gap-3 text-sm">
                   <span className="flex-1">
-                    {l.qty}× {byId[id]?.name}
+                    {l.qty}× {byId[recipeOf(key)]?.name}
+                    {l.option && <span className="text-[#D48B6A]"> · {l.option}</span>}
                     {l.notes && <span className="block text-xs text-[#F5F2ED]/55">{l.notes}</span>}
                   </span>
-                  <span>{cop((byId[id]?.price || 0) * l.qty)}</span>
+                  <span>{cop((byId[recipeOf(key)]?.price || 0) * l.qty)}</span>
                 </li>
               ))}
             </ul>
+            {fee > 0 && (
+              <>
+                <p className="flex justify-between text-sm text-[#F5F2ED]/70">
+                  <span>{t.subtotal}</span>
+                  <span>{cop(subtotal)}</span>
+                </p>
+                <p className="flex justify-between text-sm text-[#F5F2ED]/70">
+                  <span>{t.feeLine}</span>
+                  <span>{cop(fee)}</span>
+                </p>
+              </>
+            )}
             <p className="flex justify-between font-semibold">
               <span>{t.total}</span>
               <span>{cop(total)}</span>
@@ -499,6 +595,7 @@ function ChaletOrders({ orders, t }: { orders: ChaletOrder[]; t: (typeof T)["es"
               <p className="flex-1">{o.items.map((i) => `${i.qty}× ${i.name}`).join(" · ")}</p>
               <p className="text-right shrink-0">
                 <span className="block font-semibold">{cop(o.total)}</span>
+                {o.fee ? <span className="block text-[10px] text-[#F5F2ED]/45">{t.withFee}</span> : null}
                 <span className="text-[11px] text-[#F5F2ED]/50">{t.ago(Math.max(0, Math.round((now - Date.parse(o.createdAt)) / 60000)))}</span>
               </p>
             </div>
