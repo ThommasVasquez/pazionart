@@ -1329,7 +1329,8 @@ export async function intranetFetch<T>(
       headers,
     });
   } catch {
-    throw new IntranetApiError("Sin conexión. Revisa tu señal e intenta de nuevo.", 0);
+    const online = typeof navigator === "undefined" || navigator.onLine !== false;
+    throw new IntranetApiError(online ? "No se pudo comunicar con el servidor. Intenta de nuevo." : "Sin conexión. Revisa tu señal e intenta de nuevo.", 0);
   }
 
   const data = (await res.json().catch(() => ({}))) as T & {

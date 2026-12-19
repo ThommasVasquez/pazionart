@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
 import { ArrowRight, ArrowUp, Check, CheckCircle2, FileText, Image as ImageIcon, Loader2, Paperclip, RotateCcw, X } from "lucide-react";
-import { intranetFetch, type PazionartUser } from "@/lib/intranet";
+import { IntranetApiError, intranetFetch, type PazionartUser } from "@/lib/intranet";
 import type { IntranetSectionId } from "./OverviewSection";
 
 interface Msg {
@@ -150,11 +150,31 @@ export default function AssistantWidget({ user, isLight, sections, onNavigate }:
         continue;
       }
       setPending((p) => [...p, { key, label: f.name || "foto", uploading: true }]);
-      const fd = new FormData();
-      fd.append("file", f, f.name || "foto.jpg");
-      intranetFetch<{ file: Attach }>("/api/assistant/files", { method: "POST", body: fd })
-        .then((d) => setPending((p) => p.map((x) => (x.key === key ? { ...x, ...d.file, uploading: false } : x))))
-        .catch((e: Error) => setPending((p) => p.map((x) => (x.key === key ? { ...x, uploading: false, error: e.message } : x))));
+      const done = (patch: Partial<Pending>) => setPending((p) => p.map((x) => (x.key === key ? { ...x, ...patch, uploading: false } : x)));
+      void (async () => {
+        // Se lee el archivo antes de subirlo: si está en iCloud o descargándose, Chrome falla a mitad de la subida.
+        let blob: Blob;
+        try {
+          blob = new Blob([await f.arrayBuffer()], { type: f.type });
+        } catch {
+          return done({ error: "No pude abrir el archivo; descárgalo a tu equipo y vuelve a intentar" });
+        }
+        const send = () => {
+          const fd = new FormData();
+          fd.append("file", blob, f.name || "foto.jpg");
+          return intranetFetch<{ file: Attach }>("/api/assistant/files", { method: "POST", body: fd });
+        };
+        try {
+          const d = await send().catch(async (e) => {
+            if (!(e instanceof IntranetApiError) || e.status !== 0) throw e;
+            await new Promise((r) => setTimeout(r, 1200));
+            return send();
+          });
+          done(d.file);
+        } catch (e) {
+          done({ error: (e as Error).message });
+        }
+      })();
     }
   };
 
