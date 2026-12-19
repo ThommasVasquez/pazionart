@@ -1612,10 +1612,10 @@ function assistantTools(u) {
   tools.push({ name: "mantenimiento_pendiente", description: "Arreglos de mantenimiento abiertos: lugar, prioridad, responsable, si bloquean el alquiler.", parameters: { type: "object", properties: {} } });
   tools.push({ name: "anuncios_recientes", description: "Últimos anuncios publicados en la intranet.", parameters: { type: "object", properties: {} } });
   tools.push({ name: "documentos_manual", description: "Busca documentos guardados en el Manual corporativo (políticas, manuales, formatos, brandbook, fotos) por título o descripción.", parameters: { type: "object", properties: { buscar: { type: "string", description: "Texto a buscar (opcional)" } } } });
-  const fileParam = { archivo_id: { type: "string", description: "El archivo_id del adjunto que va guardado con el registro (si lo hay)" } };
+  const fileParam = { archivo_ids: { type: "array", items: { type: "string" }, description: "Los archivo_id de los adjuntos que van guardados con el registro, en orden. Varias fotos del mismo documento son sus páginas: se unen en un solo PDF." } };
   if (u.canManagePayables) tools.push({ name: "proponer_cuenta_por_pagar", description: "Propone crear una cuenta por pagar (factura de proveedor, servicio público u otro pago pendiente), con el archivo de la factura. No guarda nada: la persona la confirma con un botón.", parameters: { type: "object", properties: { a_quien: { type: "string", description: "Proveedor o empresa a la que se le paga" }, concepto: { type: "string" }, numero_factura: { type: "string" }, fecha_factura: { type: "string", description: "AAAA-MM-DD" }, vence: { type: "string", description: "Fecha límite de pago AAAA-MM-DD. Si la factura no la trae, pregunta o usa la fecha de la factura + el plazo que diga." }, valor: { type: "number", description: "Total a pagar en pesos, sin decimales" }, tipo: { type: "string", enum: ["proveedor", "servicio", "otro"], description: "servicio = servicios públicos, internet, gas, etc." }, sede: { type: "string", enum: Object.keys(LOCATIONS), description: "A qué parte del negocio corresponde" }, notas: { type: "string" }, ...fileParam }, required: ["a_quien", "vence", "valor", "tipo", "sede"] } });
   if (u.canManageOperations) tools.push({ name: "proponer_vencimiento_legal", description: "Propone registrar un permiso, licencia, póliza, certificado o trámite con fecha de vencimiento (RNT, bomberos, sanidad, cámara de comercio, extintores, pólizas…), con su documento. No guarda nada: la persona lo confirma.", parameters: { type: "object", properties: { tramite: { type: "string" }, categoria: { type: "string", enum: Object.keys(COMPLIANCE_CATEGORIES) }, entidad: { type: "string", description: "Entidad que lo expide" }, vence: { type: "string", description: "AAAA-MM-DD" }, repetir_meses: { type: "integer", description: "Cada cuántos meses se renueva (0 si no aplica)" }, avisar_dias: { type: "integer", description: "Días de anticipación del aviso (por defecto 30)" }, notas: { type: "string" }, ...fileParam }, required: ["tramite", "categoria"] } });
-  if (u.canManageLibrary) tools.push({ name: "proponer_documento_manual", description: "Propone guardar el archivo adjunto en el Manual corporativo (manuales, políticas, formatos, brandbook o fotos). No guarda nada: la persona lo confirma.", parameters: { type: "object", properties: { titulo: { type: "string" }, descripcion: { type: "string" }, categoria: { type: "string", enum: Object.keys(LIBRARY_CATEGORIES) }, ...fileParam }, required: ["titulo", "categoria", "archivo_id"] } });
+  if (u.canManageLibrary) tools.push({ name: "proponer_documento_manual", description: "Propone guardar el archivo adjunto en el Manual corporativo (manuales, políticas, formatos, brandbook o fotos). No guarda nada: la persona lo confirma.", parameters: { type: "object", properties: { titulo: { type: "string" }, descripcion: { type: "string" }, categoria: { type: "string", enum: Object.keys(LIBRARY_CATEGORIES) }, ...fileParam }, required: ["titulo", "categoria", "archivo_ids"] } });
   tools.push({ name: "proponer_reporte_mantenimiento", description: "Propone reportar un daño o arreglo pendiente (con la foto adjunta si la hay). No guarda nada: la persona lo confirma.", parameters: { type: "object", properties: { lugar: { type: "string", enum: Object.keys(MAINT_LOCATIONS) }, arreglo: { type: "string", description: "Qué hay que arreglar, en pocas palabras" }, descripcion: { type: "string" }, prioridad: { type: "string", enum: MAINT_PRIORITIES }, bloquea_alquiler: { type: "boolean", description: "true si el chalet no se puede ocupar hasta arreglarlo" }, ...fileParam }, required: ["lugar", "arreglo"] } });
   if (u.canManagePayables) tools.push({ name: "cuentas_por_pagar", description: "Cuentas por pagar pendientes que vencen en los próximos N días (y las vencidas), con saldo.", parameters: { type: "object", properties: { dias: { type: "integer", description: "Días hacia adelante (por defecto 30)" } } } });
   if (u.canManageOperations) {
@@ -1721,9 +1721,10 @@ async function runAssistantTool(env, u, name, args, ctx = { files: new Map(), ac
     case "proponer_documento_manual":
     case "proponer_reporte_mantenimiento": {
       const clean = (v, n) => String(v ?? "").trim().slice(0, n);
-      const fileId = clean(args?.archivo_id, 60);
-      const file = fileId ? ctx.files.get(fileId) : null;
-      if (fileId && !file) return { error: "Ese archivo_id no corresponde a ningún adjunto de esta conversación." };
+      const fileIds = [...new Set([...(Array.isArray(args?.archivo_ids) ? args.archivo_ids : []), args?.archivo_id].map((x) => clean(x, 60)).filter(Boolean))].slice(0, 6);
+      const picked = fileIds.map((fid) => ctx.files.get(fid));
+      if (picked.some((f) => !f)) return { error: "Algún archivo_id no corresponde a los adjuntos de esta conversación." };
+      const file = picked[0] || null;
       let kind, payload;
       if (name === "proponer_cuenta_por_pagar") {
         kind = "payable";
@@ -1753,14 +1754,17 @@ async function runAssistantTool(env, u, name, args, ctx = { files: new Map(), ac
         kind = "maintenance";
         if (!MAINT_LOCATIONS[args?.lugar]) return { error: "Lugar no válido." };
         if (!clean(args?.arreglo, 120)) return { error: "Falta qué hay que arreglar." };
-        if (file && !file.mime_type.startsWith("image/")) return { error: "Al reporte de mantenimiento solo se le pueden poner fotos." };
+        if (picked.some((f) => !f.mime_type.startsWith("image/"))) return { error: "Al reporte de mantenimiento solo se le pueden poner fotos." };
         payload = { location: args.lugar, title: clean(args.arreglo, 120), description: clean(args.descripcion, 2000), priority: MAINT_PRIORITIES.includes(args?.prioridad) ? args.prioridad : "media", blocks_rental: args?.bloquea_alquiler && ["susurros", "aroma", "bruma"].includes(args.lugar) ? 1 : 0 };
       }
       const id = makeId("act");
       const nowIso = new Date().toISOString();
+      if (picked.length > 1) payload._files = fileIds;
       const row = { id, user_id: u.id, kind, payload_json: JSON.stringify(payload), file_id: file ? file.id : null, status: "pendiente", created_at: nowIso };
       await env.DB.prepare("INSERT INTO assistant_actions (id, user_id, kind, payload_json, file_id, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'pendiente', ?, ?)").bind(id, u.id, kind, row.payload_json, row.file_id, nowIso, nowIso).run();
-      ctx.actions.push(formatAssistantAction(row, file?.file_name));
+      let fileLabel = file?.file_name;
+      if (picked.length > 1) fileLabel = kind === "maintenance" ? picked.length + " fotos" : picked.length + " archivos" + (picked.every((f) => f.mime_type === "image/jpeg") ? " (se unen en un PDF)" : " (se guarda solo el primero)");
+      ctx.actions.push(formatAssistantAction(row, fileLabel));
       return { propuesta_id: id, estado: "Pendiente: aparece una tarjeta con botón Confirmar. Nada queda guardado hasta que la persona confirme.", ...(payload.warning ? { advertencia: payload.warning } : {}) };
     }
     case "cierre_caja": {
@@ -1796,7 +1800,8 @@ Cómo trabajas:
 Documentos y fotos que te suben:
 - Léelos con cuidado: identifica qué son (factura, recibo de servicio público, permiso, póliza, certificado, contrato, manual, política, formato, foto de un daño…) y saca los datos clave: quién lo expide, número, fechas, valores, NIT, vigencia.
 - Decide dónde va y explica en una línea por qué: factura o recibo por pagar → cuenta por pagar; permiso, licencia, póliza o certificado con vigencia → vencimiento legal; manual, política, formato o material de marca → Manual corporativo; foto de algo dañado → reporte de mantenimiento. Un documento puede ir a dos lugares (ej. póliza: vencimiento legal y su pago como cuenta por pagar).
-- Luego usa la herramienta proponer_… con los datos y el archivo_id. Eso NO guarda nada: aparece una tarjeta y la persona toca Confirmar. Nunca digas que quedó guardado; di que revise la tarjeta y confirme.
+- Si suben varias fotos del mismo documento, son sus páginas: pásalas todas en archivo_ids, en orden.
+- Luego usa la herramienta proponer_… con los datos y archivo_ids. Eso NO guarda nada: aparece una tarjeta y la persona toca Confirmar. Nunca digas que quedó guardado; di que revise la tarjeta y confirme.
 - En facturas colombianas el total a pagar suele decir "Total a pagar" o "Valor total"; la fecha límite "Fecha de vencimiento", "Pague antes de" o "Fecha límite de pago". Servicios públicos (EPM, gas, internet) son tipo "servicio". Si no sabes la sede, deduce por la dirección o el concepto; si no se puede, pregunta.
 - Si el archivo no se puede leer bien, dilo y pide una foto más clara o el PDF.
 - Lo que no puedes hacer todavía (cambiar o borrar registros, crear reservas, liquidar nómina, subir documentos de empleados): explica dónde se hace.
@@ -1914,17 +1919,76 @@ async function askAssistant(env, u, history) {
 }
 __name(askAssistant, "askAssistant");
 
+function jpegInfo(b) {
+  if (b[0] !== 0xff || b[1] !== 0xd8) return null;
+  let i = 2;
+  while (i + 9 < b.length) {
+    if (b[i] !== 0xff) return null;
+    const m = b[i + 1];
+    if (m === 0xff) { i++; continue; }
+    if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue; }
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { h: (b[i + 5] << 8) | b[i + 6], w: (b[i + 7] << 8) | b[i + 8], comps: b[i + 9] };
+    i += 2 + ((b[i + 2] << 8) | b[i + 3]);
+  }
+  return null;
+}
+__name(jpegInfo, "jpegInfo");
+function jpegsToPdf(images) {
+  const infos = images.map(jpegInfo);
+  if (infos.some((x) => !x || !x.w || !x.h || (x.comps !== 1 && x.comps !== 3))) return null;
+  const enc = new TextEncoder();
+  const chunks = [];
+  const offsets = [];
+  let len = 0;
+  const push = (x) => { const u = typeof x === "string" ? enc.encode(x) : x; chunks.push(u); len += u.length; };
+  const obj = (n, body) => { offsets[n] = len; push(n + " 0 obj\n" + body + "\nendobj\n"); };
+  push(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a, 0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]));
+  obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
+  obj(2, "<< /Type /Pages /Kids [" + images.map((_, i) => 3 + i * 3 + " 0 R").join(" ") + "] /Count " + images.length + " >>");
+  images.forEach((img, i) => {
+    const { w, h, comps } = infos[i];
+    const pw = 595, ph = Math.round((h * 595 / w) * 100) / 100;
+    const n = 3 + i * 3;
+    obj(n, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + pw + " " + ph + "] /Resources << /XObject << /Im0 " + (n + 1) + " 0 R >> >> /Contents " + (n + 2) + " 0 R >>");
+    offsets[n + 1] = len;
+    push((n + 1) + " 0 obj\n<< /Type /XObject /Subtype /Image /Width " + w + " /Height " + h + " /ColorSpace /" + (comps === 1 ? "DeviceGray" : "DeviceRGB") + " /BitsPerComponent 8 /Filter /DCTDecode /Length " + img.length + " >>\nstream\n");
+    push(img);
+    push("\nendstream\nendobj\n");
+    const draw = "q " + pw + " 0 0 " + ph + " 0 0 cm /Im0 Do Q";
+    obj(n + 2, "<< /Length " + draw.length + " >>\nstream\n" + draw + "\nendstream");
+  });
+  const size = 3 + images.length * 3;
+  const xref = len;
+  let table = "xref\n0 " + size + "\n0000000000 65535 f \n";
+  for (let n = 1; n < size; n++) table += String(offsets[n]).padStart(10, "0") + " 00000 n \n";
+  push(table + "trailer\n<< /Size " + size + " /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF\n");
+  const out = new Uint8Array(len);
+  let o = 0;
+  for (const c of chunks) { out.set(c, o); o += c.length; }
+  return out;
+}
+__name(jpegsToPdf, "jpegsToPdf");
 async function executeAssistantAction(env, u, row) {
   const p = safeJsonParse(row.payload_json, {}) || {};
   const need = { payable: u.canManagePayables, compliance: u.canManageOperations, library: u.canManageLibrary, maintenance: true }[row.kind];
   if (!need) throw new AssistantError("No tienes permiso para guardar esto.", 403);
   const nowIso = new Date().toISOString();
-  let file = null, bytes = null;
-  if (row.file_id) {
-    file = await env.DB.prepare("SELECT * FROM assistant_files WHERE id = ? AND user_id = ?").bind(row.file_id, u.id).first();
-    const obj = file ? await env.FILES.get(file.r2_key) : null;
+  const ids = Array.isArray(p._files) && p._files.length ? p._files : row.file_id ? [row.file_id] : [];
+  const files = [];
+  for (const fid of ids) {
+    const f = await env.DB.prepare("SELECT * FROM assistant_files WHERE id = ? AND user_id = ?").bind(fid, u.id).first();
+    const obj = f ? await env.FILES.get(f.r2_key) : null;
     if (!obj) throw new AssistantError("El archivo ya no está disponible (se borran a los " + ASSISTANT_FILE_DAYS + " días). Súbelo otra vez.", 410);
-    bytes = new Uint8Array(await obj.arrayBuffer());
+    files.push({ ...f, bytes: new Uint8Array(await obj.arrayBuffer()) });
+  }
+  // Un documento: el archivo tal cual. Varias fotos JPG del mismo documento: se unen en un PDF (una página por foto).
+  let file = files[0] || null, bytes = file ? file.bytes : null;
+  if (files.length > 1 && row.kind !== "maintenance" && files.every((f) => f.mime_type === "image/jpeg")) {
+    const pdf = jpegsToPdf(files.map((f) => f.bytes));
+    if (pdf) {
+      file = { file_name: String(files[0].file_name).replace(/\.[a-z0-9]{2,5}$/i, "") + "-" + files.length + "-paginas.pdf", mime_type: "application/pdf" };
+      bytes = pdf;
+    }
   }
   const ext = file ? (String(file.file_name).match(/\.([a-z0-9]{2,5})$/i)?.[1] || "bin").toLowerCase() : "";
   const put = (key) => env.FILES.put(key, bytes, { httpMetadata: { contentType: file.mime_type } });
@@ -1965,9 +2029,9 @@ async function executeAssistantAction(env, u, row) {
   if (row.kind === "maintenance") {
     const id = makeId("mnt");
     const photos = [];
-    if (file && file.mime_type.startsWith("image/")) {
-      const key = "maintenance/" + id + "/" + makeId("p") + "." + ext;
-      await put(key);
+    for (const f of files.filter((x) => x.mime_type.startsWith("image/")).slice(0, MAINT_MAX_PHOTOS)) {
+      const key = "maintenance/" + id + "/" + makeId("p") + "." + ((String(f.file_name).match(/\.([a-z0-9]{2,5})$/i)?.[1] || "jpg").toLowerCase());
+      await env.FILES.put(key, f.bytes, { httpMetadata: { contentType: f.mime_type } });
       photos.push(key);
     }
     await env.DB.prepare("INSERT INTO maintenance_tickets (id, location, title, description, priority, blocks_rental, reported_by, photos_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")

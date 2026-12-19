@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
-import { ArrowRight, ArrowUp, Check, CheckCircle2, FileText, Image as ImageIcon, Loader2, Paperclip, RotateCcw, X } from "lucide-react";
+import { ArrowRight, ArrowUp, Camera, Check, CheckCircle2, FileText, Image as ImageIcon, Loader2, Paperclip, RotateCcw, X } from "lucide-react";
 import { IntranetApiError, intranetFetch, type PazionartUser } from "@/lib/intranet";
 import type { IntranetSectionId } from "./OverviewSection";
 
@@ -92,6 +92,38 @@ interface Pending extends Partial<Attach> {
 }
 
 const ACCEPT = "application/pdf,image/jpeg,image/png,image/webp,image/heic,image/heif";
+const MAX_BYTES = 10 * 1024 * 1024;
+
+/**
+ * Fotos grandes se bajan a 2560 px (sigue siendo legible) para que suban rápido con datos móviles.
+ * Las de la cámara siempre se vuelven a guardar derechas (el celular a veces solo marca la rotación).
+ */
+async function shrinkImage(file: Blob, force = false): Promise<Blob> {
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type) || (!force && file.size < 1.5 * 1024 * 1024)) return file;
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, 2560 / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bmp.width * scale);
+    canvas.height = Math.round(bmp.height * scale);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return file;
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    bmp.close();
+    const out = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", 0.85));
+    return out && (force || out.size < file.size) ? out : file;
+  } catch {
+    return file;
+  }
+}
+
+function cameraName(): string {
+  const d = new Date();
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `foto-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}-${two(d.getHours())}h${two(d.getMinutes())}.jpg`;
+}
 
 export default function AssistantWidget({ user, isLight, sections, onNavigate }: Props) {
   const [open, setOpen] = useState(false);
@@ -113,6 +145,7 @@ export default function AssistantWidget({ user, isLight, sections, onNavigate }:
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const camRef = useRef<HTMLInputElement>(null);
   const sectionMap = new Map(sections.map((s) => [s.id as string, s.label]));
 
   useEffect(() => {
@@ -141,27 +174,25 @@ export default function AssistantWidget({ user, isLight, sections, onNavigate }:
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" });
   }, [msgs, busy, open]);
 
-  const upload = (list: FileList | File[]) => {
+  const upload = (list: FileList | File[], fromCamera = false) => {
     const files = Array.from(list).slice(0, 6 - pending.length);
     for (const f of files) {
       const key = `${Date.now()}-${Math.random()}`;
-      if (f.size > 10 * 1024 * 1024) {
-        setPending((p) => [...p, { key, label: f.name, uploading: false, error: "Pesa más de 10 MB" }]);
-        continue;
-      }
-      setPending((p) => [...p, { key, label: f.name || "foto", uploading: true }]);
+      const name = fromCamera ? cameraName() : f.name || "foto.jpg";
+      setPending((p) => [...p, { key, label: name, uploading: true }]);
       const done = (patch: Partial<Pending>) => setPending((p) => p.map((x) => (x.key === key ? { ...x, ...patch, uploading: false } : x)));
       void (async () => {
         // Se lee el archivo antes de subirlo: si está en iCloud o descargándose, Chrome falla a mitad de la subida.
         let blob: Blob;
         try {
-          blob = new Blob([await f.arrayBuffer()], { type: f.type });
+          blob = await shrinkImage(new Blob([await f.arrayBuffer()], { type: f.type }), fromCamera);
         } catch {
           return done({ error: "No pude abrir el archivo; descárgalo a tu equipo y vuelve a intentar" });
         }
+        if (blob.size > MAX_BYTES) return done({ error: "Pesa más de 10 MB" });
         const send = () => {
           const fd = new FormData();
-          fd.append("file", blob, f.name || "foto.jpg");
+          fd.append("file", blob, name);
           return intranetFetch<{ file: Attach }>("/api/assistant/files", { method: "POST", body: fd });
         };
         try {
@@ -408,6 +439,20 @@ export default function AssistantWidget({ user, isLight, sections, onNavigate }:
               <button type="button" onClick={() => fileRef.current?.click()} disabled={status?.configured === false || pending.length >= 6} aria-label="Adjuntar un documento o una foto" title="Adjuntar PDF o foto" className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-40 ${isLight ? "hover:bg-[#1A2219]/6" : "hover:bg-[#F5F2ED]/8"}`}>
                 <Paperclip className="w-4 h-4" />
               </button>
+              <button type="button" onClick={() => camRef.current?.click()} disabled={status?.configured === false || pending.length >= 6} aria-label="Tomar una foto con la cámara" title="Tomar foto" className={`w-8 h-8 rounded-full hidden [@media(pointer:coarse)]:flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-40 ${isLight ? "hover:bg-[#1A2219]/6" : "hover:bg-[#F5F2ED]/8"}`}>
+                <Camera className="w-4 h-4" />
+              </button>
+              <input
+                ref={camRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                hidden
+                onChange={(e) => {
+                  if (e.target.files?.length) upload(e.target.files, true);
+                  e.target.value = "";
+                }}
+              />
               <input
                 ref={fileRef}
                 type="file"
@@ -438,10 +483,10 @@ export default function AssistantWidget({ user, isLight, sections, onNavigate }:
                 }}
                 rows={1}
                 maxLength={4000}
-                placeholder={ready.length ? "¿Qué hago con esto? (opcional)" : "Escribe tu pregunta…"}
+                placeholder={ready.length ? "¿Qué hago con esto?" : "Escribe tu pregunta…"}
                 aria-label="Tu pregunta"
                 disabled={status?.configured === false}
-                className="flex-1 resize-none bg-transparent text-sm py-1.5 focus:outline-none max-h-28 placeholder:opacity-50"
+                className="flex-1 min-w-0 resize-none bg-transparent text-base sm:text-sm py-1.5 focus:outline-none max-h-28 placeholder:opacity-50"
               />
               <button type="submit" disabled={busy || uploading || (!input.trim() && !ready.length)} aria-label="Enviar" className="w-8 h-8 rounded-full bg-[#A45D41] text-white flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-40">
                 {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowUp className="w-4 h-4" />}
