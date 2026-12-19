@@ -24,6 +24,10 @@ export default function SplashMask({ onClose }: SplashMaskProps) {
   const shineRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
   const foliageContainerRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   // Selección estrictamente secuencial (1 -> 2 -> 3 -> 1...) en cada recarga sin repetirse
   useEffect(() => {
@@ -60,12 +64,12 @@ export default function SplashMask({ onClose }: SplashMaskProps) {
             ease: "power2.inOut",
             onComplete: () => {
               setIsDone(true);
-              onClose?.();
+              onCloseRef.current?.();
             },
           });
         } else {
           setIsDone(true);
-          onClose?.();
+          onCloseRef.current?.();
         }
       },
     });
@@ -74,7 +78,8 @@ export default function SplashMask({ onClose }: SplashMaskProps) {
     gsap.set(splashRef.current, { opacity: 1 });
     gsap.set(foliageContainerRef.current, { opacity: 1 });
     gsap.set(logoWrapperRef.current, { scale: 0, opacity: 0, rotation: -20 });
-    gsap.set(shineRef.current, { xPercent: -170, yPercent: -170 });
+    // x/y en 0: GSAP lee el translate inicial del estilo como píxeles y, sin esto, el brillo terminaba a la mitad.
+    gsap.set(shineRef.current, { x: 0, y: 0, xPercent: -170, yPercent: -170 });
     gsap.set(textRef.current, { opacity: 0, y: 15 });
 
     // 2. Colapso / succión centrípeta de todos los elementos (0.35s - 1.15s)
@@ -140,7 +145,7 @@ export default function SplashMask({ onClose }: SplashMaskProps) {
     return () => {
       tl.kill();
     };
-  }, [currentTheme, onClose]);
+  }, [currentTheme]);
 
   if (isDone) return null;
 
