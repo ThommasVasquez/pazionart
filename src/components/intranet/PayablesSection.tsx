@@ -5,7 +5,7 @@ import { AlertTriangle, CheckCircle2, FileText, Loader2, Paperclip, Pencil, Plus
 import { formatCop, getApiBase, getStoredToken, intranetFetch } from "@/lib/intranet";
 
 type Kind = "proveedor" | "servicio" | "otro";
-type Location = "restaurante" | "susurros" | "aroma" | "bruma" | "tienda" | "general";
+type Location = "restaurante" | "chalets" | "susurros" | "aroma" | "bruma" | "tienda" | "general";
 
 interface Payable {
   id: string;
@@ -64,6 +64,7 @@ interface Payment {
 
 const LOCATIONS: Record<Location, string> = {
   restaurante: "Restaurante",
+  chalets: "Chalets (compartido)",
   susurros: "Chalet Susurros",
   aroma: "Chalet Aroma",
   bruma: "Chalet Bruma",
