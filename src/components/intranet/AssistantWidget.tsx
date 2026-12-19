@@ -2,13 +2,15 @@
 
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
-import { ArrowRight, ArrowUp, Loader2, RotateCcw, X } from "lucide-react";
+import { ArrowRight, ArrowUp, Check, CheckCircle2, FileText, Image as ImageIcon, Loader2, Paperclip, RotateCcw, X } from "lucide-react";
 import { intranetFetch, type PazionartUser } from "@/lib/intranet";
 import type { IntranetSectionId } from "./OverviewSection";
 
 interface Msg {
   role: "user" | "model";
   text: string;
+  files?: Array<{ id: string; name: string; mime: string }>;
+  actions?: ActionCard[];
   error?: boolean;
 }
 interface Props {
@@ -66,6 +68,31 @@ function RichText({ text, sections, onNavigate, linkCls }: { text: string; secti
   return <div className="space-y-1.5">{blocks}</div>;
 }
 
+interface ActionCard {
+  id: string;
+  kind: string;
+  title: string;
+  fields: Array<[string, string]>;
+  fileName: string | null;
+  status: "pendiente" | "procesando" | "hecha" | "cancelada" | "vencida";
+  section: IntranetSectionId | null;
+  error?: string | null;
+  message?: string;
+}
+interface Attach {
+  id: string;
+  name: string;
+  mime: string;
+}
+interface Pending extends Partial<Attach> {
+  key: string;
+  label: string;
+  uploading: boolean;
+  error?: string;
+}
+
+const ACCEPT = "application/pdf,image/jpeg,image/png,image/webp,image/heic,image/heif";
+
 export default function AssistantWidget({ user, isLight, sections, onNavigate }: Props) {
   const [open, setOpen] = useState(false);
   const storeKey = `${STORE}_${user.id}`;
@@ -80,9 +107,12 @@ export default function AssistantWidget({ user, isLight, sections, onNavigate }:
   });
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<Pending[]>([]);
+  const [dragging, setDragging] = useState(false);
   const [status, setStatus] = useState<{ configured: boolean; remaining: number } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const sectionMap = new Map(sections.map((s) => [s.id as string, s.label]));
 
   useEffect(() => {
@@ -111,22 +141,60 @@ export default function AssistantWidget({ user, isLight, sections, onNavigate }:
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" });
   }, [msgs, busy, open]);
 
+  const upload = (list: FileList | File[]) => {
+    const files = Array.from(list).slice(0, 6 - pending.length);
+    for (const f of files) {
+      const key = `${Date.now()}-${Math.random()}`;
+      if (f.size > 10 * 1024 * 1024) {
+        setPending((p) => [...p, { key, label: f.name, uploading: false, error: "Pesa más de 10 MB" }]);
+        continue;
+      }
+      setPending((p) => [...p, { key, label: f.name || "foto", uploading: true }]);
+      const fd = new FormData();
+      fd.append("file", f, f.name || "foto.jpg");
+      intranetFetch<{ file: Attach }>("/api/assistant/files", { method: "POST", body: fd })
+        .then((d) => setPending((p) => p.map((x) => (x.key === key ? { ...x, ...d.file, uploading: false } : x))))
+        .catch((e: Error) => setPending((p) => p.map((x) => (x.key === key ? { ...x, uploading: false, error: e.message } : x))));
+    }
+  };
+
+  const ready = pending.filter((p) => p.id && !p.error) as Array<Pending & Attach>;
+  const uploading = pending.some((p) => p.uploading);
+
   const ask = async (q: string) => {
     const text = q.trim();
-    if (!text || busy) return;
-    const next: Msg[] = [...msgs.filter((m) => !m.error), { role: "user", text }];
+    if ((!text && !ready.length) || busy || uploading) return;
+    const files = ready.map((p) => ({ id: p.id, name: p.name, mime: p.mime }));
+    const next: Msg[] = [...msgs.filter((m) => !m.error), { role: "user", text, files: files.length ? files : undefined }];
     setMsgs(next);
     setInput("");
+    setPending([]);
     setBusy(true);
     try {
-      const d = await intranetFetch<{ text: string; remaining: number }>("/api/assistant", { method: "POST", body: JSON.stringify({ messages: next.slice(-12) }) });
-      setMsgs([...next, { role: "model", text: d.text }]);
+      const d = await intranetFetch<{ text: string; remaining: number; actions?: ActionCard[] }>("/api/assistant", {
+        method: "POST",
+        body: JSON.stringify({ messages: next.slice(-16).map((m) => ({ role: m.role, text: m.text, files: m.files?.map((f) => f.id) })) }),
+      });
+      setMsgs([...next, { role: "model", text: d.text, actions: d.actions?.length ? d.actions : undefined }]);
       setStatus((s) => (s ? { ...s, remaining: d.remaining } : s));
     } catch (e) {
       setMsgs([...next, { role: "model", text: (e as Error).message || "No pude responder. Intenta de nuevo.", error: true }]);
     } finally {
       setBusy(false);
       inputRef.current?.focus();
+    }
+  };
+
+  const patchAction = (id: string, patch: Partial<ActionCard>) =>
+    setMsgs((all) => all.map((m) => (m.actions?.some((a) => a.id === id) ? { ...m, actions: m.actions.map((a) => (a.id === id ? { ...a, ...patch } : a)) } : m)));
+
+  const decide = async (a: ActionCard, decision: "confirmar" | "cancelar") => {
+    patchAction(a.id, { status: "procesando", error: null });
+    try {
+      const d = await intranetFetch<{ status: ActionCard["status"]; message?: string }>(`/api/assistant/actions/${a.id}`, { method: "POST", body: JSON.stringify({ decision }) });
+      patchAction(a.id, { status: d.status, message: d.message });
+    } catch (e) {
+      patchAction(a.id, { status: "pendiente", error: (e as Error).message });
     }
   };
 
@@ -141,6 +209,66 @@ export default function AssistantWidget({ user, isLight, sections, onNavigate }:
   const chip = isLight ? "border-[#A45D41]/30 text-[#A45D41] hover:bg-[#A45D41]/8" : "border-[#D48B6A]/35 text-[#D48B6A] hover:bg-[#D48B6A]/10";
   const linkCls = `inline-flex items-center gap-1 mx-0.5 px-2 py-0.5 rounded-full text-xs font-semibold align-baseline cursor-pointer ${isLight ? "bg-[#8D996E]/18 text-[#3E4A2C] hover:bg-[#8D996E]/30" : "bg-[#8D996E]/20 text-[#C5CCAE] hover:bg-[#8D996E]/35"}`;
   const firstName = (user.name || "").split(" ")[0];
+  const fileChip = (name: string, mime: string, onRemove?: () => void, state?: { uploading?: boolean; error?: string }) => (
+    <span className={`inline-flex items-center gap-1.5 max-w-full px-2 py-1 rounded-lg text-[11px] ${state?.error ? "bg-red-500/12 text-red-400" : isLight ? "bg-[#1A2219]/6" : "bg-[#F5F2ED]/8"}`}>
+      {state?.uploading ? <Loader2 className="w-3 h-3 animate-spin shrink-0" /> : mime.startsWith("image/") ? <ImageIcon className="w-3 h-3 shrink-0" /> : <FileText className="w-3 h-3 shrink-0" />}
+      <span className="truncate">{name}</span>
+      {state?.error && <span className="shrink-0">· {state.error}</span>}
+      {onRemove && (
+        <button type="button" onClick={onRemove} aria-label={`Quitar ${name}`} className="shrink-0 opacity-60 hover:opacity-100 cursor-pointer">
+          <X className="w-3 h-3" />
+        </button>
+      )}
+    </span>
+  );
+
+  const card = (a: ActionCard) => (
+    <div key={a.id} className={`mt-2 rounded-xl border overflow-hidden ${isLight ? "border-[#A45D41]/25 bg-[#FFF8F3]" : "border-[#D48B6A]/30 bg-[#241C17]"}`}>
+      <p className={`px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider ${isLight ? "bg-[#A45D41]/10 text-[#A45D41]" : "bg-[#D48B6A]/12 text-[#D48B6A]"}`}>{a.title}</p>
+      <dl className="px-3 py-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+        {a.fields.map(([k, v]) => (
+          <Fragment key={k}>
+            <dt className={muted}>{k}</dt>
+            <dd className={`break-words ${k === "Ojo" ? "text-amber-500" : ""}`}>{v}</dd>
+          </Fragment>
+        ))}
+        {a.fileName && (
+          <>
+            <dt className={muted}>Archivo</dt>
+            <dd className="break-all">{a.fileName}</dd>
+          </>
+        )}
+      </dl>
+      <div className="px-3 pb-2.5">
+        {a.status === "hecha" ? (
+          <div className="space-y-1.5 text-xs text-emerald-500">
+            <p className="flex items-start gap-1.5">
+              <CheckCircle2 className="w-4 h-4 shrink-0" /> <span>{a.message || "Guardado."}</span>
+            </p>
+            {a.section && sectionMap.has(a.section) && (
+              <button type="button" onClick={() => go(a.section!)} className={linkCls}>
+                Ver en {sectionMap.get(a.section)} <ArrowRight className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+        ) : a.status === "cancelada" || a.status === "vencida" ? (
+          <p className={`text-xs ${muted}`}>{a.status === "cancelada" ? "Cancelada. No se guardó nada." : "Venció sin confirmar."}</p>
+        ) : (
+          <>
+            {a.error && <p className="text-xs text-red-400 mb-1.5">{a.error}</p>}
+            <div className="flex gap-2">
+              <button type="button" disabled={a.status === "procesando"} onClick={() => decide(a, "confirmar")} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#A45D41] text-white text-xs font-semibold cursor-pointer disabled:opacity-50">
+                {a.status === "procesando" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />} Confirmar y guardar
+              </button>
+              <button type="button" disabled={a.status === "procesando"} onClick={() => decide(a, "cancelar")} className={`px-3 py-1.5 rounded-lg border text-xs cursor-pointer ${isLight ? "border-[#1A2219]/15" : "border-[#F5F2ED]/15"} ${muted}`}>
+                Cancelar
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
 
   return (
     <>
@@ -161,15 +289,33 @@ export default function AssistantWidget({ user, isLight, sections, onNavigate }:
         <section
           role="dialog"
           aria-label="Asistente de Pazionart"
-          className={`fixed z-[95] bottom-0 right-0 sm:bottom-5 sm:right-5 w-full sm:w-[400px] h-[85vh] sm:h-[min(620px,calc(100vh-2.5rem))] flex flex-col rounded-t-3xl sm:rounded-3xl border shadow-[0_20px_60px_rgba(0,0,0,0.4)] overflow-hidden ${panel}`}
+          onDragOver={(e) => {
+            if (!e.dataTransfer.types.includes("Files")) return;
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false);
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragging(false);
+            if (e.dataTransfer.files.length) upload(e.dataTransfer.files);
+          }}
+          className={`fixed z-[95] bottom-0 right-0 sm:bottom-5 sm:right-5 w-full sm:w-[420px] h-[85vh] sm:h-[min(660px,calc(100vh-2.5rem))] flex flex-col rounded-t-3xl sm:rounded-3xl border shadow-[0_20px_60px_rgba(0,0,0,0.4)] overflow-hidden ${panel}`}
         >
+          {dragging && (
+            <div className="absolute inset-0 z-10 m-2 rounded-2xl border-2 border-dashed border-[#A45D41] bg-[#A45D41]/15 backdrop-blur-sm flex items-center justify-center text-sm font-semibold pointer-events-none">
+              Suelta el archivo aquí
+            </div>
+          )}
           <header className="flex items-center gap-3 px-4 py-3 bg-[#1A2219] text-[#F5F2ED]">
             <span className="w-10 h-10 rounded-full bg-[#F5F2ED]/8 flex items-center justify-center shrink-0">
               <Image src="/brand/simbolo-pazionart.svg" alt="" width={28} height={28} />
             </span>
             <div className="flex-1 min-w-0">
               <p className="text-sm font-semibold font-sans">Asistente Pazionart</p>
-              <p className="text-[11px] text-[#C5CCAE]">{busy ? "Consultando…" : "Pregunta por la intranet o por el negocio"}</p>
+              <p className="text-[11px] text-[#C5CCAE]">{busy ? "Pensando…" : "Pregunta, pide datos o súbeme un documento"}</p>
             </div>
             {msgs.length > 0 && (
               <button type="button" onClick={() => setMsgs([])} aria-label="Nueva conversación" title="Nueva conversación" className="p-2 rounded-lg hover:bg-[#F5F2ED]/10 cursor-pointer">
@@ -185,12 +331,12 @@ export default function AssistantWidget({ user, isLight, sections, onNavigate }:
             {msgs.length === 0 && (
               <div className="space-y-4 pt-2">
                 <div className={`rounded-2xl rounded-tl-md px-3.5 py-2.5 ${bot}`}>
-                  <p>¡Hola{firstName ? `, ${firstName}` : ""}! 🌿 Pregúntame cómo se hace algo en la intranet o pídeme un dato: turnos, reservas, insumos, mesas{user.canViewReports ? ", ventas" : ""}…</p>
+                  <p>
+                    ¡Hola{firstName ? `, ${firstName}` : ""}! 🌿 Pregúntame lo que necesites de la intranet o del negocio. También puedes subirme una factura, un permiso, un documento o la foto de un daño: lo leo y te propongo dónde guardarlo.
+                  </p>
                 </div>
                 {status && !status.configured ? (
-                  <p className={`text-xs px-1 ${muted}`}>
-                    {user.canManageUsers ? "Todavía no está activado: falta guardar la clave de Gemini en Cloudflare." : "El asistente se está activando. Muy pronto podrás usarlo."}
-                  </p>
+                  <p className={`text-xs px-1 ${muted}`}>{user.canManageUsers ? "Todavía no está activado: falta guardar la clave de Gemini en Cloudflare." : "El asistente se está activando. Muy pronto podrás usarlo."}</p>
                 ) : (
                   <div className="flex flex-col items-start gap-2">
                     {suggestionsFor(user).map((s) => (
@@ -204,17 +350,19 @@ export default function AssistantWidget({ user, isLight, sections, onNavigate }:
             )}
             {msgs.map((m, i) =>
               m.role === "user" ? (
-                <div key={i} className="flex justify-end">
-                  <p className="max-w-[85%] rounded-2xl rounded-tr-md px-3.5 py-2 bg-[#A45D41] text-white whitespace-pre-wrap break-words">{m.text}</p>
+                <div key={i} className="flex flex-col items-end gap-1">
+                  {m.files?.length ? <div className="flex flex-wrap justify-end gap-1 max-w-[85%]">{m.files.map((f) => <Fragment key={f.id}>{fileChip(f.name, f.mime)}</Fragment>)}</div> : null}
+                  {m.text && <p className="max-w-[85%] rounded-2xl rounded-tr-md px-3.5 py-2 bg-[#A45D41] text-white whitespace-pre-wrap break-words">{m.text}</p>}
                 </div>
               ) : (
-                <div key={i} className={`max-w-[92%] rounded-2xl rounded-tl-md px-3.5 py-2.5 break-words ${m.error ? "bg-red-500/10 border border-red-500/25 text-red-400" : bot}`}>
+                <div key={i} className={`max-w-[94%] rounded-2xl rounded-tl-md px-3.5 py-2.5 break-words ${m.error ? "bg-red-500/10 border border-red-500/25 text-red-400" : bot}`}>
                   <RichText text={m.text} sections={sectionMap} onNavigate={go} linkCls={linkCls} />
+                  {m.actions?.map(card)}
                 </div>
               )
             )}
             {busy && (
-              <div className={`inline-flex items-center gap-1.5 rounded-2xl rounded-tl-md px-3.5 py-3 ${bot}`} aria-label="Escribiendo">
+              <div className={`inline-flex items-center gap-1.5 rounded-2xl rounded-tl-md px-3.5 py-3 ${bot}`} aria-label="Pensando">
                 {[0, 1, 2].map((d) => (
                   <span key={d} className="w-1.5 h-1.5 rounded-full bg-[#8D996E] animate-bounce" style={{ animationDelay: `${d * 0.15}s` }} />
                 ))}
@@ -229,11 +377,39 @@ export default function AssistantWidget({ user, isLight, sections, onNavigate }:
             }}
             className={`px-3 pt-2 pb-3 border-t ${isLight ? "border-[#1A2219]/8" : "border-[#8D996E]/15"}`}
           >
-            <div className={`flex items-end gap-2 rounded-2xl border px-3 py-2 ${isLight ? "bg-white border-[#1A2219]/12" : "bg-[#0F150E] border-[#8D996E]/25"}`}>
+            {pending.length > 0 && (
+              <div className="flex flex-wrap gap-1 mb-2">
+                {pending.map((p) => (
+                  <Fragment key={p.key}>{fileChip(p.name || p.label, p.mime || "", () => setPending((all) => all.filter((x) => x.key !== p.key)), { uploading: p.uploading, error: p.error })}</Fragment>
+                ))}
+              </div>
+            )}
+            <div className={`flex items-end gap-2 rounded-2xl border px-2 py-2 ${isLight ? "bg-white border-[#1A2219]/12" : "bg-[#0F150E] border-[#8D996E]/25"}`}>
+              <button type="button" onClick={() => fileRef.current?.click()} disabled={status?.configured === false || pending.length >= 6} aria-label="Adjuntar un documento o una foto" title="Adjuntar PDF o foto" className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-40 ${isLight ? "hover:bg-[#1A2219]/6" : "hover:bg-[#F5F2ED]/8"}`}>
+                <Paperclip className="w-4 h-4" />
+              </button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept={ACCEPT}
+                multiple
+                hidden
+                onChange={(e) => {
+                  if (e.target.files?.length) upload(e.target.files);
+                  e.target.value = "";
+                }}
+              />
               <textarea
                 ref={inputRef}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
+                onPaste={(e) => {
+                  const imgs = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith("image/") || f.type === "application/pdf");
+                  if (imgs.length) {
+                    e.preventDefault();
+                    upload(imgs);
+                  }
+                }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey) {
                     e.preventDefault();
@@ -241,18 +417,18 @@ export default function AssistantWidget({ user, isLight, sections, onNavigate }:
                   }
                 }}
                 rows={1}
-                maxLength={1500}
-                placeholder="Escribe tu pregunta…"
+                maxLength={4000}
+                placeholder={ready.length ? "¿Qué hago con esto? (opcional)" : "Escribe tu pregunta…"}
                 aria-label="Tu pregunta"
                 disabled={status?.configured === false}
-                className="flex-1 resize-none bg-transparent text-sm focus:outline-none max-h-28 placeholder:opacity-50"
+                className="flex-1 resize-none bg-transparent text-sm py-1.5 focus:outline-none max-h-28 placeholder:opacity-50"
               />
-              <button type="submit" disabled={busy || !input.trim()} aria-label="Enviar" className="w-8 h-8 rounded-full bg-[#A45D41] text-white flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-40">
+              <button type="submit" disabled={busy || uploading || (!input.trim() && !ready.length)} aria-label="Enviar" className="w-8 h-8 rounded-full bg-[#A45D41] text-white flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-40">
                 {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowUp className="w-4 h-4" />}
               </button>
             </div>
             <p className={`text-[10px] mt-1.5 px-1 ${muted}`}>
-              Solo consulta, no cambia nada. Puede equivocarse: revisa los datos importantes.{status && status.configured ? ` · Te quedan ${status.remaining} preguntas hoy.` : ""}
+              Nada se guarda sin que lo confirmes. Puede equivocarse: revisa los datos.{status && status.configured ? ` · Te quedan ${status.remaining} preguntas hoy.` : ""}
             </p>
           </form>
         </section>
