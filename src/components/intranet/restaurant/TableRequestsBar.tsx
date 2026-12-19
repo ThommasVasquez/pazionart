@@ -142,6 +142,7 @@ function ChaletTablets({ chalets, settings, onSaved, onRotate }: { chalets: Chal
         <div>
           <p className="font-semibold flex items-center gap-2"><Tablet className="w-4 h-4 text-[#D48B6A]" /> Tablets de los chalets</p>
           <p className="text-xs text-[#F5F2ED]/60 max-w-md">Los pedidos llegan directo a Comandas marcados con 🏡. El mesero de turno recibe aviso cuando están listos, los lleva y cobra al entregar.</p>
+          <p className="text-xs text-[#F5F2ED]/60 max-w-md mt-1">De lunes a viernes ven el Menú del día; fines de semana y festivos, la carta de fin de semana. Cada pedido suma el «Domicilio al chalet» (su valor se cambia en Recetas y costos).</p>
         </div>
         <button
           type="button"
