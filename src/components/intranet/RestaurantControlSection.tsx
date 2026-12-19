@@ -65,7 +65,13 @@ export default function RestaurantControlSection({
   isLight,
   onEnterTabletMode,
 }: RestaurantControlSectionProps) {
-  const [tab, setTab] = useState<RestTab>("inventory");
+  const [tab, setTab] = useState<RestTab>(() => {
+    // Llegar desde un aviso de pedido de chalet (notificación o push) abre «Tomar pedido».
+    if (typeof window === "undefined") return "inventory";
+    const hint = sessionStorage.getItem("pz_rest_tab") || new URLSearchParams(window.location.search).get("tab");
+    sessionStorage.removeItem("pz_rest_tab");
+    return hint === "pedido" ? "pedido" : "inventory";
+  });
   const [data, setData] = useState<RestaurantOverviewData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

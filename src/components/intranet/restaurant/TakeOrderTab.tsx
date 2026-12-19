@@ -36,6 +36,9 @@ import {
   type PaymentMethod,
   type ServiceItem,
   type ServiceTicket,
+  CHALET_TABLE_NOS,
+  isChaletTable,
+  tableLabel,
 } from "@/lib/restaurantService";
 
 interface Props {
@@ -113,6 +116,37 @@ export default function TakeOrderTab({ user, styles, kiosk = false }: Props) {
   }, [state]);
 
   const readyTables = (state?.tickets || []).filter((t) => t.items.some((i) => i.status === "listo"));
+  const renderTableCard = (n: number) => {
+    const t = ticketsByTable.get(n);
+    const st = tableStatus(t);
+    const isSel = selected === n;
+    const pending = (drafts[n] || []).length;
+    return (
+      <button
+        key={n}
+        type="button"
+        onClick={() => {
+          setSelected(isSel ? null : n);
+          setCheckout(false);
+          setConfirmVoid(null);
+        }}
+        className={`text-left rounded-2xl border p-4 transition-all cursor-pointer ${surface} ${st.cls} ${isSel ? "outline outline-2 outline-[#8D996E]" : ""}`}
+      >
+        <div className="flex items-center justify-between">
+          <span className={`${kiosk ? "text-2xl" : "text-xl"} font-semibold`}>{isChaletTable(n) ? tableLabel(n).replace("Chalet ", "") : `Mesa ${n}`}</span>
+          <span className={`w-2.5 h-2.5 rounded-full ${st.dot}`} />
+        </div>
+        <p className={`text-xs mt-1 ${muted}`}>{st.label}</p>
+        {t && (
+          <p className="text-xs mt-2">
+            {formatCop(ticketSubtotal(t))} · {minutesSince(t.opened_at, now)} min
+            {t.guests > 0 && <> · {t.guests} pers.</>}
+          </p>
+        )}
+        {pending > 0 && <p className="text-[11px] mt-1 text-amber-500 font-semibold">{pending} sin enviar</p>}
+      </button>
+    );
+  };
 
   const menuCats = useMemo(() => {
     const present = new Set((state?.menu || []).map((m) => m.category));
@@ -177,7 +211,7 @@ export default function TakeOrderTab({ user, styles, kiosk = false }: Props) {
   };
 
   const openTable = (tableNo: number) =>
-    run(() => serviceRequest("/tickets", "POST", { tableNo, guests }), `Mesa ${tableNo} abierta`);
+    run(() => serviceRequest("/tickets", "POST", { tableNo, guests }), `${tableLabel(tableNo)}: cuenta abierta`);
 
   const sendDraft = async () => {
     if (!ticket || selected === null || !draft.length) return;
@@ -205,7 +239,7 @@ export default function TakeOrderTab({ user, styles, kiosk = false }: Props) {
     const total = subtotal + tipCop;
     const ok = await run(
       () => serviceRequest(`/tickets/${ticket.id}/close`, "POST", { paymentMethod: payMethod, tipCop }),
-      `Mesa ${table} cobrada: ${formatCop(total)} (${PAYMENT_LABELS[payMethod]}). Venta registrada.`
+      `${tableLabel(table)} cobrada: ${formatCop(total)} (${PAYMENT_LABELS[payMethod]}). Venta registrada.`
     );
     if (ok) {
       setCheckout(false);
@@ -219,7 +253,7 @@ export default function TakeOrderTab({ user, styles, kiosk = false }: Props) {
   const voidTicket = async () => {
     if (!ticket) return;
     const table = ticket.table_no;
-    const ok = await run(() => serviceRequest(`/tickets/${ticket.id}/void`, "POST"), `Mesa ${table} anulada`);
+    const ok = await run(() => serviceRequest(`/tickets/${ticket.id}/void`, "POST"), `${tableLabel(table)} anulada`);
     if (ok) {
       setConfirmVoid(null);
       setSelected(null);
@@ -290,9 +324,9 @@ export default function TakeOrderTab({ user, styles, kiosk = false }: Props) {
               key={t.id}
               type="button"
               onClick={() => setSelected(t.table_no)}
-              className="px-3 py-1.5 rounded-lg bg-emerald-500 text-[#151D14] text-sm font-semibold cursor-pointer"
+              className={`px-3 py-1.5 rounded-lg text-sm font-semibold cursor-pointer ${isChaletTable(t.table_no) ? "bg-[#A45D41] text-[#F5F2ED]" : "bg-emerald-500 text-[#151D14]"}`}
             >
-              Mesa {t.table_no} · {t.items.filter((i) => i.status === "listo").reduce((s, i) => s + i.qty, 0)} platos
+              {isChaletTable(t.table_no) ? `🏡 Llevar a ${tableLabel(t.table_no)}` : tableLabel(t.table_no)} · {t.items.filter((i) => i.status === "listo").reduce((s, i) => s + i.qty, 0)} platos
             </button>
           ))}
         </div>
@@ -300,43 +334,19 @@ export default function TakeOrderTab({ user, styles, kiosk = false }: Props) {
 
       {/* Mesas */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-        {state.tables.map((n) => {
-          const t = ticketsByTable.get(n);
-          const st = tableStatus(t);
-          const isSel = selected === n;
-          const pending = (drafts[n] || []).length;
-          return (
-            <button
-              key={n}
-              type="button"
-              onClick={() => {
-                setSelected(isSel ? null : n);
-                setCheckout(false);
-                setConfirmVoid(null);
-              }}
-              className={`text-left rounded-2xl border p-4 transition-all cursor-pointer ${surface} ${st.cls} ${isSel ? "outline outline-2 outline-[#8D996E]" : ""}`}
-            >
-              <div className="flex items-center justify-between">
-                <span className={`${kiosk ? "text-2xl" : "text-xl"} font-semibold`}>Mesa {n}</span>
-                <span className={`w-2.5 h-2.5 rounded-full ${st.dot}`} />
-              </div>
-              <p className={`text-xs mt-1 ${muted}`}>{st.label}</p>
-              {t && (
-                <p className="text-xs mt-2">
-                  {formatCop(ticketSubtotal(t))} · {minutesSince(t.opened_at, now)} min
-                  {t.guests > 0 && <> · {t.guests} pers.</>}
-                </p>
-              )}
-              {pending > 0 && <p className="text-[11px] mt-1 text-amber-500 font-semibold">{pending} sin enviar</p>}
-            </button>
-          );
-        })}
+        {state.tables.map((n) => renderTableCard(n))}
+      </div>
+
+      {/* Chalets: pedidos desde las tablets (o por teléfono). Se cobran al entregar. */}
+      <div className="space-y-2">
+        <p className={`text-xs font-semibold uppercase tracking-wider ${muted}`}>🏡 Chalets · se cobra al entregar</p>
+        <div className="grid grid-cols-3 gap-3">{CHALET_TABLE_NOS.map((n) => renderTableCard(n))}</div>
       </div>
 
       {selected !== null && !ticket && (
         <section className={`rounded-2xl border p-5 flex flex-col sm:flex-row sm:items-center gap-4 justify-between ${surface}`}>
           <div>
-            <p className={`${big} font-semibold`}>Mesa {selected} está libre</p>
+            <p className={`${big} font-semibold`}>{isChaletTable(selected) ? `${tableLabel(selected)} no tiene cuenta abierta` : `Mesa ${selected} está libre`}</p>
             <p className={`text-xs ${muted}`}>¿Cuántas personas se sientan?</p>
           </div>
           <div className="flex items-center gap-3">
@@ -517,7 +527,8 @@ export default function TakeOrderTab({ user, styles, kiosk = false }: Props) {
           <section className={`rounded-2xl border p-4 space-y-4 ${kiosk ? "lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto" : "xl:sticky xl:top-4"} ${surface}`}>
             <div className="flex items-start justify-between gap-2">
               <div>
-                <p className="text-lg font-semibold">Mesa {ticket.table_no}</p>
+                <p className="text-lg font-semibold">{isChaletTable(ticket.table_no) ? `🏡 ${tableLabel(ticket.table_no)}` : `Mesa ${ticket.table_no}`}</p>
+                {isChaletTable(ticket.table_no) && <p className="text-xs font-semibold text-[#D48B6A]">Pedido del chalet · se cobra al entregar</p>}
                 <p className={`text-xs ${muted}`}>
                   {ticket.guests > 0 && <>{ticket.guests} pers. · </>}Abrió {ticket.waiter_name} · {minutesSince(ticket.opened_at, now)} min
                 </p>
@@ -721,7 +732,7 @@ export default function TakeOrderTab({ user, styles, kiosk = false }: Props) {
             onClick={sendDraft}
             className="w-full py-4 rounded-2xl shadow-2xl bg-[#A45D41] text-[#F5F2ED] text-base font-semibold cursor-pointer disabled:opacity-50 inline-flex items-center justify-center gap-2"
           >
-            <Send className="w-5 h-5" /> Enviar a cocina · Mesa {ticket.table_no} ({draft.reduce((n, l) => n + l.qty, 0)})
+            <Send className="w-5 h-5" /> Enviar a cocina · {tableLabel(ticket.table_no)} ({draft.reduce((n, l) => n + l.qty, 0)})
           </button>
         </div>
       )}
@@ -742,7 +753,7 @@ export default function TakeOrderTab({ user, styles, kiosk = false }: Props) {
             <div className="px-4 pb-4 space-y-1.5">
               {state.today.closed.map((c) => (
                 <div key={c.id} className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${subSurface}`}>
-                  <span className="font-semibold">Mesa {c.table_no}</span>
+                  <span className="font-semibold">{tableLabel(c.table_no)}</span>
                   <span className={muted}>{formatDateTimeBogota(c.closed_at)} · {c.closed_by_name}</span>
                   <span>{PAYMENT_LABELS[c.payment_method] || c.payment_method}</span>
                   <span className="font-semibold">{formatCop(c.total_cop)}{c.tip_cop > 0 && <span className={`font-normal ${muted}`}> (propina {formatCop(c.tip_cop)})</span>}</span>

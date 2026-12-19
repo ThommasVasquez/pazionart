@@ -108,6 +108,16 @@ export const STATION_LABELS: Record<ServiceStation, string> = {
   bar: "Bar",
 };
 
+/** Tablets de los chalets: cada chalet es una "mesa virtual" (igual que en el worker). */
+export const CHALET_TABLES: Record<number, { key: "susurros" | "aroma" | "bruma"; label: string }> = {
+  901: { key: "susurros", label: "Chalet Susurros" },
+  902: { key: "aroma", label: "Chalet Aroma" },
+  903: { key: "bruma", label: "Chalet Bruma" },
+};
+export const CHALET_TABLE_NOS = [901, 902, 903];
+export const isChaletTable = (n: number) => n in CHALET_TABLES;
+export const tableLabel = (n: number) => CHALET_TABLES[n]?.label ?? `Mesa ${n}`;
+
 export const TABLET_MODE_KEY = "pazionart_tablet_mode";
 
 export function readTabletMode(): TabletMode | null {

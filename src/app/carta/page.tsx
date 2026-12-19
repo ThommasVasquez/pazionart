@@ -1,9 +1,9 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Image from "next/image";
-import { CheckCircle2, Hand, Loader2, Minus, Plus, Receipt, ShoppingBag, X } from "lucide-react";
+import { CheckCircle2, ChefHat, Clock, Hand, Home, Loader2, Minus, Plus, Receipt, ShoppingBag, X } from "lucide-react";
 import LogoTexto from "@/components/LogoTexto";
 import { usePreferences } from "@/context/PreferencesContext";
 import { getApiBase } from "@/lib/intranet";
@@ -15,9 +15,24 @@ interface MenuItem {
   price: number;
   available: boolean;
 }
+interface ChaletOrder {
+  id: string;
+  createdAt: string;
+  status: "en_cocina" | "preparando" | "en_camino" | "entregado" | "anulado";
+  items: { name: string; qty: number }[];
+  total: number;
+}
+interface ChaletInfo {
+  label: string;
+  open: boolean;
+  reason: "" | "closed" | "paused" | "no_stay";
+  hours: string;
+  orders: ChaletOrder[];
+}
 interface Carta {
   tableNo: number | null;
   canOrder: boolean;
+  chalet?: ChaletInfo | null;
   menu: MenuItem[];
   whatsapp: string;
   hours: string;
@@ -36,6 +51,9 @@ const CATS: Record<string, { es: string; en: string }> = {
   bebidas: { es: "Bebidas y vinos", en: "Drinks & wine" },
   eventos: { es: "Grupos y eventos", en: "Groups & events" },
 };
+/** La tablet de cada chalet recuerda su enlace, por si se abre /carta sin él. */
+const CHALET_TOKEN_KEY = "pz_chalet_token";
+const STEPS = ["en_cocina", "preparando", "en_camino", "entregado"] as const;
 const ORDER = ["menu_dia", "desayunos", "entradas", "fuertes", "postres", "bebidas", "eventos"];
 
 const T = {
@@ -64,6 +82,16 @@ const T = {
     close: "Cerrar",
     empty: "La carta se está actualizando. Pregúntale al mesero, por favor.",
     error: "No se pudo enviar. Llama al mesero, por favor.",
+    chaletTag: "Servicio al chalet",
+    payOnDelivery: "Te lo llevamos al chalet. Pagas al recibir: efectivo, tarjeta o transferencia.",
+    sendChalet: "Enviar a cocina",
+    chaletSent: "¡Listo! Tu pedido ya está en cocina.",
+    chaletHours: (h: string) => `Pedidos al chalet: ${h}`,
+    closedReason: { closed: (h: string) => `La cocina recibe pedidos al chalet de ${h}. Puedes ver la carta mientras tanto.`, paused: () => "En este momento no estamos recibiendo pedidos al chalet. Puedes ver la carta mientras tanto.", no_stay: () => "Los pedidos se activan durante tu estadía." },
+    yourOrders: "Tus pedidos",
+    steps: { en_cocina: "En cocina", preparando: "Preparando", en_camino: "En camino", entregado: "Entregado", anulado: "Anulado" },
+    ago: (m: number) => (m < 1 ? "ahora" : `hace ${m} min`),
+    toPay: "Por pagar al recibir",
   },
   en: {
     table: (n: number) => `Table ${n}`,
@@ -90,6 +118,16 @@ const T = {
     close: "Close",
     empty: "The menu is being updated. Please ask the waiter.",
     error: "Could not send. Please call the waiter.",
+    chaletTag: "Chalet room service",
+    payOnDelivery: "We bring it to your chalet. Pay on delivery: cash, card or bank transfer.",
+    sendChalet: "Send to the kitchen",
+    chaletSent: "Done! Your order is in the kitchen.",
+    chaletHours: (h: string) => `Chalet orders: ${h}`,
+    closedReason: { closed: (h: string) => `The kitchen takes chalet orders from ${h}. Feel free to browse the menu.`, paused: () => "We're not taking chalet orders right now. Feel free to browse the menu.", no_stay: () => "Ordering opens during your stay." },
+    yourOrders: "Your orders",
+    steps: { en_cocina: "In the kitchen", preparando: "Preparing", en_camino: "On the way", entregado: "Delivered", anulado: "Cancelled" },
+    ago: (m: number) => (m < 1 ? "just now" : `${m} min ago`),
+    toPay: "To pay on delivery",
   },
 };
 
@@ -97,7 +135,9 @@ const cop = (n: number) => new Intl.NumberFormat("es-CO", { style: "currency", c
 
 function CartaContent() {
   const params = useSearchParams();
-  const token = params.get("m") || "";
+  const urlToken = params.get("m") || "";
+  // Sin ?m=, la tablet de un chalet usa el enlace que guardó la primera vez.
+  const [token] = useState(() => urlToken || (typeof window !== "undefined" ? localStorage.getItem(CHALET_TOKEN_KEY) || "" : ""));
   const { lang, setLang } = usePreferences();
   const L = lang === "en" ? "en" : "es";
   const t = T[L];
@@ -112,12 +152,31 @@ function CartaContent() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<{ id: string; status: string; reason: string; by: string } | null>(null);
 
+  const [tick, setTick] = useState(0);
+  const loaded = useRef(false);
   useEffect(() => {
     fetch(`${getApiBase()}/api/public/carta${token ? `?m=${encodeURIComponent(token)}` : ""}`)
       .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((d: Carta) => setData(d))
-      .catch(() => setFailed(true));
-  }, [token]);
+      .then((d: Carta) => {
+        loaded.current = true;
+        setData(d);
+        if (d.chalet && token) localStorage.setItem(CHALET_TOKEN_KEY, token);
+      })
+      .catch(() => {
+        // Si ya cargó, un refresco fallido (señal débil) no borra la carta.
+        if (!loaded.current) setFailed(true);
+      });
+  }, [token, tick]);
+  const isChalet = Boolean(data?.chalet);
+
+  // En el chalet, la carta se refresca sola: estado de los pedidos, agotados y horario.
+  useEffect(() => {
+    if (!isChalet) return;
+    const iv = window.setInterval(() => {
+      if (document.visibilityState === "visible") setTick((n) => n + 1);
+    }, 15000);
+    return () => window.clearInterval(iv);
+  }, [isChalet]);
 
   // Sigue el estado del último pedido hasta que el mesero lo confirme o lo rechace.
   useEffect(() => {
@@ -174,7 +233,14 @@ function CartaContent() {
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok || !d.ok) throw new Error(d.error || t.error);
-      if (kind === "pedido") {
+      if (kind === "pedido" && d.direct) {
+        setCart({});
+        setNotes("");
+        setShowCart(false);
+        setToast(t.chaletSent);
+        setTick((n) => n + 1);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      } else if (kind === "pedido") {
         setCart({});
         setNotes("");
         setShowCart(false);
@@ -198,7 +264,14 @@ function CartaContent() {
         <div className="h-6 flex items-center">
           <LogoTexto className="h-full w-auto" fill="#F5F2ED" />
         </div>
-        <p className="text-[10px] font-mono tracking-[0.25em] text-[#D48B6A] uppercase mt-1">{data?.tableNo ? t.table(data.tableNo) : t.browse}</p>
+        {data?.chalet ? (
+          <>
+            <p className="mt-3 text-2xl font-light flex items-center gap-2"><Home className="w-5 h-5 text-[#D48B6A]" /> {data.chalet.label}</p>
+            <p className="text-[10px] font-mono tracking-[0.25em] text-[#D48B6A] uppercase mt-1">{t.chaletTag}</p>
+          </>
+        ) : (
+          <p className="text-[10px] font-mono tracking-[0.25em] text-[#D48B6A] uppercase mt-1">{data?.tableNo ? t.table(data.tableNo) : t.browse}</p>
+        )}
         <div className="mt-3 inline-flex rounded-full border border-[#F5F2ED]/15 p-0.5 text-[11px] font-mono">
           {(["es", "en"] as const).map((l) => (
             <button key={l} type="button" onClick={() => setLang(l)} className={`px-3 py-1 rounded-full cursor-pointer ${lang === l ? "bg-[#A45D41]" : "text-[#F5F2ED]/60"}`}>
@@ -206,9 +279,24 @@ function CartaContent() {
             </button>
           ))}
         </div>
-        {data && !data.canOrder && <p className="mt-3 text-xs text-[#F5F2ED]/60 px-6">{t.browseNote}</p>}
-        {data?.hours && <p className="mt-1 text-xs text-[#F5F2ED]/50">{data.hours}</p>}
+        {data && !data.canOrder && !data.chalet && <p className="mt-3 text-xs text-[#F5F2ED]/60 px-6">{t.browseNote}</p>}
+        {data?.chalet ? (
+          <>
+            {data.chalet.open ? (
+              <p className="mt-4 mx-4 px-4 py-2.5 rounded-2xl bg-[#A45D41]/15 border border-[#A45D41]/35 text-sm text-[#F5F2ED]/85">{t.payOnDelivery}</p>
+            ) : (
+              <p className="mt-4 mx-4 px-4 py-2.5 rounded-2xl bg-[#F5F2ED]/5 border border-[#F5F2ED]/15 text-sm text-[#F5F2ED]/80 flex items-center gap-2 justify-center">
+                <Clock className="w-4 h-4 shrink-0 text-[#D48B6A]" /> {data.chalet.reason ? t.closedReason[data.chalet.reason](data.chalet.hours) : ""}
+              </p>
+            )}
+            <p className="mt-2 text-xs text-[#F5F2ED]/50">{t.chaletHours(data.chalet.hours)}</p>
+          </>
+        ) : (
+          data?.hours && <p className="mt-1 text-xs text-[#F5F2ED]/50">{data.hours}</p>
+        )}
       </header>
+
+      {data?.chalet && data.chalet.orders.length > 0 && <ChaletOrders orders={data.chalet.orders} t={t} />}
 
       {!data && !failed && (
         <div className="flex justify-center py-16">
@@ -327,14 +415,14 @@ function CartaContent() {
                 <span>{cop(total)}</span>
               </button>
             )}
-            <div className="grid grid-cols-2 gap-2">
+            {!isChalet && <div className="grid grid-cols-2 gap-2">
               <button type="button" disabled={busy !== null} onClick={() => send("mesero")} className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-full border border-[#F5F2ED]/20 bg-[#1C1512] text-xs cursor-pointer disabled:opacity-50">
                 {busy === "mesero" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Hand className="w-4 h-4" />} {t.callWaiter}
               </button>
               <button type="button" disabled={busy !== null} onClick={() => send("cuenta")} className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-full border border-[#F5F2ED]/20 bg-[#1C1512] text-xs cursor-pointer disabled:opacity-50">
                 {busy === "cuenta" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Receipt className="w-4 h-4" />} {t.bill}
               </button>
-            </div>
+            </div>}
           </div>
         </div>
       )}
@@ -364,10 +452,11 @@ function CartaContent() {
               <span>{cop(total)}</span>
             </p>
             <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t.name} aria-label={t.name} maxLength={40} className="w-full rounded-xl border border-[#F5F2ED]/15 bg-black/20 px-3.5 py-2.5 text-sm placeholder:text-[#F5F2ED]/35 focus:outline-none focus:border-[#D48B6A]" />
+            {isChalet && <p className="text-xs text-[#F5F2ED]/70 rounded-xl bg-[#A45D41]/12 border border-[#A45D41]/30 px-3.5 py-2.5">{t.payOnDelivery}</p>}
             <textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t.orderNotes} aria-label={t.orderNotes} rows={2} maxLength={300} className="w-full rounded-xl border border-[#F5F2ED]/15 bg-black/20 px-3.5 py-2.5 text-sm placeholder:text-[#F5F2ED]/35 focus:outline-none focus:border-[#D48B6A]" />
             {error && <p className="text-sm text-red-300">{error}</p>}
             <button type="button" disabled={busy !== null || !count} onClick={() => send("pedido")} className="w-full flex items-center justify-center gap-2 px-6 py-3.5 rounded-full bg-[#A45D41] text-xs font-mono uppercase tracking-wider cursor-pointer disabled:opacity-50">
-              {busy === "pedido" && <Loader2 className="w-4 h-4 animate-spin" />} {t.send}
+              {busy === "pedido" && <Loader2 className="w-4 h-4 animate-spin" />} {isChalet ? t.sendChalet : t.send}
             </button>
           </div>
         </div>
@@ -379,6 +468,62 @@ function CartaContent() {
         </div>
       )}
     </div>
+  );
+}
+
+/** Seguimiento de los pedidos del chalet durante la estadía. */
+function ChaletOrders({ orders, t }: { orders: ChaletOrder[]; t: (typeof T)["es"] }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const iv = window.setInterval(() => setNow(Date.now()), 30000);
+    return () => window.clearInterval(iv);
+  }, []);
+  const toPay = orders.filter((o) => o.status !== "anulado" && o.status !== "entregado").reduce((s, o) => s + o.total, 0);
+  return (
+    <section className="mx-4 mb-6 space-y-2" aria-live="polite">
+      <p className="text-xs font-mono uppercase tracking-[0.2em] text-[#D48B6A]">{t.yourOrders}</p>
+      {orders.map((o) => {
+        const idx = STEPS.indexOf(o.status as (typeof STEPS)[number]);
+        // Lo ya entregado o anulado queda en una línea, para que lo activo se vea primero.
+        if (o.status === "entregado" || o.status === "anulado")
+          return (
+            <div key={o.id} className="flex items-center gap-3 px-4 py-2 rounded-xl bg-[#F5F2ED]/[0.03] text-xs text-[#F5F2ED]/55">
+              {o.status === "entregado" ? <CheckCircle2 className="w-3.5 h-3.5 text-[#25D366] shrink-0" /> : <X className="w-3.5 h-3.5 text-red-300 shrink-0" />}
+              <span className="flex-1 truncate">{o.items.map((i) => `${i.qty}× ${i.name}`).join(" · ")}</span>
+              <span className="shrink-0">{t.steps[o.status]}</span>
+            </div>
+          );
+        return (
+          <div key={o.id} className={`rounded-2xl border p-4 space-y-3 ${o.status === "en_camino" ? "border-[#25D366]/40 bg-[#25D366]/10" : "border-[#F5F2ED]/12 bg-[#F5F2ED]/[0.04]"}`}>
+            <div className="flex items-start justify-between gap-3 text-sm">
+              <p className="flex-1">{o.items.map((i) => `${i.qty}× ${i.name}`).join(" · ")}</p>
+              <p className="text-right shrink-0">
+                <span className="block font-semibold">{cop(o.total)}</span>
+                <span className="text-[11px] text-[#F5F2ED]/50">{t.ago(Math.max(0, Math.round((now - Date.parse(o.createdAt)) / 60000)))}</span>
+              </p>
+            </div>
+            <ol className="grid grid-cols-4 gap-1.5">
+              {STEPS.map((st, i) => (
+                <li key={st} className="space-y-1">
+                  <span className={`block h-1.5 rounded-full ${i <= idx ? (st === "en_camino" || st === "entregado" ? "bg-[#25D366]" : "bg-[#D48B6A]") : "bg-[#F5F2ED]/12"} ${i === idx && idx < 3 ? "animate-pulse" : ""}`} />
+                  <span className={`flex items-center gap-1 text-[11px] ${i === idx ? "text-[#F5F2ED] font-semibold" : "text-[#F5F2ED]/45"}`}>
+                    {i === idx && st === "preparando" && <ChefHat className="w-3 h-3" />}
+                    {i === idx && st === "entregado" && <CheckCircle2 className="w-3 h-3 text-[#25D366]" />}
+                    {t.steps[st]}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        );
+      })}
+      {toPay > 0 && (
+        <p className="flex justify-between text-sm px-1 pt-1">
+          <span className="text-[#F5F2ED]/60">{t.toPay}</span>
+          <span className="font-semibold">{cop(toPay)}</span>
+        </p>
+      )}
+    </section>
   );
 }
 

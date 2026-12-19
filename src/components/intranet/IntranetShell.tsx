@@ -214,11 +214,12 @@ export default function IntranetShell() {
   useEffect(() => {
     if (!userId || !("serviceWorker" in navigator)) return;
     const onMessage = (e: MessageEvent) => {
-      const data = e.data as { type?: string; section?: string } | null;
+      const data = e.data as { type?: string; section?: string; tab?: string | null } | null;
       if (data?.type === "pz-notification") void refreshNotifications();
       if (data?.type === "pz-navigate") {
         void refreshNotifications();
         const section = data.section as IntranetSectionId | undefined;
+        if (data.tab === "pedido") sessionStorage.setItem("pz_rest_tab", "pedido");
         if (section && DEEP_LINK_SECTIONS.includes(section)) {
           setActiveSection(section);
           setMobileNavOpen(false);
@@ -677,6 +678,8 @@ export default function IntranetShell() {
   const openNotification = (n: NotificationItem) => {
     void notif.markRead([n.id]);
     const section = n.section as IntranetSectionId;
+    // Un pedido de chalet abre directo «Tomar pedido» para llevarlo y cobrarlo.
+    if (n.kind === "chalet_order") sessionStorage.setItem("pz_rest_tab", "pedido");
     if (NOTIFICATION_SECTIONS.includes(section)) handleSelectSection(section);
   };
 
