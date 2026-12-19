@@ -41,7 +41,7 @@ export const metadata: Metadata = {
     address: true,
     telephone: true,
   },
-  manifest: "/manifest.webmanifest",
+  // Sin manifest: el sitio público no se instala como app. La app es solo la intranet (ver /intranet.webmanifest).
   robots: {
     index: true,
     follow: true,
@@ -109,6 +109,8 @@ export default function RootLayout({
           {children}
           <CookieConsent />
         </PreferencesProvider>
+        {/* La app instalada solo abre la intranet (y su inicio de sesión). */}
+        <Script src="/app-guard.js" strategy="beforeInteractive" />
         {/* Invitación «Cena bajo las estrellas» (4ª edición). Deja de mostrarse sola el 12/12/2026. */}
         <Script
           src="/cena-modal/cena-modal.js"
