@@ -1,5 +1,11 @@
 import IntranetShell from "@/components/intranet/IntranetShell";
+import IntranetSplash from "@/components/intranet/IntranetSplash";
 
 export default function IntranetPage() {
-  return <IntranetShell />;
+  return (
+    <>
+      <IntranetSplash />
+      <IntranetShell />
+    </>
+  );
 }
