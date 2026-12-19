@@ -1156,7 +1156,7 @@ __name(hhmmLabel, "hhmmLabel");
 async function chaletOrderSettings(env) {
   const rows = (await env.DB.prepare("SELECT key, value FROM rest_settings WHERE key LIKE 'chalet_%'").all().catch(() => ({ results: [] }))).results || [];
   const m = Object.fromEntries(rows.map((r) => [r.key, r.value]));
-  return { enabled: (m.chalet_enabled ?? "1") === "1", open: m.chalet_open || "07:00", close: m.chalet_close || "19:00", requireStay: (m.chalet_require_stay ?? "1") === "1" };
+  return { enabled: (m.chalet_enabled ?? "1") === "1", open: m.chalet_open || "07:00", close: m.chalet_close || "18:50", requireStay: (m.chalet_require_stay ?? "1") === "1" };
 }
 __name(chaletOrderSettings, "chaletOrderSettings");
 async function activeChaletStay(env, key) {
@@ -1212,6 +1212,12 @@ async function notifyChaletReady(env, tableNo, ticketId, batchNo) {
 }
 __name(notifyChaletReady, "notifyChaletReady");
 var CHALET_FEE_RECIPE = "rec_domicilio_chalet";
+/** Sábados, domingos y festivos no hay Menú del día (ni en mesas, ni en chalets, ni en Tomar pedido). */
+function noDailyMenuDay(iso = todayBogotaIso()) {
+  const dow = new Date(iso + "T12:00:00Z").getUTCDay();
+  return dow === 0 || dow === 6 || Boolean(holidayName(iso));
+}
+__name(noDailyMenuDay, "noDailyMenuDay");
 var DOW_ES = ["domingo", "lunes", "martes", "mi\xE9rcoles", "jueves", "viernes", "s\xE1bado"];
 function recipeOptions(raw) {
   const o = safeJsonParse(raw || "", null);
@@ -1252,7 +1258,7 @@ async function chaletMenuToday(env) {
   const today = todayBogotaIso();
   const dow = new Date(today + "T12:00:00Z").getUTCDay();
   const holiday = holidayName(today);
-  const weekend = dow === 0 || dow === 6 || Boolean(holiday);
+  const weekend = noDailyMenuDay(today);
   const rows = (await env.DB.prepare("SELECT * FROM rest_recipes WHERE active = 1 AND sale_price_cop > 0 ORDER BY category ASC, sort_order ASC, name ASC").all()).results || [];
   const fee = rows.find((r) => r.id === CHALET_FEE_RECIPE) || null;
   let items, title, daily = null;
@@ -1686,9 +1692,61 @@ var ASSISTANT_FILE_MAX = 10 * 1024 * 1024;
 var ASSISTANT_INLINE_MAX = 12 * 1024 * 1024;
 var ASSISTANT_FILE_DAYS = 3;
 var LIBRARY_CATEGORIES = { manuales: "Manuales", brandbook: "Brandbook", formatos: "Formatos", politicas: "Políticas", fotos: "Fotos" };
-var ASSISTANT_ACTION_TITLES = { payable: "Cuenta por pagar", compliance: "Vencimiento legal", library: "Manual corporativo", maintenance: "Reporte de mantenimiento", note_add: "Regla para el asistente", note_delete: "Olvidar una regla" };
+var ASSISTANT_ACTION_TITLES = { payable: "Cuenta por pagar", compliance: "Vencimiento legal", library: "Manual corporativo", maintenance: "Reporte de mantenimiento", note_add: "Regla para el asistente", note_delete: "Olvidar una regla", inventory: "Insumos al inventario", purchase: "Mercado que llegó" };
 var ASSISTANT_NOTES_MAX = 80;
-var ASSISTANT_ACTION_SECTIONS = { payable: "payables", compliance: "compliance", library: "library", maintenance: "maintenance" };
+var ASSISTANT_ACTION_SECTIONS = { payable: "payables", compliance: "compliance", library: "library", maintenance: "maintenance", inventory: "restaurant", purchase: "restaurant" };
+var ING_CATEGORIES = ["carnes", "verduras", "abarrotes", "lacteos", "licores", "lena", "cafe", "aseo", "otros"];
+var ING_UNITS = ["kg", "g", "L", "ml", "und", "bulto", "botella", "paq"];
+/** Factor para pasar una cantidad de la unidad «from» a «to» (kg↔g, L↔ml), o null si no se puede. */
+function unitFactor(from, to) {
+  if (from === to) return 1;
+  const f = { "kg>g": 1e3, "g>kg": 1e-3, "L>ml": 1e3, "ml>L": 1e-3 }[from + ">" + to];
+  return f || null;
+}
+__name(unitFactor, "unitFactor");
+function qtyText(n) {
+  return Number(n).toLocaleString("es-CO", { maximumFractionDigits: 3 });
+}
+__name(qtyText, "qtyText");
+/** Busca un insumo por nombre sin importar mayúsculas ni tildes. */
+async function findIngredientByName(env, name) {
+  const key = plainLower(name);
+  const rows = (await env.DB.prepare("SELECT * FROM rest_ingredients").all()).results || [];
+  return rows.find((r) => plainLower(r.name) === key) || null;
+}
+__name(findIngredientByName, "findIngredientByName");
+/** Registra un mercado: suma existencias, recalcula el costo promedio y deja el movimiento en el Kardex. */
+async function registerMarketPurchase(env, u, { purchaseDate, supplierId = null, supplierName = "", paymentMethod = "transferencia", invoiceRef = "", notes = "", items }) {
+  const nowIso = new Date().toISOString();
+  const processedItems = [];
+  let grandTotal = 0;
+  for (const it of items) {
+    const qty = Number(it.qty || 0);
+    const totalCop = Math.max(0, Math.round(Number(it.totalCop || 0)));
+    if (!it.ingredientId || qty <= 0) continue;
+    const ing = await env.DB.prepare("SELECT * FROM rest_ingredients WHERE id = ? LIMIT 1").bind(it.ingredientId).first();
+    if (!ing) continue;
+    const oldStock = Math.max(0, Number(ing.current_stock || 0));
+    const oldAvg = Math.max(0, Number(ing.avg_cost_cop || 0));
+    const newStock = Number((oldStock + qty).toFixed(3));
+    const unitCost = qty > 0 ? totalCop / qty : 0;
+    const newAvg = newStock > 0 ? Math.round((oldStock * oldAvg + totalCop) / newStock) : Math.round(unitCost);
+    await env.DB.prepare("UPDATE rest_ingredients SET current_stock = ?, avg_cost_cop = ?, last_purchase_at = ?, updated_at = ? WHERE id = ?").bind(newStock, newAvg, nowIso, nowIso, ing.id).run();
+    await env.DB.prepare(
+      "INSERT INTO rest_movements (id, movement_type, ingredient_id, ingredient_name, qty_delta, unit, cost_cop, revenue_cop, reason, actor_id, actor_name, created_at) VALUES (?, 'compra', ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)"
+    ).bind(makeId("mov"), ing.id, ing.name, qty, ing.unit, totalCop, "Mercado" + (supplierName ? " \xB7 " + supplierName : "") + (invoiceRef ? " (" + invoiceRef + ")" : ""), u.id, u.name, nowIso).run();
+    processedItems.push({ ingredientId: ing.id, ingredientName: ing.name, unit: ing.unit, qty, totalCop, unitCostCop: Math.round(unitCost) });
+    grandTotal += totalCop;
+  }
+  if (!processedItems.length) return null;
+  const id = makeId("mrc");
+  await env.DB.prepare(
+    "INSERT INTO rest_purchases (id, purchase_date, supplier_id, supplier_name, payment_method, invoice_ref, total_cop, items_json, notes, created_by, created_by_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+  ).bind(id, purchaseDate, supplierId, supplierName || "Mercado general", paymentMethod, invoiceRef, grandTotal, JSON.stringify(processedItems), notes, u.id, u.name, nowIso).run();
+  await logAudit(env, u, { action: "restaurant_purchase", category: "operations", targetLabel: (supplierName || "Mercado") + " \xB7 $" + grandTotal.toLocaleString("es-CO"), details: processedItems.length + " insumo(s) ingresados a inventario" });
+  return { id, totalCop: grandTotal, items: processedItems };
+}
+__name(registerMarketPurchase, "registerMarketPurchase");
 
 function sniffAssistantFile(buf) {
   const hex = Array.from(buf.slice(0, 12), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -1729,6 +1787,18 @@ function formatAssistantAction(row, fileName) {
     if (p.blocks_rental) add("Bloquea el alquiler", "Sí"); add("Detalle", p.description);
   } else if (row.kind === "note_add" || row.kind === "note_delete") {
     add("Regla", p.text);
+  } else if (row.kind === "inventory") {
+    const items = p.items || [];
+    const nuevos = items.filter((i) => !i.existing_id).length;
+    add("Resumen", [nuevos && nuevos + (nuevos === 1 ? " nuevo" : " nuevos"), items.length - nuevos && items.length - nuevos + " ya existían (se actualizan)"].filter(Boolean).join(" \xB7 "));
+    for (const i of items) {
+      const bits = [i.unit, i.stock != null && "hay " + qtyText(i.stock), i.min != null && "m\xEDnimo " + qtyText(i.min), i.daily != null && "usa " + qtyText(i.daily) + "/d\xEDa", i.cost != null && copText(i.cost) + " por " + i.unit, i.supplier].filter(Boolean);
+      add(i.name + (i.existing_id ? " (actualiza)" : ""), bits.join(" \xB7 "));
+    }
+  } else if (row.kind === "purchase") {
+    add("Proveedor", p.supplier_name); add("Factura", p.invoice_ref); add("Fecha", p.purchase_date); add("Pago", p.payment_method);
+    for (const i of p.items || []) add(i.name + (i.existing_id ? "" : " (nuevo)"), qtyText(i.qty) + " " + i.unit + " \xB7 " + copText(i.total));
+    add("Total", copText((p.items || []).reduce((a, i) => a + i.total, 0)));
   }
   if (p.warning) add("Ojo", p.warning);
   return { id: row.id, kind: row.kind, title: ASSISTANT_ACTION_TITLES[row.kind] || row.kind, fields: f, fileName: fileName || null, status: row.status, section: ASSISTANT_ACTION_SECTIONS[row.kind] || null, error: row.error || null };
@@ -1752,7 +1822,7 @@ var ASSISTANT_MANUAL = `GUÍA DE LA INTRANET DE PAZIONART (para responder "cómo
 - Reservas [[reservations]]: chalets Susurros, Aroma y Bruma, más restaurante. Se sincroniza con Booking y Airbnb por iCal. Ahí están "Temporadas y tarifas" (precios por temporada y mínimo de noches) y "Check-in y encuestas" (datos de huéspedes para SIRE/TRA, enlace del huésped, encuestas y Ajustes con enlace de reseñas de Google). Los mensajes al huésped usan plantillas con {enlace}.
 - Alistamiento chalets [[turnovers]]: limpieza y preparación entre una estadía y otra, con checklist y fotos.
 - Mantenimiento [[maintenance]]: reportar daños con foto, prioridad, responsable, si bloquea el alquiler y el costo (puede crear una cuenta por pagar).
-- Control restaurante [[restaurant]]: Tomar pedido (mesas, menú, enviar a cocina o bar, cobrar con propina y medio de pago; recibe pedidos de la carta QR, con "Códigos QR" para imprimir), Comandas (pantalla de cocina), Menú del día, Inventario y proyección, Mercado, Recetas y costos, Ventas y Kardex, Proveedores, Pedidos y conteo, Sanidad BPM e Ingeniería de menú. Cada venta descuenta los insumos de la receta. Llega aviso cuando un insumo baja de su mínimo. Tablets de los chalets: en "Códigos QR" está el enlace de cada chalet (Susurros, Aroma, Bruma) y el horario/pausa; sus pedidos llegan directo a Comandas marcados con 🏡, el mesero de turno recibe aviso cuando están listos, los lleva y cobra al entregar (en Tomar pedido aparecen como "Chalet …").
+- Control restaurante [[restaurant]]: Tomar pedido (mesas, menú, enviar a cocina o bar, cobrar con propina y medio de pago; recibe pedidos de la carta QR, con "Códigos QR" para imprimir), Comandas (pantalla de cocina), Menú del día, Inventario y proyección, Mercado, Recetas y costos, Ventas y Kardex, Proveedores, Pedidos y conteo, Sanidad BPM e Ingeniería de menú. Cada venta descuenta los insumos de la receta. Llega aviso cuando un insumo baja de su mínimo. Tablets de los chalets: en "Códigos QR" está el enlace de cada chalet (Susurros, Aroma, Bruma) y el horario/pausa; sus pedidos llegan directo a Comandas marcados con 🏡, el mesero de turno recibe aviso cuando están listos, los lleva y cobra al entregar (en Tomar pedido aparecen como "Chalet …"). De lunes a viernes la tablet ofrece el Menú del día; sábados, domingos y festivos, la carta de fin de semana (el Menú del día no se ofrece esos días en ninguna carta). Pedidos a los chalets hasta las 6:50 p. m. todos los días; cada pedido suma el «Domicilio al chalet» ($20.000, se cambia en Recetas y costos). En Recetas y costos cada plato tiene botón Editar (precio, descripción, grupo y opciones).
 - Tienda y ventas (POS) [[shop]]: productos (bolsos, billeteras, colonias, inciensos, decoración, gourmet) con foto, precio, costo y existencias; vender con recibo.
 - Cierre de caja [[cash]]: al final del día se cuenta efectivo, tarjeta y transferencias contra lo vendido; registra base, salidas y diferencias.
 - Manual corporativo [[library]]: documentos y políticas.
@@ -1783,6 +1853,13 @@ function assistantTools(u) {
   if (u.canManageLibrary) tools.push({ name: "proponer_documento_manual", description: "Propone guardar el archivo adjunto en el Manual corporativo (manuales, políticas, formatos, brandbook o fotos). No guarda nada: la persona lo confirma.", parameters: { type: "object", properties: { titulo: { type: "string" }, descripcion: { type: "string" }, categoria: { type: "string", enum: Object.keys(LIBRARY_CATEGORIES) }, ...fileParam }, required: ["titulo", "categoria", "archivo_ids"] } });
   tools.push({ name: "proponer_reporte_mantenimiento", description: "Propone reportar un daño o arreglo pendiente (con la foto adjunta si la hay). No guarda nada: la persona lo confirma.", parameters: { type: "object", properties: { lugar: { type: "string", enum: Object.keys(MAINT_LOCATIONS) }, arreglo: { type: "string", description: "Qué hay que arreglar, en pocas palabras" }, descripcion: { type: "string" }, prioridad: { type: "string", enum: MAINT_PRIORITIES }, bloquea_alquiler: { type: "boolean", description: "true si el chalet no se puede ocupar hasta arreglarlo" }, ...fileParam }, required: ["lugar", "arreglo"] } });
   if (u.canManageOperations) {
+    const insumoProps = {
+      nombre: { type: "string", description: "Nombre claro del insumo (ej. «Papa pastusa», «Lomo de res»)" },
+      categoria: { type: "string", enum: ING_CATEGORIES, description: "lena = leña/carbón; cafe = café y bebidas calientes; aseo = limpieza y desechables" },
+      unidad: { type: "string", enum: ING_UNITS, description: "Unidad de medida. Libras → kg (1 lb = 0,5 kg); arroba → kg (12,5 kg)" }
+    };
+    tools.push({ name: "proponer_insumos", description: "Propone crear insumos en el inventario del restaurante o actualizar los que ya existen (por nombre): existencias (conteo), mínimo para alertar, consumo diario y costo por unidad. Úsala con la lista que dicte el chef o la que venga en una foto o PDF; todo en UNA propuesta. Solo pon los datos que te dieron. No guarda nada: la persona confirma.", parameters: { type: "object", properties: { insumos: { type: "array", items: { type: "object", properties: { ...insumoProps, existencias: { type: "number", description: "Cuánto hay ahora, en la unidad" }, minimo: { type: "number", description: "Por debajo de esto avisa que se está acabando" }, consumo_diario: { type: "number", description: "Cuánto se usa en un día normal" }, costo_unitario: { type: "number", description: "Pesos por UNA unidad (ej. por kg)" }, proveedor: { type: "string" } }, required: ["nombre"] } } }, required: ["insumos"] } });
+    tools.push({ name: "proponer_compra_mercado", description: "Propone registrar un mercado que llegó (factura o remisión de insumos de cocina): suma las cantidades al inventario y actualiza el costo promedio. Los insumos que no existan se crean. No es para pagar la factura (eso es proponer_cuenta_por_pagar). No guarda nada: la persona confirma.", parameters: { type: "object", properties: { proveedor: { type: "string" }, numero_factura: { type: "string" }, fecha: { type: "string", description: "AAAA-MM-DD (fecha de la factura; por defecto hoy)" }, medio_pago: { type: "string", enum: ["transferencia", "efectivo", "tarjeta", "credito"], description: "credito = se paga después" }, items: { type: "array", items: { type: "object", properties: { ...insumoProps, cantidad: { type: "number" }, valor_total: { type: "number", description: "Valor total de esa línea en pesos" } }, required: ["nombre", "cantidad", "unidad", "valor_total"] } }, notas: { type: "string" } }, required: ["items"] } });
     tools.push({ name: "proponer_regla", description: "Propone guardar algo que te enseñan del negocio para tenerlo en cuenta siempre (ej. qué proveedor va con qué sede, plazos de pago, cómo se llama algo). No guarda nada: la persona lo confirma.", parameters: { type: "object", properties: { regla: { type: "string", description: "La regla redactada clara y completa, en una sola idea (máx. 300 caracteres)" } }, required: ["regla"] } });
     tools.push({ name: "proponer_borrar_regla", description: "Propone olvidar una de las reglas guardadas (por su id). No borra nada: la persona lo confirma.", parameters: { type: "object", properties: { regla_id: { type: "string" } }, required: ["regla_id"] } });
   }
@@ -1884,6 +1961,63 @@ async function runAssistantTool(env, u, name, args, ctx = { files: new Map(), ac
       let rows = await all("SELECT title, description, category, file_name, created_at FROM library_files ORDER BY created_at DESC LIMIT 200");
       if (q) rows = rows.filter((r) => (r.title + " " + r.description + " " + r.file_name).toLowerCase().includes(q));
       return { documentos: rows.slice(0, 25).map((r) => ({ titulo: r.title, categoria: LIBRARY_CATEGORIES[r.category] || r.category, descripcion: r.description || "", subido: String(r.created_at).slice(0, 10) })) };
+    }
+    case "proponer_insumos":
+    case "proponer_compra_mercado": {
+      const clean = (v, n) => String(v ?? "").trim().slice(0, n);
+      const num = (v) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Math.max(0, Number(v)));
+      const list = Array.isArray(name === "proponer_insumos" ? args?.insumos : args?.items) ? (name === "proponer_insumos" ? args.insumos : args.items).slice(0, 80) : [];
+      if (!list.length) return { error: "La lista está vacía." };
+      const existing = (await env.DB.prepare("SELECT id, name, unit, category FROM rest_ingredients").all()).results || [];
+      const byName = new Map(existing.map((r) => [plainLower(r.name), r]));
+      const merged = new Map();
+      const problems = [];
+      for (const raw of list) {
+        const nm = clean(raw?.nombre, 120);
+        if (!nm) continue;
+        const ex = byName.get(plainLower(nm)) || null;
+        let unit = ING_UNITS.includes(raw?.unidad) ? raw.unidad : null;
+        if (!ex && !unit) { problems.push(nm + ": falta la unidad"); continue; }
+        let factor = 1;
+        if (ex && unit && unit !== ex.unit) {
+          factor = unitFactor(unit, ex.unit);
+          if (!factor) { problems.push(nm + ": en el inventario va en " + ex.unit + ", no en " + unit); continue; }
+        }
+        unit = ex ? ex.unit : unit;
+        const category = ex ? ex.category : ING_CATEGORIES.includes(raw?.categoria) ? raw.categoria : "otros";
+        if (name === "proponer_insumos") {
+          const conv = (v) => (num(v) === null ? null : Number((num(v) * factor).toFixed(3)));
+          const cost = num(raw?.costo_unitario);
+          merged.set(plainLower(nm), { name: ex ? ex.name : nm, existing_id: ex?.id || null, category, unit, stock: conv(raw?.existencias), min: conv(raw?.minimo), daily: conv(raw?.consumo_diario), cost: cost === null ? null : Math.round(cost / factor), supplier: clean(raw?.proveedor, 80) || null });
+        } else {
+          const qty = num(raw?.cantidad), total = num(raw?.valor_total);
+          if (!(qty > 0)) { problems.push(nm + ": falta la cantidad"); continue; }
+          if (total === null) { problems.push(nm + ": falta el valor"); continue; }
+          const prev = merged.get(plainLower(nm));
+          merged.set(plainLower(nm), { name: ex ? ex.name : nm, existing_id: ex?.id || null, category, unit, qty: Number(((prev?.qty || 0) + qty * factor).toFixed(3)), total: Math.round((prev?.total || 0) + total) });
+        }
+      }
+      if (problems.length) return { error: "Revisa antes de proponer: " + problems.join("; ") + "." };
+      if (!merged.size) return { error: "No hay insumos válidos en la lista." };
+      let kind, payload;
+      if (name === "proponer_insumos") {
+        kind = "inventory";
+        payload = { items: [...merged.values()] };
+      } else {
+        kind = "purchase";
+        if (args?.fecha && !isIsoDate(args.fecha)) return { error: "Fecha no válida (AAAA-MM-DD)." };
+        payload = { supplier_name: clean(args?.proveedor, 120), invoice_ref: clean(args?.numero_factura, 80), purchase_date: args?.fecha || today, payment_method: ["transferencia", "efectivo", "tarjeta", "credito"].includes(args?.medio_pago) ? args.medio_pago : "transferencia", notes: clean(args?.notas, 400), items: [...merged.values()] };
+        if (payload.invoice_ref) {
+          const dup = await env.DB.prepare("SELECT purchase_date, total_cop FROM rest_purchases WHERE invoice_ref = ? AND lower(supplier_name) = lower(?) LIMIT 1").bind(payload.invoice_ref, payload.supplier_name || "Mercado general").first();
+          if (dup) payload.warning = "Ese mercado ya se registró el " + dup.purchase_date + " (" + copText(dup.total_cop) + ").";
+        }
+      }
+      const id = makeId("act");
+      const nowIso = new Date().toISOString();
+      const row = { id, user_id: u.id, kind, payload_json: JSON.stringify(payload), file_id: null, status: "pendiente", created_at: nowIso };
+      await env.DB.prepare("INSERT INTO assistant_actions (id, user_id, kind, payload_json, file_id, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'pendiente', ?, ?)").bind(id, u.id, kind, row.payload_json, null, nowIso, nowIso).run();
+      ctx.actions.push(formatAssistantAction(row, null));
+      return { propuesta_id: id, estado: "Pendiente: aparece una tarjeta con botón Confirmar. Nada queda guardado hasta que la persona confirme.", insumos: merged.size, ...(payload.warning ? { advertencia: payload.warning } : {}) };
     }
     case "proponer_cuenta_por_pagar":
     case "proponer_vencimiento_legal":
@@ -1989,10 +2123,15 @@ Documentos y fotos que te suben:
 - Si el archivo no se puede leer bien, dilo y pide una foto más clara o el PDF.
 - Una cuenta que es de los tres chalets a la vez va con sede "chalets"; si es de uno solo, con ese chalet.
 
+Inventario del restaurante:
+- Si te dictan o muestran insumos para el inventario (lo que normalmente se tiene en cocina, un conteo, mínimos o costos), propón todo junto con proponer_insumos. No inventes cantidades: pon solo lo que te dijeron; si no dicen unidad y no es obvia, pregunta. Libras y arrobas pásalas a kg.
+- Si es una factura o remisión de mercado (lo que llegó), propón proponer_compra_mercado con cada línea (cantidad y valor total). Si además hay que pagarla después y la persona maneja cuentas por pagar, propón también la cuenta por pagar.
+- Antes de proponer, si sirve, revisa lo que ya hay con insumos_restaurante para usar los mismos nombres.
+
 Reglas que te enseñan:
 - Cuando alguien te enseñe algo del negocio que sirva para después (qué proveedor va con qué sede, plazos, nombres), propón guardarlo con proponer_regla, redactado claro y completo. Si además hay un documento pendiente, aplica la regla de una vez.
 - Solo Dirección/administración puede enseñarte reglas; si alguien más lo intenta, dile que se lo pida a ellos.
-- Lo que no puedes hacer todavía (cambiar o borrar registros, crear reservas, liquidar nómina, subir documentos de empleados): explica dónde se hace.
+- Lo que no puedes hacer todavía (borrar registros, crear reservas, liquidar nómina, subir documentos de empleados): explica dónde se hace.
 
 ${notes.length ? "REGLAS DEL NEGOCIO QUE EL EQUIPO TE ENSEÑÓ (síguelas siempre; mandan sobre lo que deduzcas):\n" + notes.map((n) => "- [" + n.id + "] " + n.text).join("\n") + "\n\n" : ""}${ASSISTANT_MANUAL}`;
 }
@@ -2159,7 +2298,7 @@ function jpegsToPdf(images) {
 __name(jpegsToPdf, "jpegsToPdf");
 async function executeAssistantAction(env, u, row) {
   const p = safeJsonParse(row.payload_json, {}) || {};
-  const need = { payable: u.canManagePayables, compliance: u.canManageOperations, library: u.canManageLibrary, maintenance: true, note_add: u.canManageOperations, note_delete: u.canManageOperations }[row.kind];
+  const need = { payable: u.canManagePayables, compliance: u.canManageOperations, library: u.canManageLibrary, maintenance: true, note_add: u.canManageOperations, note_delete: u.canManageOperations, inventory: u.canManageOperations, purchase: u.canManageOperations }[row.kind];
   if (!need) throw new AssistantError("No tienes permiso para guardar esto.", 403);
   const nowIso = new Date().toISOString();
   const ids = Array.isArray(p._files) && p._files.length ? p._files : row.file_id ? [row.file_id] : [];
@@ -2181,6 +2320,59 @@ async function executeAssistantAction(env, u, row) {
   }
   const ext = file ? (String(file.file_name).match(/\.([a-z0-9]{2,5})$/i)?.[1] || "bin").toLowerCase() : "";
   const put = (key) => env.FILES.put(key, bytes, { httpMetadata: { contentType: file.mime_type } });
+  if (row.kind === "inventory" || row.kind === "purchase") {
+    const suppliers = ((await env.DB.prepare("SELECT id, name FROM rest_suppliers").all().catch(() => ({ results: [] }))).results || []);
+    const supplierOf = (n) => (n ? suppliers.find((x) => plainLower(x.name) === plainLower(n)) || null : null);
+    // Crea el insumo si no existe (alguien pudo crearlo entre la propuesta y la confirmación).
+    const ensure = async (i, extra = {}) => {
+      const found = await findIngredientByName(env, i.name);
+      if (found) return { ing: found, created: false };
+      const id = makeId("ing");
+      const sup = supplierOf(extra.supplier);
+      await env.DB.prepare("INSERT INTO rest_ingredients (id, name, category, unit, current_stock, min_stock, daily_usage, avg_cost_cop, supplier_id, notes, created_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)")
+        .bind(id, i.name, i.category, i.unit, extra.min ?? 0, extra.daily ?? 0, extra.cost ?? 0, sup?.id || null, extra.supplier && !sup ? "Proveedor: " + extra.supplier : "", nowIso, nowIso).run();
+      return { ing: await env.DB.prepare("SELECT * FROM rest_ingredients WHERE id = ?").bind(id).first(), created: true };
+    };
+    if (row.kind === "inventory") {
+      let created = 0, updated = 0;
+      for (const i of p.items || []) {
+        const { ing, created: isNew } = await ensure(i, i);
+        const factor = unitFactor(i.unit, ing.unit) || 1;
+        const sets = [], vals = [];
+        if (!isNew) {
+          if (i.min != null) { sets.push("min_stock = ?"); vals.push(Number((i.min * factor).toFixed(3))); }
+          if (i.daily != null) { sets.push("daily_usage = ?"); vals.push(Number((i.daily * factor).toFixed(3))); }
+          if (i.cost != null) { sets.push("avg_cost_cop = ?"); vals.push(Math.round(i.cost / factor)); }
+          const sup = supplierOf(i.supplier);
+          if (sup) { sets.push("supplier_id = ?"); vals.push(sup.id); }
+        }
+        if (i.stock != null) {
+          const next = Number((i.stock * factor).toFixed(3));
+          const delta = Number((next - Number(ing.current_stock || 0)).toFixed(3));
+          sets.push("current_stock = ?"); vals.push(next);
+          if (Math.abs(delta) > 1e-4) {
+            const cost = i.cost != null ? Math.round(i.cost / factor) : Number(ing.avg_cost_cop || 0);
+            await env.DB.prepare("INSERT INTO rest_movements (id, movement_type, ingredient_id, ingredient_name, qty_delta, unit, cost_cop, revenue_cop, reason, actor_id, actor_name, created_at) VALUES (?, 'ajuste', ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)")
+              .bind(makeId("mov"), ing.id, ing.name, delta, ing.unit, Math.round(Math.abs(delta) * cost), isNew ? "Inventario inicial (asistente)" : "Conteo desde el asistente", u.id, u.name, nowIso).run();
+          }
+        }
+        if (sets.length) await env.DB.prepare("UPDATE rest_ingredients SET " + sets.join(", ") + ", updated_at = ? WHERE id = ?").bind(...vals, nowIso, ing.id).run();
+        if (isNew) created++; else updated++;
+      }
+      await logAudit(env, u, { action: "inventory_bulk", category: "operations", targetLabel: "Inventario del restaurante", details: created + " insumos nuevos y " + updated + " actualizados \xB7 desde el asistente" });
+      return { resultId: null, message: "Listo: " + [created && created + (created === 1 ? " insumo nuevo" : " insumos nuevos"), updated && updated + (updated === 1 ? " actualizado" : " actualizados")].filter(Boolean).join(" y ") + " en el inventario." };
+    }
+    const lines = [];
+    for (const i of p.items || []) {
+      const { ing } = await ensure(i);
+      const factor = unitFactor(i.unit, ing.unit) || 1;
+      lines.push({ ingredientId: ing.id, qty: Number((i.qty * factor).toFixed(3)), totalCop: i.total });
+    }
+    const sup = supplierOf(p.supplier_name);
+    const res = await registerMarketPurchase(env, u, { purchaseDate: p.purchase_date, supplierId: sup?.id || null, supplierName: sup?.name || p.supplier_name, paymentMethod: p.payment_method, invoiceRef: p.invoice_ref, notes: [p.notes, "Desde el asistente"].filter(Boolean).join(" \xB7 "), items: lines });
+    if (!res) throw new AssistantError("No quedó ningún insumo para registrar.", 400);
+    return { resultId: res.id, message: "Mercado registrado: " + res.items.length + " insumos sumados al inventario (" + copText(res.totalCop) + ")." };
+  }
   if (row.kind === "note_add") {
     const id = makeId("note");
     await env.DB.prepare("INSERT INTO assistant_notes (id, text, created_by, created_by_name, created_at) VALUES (?, ?, ?, ?, ?)").bind(id, p.text, u.id, u.name, nowIso).run();
@@ -4142,7 +4334,8 @@ var worker_default = {
             entries = cm.items;
             chalet = { label: gate.chalet.label, open: gate.ok, reason: gate.reason, hours: gate.hours, menuTitle: cm.title, menuNote: cm.note, weekend: cm.weekend, fee: cm.fee ? Number(cm.fee.sale_price_cop) : 0, orders: await chaletOrdersFor(env, tableNo, gate.stay) };
           } else {
-            const rows = (await env.DB.prepare("SELECT * FROM rest_recipes WHERE active = 1 AND sale_price_cop > 0 AND category != 'cargos' ORDER BY category ASC, sort_order ASC, name ASC").all()).results || [];
+            const noDaily = noDailyMenuDay();
+            const rows = ((await env.DB.prepare("SELECT * FROM rest_recipes WHERE active = 1 AND sale_price_cop > 0 AND category != 'cargos' ORDER BY category ASC, sort_order ASC, name ASC").all()).results || []).filter((r) => !(noDaily && r.category === "menu_dia"));
             entries = rows.map((r) => ({ recipe: r, description: String(r.description || ""), options: recipeOptions(r.options_json) }));
           }
           return json({
@@ -4171,6 +4364,7 @@ var worker_default = {
             for (const line of lines) {
               const r = await env.DB.prepare("SELECT id, name, category, sale_price_cop, available, active, options_json FROM rest_recipes WHERE id = ?").bind(String(line?.recipeId || "")).first();
               if (!r || !r.active || r.category === "cargos") continue;
+              if (r.category === "menu_dia" && noDailyMenuDay()) return json({ ok: false, error: "Hoy no hay Men\xFA del d\xEDa. Qu\xEDtalo de tu pedido." }, 409, cors);
               if (Number(r.available ?? 1) !== 1) return json({ ok: false, error: "Se acab\xF3: " + r.name + ". Qu\xEDtalo de tu pedido." }, 409, cors);
               let options = recipeOptions(r.options_json);
               if (chaletMenu) {
@@ -7804,8 +7998,9 @@ var worker_default = {
           }
           // Menú del día activo hoy (Colombia)
           let dailyMenu = null;
+          const noDaily = noDailyMenuDay();
           const dmRows = dmMenusRes?.results || [];
-          if (dmRows.length > 0) {
+          if (dmRows.length > 0 && !noDaily) {
             const todayIso = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
             const toUtcMs = (iso) => {
               const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ""));
@@ -7850,7 +8045,7 @@ var worker_default = {
             tables: SERVICE_TABLES,
             tickets,
             dailyMenu,
-            menu: (menuRes.results || []).map((r) => ({
+            menu: (menuRes.results || []).filter((r) => !(noDaily && r.category === "menu_dia")).map((r) => ({
               id: r.id,
               name: r.name,
               category: r.category,
@@ -8491,76 +8686,12 @@ var worker_default = {
         const rawItems = Array.isArray(body?.items) ? body.items : [];
         if (rawItems.length === 0) return json({ ok: false, error: "Agrega al menos un insumo a la orden de mercado." }, 400, cors);
 
-        const nowIso = new Date().toISOString();
-        const processedItems = [];
-        let grandTotal = 0;
-
-        for (const it of rawItems) {
-          const ingId = String(it?.ingredientId || "").trim();
-          const qty = Number(it?.qty || 0);
-          const totalCop = Math.max(0, Math.round(Number(it?.totalCop || 0)));
-          if (!ingId || qty <= 0) continue;
-
-          const ing = await env.DB.prepare("SELECT * FROM rest_ingredients WHERE id = ? LIMIT 1").bind(ingId).first();
-          if (!ing) continue;
-
-          const oldStock = Math.max(0, Number(ing.current_stock || 0));
-          const oldAvg = Math.max(0, Number(ing.avg_cost_cop || 0));
-          const newStock = Number((oldStock + qty).toFixed(3));
-          const unitCost = qty > 0 ? totalCop / qty : 0;
-          const newAvg = newStock > 0 ? Math.round(((oldStock * oldAvg) + totalCop) / newStock) : Math.round(unitCost);
-
-          await env.DB.prepare(
-            "UPDATE rest_ingredients SET current_stock = ?, avg_cost_cop = ?, last_purchase_at = ?, updated_at = ? WHERE id = ?"
-          )
-            .bind(newStock, newAvg, nowIso, nowIso, ingId)
-            .run();
-
-          await env.DB.prepare(
-            "INSERT INTO rest_movements (id, movement_type, ingredient_id, ingredient_name, qty_delta, unit, cost_cop, revenue_cop, reason, actor_id, actor_name, created_at) VALUES (?, 'compra', ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)"
-          )
-            .bind(
-              makeId("mov"),
-              ingId,
-              ing.name,
-              qty,
-              ing.unit,
-              totalCop,
-              "Mercado" + (supplierName ? " · " + supplierName : "") + (invoiceRef ? " (" + invoiceRef + ")" : ""),
-              authUser.id,
-              authUser.name,
-              nowIso
-            )
-            .run();
-
-          processedItems.push({
-            ingredientId: ingId,
-            ingredientName: ing.name,
-            unit: ing.unit,
-            qty,
-            totalCop,
-            unitCostCop: Math.round(unitCost),
-          });
-          grandTotal += totalCop;
-        }
-
-        if (processedItems.length === 0) return json({ ok: false, error: "Ningún insumo válido en la orden." }, 400, cors);
-
-        const id = makeId("mrc");
-        await env.DB.prepare(
-          "INSERT INTO rest_purchases (id, purchase_date, supplier_id, supplier_name, payment_method, invoice_ref, total_cop, items_json, notes, created_by, created_by_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-        )
-          .bind(id, purchaseDate, supplierId, supplierName || "Mercado general", paymentMethod, invoiceRef, grandTotal, JSON.stringify(processedItems), notes, authUser.id, authUser.name, nowIso)
-          .run();
-
-        await logAudit(env, authUser, {
-          action: "restaurant_purchase",
-          category: "operations",
-          targetLabel: (supplierName || "Mercado") + " · $" + grandTotal.toLocaleString("es-CO"),
-          details: processedItems.length + " insumo(s) ingresados a inventario",
+        const res = await registerMarketPurchase(env, authUser, {
+          purchaseDate, supplierId, supplierName, paymentMethod, invoiceRef, notes,
+          items: rawItems.map((it) => ({ ingredientId: String(it?.ingredientId || "").trim(), qty: Number(it?.qty || 0), totalCop: it?.totalCop }))
         });
-
-        return json({ ok: true, id, totalCop: grandTotal }, 201, cors);
+        if (!res) return json({ ok: false, error: "Ningún insumo válido en la orden." }, 400, cors);
+        return json({ ok: true, id: res.id, totalCop: res.totalCop }, 201, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "rest_purchase_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo registrar el mercado." }, 500, cors);
