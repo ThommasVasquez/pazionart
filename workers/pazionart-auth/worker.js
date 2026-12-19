@@ -150,6 +150,7 @@ async function registerRecipeSale(env, authUser, recipe, quantity, notes = "", r
   const recipeIngs = safeJsonParse(recipe.ingredients_json, []);
   const nowIso = new Date().toISOString();
   let totalCost = 0;
+  const runningLow = [];
 
   for (const item of Array.isArray(recipeIngs) ? recipeIngs : []) {
     const ing = await env.DB.prepare("SELECT * FROM rest_ingredients WHERE id = ? LIMIT 1").bind(item.ingredientId).first();
@@ -158,6 +159,8 @@ async function registerRecipeSale(env, authUser, recipe, quantity, notes = "", r
     const nextStock = Math.max(0, Number((Number(ing.current_stock || 0) - usedQty).toFixed(3)));
     const lineCost = Math.round(usedQty * Number(ing.avg_cost_cop || 0));
     totalCost += lineCost;
+    const minStock = Number(ing.min_stock || 0);
+    if (minStock > 0 && Number(ing.current_stock || 0) > minStock && nextStock <= minStock) runningLow.push(ing.name + " (quedan " + nextStock + " " + ing.unit + ")");
 
     await env.DB.prepare("UPDATE rest_ingredients SET current_stock = ?, updated_at = ? WHERE id = ?")
       .bind(nextStock, nowIso, ing.id)
@@ -183,6 +186,10 @@ async function registerRecipeSale(env, authUser, recipe, quantity, notes = "", r
       .run();
   }
 
+  if (runningLow.length) {
+    const admins = ((await env.DB.prepare("SELECT id FROM users WHERE disabled = 0 AND role IN ('admin', 'superadmin')").all()).results || []).map((u) => u.id);
+    await notifyUsers(env, authUser, admins, { kind: "inventory", title: "Se est\xE1 acabando: " + runningLow.map((x) => x.split(" (")[0]).join(", "), body: runningLow.join(" \xB7 ") + ". Pide antes de que se agote.", section: "restaurant" }).catch(() => {});
+  }
   const revenueCop = revenueOverrideCop !== null && revenueOverrideCop !== undefined ? Math.round(revenueOverrideCop) : Math.round(Number(recipe.sale_price_cop || 0) * quantity);
   await env.DB.prepare(
     "INSERT INTO rest_movements (id, movement_type, ingredient_id, ingredient_name, recipe_id, recipe_name, qty_delta, unit, cost_cop, revenue_cop, reason, actor_id, actor_name, created_at) VALUES (?, 'venta_receta', NULL, ?, ?, ?, ?, 'plato', ?, ?, ?, ?, ?, ?)"
@@ -209,7 +216,7 @@ __name(registerRecipeSale, "registerRecipeSale");
 // Claves: secretos VAPID_PUBLIC_KEY (base64url, 65 bytes) y VAPID_PRIVATE_JWK.
 // ===========================================================================
 var PUSH_HOSTS = [/(^|\.)fcm\.googleapis\.com$/, /(^|\.)push\.apple\.com$/, /(^|\.)push\.services\.mozilla\.com$/, /(^|\.)notify\.windows\.com$/];
-var NOTIFY_PREF_KINDS = ["mention", "task_assigned", "comment", "apaziona", "content_assigned", "reservation", "payroll", "payables", "maintenance", "compliance"];
+var NOTIFY_PREF_KINDS = ["mention", "task_assigned", "comment", "apaziona", "content_assigned", "reservation", "payroll", "payables", "maintenance", "compliance", "inventory"];
 // Precios oficiales de reservas web (COP). Deben coincidir con lo que muestra la página.
 var WEB_BOOKING_PRICES = {
   susurros: { code: "SUSURR", label: "Chalet Susurros", full: 28e4, deposit: 14e4 },
@@ -1696,6 +1703,19 @@ async function ticketFromTurnover(env, actor, t, issues) {
 }
 __name(ticketFromTurnover, "ticketFromTurnover");
 /** Recordatorio diario: arreglos con fecha vencida y chalets bloqueados con huéspedes por llegar. */
+/** Cada mañana: insumos en o por debajo del mínimo, o que no alcanzan para 2 días al ritmo de uso. */
+async function remindLowStock(env) {
+  const rows = (await env.DB.prepare("SELECT name, unit, current_stock, min_stock, daily_usage FROM rest_ingredients WHERE (min_stock > 0 AND current_stock <= min_stock) OR (daily_usage > 0 AND current_stock < daily_usage * 2) ORDER BY current_stock / CASE WHEN min_stock > 0 THEN min_stock ELSE 1 END").all().catch(() => ({ results: [] }))).results || [];
+  if (!rows.length) return;
+  const admins = ((await env.DB.prepare("SELECT id FROM users WHERE disabled = 0 AND role IN ('admin', 'superadmin')").all()).results || []).map((u) => u.id);
+  const fmt = (r) => r.name + " " + Number(r.current_stock) + " " + r.unit;
+  await notifyUsers(env, { id: "sistema", name: "Inventario" }, admins, {
+    kind: "inventory", urgent: rows.some((r) => Number(r.current_stock) <= 0),
+    title: rows.length === 1 ? "Insumo por pedir: " + rows[0].name : rows.length + " insumos por pedir hoy",
+    body: rows.slice(0, 8).map(fmt).join(" \xB7 ") + (rows.length > 8 ? " y " + (rows.length - 8) + " m\xE1s" : ""), section: "restaurant"
+  });
+}
+__name(remindLowStock, "remindLowStock");
 async function remindMaintenance(env) {
   const today = todayBogotaIso();
   const users = (await env.DB.prepare("SELECT id, email FROM users WHERE disabled = 0").all()).results || [];
@@ -2185,6 +2205,7 @@ var worker_default = {
       ctx.waitUntil(remindTurnovers(env).catch((err) => console.error(JSON.stringify({ event: "turnovers_cron_error", message: String(err) }))));
       ctx.waitUntil(remindCompliance(env).catch((err) => console.error(JSON.stringify({ event: "compliance_cron_error", message: String(err) }))));
       ctx.waitUntil(remindMaintenance(env).catch((err) => console.error(JSON.stringify({ event: "maintenance_cron_error", message: String(err) }))));
+      ctx.waitUntil(remindLowStock(env).catch((err) => console.error(JSON.stringify({ event: "low_stock_cron_error", message: String(err) }))));
     }
     if (new Date(event.scheduledTime).getUTCMinutes() % 15 === 0) {
       ctx.waitUntil(syncAllIcalFeeds(env).catch((err) => console.error(JSON.stringify({ event: "ical_cron_error", message: String(err) }))));
@@ -2975,6 +2996,66 @@ var worker_default = {
       } catch (err) {
         console.error(JSON.stringify({ event: "maintenance_error", message: String(err) }));
         return json({ ok: false, error: "Error en mantenimiento." }, 500, cors);
+      }
+    }
+
+    // ---- Carta QR (pública) ----
+    if (url.pathname === "/api/public/carta" || url.pathname.startsWith("/api/public/carta/")) {
+      try {
+        const nowIso = new Date().toISOString();
+        const tableOf = async (token) => {
+          if (!/^[A-Za-z0-9_-]{16,40}$/.test(String(token || ""))) return null;
+          const row = await env.DB.prepare("SELECT table_no FROM rest_table_qr WHERE token = ?").bind(token).first();
+          return row ? Number(row.table_no) : null;
+        };
+        if (url.pathname === "/api/public/carta" && request.method === "GET") {
+          const tableNo = await tableOf(url.searchParams.get("m"));
+          const menu = (await env.DB.prepare("SELECT id, name, category, sale_price_cop, available, prep_notes FROM rest_recipes WHERE active = 1 AND sale_price_cop > 0 ORDER BY category ASC, name ASC").all()).results || [];
+          const cfg = await env.DB.prepare("SELECT whatsapp_number, lunch_hours, price_cop FROM rest_daily_menu_config WHERE id = 1").first().catch(() => null);
+          return json({
+            ok: true, tableNo, canOrder: tableNo !== null,
+            menu: menu.map((r) => ({ id: r.id, name: r.name, category: r.category, price: Number(r.sale_price_cop), available: Number(r.available ?? 1) === 1 })),
+            whatsapp: cfg?.whatsapp_number || "", hours: cfg?.lunch_hours || ""
+          }, 200, { ...cors, "Cache-Control": "no-store" });
+        }
+        if (url.pathname === "/api/public/carta/requests" && request.method === "POST") {
+          const body = await request.json().catch(() => null) || {};
+          const tableNo = await tableOf(body.m);
+          if (tableNo === null) return json({ ok: false, error: "Escanea el c\xF3digo QR de tu mesa para pedir." }, 403, cors);
+          const kind = ["pedido", "mesero", "cuenta"].includes(body.kind) ? body.kind : null;
+          if (!kind) return json({ ok: false, error: "Solicitud no v\xE1lida." }, 400, cors);
+          const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM rest_table_requests WHERE table_no = ? AND created_at >= ?").bind(tableNo, new Date(Date.now() - 10 * 6e4).toISOString()).first();
+          if (Number(recent?.n || 0) >= 6) return json({ ok: false, error: "Ya enviaste varias solicitudes. Espera un momento: el mesero ya va." }, 429, cors);
+          if (kind !== "pedido") {
+            const same = await env.DB.prepare("SELECT id FROM rest_table_requests WHERE table_no = ? AND kind = ? AND status = 'pendiente' LIMIT 1").bind(tableNo, kind).first();
+            if (same) return json({ ok: true, id: same.id, already: true }, 200, cors);
+          }
+          let items = [];
+          if (kind === "pedido") {
+            const lines = (Array.isArray(body.items) ? body.items : []).slice(0, 30);
+            for (const line of lines) {
+              const r = await env.DB.prepare("SELECT id, name, sale_price_cop, available, active FROM rest_recipes WHERE id = ?").bind(String(line?.recipeId || "")).first();
+              if (!r || !r.active) continue;
+              if (Number(r.available ?? 1) !== 1) return json({ ok: false, error: "Se acab\xF3: " + r.name + ". Qu\xEDtalo de tu pedido." }, 409, cors);
+              items.push({ recipeId: r.id, name: r.name, qty: Math.max(1, Math.min(20, Math.round(Number(line?.qty) || 1))), notes: cleanText(line?.notes, 120), unitPrice: Number(r.sale_price_cop || 0) });
+            }
+            if (!items.length) return json({ ok: false, error: "Agrega al menos un plato." }, 400, cors);
+          }
+          const id = makeId("trq");
+          await env.DB.prepare("INSERT INTO rest_table_requests (id, table_no, kind, items_json, guest_name, notes, status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'pendiente', ?)").bind(id, tableNo, kind, JSON.stringify(items), cleanText(body.name, 40), cleanText(body.notes, 300), nowIso).run();
+          return json({ ok: true, id }, 201, cors);
+        }
+        const st = url.pathname.match(/^\/api\/public\/carta\/requests\/([A-Za-z0-9_-]+)$/);
+        if (st && request.method === "GET") {
+          const tableNo = await tableOf(url.searchParams.get("m"));
+          const r = await env.DB.prepare("SELECT id, kind, status, reason, handled_by_name FROM rest_table_requests WHERE id = ? AND table_no = ?").bind(st[1], tableNo ?? -1).first();
+          if (!r) return json({ ok: false, error: "No encontrada." }, 404, cors);
+          return json({ ok: true, status: r.status, reason: r.reason, by: r.handled_by_name ? r.handled_by_name.split(" ")[0] : "" }, 200, cors);
+        }
+        return json({ ok: false, error: "Not found" }, 404, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "carta_error", message: String(err) }));
+        return json({ ok: false, error: "Algo fall\xF3. Llama al mesero, por favor." }, 500, cors);
       }
     }
 
@@ -6516,6 +6597,8 @@ var worker_default = {
             env.DB.prepare("SELECT * FROM rest_daily_menu_config WHERE id = 1 LIMIT 1").first().catch(() => null),
             env.DB.prepare("SELECT * FROM rest_daily_menus ORDER BY week_no ASC, day_of_week ASC").all().catch(() => ({ results: [] })),
           ]);
+          const reqRows = (await env.DB.prepare("SELECT * FROM rest_table_requests WHERE status = 'pendiente' AND created_at >= ? ORDER BY created_at ASC").bind(new Date(Date.now() - 6 * 36e5).toISOString()).all().catch(() => ({ results: [] }))).results || [];
+          const tableRequests = reqRows.map((r) => ({ id: r.id, tableNo: r.table_no, kind: r.kind, items: safeJsonParse(r.items_json, []), guestName: r.guest_name, notes: r.notes, createdAt: r.created_at }));
           const itemsByTicket = {};
           for (const it of itemsRes.results || []) (itemsByTicket[it.ticket_id] ||= []).push(it);
           const tickets = (ticketsRes.results || []).map((t) => ({ ...t, items: itemsByTicket[t.id] || [] }));
@@ -6585,6 +6668,7 @@ var worker_default = {
               station: stationFor(r.category),
             })),
             today: { closedCount: closed.length, revenueCop: revenue, tipsCop: tips, byMethod, closed },
+            tableRequests,
           }, 200, cors);
         }
 
@@ -6601,6 +6685,73 @@ var worker_default = {
             "INSERT INTO rest_tickets (id, table_no, guests, status, notes, waiter_id, waiter_name, opened_at, updated_at) VALUES (?, ?, ?, 'abierta', '', ?, ?, ?, ?)"
           ).bind(id, tableNo, guests, authUser.id, authUser.name, nowIso, nowIso).run();
           return json({ ok: true, ticket: await loadTicket(id) }, 201, cors);
+        }
+
+        // ------------------------------------------------ carta QR: códigos por mesa
+        if (url.pathname === "/api/restaurant/service/qr" && request.method === "GET") {
+          if (!authUser.canManageOperations) return json({ ok: false, error: "Solo Direcci\xF3n ve los c\xF3digos QR." }, 403, cors);
+          const out = [];
+          for (const n of SERVICE_TABLES) {
+            let row = await env.DB.prepare("SELECT token FROM rest_table_qr WHERE table_no = ?").bind(n).first();
+            if (!row) {
+              const bytes = crypto.getRandomValues(new Uint8Array(15));
+              const token = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+              await env.DB.prepare("INSERT OR IGNORE INTO rest_table_qr (table_no, token, created_at) VALUES (?, ?, ?)").bind(n, token, nowIso).run();
+              row = await env.DB.prepare("SELECT token FROM rest_table_qr WHERE table_no = ?").bind(n).first();
+            }
+            out.push({ tableNo: n, url: GUEST_SITE_URL + "/carta?m=" + row.token });
+          }
+          return json({ ok: true, tables: out, publicUrl: GUEST_SITE_URL + "/carta" }, 200, cors);
+        }
+        const qrRot = url.pathname.match(/^\/api\/restaurant\/service\/qr\/(\d+)\/rotate$/);
+        if (qrRot && request.method === "POST") {
+          if (!authUser.canManageOperations) return json({ ok: false, error: "No autorizado." }, 403, cors);
+          const n = Number(qrRot[1]);
+          if (!SERVICE_TABLES.includes(n)) return json({ ok: false, error: "Mesa no v\xE1lida." }, 400, cors);
+          await env.DB.prepare("DELETE FROM rest_table_qr WHERE table_no = ?").bind(n).run();
+          await logAudit(env, authUser, { action: "table_qr_rotated", category: "operations", targetLabel: "Mesa " + n, details: "C\xF3digo QR cambiado: el anterior deja de servir" });
+          return json({ ok: true }, 200, cors);
+        }
+        // ------------------------------------------------ carta QR: atender solicitudes
+        const reqMatch = url.pathname.match(/^\/api\/restaurant\/service\/requests\/([A-Za-z0-9_-]+)$/);
+        if (reqMatch && request.method === "POST") {
+          const rq = await env.DB.prepare("SELECT * FROM rest_table_requests WHERE id = ?").bind(reqMatch[1]).first();
+          if (!rq) return json({ ok: false, error: "Solicitud no encontrada." }, 404, cors);
+          if (rq.status !== "pendiente") return json({ ok: false, error: "Ya la atendi\xF3 " + (rq.handled_by_name || "otra persona") + "." }, 409, cors);
+          const body = await request.json().catch(() => null) || {};
+          const action = String(body.action || "");
+          if (action === "rechazar") {
+            await env.DB.prepare("UPDATE rest_table_requests SET status = 'rechazado', reason = ?, handled_by_name = ?, handled_at = ? WHERE id = ?").bind(String(body.reason || "").trim().slice(0, 160), authUser.name, nowIso, rq.id).run();
+            return json({ ok: true }, 200, cors);
+          }
+          if (action === "atendido" && rq.kind !== "pedido") {
+            await env.DB.prepare("UPDATE rest_table_requests SET status = 'atendido', handled_by_name = ?, handled_at = ? WHERE id = ?").bind(authUser.name, nowIso, rq.id).run();
+            return json({ ok: true }, 200, cors);
+          }
+          if (action !== "aceptar" || rq.kind !== "pedido") return json({ ok: false, error: "Acci\xF3n no v\xE1lida." }, 400, cors);
+          let ticket = await env.DB.prepare("SELECT * FROM rest_tickets WHERE status = 'abierta' AND table_no = ? LIMIT 1").bind(rq.table_no).first();
+          if (!ticket) {
+            const tid = makeId("tkt");
+            await env.DB.prepare("INSERT INTO rest_tickets (id, table_no, guests, status, notes, waiter_id, waiter_name, opened_at, updated_at) VALUES (?, ?, 0, 'abierta', ?, ?, ?, ?, ?)").bind(tid, rq.table_no, rq.guest_name ? "Cliente: " + rq.guest_name : "", authUser.id, authUser.name, nowIso, nowIso).run();
+            ticket = await loadTicket(tid);
+          }
+          const batchRow = await env.DB.prepare("SELECT COALESCE(MAX(batch_no), 0) AS b FROM rest_ticket_items WHERE ticket_id = ?").bind(ticket.id).first();
+          const batchNo = Number(batchRow?.b || 0) + 1;
+          const stmts = [], unavailable = [];
+          for (const line of safeJsonParse(rq.items_json, [])) {
+            const recipe = await env.DB.prepare("SELECT id, name, category, sale_price_cop, available, active FROM rest_recipes WHERE id = ? LIMIT 1").bind(String(line?.recipeId || "")).first();
+            if (!recipe || !recipe.active) continue;
+            if (Number(recipe.available ?? 1) !== 1) { unavailable.push(recipe.name); continue; }
+            stmts.push(env.DB.prepare(
+              "INSERT INTO rest_ticket_items (id, ticket_id, recipe_id, name, category, station, unit_price_cop, qty, notes, status, batch_no, created_by_name, sent_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'en_cocina', ?, ?, ?, ?)"
+            ).bind(makeId("tki"), ticket.id, recipe.id, recipe.name, recipe.category, stationFor(recipe.category), Number(recipe.sale_price_cop || 0), Math.max(1, Math.min(20, Number(line.qty) || 1)), String(line.notes || "").slice(0, 160), batchNo, authUser.name + " (QR)", nowIso, nowIso));
+          }
+          if (unavailable.length) return json({ ok: false, error: "Agotado: " + unavailable.join(", ") + ". Rech\xE1zalo o avisa al cliente." }, 409, cors);
+          if (!stmts.length) return json({ ok: false, error: "Ninguno de esos platos sigue en el men\xFA." }, 400, cors);
+          stmts.push(env.DB.prepare("UPDATE rest_tickets SET updated_at = ? WHERE id = ?").bind(nowIso, ticket.id));
+          stmts.push(env.DB.prepare("UPDATE rest_table_requests SET status = 'aceptado', handled_by_name = ?, handled_at = ?, ticket_id = ? WHERE id = ?").bind(authUser.name, nowIso, ticket.id, rq.id));
+          await env.DB.batch(stmts);
+          return json({ ok: true, ticketId: ticket.id, batchNo }, 200, cors);
         }
 
         const ticketItemsMatch = url.pathname.match(/^\/api\/restaurant\/service\/tickets\/([A-Za-z0-9_-]+)\/items$/);

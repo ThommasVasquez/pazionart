@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { REST_RECIPE_CATEGORIES, formatCop, formatDateTimeBogota, type PazionartUser } from "@/lib/intranet";
 import type { RestStyles } from "@/lib/restaurantChef";
+import { QrCodesButton, TableRequestsBar } from "./TableRequestsBar";
 import {
   PAYMENT_LABELS,
   ding,
@@ -268,6 +269,7 @@ export default function TakeOrderTab({ user, styles, kiosk = false }: Props) {
           ) : (
             <span className="inline-flex items-center gap-1.5 text-emerald-500"><span className="w-2 h-2 rounded-full bg-emerald-500" /> En vivo</span>
           )}
+          {!kiosk && user.canManageOperations && <QrCodesButton className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#8D996E]/25 font-semibold cursor-pointer ${muted}`} />}
         </div>
       </div>
 
@@ -276,6 +278,8 @@ export default function TakeOrderTab({ user, styles, kiosk = false }: Props) {
           {msg.text}
         </div>
       )}
+
+      <TableRequestsBar requests={state.tableRequests || []} onChanged={() => void refresh()} onOpenTable={(n) => setSelected(n)} />
 
       {readyTables.length > 0 && (
         <div className="p-3 rounded-xl border border-emerald-500/40 bg-emerald-500/12 flex flex-wrap items-center gap-2">

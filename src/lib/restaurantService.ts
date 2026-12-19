@@ -83,6 +83,17 @@ export interface ServiceState {
     byMethod: Partial<Record<PaymentMethod, number>>;
     closed: ServiceClosedTicket[];
   };
+  tableRequests?: TableRequest[];
+}
+
+export interface TableRequest {
+  id: string;
+  tableNo: number;
+  kind: "pedido" | "mesero" | "cuenta";
+  items: { recipeId: string; name: string; qty: number; notes: string; unitPrice: number }[];
+  guestName: string;
+  notes: string;
+  createdAt: string;
 }
 
 export const PAYMENT_LABELS: Record<PaymentMethod, string> = {
