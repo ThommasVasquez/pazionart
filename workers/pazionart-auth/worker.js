@@ -1224,6 +1224,226 @@ function bogotaUtcBounds(from, to) {
   return { start: from + "T05:00:00.000Z", end: addDaysIso(to, 1) + "T05:00:00.000Z" };
 }
 __name(bogotaUtcBounds, "bogotaUtcBounds");
+// ---- Excel (.xlsx) mínimo, sin librerías: hojas con encabezado, números y totales ----
+var CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
+  return t;
+})();
+function crc32(bytes) {
+  let c = 0xFFFFFFFF;
+  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+__name(crc32, "crc32");
+function zipStore(files) {
+  const enc = new TextEncoder();
+  const parts = [], central = [];
+  let offset = 0;
+  for (const f of files) {
+    const name = enc.encode(f.name), data = typeof f.data === "string" ? enc.encode(f.data) : f.data, crc = crc32(data);
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
+    h.setUint16(10, 0, true); h.setUint16(12, 0x21, true); h.setUint32(14, crc, true); h.setUint32(18, data.length, true);
+    h.setUint32(22, data.length, true); h.setUint16(26, name.length, true); h.setUint16(28, 0, true);
+    parts.push(new Uint8Array(h.buffer), name, data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true);
+    c.setUint16(10, 0, true); c.setUint16(12, 0, true); c.setUint16(14, 0x21, true); c.setUint32(16, crc, true);
+    c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, name.length, true);
+    c.setUint32(42, offset, true);
+    central.push(new Uint8Array(c.buffer), name);
+    offset += 30 + name.length + data.length;
+  }
+  const cdSize = central.reduce((a, p) => a + p.length, 0);
+  const e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true);
+  e.setUint32(12, cdSize, true); e.setUint32(16, offset, true);
+  const all = [...parts, ...central, new Uint8Array(e.buffer)];
+  const out = new Uint8Array(all.reduce((a, p) => a + p.length, 0));
+  let p = 0;
+  for (const a of all) { out.set(a, p); p += a.length; }
+  return out;
+}
+__name(zipStore, "zipStore");
+function xmlEsc(s) {
+  return String(s ?? "").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+__name(xmlEsc, "xmlEsc");
+function colName(i) {
+  let s = "";
+  for (i++; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + ((i - 1) % 26)) + s;
+  return s;
+}
+__name(colName, "colName");
+/** sheets: [{ name, title?, columns: [{ h, w?, money? }], rows: [[...]], total?: boolean }] */
+function buildXlsx(sheets) {
+  // estilos: 0 normal, 1 negrita, 2 pesos, 3 pesos negrita, 4 título
+  const styles = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;$&quot;#,##0"/></numFmts><fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="14"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFEDE6DC"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="1" fillId="2" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+  const used = new Set();
+  const names = sheets.map((s) => {
+    let n = String(s.name).replace(/[\\/?*[\]:]/g, " ").slice(0, 31) || "Hoja";
+    for (let i = 2; used.has(n.toLowerCase()); i++) n = n.slice(0, 28) + " " + i;
+    used.add(n.toLowerCase());
+    return n;
+  });
+  const sheetXml = sheets.map((s) => {
+    const rows = [];
+    const cell = (r, c, v, st) => {
+      const ref = colName(c) + r;
+      if (typeof v === "number" && Number.isFinite(v)) return '<c r="' + ref + '"' + (st ? ' s="' + st + '"' : "") + "><v>" + v + "</v></c>";
+      if (v === null || v === undefined || v === "") return "";
+      return '<c r="' + ref + '" t="inlineStr"' + (st ? ' s="' + st + '"' : "") + '><is><t xml:space="preserve">' + xmlEsc(v) + "</t></is></c>";
+    };
+    let r = 1;
+    if (s.title) { rows.push('<row r="1">' + cell(1, 0, s.title, 4) + "</row>"); r = 3; }
+    const head = r;
+    rows.push('<row r="' + r + '">' + s.columns.map((c, i) => cell(r, i, c.h, 1)).join("") + "</row>");
+    for (const row of s.rows) { r++; const cs = s.columns.map((c, i) => cell(r, i, row[i], c.money ? 2 : 0)).join(""); if (cs) rows.push('<row r="' + r + '">' + cs + "</row>"); }
+    if (s.total && s.rows.length) {
+      const tr = r + 1;
+      rows.push('<row r="' + tr + '">' + s.columns.map((c, i) => i === 0 ? cell(tr, 0, "Total", 1) : c.money ? '<c r="' + colName(i) + tr + '" s="3"><f>SUM(' + colName(i) + (head + 1) + ":" + colName(i) + r + ")</f><v>" + s.rows.reduce((a, row) => a + (Number(row[i]) || 0), 0) + "</v></c>" : cell(tr, i, "", 1)).join("") + "</row>");
+    }
+    const cols = "<cols>" + s.columns.map((c, i) => '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + (c.w || 16) + '" customWidth="1"/>').join("") + "</cols>";
+    const pane = '<sheetViews><sheetView workbookViewId="0"><pane ySplit="' + head + '" topLeftCell="A' + (head + 1) + '" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>';
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' + pane + cols + "<sheetData>" + rows.join("") + "</sheetData></worksheet>";
+  });
+  const files = [
+    { name: "[Content_Types].xml", data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' + sheets.map((_, i) => '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join("") + "</Types>" },
+    { name: "_rels/.rels", data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
+    { name: "xl/workbook.xml", data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' + names.map((n, i) => '<sheet name="' + xmlEsc(n) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>').join("") + '</sheets><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>' },
+    { name: "xl/_rels/workbook.xml.rels", data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + sheets.map((_, i) => '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>').join("") + '<Relationship Id="rId' + (sheets.length + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>' },
+    { name: "xl/styles.xml", data: styles },
+    ...sheetXml.map((x, i) => ({ name: "xl/worksheets/sheet" + (i + 1) + ".xml", data: x }))
+  ];
+  return zipStore(files);
+}
+__name(buildXlsx, "buildXlsx");
+
+// ---- Paquete para el contador: todo el movimiento del periodo, una hoja por área ----
+async function buildAccountantWorkbook(env, from, to) {
+  const all = async (sql, ...b) => (await env.DB.prepare(sql).bind(...b).all().catch(() => ({ results: [] }))).results || [];
+  const { start, end } = bogotaUtcBounds(from, to);
+  const R = Math.round;
+  const n = (v) => R(Number(v) || 0);
+  const bog = (iso) => { if (!iso) return ""; const d = new Date(Date.parse(iso) - 5 * 36e5); return isNaN(d) ? String(iso) : d.toISOString().slice(0, 16).replace("T", " "); };
+  const METHOD = { efectivo: "Efectivo", tarjeta: "Tarjeta", transferencia: "Transferencia / Nequi", mixto: "Mixto", credito: "Crédito", nequi: "Nequi", otro: "Otro" };
+  const m = (k) => METHOD[k] || k || "";
+  const rep = await computeReport(env, from, to);
+  const period = from + " a " + to;
+
+  // Restaurante
+  const tickets = await all("SELECT table_no, guests, waiter_name, subtotal_cop, tip_cop, total_cop, payment_method, closed_by_name, closed_at FROM rest_tickets WHERE status = 'cerrada' AND closed_at >= ? AND closed_at < ? ORDER BY closed_at", start, end);
+  const restDays = await all("SELECT substr(datetime(created_at, '-5 hours'), 1, 10) AS d, SUM(-qty_delta) AS u, SUM(revenue_cop) AS rev, SUM(cost_cop) AS cost FROM rest_movements WHERE movement_type = 'venta_receta' AND ingredient_id IS NULL AND created_at >= ? AND created_at < ? GROUP BY d ORDER BY d", start, end);
+  // Tienda
+  const sales = await all("SELECT receipt_no, sale_date, channel, payment_method, customer_name, subtotal_cop, discount_cop, total_cop, cost_cop, items_json, seller_name FROM shop_sales WHERE status = 'completada' AND substr(sale_date, 1, 10) BETWEEN ? AND ? ORDER BY sale_date", from, to);
+  // Chalets
+  const resv = await all("SELECT space_name, guest_name, guests_count, check_in, check_out, source, created_by, status, total_cop FROM reservations WHERE type = 'chalet' AND status != 'cancelada' AND check_in BETWEEN ? AND ? AND NOT (created_by = 'ical' AND guest_name LIKE 'Bloqueo %') ORDER BY check_in", from, to);
+  const web = await all("SELECT reference, product_label, mode, amount_cop, guest_name, dates_text, wompi_transaction_id, updated_at FROM web_payments WHERE status = 'aprobado' AND updated_at >= ? AND updated_at < ? ORDER BY updated_at", start, end);
+  // Gastos
+  const paid = await all("SELECT pp.paid_at, pp.amount_cop, pp.method, pp.reference, p.payee_name, p.concept, p.invoice_ref, p.kind, p.area, p.location FROM payable_payments pp JOIN payables p ON p.id = pp.payable_id WHERE pp.paid_at BETWEEN ? AND ? ORDER BY pp.paid_at", from, to);
+  const purch = await all("SELECT purchase_date, supplier_name, invoice_ref, payment_method, total_cop, notes FROM rest_purchases WHERE purchase_date BETWEEN ? AND ? AND (payment_method != 'credito' OR purchase_date < ?) ORDER BY purchase_date", from, to, PAYABLES_SINCE);
+  const owed = await all("SELECT p.payee_name, p.concept, p.invoice_ref, p.issue_date, p.due_date, p.amount_cop, COALESCE((SELECT SUM(amount_cop) FROM payable_payments x WHERE x.payable_id = p.id), 0) AS paid FROM payables p WHERE p.status = 'pendiente' AND COALESCE(p.issue_date, p.due_date) <= ? ORDER BY p.due_date", to);
+  // Nómina
+  const periods = (await all("SELECT id, results_json FROM payroll_periods ORDER BY id")).filter((p) => { const r = payrollPeriodRange(p.id); return r && r.end >= from && r.end <= to; });
+  const benefits = await all("SELECT b.*, e.full_name FROM payroll_benefit_payments b LEFT JOIN employee_records e ON e.id = b.employee_id WHERE b.paid_at BETWEEN ? AND ? ORDER BY b.paid_at", from, to);
+  const closings = await all("SELECT * FROM cash_closings WHERE day BETWEEN ? AND ? ORDER BY day", from, to);
+
+  const payrollRows = [];
+  for (const p of periods) for (const x of safeJsonParse(p.results_json, []) || []) {
+    const earn = x.earnings || [], ded = x.deductions || [];
+    const sum = (arr, f) => arr.filter(f).reduce((a, l) => a + (Number(l.amount) || 0), 0);
+    const tipsL = sum(earn, (l) => l.label === NOVELTY_TYPES.propina.label);
+    payrollRows.push([p.id, x.fullName, (x.documentType || "") + " " + (x.documentNumber || ""), x.jobTitle || "", x.contractType || "", n(x.worked), n(sum(earn, (l) => l.salarial)), n(sum(earn, (l) => !l.salarial) - tipsL), n(tipsL), n(x.totalEarnings), n(x.ibc), n(sum(ded, (l) => l.label === "Salud")), n(sum(ded, (l) => l.label === "Pensión")), n(sum(ded, (l) => l.label !== "Salud" && l.label !== "Pensión")), n(x.net), x.eps || "", x.pensionFund || ""]);
+  }
+
+  const T = rep.totals, E = rep.expenses;
+  const sheets = [
+    {
+      name: "Resumen", title: "Pazionart · Paquete para el contador · " + period,
+      columns: [{ h: "Concepto", w: 44 }, { h: "Valor", w: 18, money: true }, { h: "Nota", w: 60 }],
+      rows: [
+        ["INGRESOS"],
+        ["Restaurante (platos vendidos)", T.restaurant, "Detalle en Restaurante cuentas y Restaurante por día"],
+        ["Tienda", T.shop, "Detalle en Tienda"],
+        ["Chalets (noches del periodo)", T.chalets, "Valor repartido por noche; detalle en Chalets"],
+        ["Total ingresos", T.income, ""],
+        ["", null, ""],
+        ["EGRESOS PAGADOS"],
+        ["Mercado e insumos", E.mercado, "Compras de contado y cuentas pagadas de compras"],
+        ["Proveedores", E.proveedores, ""],
+        ["Servicios públicos", E.servicios, ""],
+        ["Otros gastos", E.otros, ""],
+        ["Nómina (devengado sin propinas)", E.nomina, "Quincenas cerradas que terminan en el periodo"],
+        ["Prestaciones pagadas", E.prestaciones, "Prima, cesantías, intereses, vacaciones"],
+        ["Total egresos", T.expenses, ""],
+        ["", null, ""],
+        ["Resultado (caja)", T.profit, "Ingresos menos egresos pagados; no es la utilidad contable"],
+        ["", null, ""],
+        ["PARA TENER EN CUENTA"],
+        ["Propinas recibidas", rep.restaurant.tips, "No son ingreso del negocio: se reparten al equipo (ver Nómina)"],
+        ["Pagos web aprobados (Wompi)", web.reduce((a, r) => a + n(r.amount_cop), 0), "Ya incluidos en Chalets; detalle en Pagos web para conciliar con el banco"],
+        ["Cuentas por pagar pendientes al cierre", owed.reduce((a, r) => a + n(r.amount_cop) - n(r.paid), 0), "Detalle en Por pagar"]
+      ]
+    },
+    {
+      name: "Restaurante cuentas", total: true,
+      columns: [{ h: "Fecha y hora", w: 18 }, { h: "Mesa", w: 7 }, { h: "Personas", w: 9 }, { h: "Mesero", w: 18 }, { h: "Consumo", w: 14, money: true }, { h: "Propina", w: 12, money: true }, { h: "Total cobrado", w: 14, money: true }, { h: "Medio de pago", w: 20 }, { h: "Cobró", w: 18 }],
+      rows: tickets.map((t) => [bog(t.closed_at), n(t.table_no), n(t.guests), t.waiter_name || "", n(t.subtotal_cop), n(t.tip_cop), n(t.total_cop), m(t.payment_method), t.closed_by_name || ""])
+    },
+    {
+      name: "Restaurante por día", total: true,
+      columns: [{ h: "Día", w: 12 }, { h: "Platos", w: 9 }, { h: "Ventas", w: 14, money: true }, { h: "Costo de insumos", w: 16, money: true }],
+      rows: restDays.map((d) => [d.d, n(d.u), n(d.rev), n(d.cost)])
+    },
+    {
+      name: "Tienda", total: true,
+      columns: [{ h: "Recibo", w: 10 }, { h: "Fecha", w: 18 }, { h: "Canal", w: 12 }, { h: "Medio de pago", w: 20 }, { h: "Cliente", w: 20 }, { h: "Productos", w: 50 }, { h: "Subtotal", w: 13, money: true }, { h: "Descuento", w: 12, money: true }, { h: "Total", w: 13, money: true }, { h: "Costo", w: 12, money: true }, { h: "Vendió", w: 16 }],
+      rows: sales.map((s) => [s.receipt_no || "", String(s.sale_date || "").replace("T", " ").slice(0, 16), s.channel || "", m(s.payment_method), s.customer_name || "", (safeJsonParse(s.items_json, []) || []).map((i) => (Number(i.qty) || 0) + "× " + (i.productName || "")).join(", "), n(s.subtotal_cop), n(s.discount_cop), n(s.total_cop), n(s.cost_cop), s.seller_name || ""])
+    },
+    {
+      name: "Chalets", total: true,
+      columns: [{ h: "Llegada", w: 12 }, { h: "Salida", w: 12 }, { h: "Noches", w: 8 }, { h: "Chalet", w: 18 }, { h: "Huésped", w: 24 }, { h: "Personas", w: 9 }, { h: "Canal", w: 12 }, { h: "Estado", w: 12 }, { h: "Valor estadía", w: 15, money: true }],
+      rows: resv.map((r) => [r.check_in, r.check_out || "", r.check_out ? isoDaysBetween(r.check_in, r.check_out) : 1, r.space_name, r.guest_name || "", n(r.guests_count), r.created_by === "web" ? "web" : r.source || "directo", r.status, n(r.total_cop)])
+    },
+    {
+      name: "Pagos web", total: true,
+      columns: [{ h: "Fecha", w: 18 }, { h: "Referencia", w: 22 }, { h: "Transacción Wompi", w: 22 }, { h: "Producto", w: 20 }, { h: "Tipo", w: 10 }, { h: "Cliente", w: 24 }, { h: "Fechas", w: 22 }, { h: "Valor", w: 14, money: true }],
+      rows: web.map((w) => [bog(w.updated_at), w.reference, w.wompi_transaction_id || "", w.product_label, w.mode === "deposit" ? "Anticipo" : "Total", w.guest_name, w.dates_text || "", n(w.amount_cop)])
+    },
+    {
+      name: "Gastos pagados", total: true,
+      columns: [{ h: "Fecha de pago", w: 13 }, { h: "Proveedor / beneficiario", w: 26 }, { h: "Concepto", w: 30 }, { h: "Factura", w: 14 }, { h: "Tipo", w: 11 }, { h: "Área", w: 13 }, { h: "Medio", w: 18 }, { h: "Referencia pago", w: 16 }, { h: "Valor", w: 14, money: true }],
+      rows: [
+        ...paid.map((p) => [p.paid_at, p.payee_name, p.concept || "", p.invoice_ref || "", p.kind, p.location || p.area || "", m(p.method), p.reference || "", n(p.amount_cop)]),
+        ...purch.map((p) => [p.purchase_date, p.supplier_name || "Compra de mercado", "Compra de insumos" + (p.notes ? " · " + p.notes : ""), p.invoice_ref || "", "mercado", "restaurante", m(p.payment_method), "", n(p.total_cop)])
+      ].sort((a, b) => String(a[0]).localeCompare(String(b[0])))
+    },
+    {
+      name: "Por pagar", total: true,
+      columns: [{ h: "Proveedor / beneficiario", w: 26 }, { h: "Concepto", w: 30 }, { h: "Factura", w: 14 }, { h: "Emitida", w: 12 }, { h: "Vence", w: 12 }, { h: "Valor", w: 14, money: true }, { h: "Abonado", w: 13, money: true }, { h: "Saldo", w: 14, money: true }],
+      rows: owed.map((p) => [p.payee_name, p.concept || "", p.invoice_ref || "", p.issue_date || "", p.due_date, n(p.amount_cop), n(p.paid), n(p.amount_cop) - n(p.paid)])
+    },
+    {
+      name: "Nómina", total: true,
+      columns: [{ h: "Quincena", w: 12 }, { h: "Nombre", w: 24 }, { h: "Documento", w: 16 }, { h: "Cargo", w: 16 }, { h: "Contrato", w: 12 }, { h: "Días", w: 6 }, { h: "Devengado salarial", w: 16, money: true }, { h: "No salarial (aux. transporte…)", w: 16, money: true }, { h: "Propinas", w: 12, money: true }, { h: "Total devengado", w: 15, money: true }, { h: "IBC", w: 14, money: true }, { h: "Salud empleado", w: 13, money: true }, { h: "Pensión empleado", w: 13, money: true }, { h: "Otras deducciones", w: 14, money: true }, { h: "Neto pagado", w: 14, money: true }, { h: "EPS", w: 14 }, { h: "Fondo de pensión", w: 16 }],
+      rows: payrollRows
+    },
+    {
+      name: "Prestaciones", total: true,
+      columns: [{ h: "Fecha de pago", w: 13 }, { h: "Persona", w: 24 }, { h: "Concepto", w: 22 }, { h: "Detalle", w: 30 }, { h: "Valor", w: 14, money: true }],
+      rows: benefits.map((b) => [b.paid_at, b.full_name || b.employee_id, { prima: "Prima de servicios", cesantias: "Cesantías", intereses: "Intereses a las cesantías", dotacion: "Dotación", vacaciones: "Vacaciones" }[b.kind] || b.kind, [b.period_label, b.notes].filter(Boolean).join(" · "), n(b.amount_cop)])
+    },
+    {
+      name: "Cierres de caja", total: true,
+      columns: [{ h: "Día", w: 12 }, { h: "Base", w: 12, money: true }, { h: "Efectivo contado", w: 15, money: true }, { h: "Tarjeta", w: 13, money: true }, { h: "Transferencias", w: 14, money: true }, { h: "Salidas de efectivo", w: 15, money: true }, { h: "Diferencia", w: 12, money: true }, { h: "Cerró", w: 18 }, { h: "Notas", w: 40 }],
+      rows: closings.map((c) => [c.day, n(c.opening_cash), n(c.counted_cash), n(c.counted_card), n(c.counted_transfer), n(c.cash_out), n(c.diff_total), c.closed_by_name, [c.cash_out_notes, c.notes].filter(Boolean).join(" · ")])
+    }
+  ];
+  return buildXlsx(sheets);
+}
+__name(buildAccountantWorkbook, "buildAccountantWorkbook");
+
 async function computeReport(env, from, to) {
   const { start, end } = bogotaUtcBounds(from, to);
   const days = isoDaysBetween(from, to) + 1;
@@ -2315,6 +2535,21 @@ var worker_default = {
       } catch (err) {
         console.error(JSON.stringify({ event: "reports_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo generar el reporte." }, 500, cors);
+      }
+    }
+    if (url.pathname === "/api/reports/accountant" && request.method === "GET") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canViewReports) return json({ ok: false, error: "Solo Sandra o Sergio descargan el paquete del contador." }, 403, cors);
+        const from = url.searchParams.get("from") || "", to = url.searchParams.get("to") || "";
+        if (!isIsoDate(from) || !isIsoDate(to) || to < from || isoDaysBetween(from, to) > 366) return json({ ok: false, error: "Rango no v\xE1lido (m\xE1ximo un a\xF1o)." }, 400, cors);
+        const bytes = await buildAccountantWorkbook(env, from, to);
+        await logAudit(env, authUser, { action: "accountant_export", category: "reports", targetLabel: from + " a " + to, details: "Paquete Excel para el contador" }).catch(() => {});
+        return new Response(bytes, { status: 200, headers: { ...cors, "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": 'attachment; filename="pazionart-contador-' + from + '-a-' + to + '.xlsx"', "Cache-Control": "no-store" } });
+      } catch (err) {
+        console.error(JSON.stringify({ event: "accountant_export_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo armar el Excel." }, 500, cors);
       }
     }
     // ---- Turnos del equipo ----
