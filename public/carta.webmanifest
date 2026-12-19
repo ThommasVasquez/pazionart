@@ -1,0 +1,17 @@
+{
+  "id": "/carta",
+  "name": "Pazionart · Carta",
+  "short_name": "Pazionart",
+  "description": "Carta del restaurante Pazionart y pedidos al chalet.",
+  "scope": "/carta",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#151D14",
+  "theme_color": "#151D14",
+  "lang": "es-CO",
+  "icons": [
+    { "src": "/brand/app/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/brand/app/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/brand/app/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

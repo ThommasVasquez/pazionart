@@ -14,6 +14,8 @@ import {
   useNow,
   useServiceState,
   waitTone,
+  isChaletTable,
+  tableLabel,
   type ServiceItem,
   type ServiceStation,
 } from "@/lib/restaurantService";
@@ -254,10 +256,13 @@ export default function KitchenTab({ styles, kiosk = false }: Props) {
                     key={c.key}
                     className={`rounded-2xl border-2 overflow-hidden ${surface} ${fresh ? "ring-4 ring-sky-400/60" : ""} ${c.column === "lista" ? "border-emerald-500/50" : mins >= 20 ? "border-red-500/60" : "border-transparent"}`}
                   >
+                    {isChaletTable(c.tableNo) && (
+                      <p className="px-4 py-1 bg-[#A45D41] text-[#F5F2ED] text-[11px] font-bold tracking-wider uppercase">Llevar al chalet · cobrar al entregar</p>
+                    )}
                     <header className={`px-4 py-2.5 flex items-center justify-between gap-2 border-b ${subSurface}`}>
                       <div>
-                        <p className={`${kiosk ? "text-2xl" : "text-xl"} font-bold leading-none`}>
-                          Mesa {c.tableNo}
+                        <p className={`${kiosk ? "text-2xl" : "text-xl"} font-bold leading-none ${isChaletTable(c.tableNo) ? "text-[#D48B6A]" : ""}`}>
+                          {isChaletTable(c.tableNo) ? <>🏡 {tableLabel(c.tableNo)}</> : <>Mesa {c.tableNo}</>}
                           {fresh && <span className="ml-2 align-middle text-[10px] px-1.5 py-0.5 rounded bg-sky-500 text-[#151D14] animate-pulse">NUEVA</span>}
                         </p>
                         <p className={`text-[11px] mt-1 ${muted}`}>

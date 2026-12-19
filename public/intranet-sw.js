@@ -115,7 +115,7 @@ self.addEventListener("notificationclick", (event) => {
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
       const open = list.find((c) => new URL(c.url).pathname.startsWith("/intranet"));
       if (open) {
-        open.postMessage({ type: "pz-navigate", section });
+        open.postMessage({ type: "pz-navigate", section, tab: new URL(target).searchParams.get("tab") });
         return open.focus();
       }
       return self.clients.openWindow(target);

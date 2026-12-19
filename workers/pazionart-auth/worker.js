@@ -216,7 +216,7 @@ __name(registerRecipeSale, "registerRecipeSale");
 // Claves: secretos VAPID_PUBLIC_KEY (base64url, 65 bytes) y VAPID_PRIVATE_JWK.
 // ===========================================================================
 var PUSH_HOSTS = [/(^|\.)fcm\.googleapis\.com$/, /(^|\.)push\.apple\.com$/, /(^|\.)push\.services\.mozilla\.com$/, /(^|\.)notify\.windows\.com$/];
-var NOTIFY_PREF_KINDS = ["mention", "task_assigned", "comment", "apaziona", "content_assigned", "reservation", "payroll", "payables", "maintenance", "compliance", "inventory"];
+var NOTIFY_PREF_KINDS = ["mention", "task_assigned", "comment", "apaziona", "content_assigned", "reservation", "payroll", "payables", "maintenance", "compliance", "inventory", "chalet_order"];
 // Precios oficiales de reservas web (COP). Deben coincidir con lo que muestra la página.
 var WEB_BOOKING_PRICES = {
   susurros: { code: "SUSURR", label: "Chalet Susurros", full: 28e4, deposit: 14e4 },
@@ -347,7 +347,7 @@ async function pushNotificationRows(env, rows) {
       title: r.title,
       body: r.body || "",
       section: r.section || "",
-      url: "/intranet" + (r.section ? "?section=" + encodeURIComponent(r.section) : ""),
+      url: "/intranet" + (r.section ? "?section=" + encodeURIComponent(r.section) + (r.kind === "chalet_order" ? "&tab=pedido" : "") : ""),
       urgent: Boolean(r.urgent),
       unread: unreadByUser.get(r.user_id) || 1
     };
@@ -1137,6 +1137,100 @@ function areaOfLocation(loc) {
   return ["susurros", "aroma", "bruma"].includes(loc) ? "chalets" : AREAS.includes(loc) ? loc : "general";
 }
 __name(areaOfLocation, "areaOfLocation");
+// Tablets de los chalets: cada chalet es una "mesa virtual" del servicio de sala.
+var CHALET_TABLES = { 901: { key: "susurros", label: "Chalet Susurros" }, 902: { key: "aroma", label: "Chalet Aroma" }, 903: { key: "bruma", label: "Chalet Bruma" } };
+function tableLabel(n) {
+  const c = CHALET_TABLES[Number(n)];
+  return c ? c.label : "Mesa " + n;
+}
+__name(tableLabel, "tableLabel");
+function bogotaHHMM() {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: "America/Bogota", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
+}
+__name(bogotaHHMM, "bogotaHHMM");
+function hhmmLabel(t) {
+  const [h, m] = String(t).split(":").map(Number);
+  return (h % 12 || 12) + ":" + String(m).padStart(2, "0") + (h < 12 ? " a. m." : " p. m.");
+}
+__name(hhmmLabel, "hhmmLabel");
+async function chaletOrderSettings(env) {
+  const rows = (await env.DB.prepare("SELECT key, value FROM rest_settings WHERE key LIKE 'chalet_%'").all().catch(() => ({ results: [] }))).results || [];
+  const m = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  return { enabled: (m.chalet_enabled ?? "1") === "1", open: m.chalet_open || "07:00", close: m.chalet_close || "21:00", requireStay: (m.chalet_require_stay ?? "1") === "1" };
+}
+__name(chaletOrderSettings, "chaletOrderSettings");
+async function activeChaletStay(env, key) {
+  const today = todayBogotaIso();
+  return env.DB.prepare("SELECT id, guest_name, check_in, check_out FROM reservations WHERE type = 'chalet' AND lower(space_name) LIKE ? AND status != 'cancelada' AND check_in <= ? AND COALESCE(check_out, check_in) >= ? AND NOT (created_by = 'ical' AND guest_name LIKE 'Bloqueo %') ORDER BY check_in DESC LIMIT 1").bind("%" + key + "%", today, today).first();
+}
+__name(activeChaletStay, "activeChaletStay");
+/** ¿Puede pedir ahora este chalet? Revisa el interruptor, el horario y que haya huéspedes. */
+async function chaletOrderGate(env, tableNo) {
+  const chalet = CHALET_TABLES[Number(tableNo)];
+  const settings = await chaletOrderSettings(env);
+  const hours = hhmmLabel(settings.open) + " – " + hhmmLabel(settings.close);
+  const stay = await activeChaletStay(env, chalet.key);
+  const now = bogotaHHMM();
+  const inHours = settings.open <= settings.close ? now >= settings.open && now < settings.close : now >= settings.open || now < settings.close;
+  let reason = "";
+  if (!settings.enabled) reason = "paused";
+  else if (!inHours) reason = "closed";
+  else if (settings.requireStay && !stay) reason = "no_stay";
+  return { ok: !reason, reason, hours, stay, settings, chalet };
+}
+__name(chaletOrderGate, "chaletOrderGate");
+/** Meseros de turno ahora (turnos del área restaurante); si no hay turnos cargados, el equipo del restaurante o Dirección. */
+async function waitersOnDuty(env) {
+  const today = todayBogotaIso();
+  const yesterday = addDaysIso(today, -1);
+  const now = bogotaHHMM();
+  const shifts = (await env.DB.prepare("SELECT s.shift_date, s.start_time, s.end_time, e.user_id FROM staff_shifts s JOIN employee_records e ON e.id = s.employee_id WHERE s.area = 'restaurante' AND s.shift_date IN (?, ?) AND e.user_id IS NOT NULL").bind(today, yesterday).all().catch(() => ({ results: [] }))).results || [];
+  const on = shifts.filter((x) => {
+    const overnight = x.end_time <= x.start_time;
+    if (x.shift_date === today) return now >= x.start_time && (overnight || now < x.end_time);
+    return overnight && now < x.end_time;
+  }).map((x) => x.user_id);
+  if (on.length) return [...new Set(on)];
+  const team = ((await env.DB.prepare("SELECT user_id FROM employee_records WHERE (lower(area) LIKE '%restaurant%' OR lower(job_title) LIKE '%meser%') AND status = 'activo' AND user_id IS NOT NULL").all().catch(() => ({ results: [] }))).results || []).map((r) => r.user_id);
+  if (team.length) return team;
+  return ((await env.DB.prepare("SELECT id, email FROM users WHERE disabled = 0").all()).results || []).filter((x) => isTopAccount(x)).map((x) => x.id);
+}
+__name(waitersOnDuty, "waitersOnDuty");
+/** Cuando una comanda de chalet queda lista, avisa una sola vez a los meseros de turno para llevarla. */
+async function notifyChaletReady(env, tableNo, ticketId, batchNo) {
+  const chalet = CHALET_TABLES[Number(tableNo)];
+  if (!chalet) return;
+  const pending = await env.DB.prepare("SELECT COUNT(*) AS n FROM rest_ticket_items WHERE ticket_id = ? AND batch_no = ? AND status IN ('en_cocina', 'preparando')").bind(ticketId, batchNo).first();
+  if (Number(pending?.n) > 0) return;
+  const claim = await env.DB.prepare("UPDATE rest_table_requests SET ready_notified_at = ? WHERE ticket_id = ? AND batch_no = ? AND ready_notified_at IS NULL").bind(new Date().toISOString(), ticketId, batchNo).run();
+  if (!claim.meta?.changes) return;
+  const sum = await env.DB.prepare("SELECT COALESCE(SUM(qty), 0) AS n, COALESCE(SUM(qty * unit_price_cop), 0) AS total FROM rest_ticket_items WHERE ticket_id = ? AND batch_no = ? AND status != 'anulado'").bind(ticketId, batchNo).first();
+  await notifyUsers(env, { id: "system", name: "Cocina" }, await waitersOnDuty(env), {
+    kind: "chalet_order", title: "\u{1F3E1} Listo para llevar a " + chalet.label,
+    body: Number(sum?.n || 0) + " platos \xB7 cobrar " + copText(sum?.total) + " al entregar", section: "restaurant"
+  }).catch(() => {});
+}
+__name(notifyChaletReady, "notifyChaletReady");
+/** Estado de los pedidos de un chalet (para la tablet): en cocina → preparando → en camino → entregado. */
+async function chaletOrdersFor(env, tableNo, stay) {
+  const rows = stay
+    ? (await env.DB.prepare("SELECT id, ticket_id, batch_no, created_at FROM rest_table_requests WHERE table_no = ? AND kind = 'pedido' AND reservation_id = ? ORDER BY created_at DESC LIMIT 8").bind(tableNo, stay.id).all()).results || []
+    : (await env.DB.prepare("SELECT id, ticket_id, batch_no, created_at FROM rest_table_requests WHERE table_no = ? AND kind = 'pedido' AND created_at >= ? ORDER BY created_at DESC LIMIT 8").bind(tableNo, new Date(Date.now() - 12 * 36e5).toISOString()).all()).results || [];
+  const out = [];
+  for (const r of rows) {
+    if (!r.ticket_id || !r.batch_no) continue;
+    const items = (await env.DB.prepare("SELECT name, qty, unit_price_cop, status FROM rest_ticket_items WHERE ticket_id = ? AND batch_no = ?").bind(r.ticket_id, r.batch_no).all()).results || [];
+    const live = items.filter((i) => i.status !== "anulado");
+    let status = "en_cocina";
+    if (!live.length) status = "anulado";
+    else if (live.every((i) => i.status === "entregado")) status = "entregado";
+    else if (live.every((i) => i.status === "listo" || i.status === "entregado")) status = "en_camino";
+    else if (live.some((i) => i.status !== "en_cocina")) status = "preparando";
+    out.push({ id: r.id, createdAt: r.created_at, status, items: live.map((i) => ({ name: i.name, qty: i.qty })), total: live.reduce((s, i) => s + i.qty * i.unit_price_cop, 0) });
+  }
+  return out;
+}
+__name(chaletOrdersFor, "chaletOrdersFor");
 function clampDueDate(ym, day) {
   const [y, m] = ym.split("-").map(Number);
   const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
@@ -1454,8 +1548,8 @@ async function buildAccountantWorkbook(env, from, to) {
     },
     {
       name: "Restaurante cuentas", heading: "Restaurante · cuentas cobradas", tab: "A45D41", total: true,
-      columns: [{ h: "Fecha y hora", w: 18 }, { h: "Mesa", w: 7, center: true }, { h: "Personas", w: 9, center: true }, { h: "Mesero", w: 18 }, { h: "Consumo", w: 14, money: true }, { h: "Propina", w: 12, money: true }, { h: "Total cobrado", w: 14, money: true }, { h: "Medio de pago", w: 20 }, { h: "Cobró", w: 18 }],
-      rows: tickets.map((t) => [bog(t.closed_at), n(t.table_no), n(t.guests), t.waiter_name || "", n(t.subtotal_cop), n(t.tip_cop), n(t.total_cop), m(t.payment_method), t.closed_by_name || ""])
+      columns: [{ h: "Fecha y hora", w: 18 }, { h: "Mesa / chalet", w: 15, center: true }, { h: "Personas", w: 9, center: true }, { h: "Mesero", w: 18 }, { h: "Consumo", w: 14, money: true }, { h: "Propina", w: 12, money: true }, { h: "Total cobrado", w: 14, money: true }, { h: "Medio de pago", w: 20 }, { h: "Cobró", w: 18 }],
+      rows: tickets.map((t) => [bog(t.closed_at), tableLabel(t.table_no), n(t.guests), t.waiter_name || "", n(t.subtotal_cop), n(t.tip_cop), n(t.total_cop), m(t.payment_method), t.closed_by_name || ""])
     },
     {
       name: "Restaurante por día", heading: "Restaurante · ventas por día", tab: "A45D41", total: true,
@@ -1590,7 +1684,7 @@ var ASSISTANT_MANUAL = `GUÍA DE LA INTRANET DE PAZIONART (para responder "cómo
 - Reservas [[reservations]]: chalets Susurros, Aroma y Bruma, más restaurante. Se sincroniza con Booking y Airbnb por iCal. Ahí están "Temporadas y tarifas" (precios por temporada y mínimo de noches) y "Check-in y encuestas" (datos de huéspedes para SIRE/TRA, enlace del huésped, encuestas y Ajustes con enlace de reseñas de Google). Los mensajes al huésped usan plantillas con {enlace}.
 - Alistamiento chalets [[turnovers]]: limpieza y preparación entre una estadía y otra, con checklist y fotos.
 - Mantenimiento [[maintenance]]: reportar daños con foto, prioridad, responsable, si bloquea el alquiler y el costo (puede crear una cuenta por pagar).
-- Control restaurante [[restaurant]]: Tomar pedido (mesas, menú, enviar a cocina o bar, cobrar con propina y medio de pago; recibe pedidos de la carta QR, con "Códigos QR" para imprimir), Comandas (pantalla de cocina), Menú del día, Inventario y proyección, Mercado, Recetas y costos, Ventas y Kardex, Proveedores, Pedidos y conteo, Sanidad BPM e Ingeniería de menú. Cada venta descuenta los insumos de la receta. Llega aviso cuando un insumo baja de su mínimo.
+- Control restaurante [[restaurant]]: Tomar pedido (mesas, menú, enviar a cocina o bar, cobrar con propina y medio de pago; recibe pedidos de la carta QR, con "Códigos QR" para imprimir), Comandas (pantalla de cocina), Menú del día, Inventario y proyección, Mercado, Recetas y costos, Ventas y Kardex, Proveedores, Pedidos y conteo, Sanidad BPM e Ingeniería de menú. Cada venta descuenta los insumos de la receta. Llega aviso cuando un insumo baja de su mínimo. Tablets de los chalets: en "Códigos QR" está el enlace de cada chalet (Susurros, Aroma, Bruma) y el horario/pausa; sus pedidos llegan directo a Comandas marcados con 🏡, el mesero de turno recibe aviso cuando están listos, los lleva y cobra al entregar (en Tomar pedido aparecen como "Chalet …").
 - Tienda y ventas (POS) [[shop]]: productos (bolsos, billeteras, colonias, inciensos, decoración, gourmet) con foto, precio, costo y existencias; vender con recibo.
 - Cierre de caja [[cash]]: al final del día se cuenta efectivo, tarjeta y transferencias contra lo vendido; registra base, salidas y diferencias.
 - Manual corporativo [[library]]: documentos y políticas.
@@ -1689,7 +1783,7 @@ async function runAssistantTool(env, u, name, args, ctx = { files: new Map(), ac
     case "mesas_abiertas": {
       const t = await all("SELECT t.id, t.table_no, t.guests, t.waiter_name, t.opened_at, (SELECT COALESCE(SUM(qty * unit_price_cop), 0) FROM rest_ticket_items i WHERE i.ticket_id = t.id AND i.status != 'anulado') AS consumo, (SELECT COUNT(*) FROM rest_ticket_items i WHERE i.ticket_id = t.id AND i.status = 'listo') AS listos FROM rest_tickets t WHERE t.status = 'abierta' ORDER BY t.table_no").catch(async () => all("SELECT table_no, guests, waiter_name, opened_at FROM rest_tickets WHERE status = 'abierta' ORDER BY table_no"));
       const q = await all("SELECT table_no, kind, created_at FROM rest_table_requests WHERE status = 'pendiente' ORDER BY created_at").catch(() => []);
-      return { mesas: t.map((x) => ({ mesa: x.table_no, personas: x.guests, mesero: x.waiter_name, abierta_desde: x.opened_at, consumo: x.consumo !== undefined ? R(x.consumo) : null, platos_listos_para_servir: x.listos ?? null })), pedidos_qr_pendientes: q.map((x) => ({ mesa: x.table_no, tipo: x.kind, desde: x.created_at })) };
+      return { mesas: t.map((x) => ({ mesa: tableLabel(x.table_no), personas: x.guests, mesero: x.waiter_name, abierta_desde: x.opened_at, consumo: x.consumo !== undefined ? R(x.consumo) : null, platos_listos_para_servir: x.listos ?? null })), pedidos_qr_pendientes: q.map((x) => ({ mesa: tableLabel(x.table_no), tipo: x.kind, desde: x.created_at })) };
     }
     case "productos_tienda": {
       const q = String(args?.buscar || "").trim().toLowerCase();
@@ -3973,8 +4067,14 @@ var worker_default = {
           const tableNo = await tableOf(url.searchParams.get("m"));
           const menu = (await env.DB.prepare("SELECT id, name, category, sale_price_cop, available, prep_notes FROM rest_recipes WHERE active = 1 AND sale_price_cop > 0 ORDER BY category ASC, name ASC").all()).results || [];
           const cfg = await env.DB.prepare("SELECT whatsapp_number, lunch_hours, price_cop FROM rest_daily_menu_config WHERE id = 1").first().catch(() => null);
+          let chalet = null, canOrder = tableNo !== null;
+          if (CHALET_TABLES[tableNo]) {
+            const gate = await chaletOrderGate(env, tableNo);
+            canOrder = gate.ok;
+            chalet = { label: gate.chalet.label, open: gate.ok, reason: gate.reason, hours: gate.hours, orders: await chaletOrdersFor(env, tableNo, gate.stay) };
+          }
           return json({
-            ok: true, tableNo, canOrder: tableNo !== null,
+            ok: true, tableNo, canOrder, chalet,
             menu: menu.map((r) => ({ id: r.id, name: r.name, category: r.category, price: Number(r.sale_price_cop), available: Number(r.available ?? 1) === 1 })),
             whatsapp: cfg?.whatsapp_number || "", hours: cfg?.lunch_hours || ""
           }, 200, { ...cors, "Cache-Control": "no-store" });
@@ -3984,7 +4084,7 @@ var worker_default = {
           const tableNo = await tableOf(body.m);
           if (tableNo === null) return json({ ok: false, error: "Escanea el c\xF3digo QR de tu mesa para pedir." }, 403, cors);
           const kind = ["pedido", "mesero", "cuenta"].includes(body.kind) ? body.kind : null;
-          if (!kind) return json({ ok: false, error: "Solicitud no v\xE1lida." }, 400, cors);
+          if (!kind || (CHALET_TABLES[tableNo] && kind !== "pedido")) return json({ ok: false, error: "Solicitud no v\xE1lida." }, 400, cors);
           const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM rest_table_requests WHERE table_no = ? AND created_at >= ?").bind(tableNo, new Date(Date.now() - 10 * 6e4).toISOString()).first();
           if (Number(recent?.n || 0) >= 6) return json({ ok: false, error: "Ya enviaste varias solicitudes. Espera un momento: el mesero ya va." }, 429, cors);
           if (kind !== "pedido") {
@@ -4003,6 +4103,42 @@ var worker_default = {
             if (!items.length) return json({ ok: false, error: "Agrega al menos un plato." }, 400, cors);
           }
           const id = makeId("trq");
+          if (CHALET_TABLES[tableNo]) {
+            // Chalet: va directo a cocina, en la cuenta abierta del chalet, y se cobra al entregar.
+            const gate = await chaletOrderGate(env, tableNo);
+            if (!gate.ok) return json({ ok: false, error: gate.reason === "closed" ? "La cocina recibe pedidos de " + gate.hours + "." : gate.reason === "paused" ? "En este momento no estamos recibiendo pedidos a los chalets." : "Los pedidos se activan cuando hay huéspedes en el chalet.", reason: gate.reason }, 409, cors);
+            const label = gate.chalet.label;
+            const guestName = cleanText(body.name, 40);
+            const orderNotes = cleanText(body.notes, 300);
+            let ticket = await env.DB.prepare("SELECT * FROM rest_tickets WHERE status = 'abierta' AND table_no = ? LIMIT 1").bind(tableNo).first();
+            if (!ticket) {
+              const tid = makeId("tkt");
+              await env.DB.prepare("INSERT INTO rest_tickets (id, table_no, guests, status, notes, waiter_id, waiter_name, opened_at, updated_at) VALUES (?, ?, 0, 'abierta', ?, 'chalet', ?, ?, ?)").bind(tid, tableNo, "Pedido desde la tablet · se cobra al entregar", label + " (tablet)", nowIso, nowIso).run();
+              ticket = { id: tid };
+            }
+            const batchRow = await env.DB.prepare("SELECT COALESCE(MAX(batch_no), 0) AS b FROM rest_ticket_items WHERE ticket_id = ?").bind(ticket.id).first();
+            const batchNo = Number(batchRow?.b || 0) + 1;
+            const who = "Tablet" + (guestName ? " \xB7 " + guestName : "");
+            const stmts = [];
+            for (const it of items) {
+              const recipe = await env.DB.prepare("SELECT category FROM rest_recipes WHERE id = ?").bind(it.recipeId).first();
+              const notesLine = [it.notes, orderNotes && it === items[0] ? "Pedido: " + orderNotes : ""].filter(Boolean).join(" \xB7 ").slice(0, 160);
+              stmts.push(env.DB.prepare(
+                "INSERT INTO rest_ticket_items (id, ticket_id, recipe_id, name, category, station, unit_price_cop, qty, notes, status, batch_no, created_by_name, sent_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'en_cocina', ?, ?, ?, ?)"
+              ).bind(makeId("tki"), ticket.id, it.recipeId, it.name, recipe?.category || "", recipe?.category === "bebidas" ? "bar" : "cocina", it.unitPrice, it.qty, notesLine, batchNo, who, nowIso, nowIso));
+            }
+            stmts.push(env.DB.prepare("UPDATE rest_tickets SET updated_at = ? WHERE id = ?").bind(nowIso, ticket.id));
+            stmts.push(env.DB.prepare("INSERT INTO rest_table_requests (id, table_no, kind, items_json, guest_name, notes, status, handled_by_name, ticket_id, batch_no, reservation_id, created_at, handled_at) VALUES (?, ?, 'pedido', ?, ?, ?, 'aceptado', 'Directo a cocina', ?, ?, ?, ?, ?)").bind(id, tableNo, JSON.stringify(items), guestName, orderNotes, ticket.id, batchNo, gate.stay?.id || null, nowIso, nowIso));
+            await env.DB.batch(stmts);
+            const total = items.reduce((s2, it) => s2 + it.unitPrice * it.qty, 0);
+            const n = items.reduce((s2, it) => s2 + it.qty, 0);
+            const job = waitersOnDuty(env).then((ids) => notifyUsers(env, { id: "system", name: label }, ids, {
+              kind: "chalet_order", title: "\u{1F3E1} " + label + " pidió " + n + (n === 1 ? " plato" : " platos"),
+              body: "Ya está en cocina \xB7 cobrar " + copText(total) + " al entregar", section: "restaurant"
+            })).catch(() => {});
+            if (ctx?.waitUntil) ctx.waitUntil(job); else await job;
+            return json({ ok: true, id, direct: true }, 201, cors);
+          }
           await env.DB.prepare("INSERT INTO rest_table_requests (id, table_no, kind, items_json, guest_name, notes, status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'pendiente', ?)").bind(id, tableNo, kind, JSON.stringify(items), cleanText(body.name, 40), cleanText(body.notes, 300), nowIso).run();
           return json({ ok: true, id }, 201, cors);
         }
@@ -7637,7 +7773,7 @@ var worker_default = {
         if (request.method === "POST" && url.pathname === "/api/restaurant/service/tickets") {
           const body = await request.json().catch(() => null);
           const tableNo = Number(body?.tableNo);
-          if (!SERVICE_TABLES.includes(tableNo)) return json({ ok: false, error: "Mesa no válida." }, 400, cors);
+          if (!SERVICE_TABLES.includes(tableNo) && !CHALET_TABLES[tableNo]) return json({ ok: false, error: "Mesa no válida." }, 400, cors);
           const guests = Math.max(0, Math.min(30, Number(body?.guests) || 0));
           const existing = await env.DB.prepare("SELECT * FROM rest_tickets WHERE status = 'abierta' AND table_no = ? LIMIT 1").bind(tableNo).first();
           if (existing) return json({ ok: true, ticket: existing, existed: true }, 200, cors);
@@ -7662,15 +7798,41 @@ var worker_default = {
             }
             out.push({ tableNo: n, url: GUEST_SITE_URL + "/carta?m=" + row.token });
           }
-          return json({ ok: true, tables: out, publicUrl: GUEST_SITE_URL + "/carta" }, 200, cors);
+          const chalets = [];
+          for (const n of Object.keys(CHALET_TABLES).map(Number)) {
+            let row = await env.DB.prepare("SELECT token FROM rest_table_qr WHERE table_no = ?").bind(n).first();
+            if (!row) {
+              const bytes = crypto.getRandomValues(new Uint8Array(15));
+              const token = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+              await env.DB.prepare("INSERT OR IGNORE INTO rest_table_qr (table_no, token, created_at) VALUES (?, ?, ?)").bind(n, token, nowIso).run();
+              row = await env.DB.prepare("SELECT token FROM rest_table_qr WHERE table_no = ?").bind(n).first();
+            }
+            const stay = await activeChaletStay(env, CHALET_TABLES[n].key);
+            chalets.push({ tableNo: n, label: CHALET_TABLES[n].label, url: GUEST_SITE_URL + "/carta?m=" + row.token, occupied: Boolean(stay) });
+          }
+          return json({ ok: true, tables: out, chalets, chaletSettings: await chaletOrderSettings(env), publicUrl: GUEST_SITE_URL + "/carta" }, 200, cors);
+        }
+        if (url.pathname === "/api/restaurant/service/chalet-settings" && request.method === "POST") {
+          if (!authUser.canManageOperations) return json({ ok: false, error: "Solo Direcci\xF3n cambia esto." }, 403, cors);
+          const body = await request.json().catch(() => null) || {};
+          const hhmm = (v) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v || "")) ? String(v) : null;
+          const sets = [];
+          if (typeof body.enabled === "boolean") sets.push(["chalet_enabled", body.enabled ? "1" : "0"]);
+          if (typeof body.requireStay === "boolean") sets.push(["chalet_require_stay", body.requireStay ? "1" : "0"]);
+          if (body.open !== undefined) { if (!hhmm(body.open)) return json({ ok: false, error: "Hora de inicio no v\xE1lida." }, 400, cors); sets.push(["chalet_open", body.open]); }
+          if (body.close !== undefined) { if (!hhmm(body.close)) return json({ ok: false, error: "Hora de cierre no v\xE1lida." }, 400, cors); sets.push(["chalet_close", body.close]); }
+          if (!sets.length) return json({ ok: false, error: "Nada que cambiar." }, 400, cors);
+          await env.DB.batch(sets.map(([k, v]) => env.DB.prepare("INSERT INTO rest_settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at").bind(k, v, authUser.id, nowIso)));
+          await logAudit(env, authUser, { action: "chalet_orders_settings", category: "operations", targetLabel: "Pedidos de chalets", details: sets.map(([k, v]) => k.replace("chalet_", "") + "=" + v).join(", ") });
+          return json({ ok: true, chaletSettings: await chaletOrderSettings(env) }, 200, cors);
         }
         const qrRot = url.pathname.match(/^\/api\/restaurant\/service\/qr\/(\d+)\/rotate$/);
         if (qrRot && request.method === "POST") {
           if (!authUser.canManageOperations) return json({ ok: false, error: "No autorizado." }, 403, cors);
           const n = Number(qrRot[1]);
-          if (!SERVICE_TABLES.includes(n)) return json({ ok: false, error: "Mesa no v\xE1lida." }, 400, cors);
+          if (!SERVICE_TABLES.includes(n) && !CHALET_TABLES[n]) return json({ ok: false, error: "Mesa no v\xE1lida." }, 400, cors);
           await env.DB.prepare("DELETE FROM rest_table_qr WHERE table_no = ?").bind(n).run();
-          await logAudit(env, authUser, { action: "table_qr_rotated", category: "operations", targetLabel: "Mesa " + n, details: "C\xF3digo QR cambiado: el anterior deja de servir" });
+          await logAudit(env, authUser, { action: "table_qr_rotated", category: "operations", targetLabel: tableLabel(n), details: "C\xF3digo QR cambiado: el anterior deja de servir" });
           return json({ ok: true }, 200, cors);
         }
         // ------------------------------------------------ carta QR: atender solicitudes
@@ -7746,7 +7908,7 @@ var worker_default = {
         // ------------------------------------------------ estado de un plato
         const itemMatch = url.pathname.match(/^\/api\/restaurant\/service\/items\/([A-Za-z0-9_-]+)$/);
         if (request.method === "PATCH" && itemMatch) {
-          const item = await env.DB.prepare("SELECT i.*, t.status AS ticket_status FROM rest_ticket_items i JOIN rest_tickets t ON t.id = i.ticket_id WHERE i.id = ? LIMIT 1").bind(itemMatch[1]).first();
+          const item = await env.DB.prepare("SELECT i.*, t.status AS ticket_status, t.table_no AS table_no FROM rest_ticket_items i JOIN rest_tickets t ON t.id = i.ticket_id WHERE i.id = ? LIMIT 1").bind(itemMatch[1]).first();
           if (!item || item.ticket_status !== "abierta") return json({ ok: false, error: "Plato no encontrado en una mesa abierta." }, 404, cors);
           const body = await request.json().catch(() => null);
           const next = String(body?.status || "");
@@ -7760,6 +7922,7 @@ var worker_default = {
           if (next === "anulado") {
             await logAudit(env, authUser, { action: "service_item_void", category: "operations", targetLabel: item.qty + "x " + item.name, details: "Plato anulado de una mesa abierta" });
           }
+          if ((next === "listo" || next === "anulado") && CHALET_TABLES[item.table_no]) await notifyChaletReady(env, item.table_no, item.ticket_id, item.batch_no);
           return json({ ok: true }, 200, cors);
         }
 
@@ -7778,6 +7941,7 @@ var worker_default = {
           await env.DB.prepare(
             "UPDATE rest_ticket_items SET status = ?, ready_at = CASE WHEN ? = 'listo' THEN ? ELSE ready_at END, delivered_at = CASE WHEN ? = 'entregado' THEN ? ELSE delivered_at END, updated_at = ? WHERE ticket_id = ? AND batch_no = ? AND status IN (" + placeholders + ")" + (station ? " AND station = ?" : "")
           ).bind(next, next, nowIso, next, nowIso, nowIso, ticketId, batchNo, ...from, ...(station ? [station] : [])).run();
+          if (next === "listo" && CHALET_TABLES[ticket.table_no]) await notifyChaletReady(env, ticket.table_no, ticketId, batchNo);
           return json({ ok: true }, 200, cors);
         }
 
@@ -7816,7 +7980,7 @@ var worker_default = {
             subtotal += lineRevenue;
             const recipe = await env.DB.prepare("SELECT * FROM rest_recipes WHERE id = ? LIMIT 1").bind(it.recipe_id).first();
             if (!recipe) continue;
-            const r = await registerRecipeSale(env, authUser, recipe, Number(it.qty || 1), it.notes || "", lineRevenue, "Mesa " + ticket.table_no);
+            const r = await registerRecipeSale(env, authUser, recipe, Number(it.qty || 1), it.notes || "", lineRevenue, tableLabel(ticket.table_no));
             cost += r.totalCost;
           }
           const total = subtotal + tipCop;
@@ -7827,7 +7991,7 @@ var worker_default = {
           await logAudit(env, authUser, {
             action: "service_ticket_closed",
             category: "operations",
-            targetLabel: "Mesa " + ticket.table_no,
+            targetLabel: tableLabel(ticket.table_no),
             details: "Total: $" + total.toLocaleString("es-CO") + " (" + paymentMethod + (tipCop ? ", propina $" + tipCop.toLocaleString("es-CO") : "") + ") · " + items.length + " líneas",
           });
           return json({ ok: true, subtotalCop: subtotal, tipCop, totalCop: total, costCop: cost }, 200, cors);
@@ -7846,7 +8010,7 @@ var worker_default = {
             env.DB.prepare("UPDATE rest_tickets SET status = 'anulada', closed_at = ?, closed_by_name = ?, updated_at = ? WHERE id = ?").bind(nowIso, authUser.name, nowIso, ticket.id),
             env.DB.prepare("UPDATE rest_ticket_items SET status = 'anulado', updated_at = ? WHERE ticket_id = ? AND status != 'anulado'").bind(nowIso, ticket.id),
           ]);
-          await logAudit(env, authUser, { action: "service_ticket_void", category: "operations", targetLabel: "Mesa " + ticket.table_no, details: Number(live?.n || 0) + " platos anulados" });
+          await logAudit(env, authUser, { action: "service_ticket_void", category: "operations", targetLabel: tableLabel(ticket.table_no), details: Number(live?.n || 0) + " platos anulados" });
           return json({ ok: true }, 200, cors);
         }
 
