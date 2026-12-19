@@ -1130,7 +1130,7 @@ __name(computeBenefits, "computeBenefits");
 // ---- Cuentas por pagar: proveedores, servicios públicos y otros gastos ----
 var PAYABLES_SINCE = "2026-12-18"; // compras a crédito desde aquí pasan solas a cuentas por pagar
 var UTILITY_TYPES = { energia: "Energ\xEDa", agua: "Agua y alcantarillado", gas: "Gas", internet: "Internet", telefonia: "Telefon\xEDa", tv: "Televisi\xF3n", aseo: "Aseo", administracion: "Administraci\xF3n", otro: "Otro" };
-var LOCATIONS = { restaurante: "Restaurante", susurros: "Chalet Susurros", aroma: "Chalet Aroma", bruma: "Chalet Bruma", tienda: "Tienda", general: "General" };
+var LOCATIONS = { restaurante: "Restaurante", chalets: "Chalets (compartido)", susurros: "Chalet Susurros", aroma: "Chalet Aroma", bruma: "Chalet Bruma", tienda: "Tienda", general: "General" };
 var AREAS = ["restaurante", "chalets", "tienda", "general"];
 var PAY_METHODS = ["transferencia", "efectivo", "tarjeta", "pse", "debito_automatico", "otro"];
 function areaOfLocation(loc) {
@@ -1524,7 +1524,8 @@ var ASSISTANT_FILE_MAX = 10 * 1024 * 1024;
 var ASSISTANT_INLINE_MAX = 12 * 1024 * 1024;
 var ASSISTANT_FILE_DAYS = 3;
 var LIBRARY_CATEGORIES = { manuales: "Manuales", brandbook: "Brandbook", formatos: "Formatos", politicas: "Políticas", fotos: "Fotos" };
-var ASSISTANT_ACTION_TITLES = { payable: "Cuenta por pagar", compliance: "Vencimiento legal", library: "Manual corporativo", maintenance: "Reporte de mantenimiento" };
+var ASSISTANT_ACTION_TITLES = { payable: "Cuenta por pagar", compliance: "Vencimiento legal", library: "Manual corporativo", maintenance: "Reporte de mantenimiento", note_add: "Regla para el asistente", note_delete: "Olvidar una regla" };
+var ASSISTANT_NOTES_MAX = 80;
 var ASSISTANT_ACTION_SECTIONS = { payable: "payables", compliance: "compliance", library: "library", maintenance: "maintenance" };
 
 function sniffAssistantFile(buf) {
@@ -1564,6 +1565,8 @@ function formatAssistantAction(row, fileName) {
   } else if (row.kind === "maintenance") {
     add("Lugar", MAINT_LOCATIONS[p.location] || p.location); add("Arreglo", p.title); add("Prioridad", p.priority);
     if (p.blocks_rental) add("Bloquea el alquiler", "Sí"); add("Detalle", p.description);
+  } else if (row.kind === "note_add" || row.kind === "note_delete") {
+    add("Regla", p.text);
   }
   if (p.warning) add("Ojo", p.warning);
   return { id: row.id, kind: row.kind, title: ASSISTANT_ACTION_TITLES[row.kind] || row.kind, fields: f, fileName: fileName || null, status: row.status, section: ASSISTANT_ACTION_SECTIONS[row.kind] || null, error: row.error || null };
@@ -1617,6 +1620,10 @@ function assistantTools(u) {
   if (u.canManageOperations) tools.push({ name: "proponer_vencimiento_legal", description: "Propone registrar un permiso, licencia, póliza, certificado o trámite con fecha de vencimiento (RNT, bomberos, sanidad, cámara de comercio, extintores, pólizas…), con su documento. No guarda nada: la persona lo confirma.", parameters: { type: "object", properties: { tramite: { type: "string" }, categoria: { type: "string", enum: Object.keys(COMPLIANCE_CATEGORIES) }, entidad: { type: "string", description: "Entidad que lo expide" }, vence: { type: "string", description: "AAAA-MM-DD" }, repetir_meses: { type: "integer", description: "Cada cuántos meses se renueva (0 si no aplica)" }, avisar_dias: { type: "integer", description: "Días de anticipación del aviso (por defecto 30)" }, notas: { type: "string" }, ...fileParam }, required: ["tramite", "categoria"] } });
   if (u.canManageLibrary) tools.push({ name: "proponer_documento_manual", description: "Propone guardar el archivo adjunto en el Manual corporativo (manuales, políticas, formatos, brandbook o fotos). No guarda nada: la persona lo confirma.", parameters: { type: "object", properties: { titulo: { type: "string" }, descripcion: { type: "string" }, categoria: { type: "string", enum: Object.keys(LIBRARY_CATEGORIES) }, ...fileParam }, required: ["titulo", "categoria", "archivo_ids"] } });
   tools.push({ name: "proponer_reporte_mantenimiento", description: "Propone reportar un daño o arreglo pendiente (con la foto adjunta si la hay). No guarda nada: la persona lo confirma.", parameters: { type: "object", properties: { lugar: { type: "string", enum: Object.keys(MAINT_LOCATIONS) }, arreglo: { type: "string", description: "Qué hay que arreglar, en pocas palabras" }, descripcion: { type: "string" }, prioridad: { type: "string", enum: MAINT_PRIORITIES }, bloquea_alquiler: { type: "boolean", description: "true si el chalet no se puede ocupar hasta arreglarlo" }, ...fileParam }, required: ["lugar", "arreglo"] } });
+  if (u.canManageOperations) {
+    tools.push({ name: "proponer_regla", description: "Propone guardar algo que te enseñan del negocio para tenerlo en cuenta siempre (ej. qué proveedor va con qué sede, plazos de pago, cómo se llama algo). No guarda nada: la persona lo confirma.", parameters: { type: "object", properties: { regla: { type: "string", description: "La regla redactada clara y completa, en una sola idea (máx. 300 caracteres)" } }, required: ["regla"] } });
+    tools.push({ name: "proponer_borrar_regla", description: "Propone olvidar una de las reglas guardadas (por su id). No borra nada: la persona lo confirma.", parameters: { type: "object", properties: { regla_id: { type: "string" } }, required: ["regla_id"] } });
+  }
   if (u.canManagePayables) tools.push({ name: "cuentas_por_pagar", description: "Cuentas por pagar pendientes que vencen en los próximos N días (y las vencidas), con saldo.", parameters: { type: "object", properties: { dias: { type: "integer", description: "Días hacia adelante (por defecto 30)" } } } });
   if (u.canManageOperations) {
     tools.push({ name: "vencimientos_legales", description: "Permisos, pólizas y trámites legales que vencen en los próximos N días.", parameters: { type: "object", properties: { dias: { type: "integer", description: "Días hacia adelante (por defecto 60)" } } } });
@@ -1719,7 +1726,9 @@ async function runAssistantTool(env, u, name, args, ctx = { files: new Map(), ac
     case "proponer_cuenta_por_pagar":
     case "proponer_vencimiento_legal":
     case "proponer_documento_manual":
-    case "proponer_reporte_mantenimiento": {
+    case "proponer_reporte_mantenimiento":
+    case "proponer_regla":
+    case "proponer_borrar_regla": {
       const clean = (v, n) => String(v ?? "").trim().slice(0, n);
       const fileIds = [...new Set([...(Array.isArray(args?.archivo_ids) ? args.archivo_ids : []), args?.archivo_id].map((x) => clean(x, 60)).filter(Boolean))].slice(0, 6);
       const picked = fileIds.map((fid) => ctx.files.get(fid));
@@ -1750,6 +1759,18 @@ async function runAssistantTool(env, u, name, args, ctx = { files: new Map(), ac
         if (!file) return { error: "Para guardar en el Manual corporativo hace falta el archivo adjunto (archivo_id)." };
         if (!clean(args?.titulo, 140)) return { error: "Falta el título." };
         payload = { title: clean(args.titulo, 140), description: clean(args.descripcion, 500), category: LIBRARY_CATEGORIES[args?.categoria] ? args.categoria : "manuales" };
+      } else if (name === "proponer_regla") {
+        kind = "note_add";
+        const text = clean(args?.regla, 300);
+        if (text.length < 5) return { error: "Escribe la regla completa." };
+        const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM assistant_notes").first();
+        if (Number(n?.n) >= ASSISTANT_NOTES_MAX) return { error: "Ya hay " + ASSISTANT_NOTES_MAX + " reglas guardadas. Hay que olvidar alguna antes." };
+        payload = { text };
+      } else if (name === "proponer_borrar_regla") {
+        kind = "note_delete";
+        const note = await env.DB.prepare("SELECT id, text FROM assistant_notes WHERE id = ?").bind(clean(args?.regla_id, 60)).first();
+        if (!note) return { error: "No encontré esa regla." };
+        payload = { note_id: note.id, text: note.text };
       } else {
         kind = "maintenance";
         if (!MAINT_LOCATIONS[args?.lugar]) return { error: "Lugar no válido." };
@@ -1778,7 +1799,7 @@ async function runAssistantTool(env, u, name, args, ctx = { files: new Map(), ac
 }
 __name(runAssistantTool, "runAssistantTool");
 
-function assistantSystemPrompt(u) {
+function assistantSystemPrompt(u, notes = []) {
   const today = todayBogotaIso();
   const weekday = new Date(today + "T12:00:00Z").toLocaleDateString("es-CO", { weekday: "long", timeZone: "UTC" });
   const perms = [u.canViewReports && "ve reportes y ventas", u.canManageReservations && "administra reservas", u.canManagePayables && "maneja cuentas por pagar", u.canManageOperations && "es de Dirección/administración", u.canManageLibrary && "puede subir al Manual corporativo"].filter(Boolean).join(", ") || "rol de equipo (sin datos financieros)";
@@ -1804,9 +1825,14 @@ Documentos y fotos que te suben:
 - Luego usa la herramienta proponer_… con los datos y archivo_ids. Eso NO guarda nada: aparece una tarjeta y la persona toca Confirmar. Nunca digas que quedó guardado; di que revise la tarjeta y confirme.
 - En facturas colombianas el total a pagar suele decir "Total a pagar" o "Valor total"; la fecha límite "Fecha de vencimiento", "Pague antes de" o "Fecha límite de pago". Servicios públicos (EPM, gas, internet) son tipo "servicio". Si no sabes la sede, deduce por la dirección o el concepto; si no se puede, pregunta.
 - Si el archivo no se puede leer bien, dilo y pide una foto más clara o el PDF.
+- Una cuenta que es de los tres chalets a la vez va con sede "chalets"; si es de uno solo, con ese chalet.
+
+Reglas que te enseñan:
+- Cuando alguien te enseñe algo del negocio que sirva para después (qué proveedor va con qué sede, plazos, nombres), propón guardarlo con proponer_regla, redactado claro y completo. Si además hay un documento pendiente, aplica la regla de una vez.
+- Solo Dirección/administración puede enseñarte reglas; si alguien más lo intenta, dile que se lo pida a ellos.
 - Lo que no puedes hacer todavía (cambiar o borrar registros, crear reservas, liquidar nómina, subir documentos de empleados): explica dónde se hace.
 
-${ASSISTANT_MANUAL}`;
+${notes.length ? "REGLAS DEL NEGOCIO QUE EL EQUIPO TE ENSEÑÓ (síguelas siempre; mandan sobre lo que deduzcas):\n" + notes.map((n) => "- [" + n.id + "] " + n.text).join("\n") + "\n\n" : ""}${ASSISTANT_MANUAL}`;
 }
 __name(assistantSystemPrompt, "assistantSystemPrompt");
 
@@ -1850,17 +1876,18 @@ async function askAssistant(env, u, history) {
     parts.push({ text: m.text || "(Sin texto, solo el adjunto.)" });
     contents.push({ role: m.role === "user" ? "user" : "model", parts });
   }
+  const notes = ((await env.DB.prepare("SELECT id, text FROM assistant_notes ORDER BY created_at LIMIT ?").bind(ASSISTANT_NOTES_MAX).all().catch(() => ({ results: [] }))).results) || [];
   const ctx = { files, actions: [] };
   const used = [];
   for (let step = 0; step < 8; step++) {
     const payload = JSON.stringify({
-      systemInstruction: { parts: [{ text: assistantSystemPrompt(u) }] },
+      systemInstruction: { parts: [{ text: assistantSystemPrompt(u, notes) }] },
       contents,
       tools: [{ functionDeclarations: tools }],
       toolConfig: { functionCallingConfig: { mode: "AUTO" } },
       generationConfig: { maxOutputTokens: 8192, thinkingConfig: { thinkingLevel: env.GEMINI_THINKING || "medium" } }
     });
-    const busy = (st) => st === 429 || st === 500 || st === 503 || st === 504;
+    const busy = (st) => st === 408 || st === 429 || st === 499 || st >= 500;
     let res = null, detail = "";
     for (const m of model ? [model] : candidates) {
       for (let attempt = 0; attempt < (model ? 3 : 2); attempt++) {
@@ -1885,7 +1912,7 @@ async function askAssistant(env, u, history) {
       if (busy(res.status)) throw new AssistantError("Google (Gemini) está saturado en este momento. Intenta de nuevo en un minuto.", 503);
       if (res.status === 413 || /payload|too large|size/i.test(detail)) throw new AssistantError("Los adjuntos son muy pesados para leerlos juntos. Empieza una conversación nueva o sube archivos más livianos.", 400);
       if (res.status === 400 || res.status === 401 || res.status === 403 || res.status === 404) throw new AssistantError("El asistente no está bien configurado (clave o modelo de Gemini).", 503);
-      throw new AssistantError("El asistente no respondió. Intenta de nuevo.", 502);
+      throw new AssistantError("El asistente no respondió (código " + res.status + "). Intenta de nuevo.", 502);
     }
     const data = await res.json();
     const cand = data?.candidates?.[0];
@@ -1970,7 +1997,7 @@ function jpegsToPdf(images) {
 __name(jpegsToPdf, "jpegsToPdf");
 async function executeAssistantAction(env, u, row) {
   const p = safeJsonParse(row.payload_json, {}) || {};
-  const need = { payable: u.canManagePayables, compliance: u.canManageOperations, library: u.canManageLibrary, maintenance: true }[row.kind];
+  const need = { payable: u.canManagePayables, compliance: u.canManageOperations, library: u.canManageLibrary, maintenance: true, note_add: u.canManageOperations, note_delete: u.canManageOperations }[row.kind];
   if (!need) throw new AssistantError("No tienes permiso para guardar esto.", 403);
   const nowIso = new Date().toISOString();
   const ids = Array.isArray(p._files) && p._files.length ? p._files : row.file_id ? [row.file_id] : [];
@@ -1992,6 +2019,17 @@ async function executeAssistantAction(env, u, row) {
   }
   const ext = file ? (String(file.file_name).match(/\.([a-z0-9]{2,5})$/i)?.[1] || "bin").toLowerCase() : "";
   const put = (key) => env.FILES.put(key, bytes, { httpMetadata: { contentType: file.mime_type } });
+  if (row.kind === "note_add") {
+    const id = makeId("note");
+    await env.DB.prepare("INSERT INTO assistant_notes (id, text, created_by, created_by_name, created_at) VALUES (?, ?, ?, ?, ?)").bind(id, p.text, u.id, u.name, nowIso).run();
+    await logAudit(env, u, { action: "assistant_rule_added", category: "settings", targetLabel: "Asistente", details: p.text });
+    return { resultId: id, message: "Listo, lo tendré en cuenta siempre." };
+  }
+  if (row.kind === "note_delete") {
+    await env.DB.prepare("DELETE FROM assistant_notes WHERE id = ?").bind(p.note_id).run();
+    await logAudit(env, u, { action: "assistant_rule_removed", category: "settings", targetLabel: "Asistente", details: p.text });
+    return { resultId: p.note_id, message: "Listo, ya no la tendré en cuenta." };
+  }
   if (row.kind === "payable") {
     const id = makeId("pay");
     await env.DB.prepare("INSERT INTO payables (id, kind, area, location, payee_name, concept, invoice_ref, issue_date, due_date, amount_cop, estimated, status, source, notes, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'pendiente', 'manual', ?, ?, ?, ?)")
