@@ -1,6 +1,7 @@
 "use client";
 
 import AssistantWidget from "./AssistantWidget";
+import PullToRefresh from "./PullToRefresh";
 import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
@@ -277,6 +278,13 @@ export default function IntranetShell() {
   const [pwLoading, setPwLoading] = useState(false);
   const [pwError, setPwError] = useState<string | null>(null);
   const [pwSuccess, setPwSuccess] = useState<string | null>(null);
+
+  // Deslizar hacia abajo en el celular: se vuelve a montar la sección (recarga sus datos) y el resumen.
+  const [refreshKey, setRefreshKey] = useState(0);
+  const handlePullRefresh = () => {
+    setRefreshKey((k) => k + 1);
+    return Promise.all([loadWorkspaceData(), notif.refresh()]);
+  };
 
   const loadWorkspaceData = async () => {
     setLoadingDash(true);
@@ -943,7 +951,8 @@ export default function IntranetShell() {
           </div>
         </header>
 
-        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+        <PullToRefresh isLight={isLight} onRefresh={handlePullRefresh}>
+        <main key={refreshKey} className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
           {/* Campana de notificaciones (en móvil va en el encabezado) */}
           <div className="hidden lg:flex justify-end -mt-2 mb-3">
             <NotificationBell
@@ -1062,6 +1071,7 @@ export default function IntranetShell() {
             <EnergySoftSignature size="sm" />
           </footer>
         </main>
+        </PullToRefresh>
       </div>
 
       {/* Modal cambio de contraseña propio (todos excepto Sandra) */}
