@@ -68,6 +68,8 @@ export default function KitchenTab({ styles, kiosk = false }: Props) {
       const byBatch = new Map<number, ServiceItem[]>();
       for (const i of t.items) {
         if (station !== "all" && i.station !== station) continue;
+        // Cargos como el domicilio al chalet no son trabajo de cocina: se cobran, no se preparan.
+        if (i.category === "cargos") continue;
         if (!byBatch.has(i.batch_no)) byBatch.set(i.batch_no, []);
         byBatch.get(i.batch_no)!.push(i);
       }
