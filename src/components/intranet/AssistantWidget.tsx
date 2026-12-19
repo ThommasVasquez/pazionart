@@ -276,7 +276,8 @@ export default function AssistantWidget({ user, isLight, sections, onNavigate }:
   const card = (a: ActionCard) => (
     <div key={a.id} className={`mt-2 rounded-xl border overflow-hidden ${isLight ? "border-[#A45D41]/25 bg-[#FFF8F3]" : "border-[#D48B6A]/30 bg-[#241C17]"}`}>
       <p className={`px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider ${isLight ? "bg-[#A45D41]/10 text-[#A45D41]" : "bg-[#D48B6A]/12 text-[#D48B6A]"}`}>{a.title}</p>
-      <dl className="px-3 py-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+      {/* Listas largas (p. ej. muchos insumos) se desplazan dentro de la tarjeta. */}
+      <dl className={`px-3 py-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs ${a.fields.length > 12 ? "max-h-72 overflow-y-auto" : ""}`}>
         {a.fields.map(([k, v]) => (
           <Fragment key={k}>
             <dt className={muted}>{k}</dt>
