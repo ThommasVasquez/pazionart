@@ -4,8 +4,73 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { FileText, Loader2, Pause, Play } from "lucide-react";
 import { chatFileUrl, formatDuration, type ChatMessage } from "@/lib/chat";
 
-/** Solo suena una nota a la vez. */
-let playing: HTMLAudioElement | null = null;
+/**
+ * Un solo reproductor para todas las notas: suena una a la vez y, en iPhone, el primer toque lo «desbloquea»
+ * para que la siguiente nota pueda empezar sola.
+ */
+const SILENT = "data:audio/wav;base64,UklGRrQBAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YZABAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA";
+const RATES = [1, 1.5, 2];
+const RATE_KEY = "pz_voice_rate";
+let shared: HTMLAudioElement | null = null;
+let owner: number | null = null;
+let ownerLoading = false;
+let afterEnd: (() => void) | null = null;
+let rate = 0;
+const subs = new Set<() => void>();
+const emit = () => subs.forEach((f) => f());
+
+function currentRate() {
+  if (!rate) {
+    const v = typeof window === "undefined" ? 1 : Number(window.localStorage.getItem(RATE_KEY));
+    rate = RATES.includes(v) ? v : 1;
+  }
+  return rate;
+}
+
+function nextRate() {
+  const r = RATES[(RATES.indexOf(currentRate()) + 1) % RATES.length];
+  rate = r;
+  try {
+    window.localStorage.setItem(RATE_KEY, String(r));
+  } catch {}
+  if (shared) {
+    shared.defaultPlaybackRate = r;
+    shared.playbackRate = r;
+  }
+  emit();
+}
+
+function player(): HTMLAudioElement {
+  if (shared) return shared;
+  const a = new Audio();
+  a.preload = "auto";
+  const real = () => !a.src.startsWith("data:");
+  a.addEventListener("playing", () => {
+    if (!real()) return;
+    ownerLoading = false;
+    if (a.playbackRate !== currentRate()) a.playbackRate = currentRate();
+    emit();
+  });
+  a.addEventListener("pause", () => real() && emit());
+  a.addEventListener("timeupdate", () => real() && emit());
+  a.addEventListener("ended", () => {
+    if (!real()) return;
+    const then = afterEnd;
+    owner = null;
+    afterEnd = null;
+    emit();
+    then?.();
+  });
+  shared = a;
+  return a;
+}
+
+/** Hace sonar la nota de voz de ese mensaje (para seguir con la siguiente). */
+export function playVoice(messageId: number) {
+  window.dispatchEvent(new CustomEvent("pz-voice-play", { detail: messageId }));
+}
+
+const speedLabel = (r: number) => `${String(r).replace(".", ",")}×`;
 
 export function VoicePlayer({
   message,
@@ -13,73 +78,93 @@ export function VoicePlayer({
   isLight,
   onHeard,
   onTranscribe,
+  onEnded,
 }: {
   message: ChatMessage;
   mine: boolean;
   isLight: boolean;
   onHeard: () => void;
   onTranscribe: () => Promise<void>;
+  /** Al terminar: la siguiente nota, si la hay. */
+  onEnded?: () => void;
 }) {
-  const audio = useRef<HTMLAudioElement | null>(null);
-  const [state, setState] = useState<"idle" | "loading" | "playing" | "paused">("idle");
-  const [pos, setPos] = useState(0);
+  const [snap, setSnap] = useState<{ state: "idle" | "loading" | "playing" | "paused"; pos: number; speed: number }>(() => ({ state: "idle", pos: 0, speed: currentRate() }));
   const [error, setError] = useState<string | null>(null);
   const [transcribing, setTranscribing] = useState(false);
   const told = useRef(false);
+  const latest = useRef({ onHeard, onEnded });
+  useEffect(() => {
+    latest.current = { onHeard, onEnded };
+  });
   const total = (message.durationMs || 0) / 1000;
+  const id = message.id;
 
-  useEffect(
-    () => () => {
-      audio.current?.pause();
-    },
-    []
-  );
-
-  const toggle = async () => {
+  const start = useCallback(async () => {
     setError(null);
-    const a = audio.current;
-    if (a && state === "playing") {
-      a.pause();
+    const a = player();
+    if (owner === id && !a.src.startsWith("data:")) {
+      if (a.paused) await a.play().catch(() => setError("No se pudo reproducir."));
+      else a.pause();
       return;
     }
-    if (a) {
-      if (playing && playing !== a) playing.pause();
-      playing = a;
-      await a.play().catch(() => setError("No se pudo reproducir."));
-      return;
-    }
-    setState("loading");
+    a.pause();
+    owner = id;
+    ownerLoading = true;
+    afterEnd = () => latest.current.onEnded?.();
+    emit();
+    // Dentro del toque, aunque el archivo tarde en bajar: así iPhone deja sonar las siguientes.
+    a.src = SILENT;
+    a.play().catch(() => {});
     try {
-      const url = message.localUrl || (await chatFileUrl(message.id));
-      const el = new Audio(url);
-      el.preload = "auto";
-      el.ontimeupdate = () => setPos(el.currentTime);
-      el.onplay = () => {
-        setState("playing");
-        if (!told.current && !mine) {
-          told.current = true;
-          onHeard();
-        }
-      };
-      el.onpause = () => setState("paused");
-      el.onended = () => {
-        setState("paused");
-        setPos(0);
-      };
-      audio.current = el;
-      if (playing) playing.pause();
-      playing = el;
-      await el.play();
+      const url = message.localUrl || (await chatFileUrl(id));
+      if (owner !== id) return;
+      a.src = url;
+      a.defaultPlaybackRate = currentRate();
+      a.playbackRate = currentRate();
+      await a.play();
     } catch {
-      setState("idle");
-      setError("No se pudo reproducir.");
+      if (owner === id) {
+        owner = null;
+        ownerLoading = false;
+        afterEnd = null;
+        emit();
+        setError("No se pudo reproducir.");
+      }
     }
-  };
+  }, [id, message.localUrl]);
+
+  // Sigue al reproductor compartido y responde a «que suene esta nota».
+  useEffect(() => {
+    const read = () => {
+      const a = shared;
+      const on = owner === id && a !== null;
+      const state = !on ? "idle" : ownerLoading ? "loading" : a.paused ? "paused" : "playing";
+      setSnap({ state, pos: on ? a.currentTime : 0, speed: currentRate() });
+      if (state === "playing" && !told.current && !mine) {
+        told.current = true;
+        latest.current.onHeard();
+      }
+    };
+    const onPlay = (e: Event) => {
+      if ((e as CustomEvent<number>).detail === id) void start();
+    };
+    subs.add(read);
+    window.addEventListener("pz-voice-play", onPlay);
+    return () => {
+      subs.delete(read);
+      window.removeEventListener("pz-voice-play", onPlay);
+      // Al salir de la conversación, deja de sonar.
+      if (owner === id) {
+        shared?.pause();
+        owner = null;
+        afterEnd = null;
+      }
+    };
+  }, [id, mine, start]);
 
   const seek = (v: number) => {
-    const a = audio.current;
-    if (a && Number.isFinite(v)) a.currentTime = v;
-    setPos(v);
+    if (owner === id && shared && Number.isFinite(v)) shared.currentTime = v;
+    setSnap((s) => ({ ...s, pos: v }));
   };
 
   const transcribe = async () => {
@@ -94,8 +179,10 @@ export function VoicePlayer({
     }
   };
 
+  const { state, pos, speed } = snap;
   const track = mine ? "accent-white" : isLight ? "accent-[#A45D41]" : "accent-[#D48B6A]";
   const btn = mine ? "bg-white/20 hover:bg-white/30" : isLight ? "bg-[#A45D41] text-white hover:bg-[#8E4F37]" : "bg-[#D48B6A] text-[#151D14] hover:bg-[#E0A083]";
+  const pill = mine ? "bg-white/20 hover:bg-white/30" : isLight ? "bg-[#1A2219]/10 hover:bg-[#1A2219]/15" : "bg-[#F5F2ED]/12 hover:bg-[#F5F2ED]/20";
   const shown = state === "idle" ? total : pos;
 
   return (
@@ -103,7 +190,7 @@ export function VoicePlayer({
       <div className="flex items-center gap-2.5">
         <button
           type="button"
-          onClick={() => void toggle()}
+          onClick={() => void start()}
           className={`w-9 h-9 shrink-0 rounded-full flex items-center justify-center cursor-pointer ${btn}`}
           aria-label={state === "playing" ? "Pausar nota de voz" : "Escuchar nota de voz"}
         >
@@ -120,6 +207,17 @@ export function VoicePlayer({
           aria-label="Avance de la nota de voz"
           className={`flex-1 h-1 cursor-pointer ${track}`}
         />
+        {state === "playing" || state === "paused" ? (
+          <button
+            type="button"
+            onClick={nextRate}
+            className={`shrink-0 min-w-9 h-6 px-1.5 rounded-full text-[11px] font-bold tabular-nums cursor-pointer ${pill}`}
+            aria-label={`Velocidad ${speedLabel(speed)}. Cambiar velocidad`}
+            title="Velocidad"
+          >
+            {speedLabel(speed)}
+          </button>
+        ) : null}
         <span className="text-[11px] tabular-nums opacity-80 w-9 text-right">{formatDuration(shown * 1000)}</span>
       </div>
       {message.transcript ? (

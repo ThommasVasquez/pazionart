@@ -27,6 +27,7 @@ import {
   Paperclip,
   PenLine,
   Pencil,
+  Search,
   Settings2,
   SmilePlus,
   Trash2,
@@ -45,6 +46,7 @@ import {
   chatPeerId,
   chatRoomTitle,
   chatTime,
+  chatTypingText,
   downloadChatFile,
   formatBytes,
   formatDuration,
@@ -56,10 +58,12 @@ import {
   type ChatPerson,
   type ChatReceipt,
   type ChatRoom,
+  type ChatSearchHit,
+  type ChatTyping,
 } from "@/lib/chat";
 import { ChatModal, ForwardDialog, MessageInfoDialog, ReactionsDialog } from "./ChatDialogs";
 import ImageAnnotator from "./ImageAnnotator";
-import { VoicePlayer, useVoiceRecorder } from "./VoiceNote";
+import { VoicePlayer, playVoice, useVoiceRecorder } from "./VoiceNote";
 import { chatTheme, nameColor } from "./theme";
 
 const IMAGE_TYPES = /^image\/(jpeg|png|webp|gif|heic|heif)$/i;
@@ -167,6 +171,28 @@ function Linkified({ text, mentions }: { text: string; mentions?: MentionStyle }
       return <s key={k}>{inner}</s>;
     });
   return <>{render(chatFormat(text), "f")}</>;
+}
+
+/** Resalta lo buscado (sin importar mayúsculas ni tildes). */
+function Highlight({ text, q }: { text: string; q: string }) {
+  const fold = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const needle = fold(q.trim());
+  // Se pliega letra por letra para que las posiciones coincidan con el texto original.
+  const folded = Array.from(text, (ch) => fold(ch).slice(0, 1) || ch).join("");
+  const chars = Array.from(text);
+  const at = needle ? folded.indexOf(needle) : -1;
+  if (at < 0) return <>{text}</>;
+  const before = chars.slice(0, at).join("");
+  const hit = chars.slice(at, at + needle.length).join("");
+  const after = chars.slice(at + needle.length).join("");
+  const start = before.length > 60 ? `…${before.slice(-50)}` : before;
+  return (
+    <>
+      {start}
+      <mark className="bg-[#E2B862]/40 text-inherit rounded px-0.5">{hit}</mark>
+      {after}
+    </>
+  );
 }
 
 /** Reacciones rápidas (como en WhatsApp) y más para elegir. */
@@ -308,6 +334,12 @@ export default function ChatThread({
   const [infoMsg, setInfoMsg] = useState<ChatMessage | null>(null);
   const [newBelow, setNewBelow] = useState(0);
   const [flash, setFlash] = useState<number | null>(null);
+  const [typing, setTyping] = useState<ChatTyping[]>([]);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [sq, setSq] = useState("");
+  const [hits, setHits] = useState<ChatSearchHit[] | null>(null);
+  const [searchBusy, setSearchBusy] = useState(false);
+  const jumpAfter = useRef<number | null>(null);
   const [joining, setJoining] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [okNote, setOkNote] = useState<string | null>(null);
@@ -372,6 +404,7 @@ export default function ChatThread({
     if (r.replies.length) setExtra((prev) => new Map([...prev, ...r.replies.map((m) => [m.id, m] as const)]));
     setReceipts((prev) => ({ ...prev, ...r.receipts }));
     setInfo(r.room);
+    if (mode !== "before") setTyping(r.typing || []);
     const maxSeq = Math.max(r.lastSeq, ...r.messages.map((m) => m.seq), cursor.current.lastSeq);
     cursor.current.lastSeq = maxSeq;
     cursor.current.since = new Date(Date.parse(r.serverTime) - 3000).toISOString();
@@ -462,6 +495,70 @@ export default function ChatThread({
       keepScroll.current = null;
     }
   }, [msgs]);
+
+  // Búsqueda dentro de la conversación (espera a que se deje de escribir).
+  useEffect(() => {
+    if (!searchOpen) return;
+    const q = sq.trim();
+    if (q.length < 2) return;
+    let alive = true;
+    const timer = window.setTimeout(async () => {
+      setSearchBusy(true);
+      try {
+        const r = await chatApi.search(room.id, q);
+        if (alive) setHits(r.results);
+      } catch {
+        if (alive) setHits([]);
+      } finally {
+        if (alive) setSearchBusy(false);
+      }
+    }, 300);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [sq, searchOpen, room.id]);
+
+  const closeSearch = () => {
+    setSearchOpen(false);
+    setSq("");
+    setHits(null);
+  };
+
+  const goToHit = async (h: ChatSearchHit) => {
+    closeSearch();
+    if (msgs.some((m) => m.id === h.id)) return jumpTo(h.id);
+    if (!cursor.current.firstSeq || h.seq >= cursor.current.firstSeq) return;
+    try {
+      const r = await chatApi.messages(room.id, { before: cursor.current.firstSeq, min: Math.max(1, h.seq - 5) });
+      jumpAfter.current = h.id;
+      apply(r, "before");
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "No se pudo abrir ese mensaje.");
+    }
+  };
+
+  // «Escribiendo…» / «grabando audio…»: se avisa al empezar y cada 4 s mientras sigue.
+  const typingSent = useRef<{ state: "" | "text" | "voice"; at: number }>({ state: "", at: 0 });
+  const sendTyping = useCallback(
+    (state: "" | "text" | "voice") => {
+      if (hidden) return;
+      const cur = typingSent.current;
+      const now = Date.now();
+      if (state === cur.state && (state === "" || now - cur.at < 4000)) return;
+      typingSent.current = { state, at: now };
+      void chatApi.typing(room.id, state).catch(() => {});
+    },
+    [hidden, room.id]
+  );
+  useEffect(() => {
+    const sent = typingSent;
+    const roomId = room.id;
+    return () => {
+      if (sent.current.state) void chatApi.typing(roomId, "").catch(() => {});
+      sent.current = { state: "", at: 0 };
+    };
+  }, [room.id]);
 
   const loadOlder = async () => {
     if (older || !hasMore || !cursor.current.firstSeq) return;
@@ -616,6 +713,7 @@ export default function ChatThread({
       return;
     }
     if (!body && !staged.length) return;
+    typingSent.current = { state: "", at: 0 };
     const reply = replyTo?.id ?? null;
     const files = staged;
     setMq(null);
@@ -639,6 +737,25 @@ export default function ChatThread({
       [replyTo, room.id]
     )
   );
+
+  useEffect(() => {
+    if (!voice.recording) return;
+    sendTyping("voice");
+    const timer = window.setInterval(() => sendTyping("voice"), 4000);
+    return () => {
+      window.clearInterval(timer);
+      sendTyping("");
+    };
+  }, [voice.recording, sendTyping]);
+
+  // Al terminar una nota de voz, sigue la siguiente si viene justo después.
+  const onVoiceEnded = (m: ChatMessage) => {
+    const i = msgs.findIndex((x) => x.id === m.id);
+    const next = i >= 0 ? msgs[i + 1] : undefined;
+    if (!next || next.kind !== "voice" || next.deleted || next.tempId) return;
+    document.getElementById(`msg-${next.id}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    playVoice(next.id);
+  };
 
   const onHeard = (m: ChatMessage) => {
     void chatApi.heard(m.id).catch(() => {});
@@ -734,6 +851,14 @@ export default function ChatThread({
     window.setTimeout(() => setFlash(null), 1600);
   };
 
+  // Mensaje elegido en la búsqueda que no estaba cargado: se salta a él cuando aparece.
+  useEffect(() => {
+    const id = jumpAfter.current;
+    if (id === null || !msgs.some((m) => m.id === id)) return;
+    jumpAfter.current = null;
+    requestAnimationFrame(() => jumpTo(id));
+  });
+
   const join = async () => {
     setJoining(true);
     try {
@@ -768,6 +893,7 @@ export default function ChatThread({
     ? "Rama pública"
     : "Todo el equipo";
   const RoomIcon = info.parentId ? GitBranch : info.visibility === "private" ? Lock : Globe2;
+  const typingNow = chatTypingText(typing, direct, (id) => byId.get(id)?.name || "Alguien");
 
   // ---------- Mensajes ----------
   const rendered: React.ReactNode[] = [];
@@ -833,6 +959,7 @@ export default function ChatThread({
         onHeard={() => onHeard(m)}
         onTranscribe={() => onTranscribe(m)}
         onRetry={() => retry(m)}
+        onVoiceEnded={() => onVoiceEnded(m)}
       />
     );
     prev = m;
@@ -859,9 +986,21 @@ export default function ChatThread({
             {info.parentTitle && <span className={`font-normal ${t.muted}`}>{info.parentTitle} › </span>}
             {roomTitle}
           </p>
-          <p className={`text-[11px] truncate ${hidden ? t.accent : t.muted}`}>{subtitle}</p>
+          <p className={`text-[11px] truncate ${hidden || typingNow ? t.accent : t.muted}`} aria-live="polite">
+            {typingNow || subtitle}
+          </p>
         </button>
         {info.muted && <BellOff className={`w-4 h-4 ${t.muted}`} aria-label="Silenciada" />}
+        <button
+          type="button"
+          onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
+          className={`p-2 rounded-lg cursor-pointer ${searchOpen ? t.active : t.hover}`}
+          aria-label="Buscar en la conversación"
+          aria-expanded={searchOpen}
+          title="Buscar"
+        >
+          <Search className="w-4 h-4" />
+        </button>
         <button type="button" onClick={onOpenSettings} className={`p-2 rounded-lg cursor-pointer ${t.hover}`} aria-label="Detalles de la conversación" title="Detalles">
           <Settings2 className="w-4 h-4" />
         </button>
@@ -869,6 +1008,58 @@ export default function ChatThread({
 
       {/* Lista */}
       <div className="relative flex-1 min-h-0">
+        {searchOpen && (
+          <div className={`absolute inset-0 z-20 flex flex-col ${t.surface}`}>
+            <div className={`flex items-center gap-2 px-3 py-2 border-b ${t.line}`}>
+              <label className={`flex-1 flex items-center gap-2 px-3 py-2 rounded-xl border ${t.input}`}>
+                <Search className={`w-4 h-4 ${t.muted}`} />
+                <input
+                  autoFocus
+                  value={sq}
+                  onChange={(e) => {
+                    setSq(e.target.value);
+                    if (e.target.value.trim().length < 2) setHits(null);
+                  }}
+                  onKeyDown={(e) => e.key === "Escape" && closeSearch()}
+                  placeholder="Buscar mensajes"
+                  aria-label="Buscar mensajes en esta conversación"
+                  className="flex-1 bg-transparent outline-none text-sm"
+                />
+                {searchBusy && <Loader2 className={`w-4 h-4 animate-spin ${t.muted}`} />}
+              </label>
+              <button type="button" onClick={closeSearch} className={`p-2 rounded-lg cursor-pointer ${t.hover}`} aria-label="Cerrar búsqueda">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto px-2 py-2">
+              {hits === null ? (
+                <p className={`px-3 py-6 text-center text-xs ${t.muted}`}>Escribe al menos 2 letras. Busca en textos, documentos y notas de voz pasadas a texto.</p>
+              ) : !hits.length ? (
+                <p className={`px-3 py-6 text-center text-xs ${t.muted}`}>Sin resultados para «{sq.trim()}».</p>
+              ) : (
+                <ul className="space-y-0.5">
+                  {hits.map((h) => (
+                    <li key={h.id}>
+                      <button type="button" onClick={() => void goToHit(h)} className={`w-full text-left px-3 py-2 rounded-xl cursor-pointer ${t.hover}`}>
+                        <span className="flex items-center gap-2">
+                          <span className="flex-1 truncate text-xs font-semibold">{name(h.userId)}</span>
+                          <span className={`shrink-0 text-[10px] ${t.faint}`}>
+                            {chatDay(h.at)} · {chatTime(h.at)}
+                          </span>
+                        </span>
+                        <span className={`mt-0.5 block text-sm line-clamp-2 ${t.muted}`}>
+                          {h.kind === "voice" && <Mic className="inline w-3.5 h-3.5 mr-1 -mt-0.5" />}
+                          {h.kind === "file" && <FileText className="inline w-3.5 h-3.5 mr-1 -mt-0.5" />}
+                          <Highlight text={h.text} q={sq} />
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        )}
         <div ref={listRef} onScroll={onScroll} className="h-full overflow-y-auto px-3 sm:px-5 py-3 space-y-0.5" aria-live="polite">
           {older && (
             <p className={`flex justify-center py-2 ${t.muted}`}>
@@ -1039,6 +1230,7 @@ export default function ChatThread({
                   setText(e.target.value);
                   autosize(e.target);
                   detectMention(e.target);
+                  sendTyping(e.target.value.trim() && !editing ? "text" : "");
                 }}
                 onSelect={(e) => detectMention(e.currentTarget)}
                 onBlur={() => window.setTimeout(() => setMq(null), 150)}
@@ -1314,6 +1506,7 @@ function MessageRow({
   onHeard,
   onTranscribe,
   onRetry,
+  onVoiceEnded,
 }: {
   m: ChatMessage;
   mine: boolean;
@@ -1336,12 +1529,23 @@ function MessageRow({
   onHeard: () => void;
   onTranscribe: () => Promise<void>;
   onRetry: () => void;
+  onVoiceEnded: () => void;
 }) {
   const t = chatTheme(isLight);
   const press = useRef<{ timer: number; x: number; y: number } | null>(null);
   const cancel = () => {
     if (press.current) window.clearTimeout(press.current.timer);
     press.current = null;
+  };
+  // Deslizar a la derecha para responder (como en WhatsApp).
+  const swipe = useRef<{ x: number; y: number; on: boolean } | null>(null);
+  const [dx, setDx] = useState(0);
+  const SWIPE_AT = 56;
+  const endSwipe = () => {
+    const s = swipe.current;
+    swipe.current = null;
+    if (s?.on && dx >= SWIPE_AT) onReply();
+    setDx(0);
   };
   const showName = !mine && !grouped && !direct;
   const reactions = m.deleted ? [] : m.reactions || [];
@@ -1356,7 +1560,20 @@ function MessageRow({
   };
 
   return (
-    <div id={`msg-${m.id}`} className={`group flex items-end gap-2 ${mine ? "justify-end" : "justify-start"} ${grouped ? "pt-0.5" : "pt-2"}`}>
+    <div
+      id={`msg-${m.id}`}
+      className={`group relative flex items-end gap-2 ${mine ? "justify-end" : "justify-start"} ${grouped ? "pt-0.5" : "pt-2"} ${dx ? "" : "transition-transform duration-200"}`}
+      style={dx ? { transform: `translateX(${dx}px)` } : undefined}
+    >
+      {dx > 0 && (
+        <span
+          className={`absolute top-1/2 -translate-y-1/2 -left-9 w-7 h-7 rounded-full flex items-center justify-center ${t.sub} ${t.accent}`}
+          style={{ opacity: Math.min(1, dx / SWIPE_AT), transform: `translateY(-50%) scale(${dx >= SWIPE_AT ? 1.1 : 0.85})` }}
+          aria-hidden
+        >
+          <CornerUpLeft className="w-4 h-4" />
+        </span>
+      )}
       {!mine && !direct && (showName ? <UserAvatar name={person?.name || "?"} url={person?.avatarUrl} className="w-7 h-7 text-[11px] mb-0.5" /> : <span className="w-7 shrink-0" />)}
       {mine && !coarse && !m.tempId && !m.deleted && (
         <HoverActions onReply={canReply ? onReply : undefined} onAction={onAction} t={t} />
@@ -1364,7 +1581,7 @@ function MessageRow({
       <div
         className={`relative max-w-[80%] sm:max-w-[68%] rounded-2xl ${media ? "p-1" : "px-3 py-2"} ${mine ? `${t.mine} rounded-br-md` : `${t.theirs} rounded-bl-md`} ${
           flash ? "ring-2 ring-[#E2B862]" : ""
-        } ${m.tempId && !m.failed ? "opacity-80" : ""} ${reactCount ? "mb-4" : ""} pointer-coarse:select-none [-webkit-touch-callout:none]`}
+        } ${m.tempId && !m.failed ? "opacity-80" : ""} ${reactCount ? "mb-4" : ""} pointer-coarse:select-none [-webkit-touch-callout:none] ${canReply && !m.tempId ? "touch-pan-y" : ""}`}
         onContextMenu={(e) => {
           if (m.tempId) return;
           e.preventDefault();
@@ -1374,16 +1591,42 @@ function MessageRow({
           if (e.pointerType === "mouse" || m.tempId) return;
           const timer = window.setTimeout(() => {
             press.current = null;
+            swipe.current = null;
             if (typeof navigator.vibrate === "function") navigator.vibrate(12);
             onAction();
           }, 450);
           press.current = { timer, x: e.clientX, y: e.clientY };
+          if (canReply && !m.deleted && m.kind !== "system") swipe.current = { x: e.clientX, y: e.clientY, on: false };
         }}
         onPointerMove={(e) => {
           if (press.current && Math.hypot(e.clientX - press.current.x, e.clientY - press.current.y) > 10) cancel();
+          const s = swipe.current;
+          if (!s) return;
+          const mx = e.clientX - s.x;
+          const my = e.clientY - s.y;
+          if (!s.on) {
+            if (Math.abs(my) > 12 && Math.abs(my) > mx) swipe.current = null;
+            else if (mx > 12 && Math.abs(my) < mx * 0.6) {
+              s.on = true;
+              try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } catch {}
+            }
+            return;
+          }
+          const next = Math.max(0, Math.min(80, mx));
+          if (next >= SWIPE_AT && dx < SWIPE_AT && typeof navigator.vibrate === "function") navigator.vibrate(8);
+          setDx(next);
         }}
-        onPointerUp={cancel}
-        onPointerCancel={cancel}
+        onPointerUp={() => {
+          cancel();
+          endSwipe();
+        }}
+        onPointerCancel={() => {
+          cancel();
+          swipe.current = null;
+          setDx(0);
+        }}
       >
         {showName && (
           <p className={`text-[11px] font-semibold mb-0.5 ${media ? "px-2 pt-1" : ""}`} style={{ color }}>
@@ -1422,7 +1665,7 @@ function MessageRow({
             )}
           </>
         ) : m.kind === "voice" ? (
-          <VoicePlayer message={m} mine={mine} isLight={isLight} onHeard={onHeard} onTranscribe={onTranscribe} />
+          <VoicePlayer message={m} mine={mine} isLight={isLight} onHeard={onHeard} onTranscribe={onTranscribe} onEnded={onVoiceEnded} />
         ) : m.kind === "file" ? (
           <>
             <button

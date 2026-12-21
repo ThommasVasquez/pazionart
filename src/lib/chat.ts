@@ -32,7 +32,27 @@ export interface ChatRoom {
   mentions?: number;
   /** Chat directo entre dos personas (members trae a las dos). */
   direct?: boolean;
+  /** Fijado arriba de la lista (cuándo se fijó). */
+  pinned?: string | null;
+  /** Marcado a mano como no leído. */
+  markedUnread?: boolean;
+  /** Quienes están escribiendo o grabando ahora. */
+  typing?: ChatTyping[];
   last?: { userId: string; kind: string; text: string; at: string } | null;
+}
+
+export interface ChatTyping {
+  userId: string;
+  state: "text" | "voice";
+}
+
+export interface ChatSearchHit {
+  id: number;
+  seq: number;
+  userId: string;
+  kind: ChatKind;
+  text: string;
+  at: string;
 }
 
 export interface ChatFile {
@@ -105,6 +125,7 @@ export interface ChatMessagesResponse {
   receipts: Record<string, ChatReceipt>;
   lastSeq: number;
   hasMore: boolean;
+  typing?: ChatTyping[];
   serverTime: string;
 }
 
@@ -231,6 +252,9 @@ export const chatApi = {
   updateRoom: (roomId: string, body: Record<string, unknown>) =>
     intranetFetch<{ ok: boolean }>(`/api/chat/rooms/${enc(roomId)}`, { method: "PATCH", body: JSON.stringify(body) }),
   join: (roomId: string) => intranetFetch<{ ok: boolean }>(`/api/chat/rooms/${enc(roomId)}/join`, { method: "POST" }),
+  typing: (roomId: string, state: "text" | "voice" | "") =>
+    intranetFetch<{ ok: boolean }>(`/api/chat/rooms/${enc(roomId)}/typing`, { method: "POST", body: JSON.stringify({ state }), keepalive: true }),
+  search: (roomId: string, q: string) => intranetFetch<{ results: ChatSearchHit[] }>(`/api/chat/rooms/${enc(roomId)}/search?q=${enc(q)}`),
   remove: (messageId: number) => intranetFetch<{ ok: boolean }>(`/api/chat/messages/${messageId}`, { method: "DELETE" }),
   heard: (messageId: number) => intranetFetch<{ ok: boolean }>(`/api/chat/messages/${messageId}/heard`, { method: "POST" }),
   transcript: (messageId: number) =>
@@ -315,4 +339,16 @@ export function chatListTime(iso: string): string {
 export function chatWhen(iso: string): string {
   const day = chatDay(iso);
   return `${day === "Hoy" || day === "Ayer" ? day.toLowerCase() : day} · ${chatTime(iso)}`;
+}
+
+/** «Camilo está escribiendo…», «Camilo y Ana están escribiendo…», «grabando audio…». */
+export function chatTypingText(typing: ChatTyping[] | undefined, direct: boolean, nameOf: (id: string) => string): string {
+  if (!typing?.length) return "";
+  const voice = typing.some((x) => x.state === "voice");
+  const what = voice && typing.length === 1 ? "grabando audio…" : "escribiendo…";
+  if (direct) return what;
+  const names = typing.map((x) => nameOf(x.userId).split(" ")[0]);
+  if (names.length === 1) return `${names[0]} está ${what}`;
+  if (names.length === 2) return `${names[0]} y ${names[1]} están ${what}`;
+  return `${names.length} personas están ${what}`;
 }
