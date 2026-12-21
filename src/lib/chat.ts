@@ -116,6 +116,8 @@ export interface ChatRoomsResponse {
   /** Versión vigente de las normas de uso. */
   termsVersion: number;
   unreadTotal: number;
+  /** Reuniones en curso que la persona puede ver. */
+  meetingsLive?: number;
   serverTime: string;
 }
 

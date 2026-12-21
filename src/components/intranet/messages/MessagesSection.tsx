@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bell, BellOff, ChevronDown, EyeOff, GitBranch, Globe2, Loader2, Lock, MailOpen, MessageSquareDot, MessagesSquare, Pin, PinOff, Plus, Search, ShieldCheck } from "lucide-react";
+import { Bell, BellOff, ChevronDown, EyeOff, GitBranch, Globe2, Loader2, Lock, MailOpen, MessageSquareDot, MessagesSquare, Pin, PinOff, Plus, Search, ShieldCheck, Video } from "lucide-react";
 import type { PazionartUser } from "@/lib/intranet";
 import { chatApi, chatListTime, chatPeerId, chatRoomTitle, chatTypingText, type ChatRoom, type ChatRoomsResponse } from "@/lib/chat";
 import { UserAvatar } from "../ProfileModal";
@@ -9,8 +9,12 @@ import ChatThread from "./ChatThread";
 import { ChatModal, NewChatDialog, NewRoomDialog, RoomSettingsDialog } from "./ChatDialogs";
 import { ChatTermsDialog, ChatTermsGate } from "./ChatTerms";
 import { chatTheme } from "./theme";
+import MeetingsSection from "../meetings/MeetingsSection";
 
 const ROOM_KEY = "pz_chat_room";
+/** Pestaña con la que se abre Mensajes cuando se llega desde un aviso de reunión. */
+const TAB_KEY = "pz_msg_tab";
+type MsgTab = "chats" | "meetings";
 
 export default function MessagesSection({
   user,
@@ -28,6 +32,12 @@ export default function MessagesSection({
     if (typeof window === "undefined") return null;
     const fromUrl = new URLSearchParams(window.location.search).get("room");
     return fromUrl || window.sessionStorage.getItem(ROOM_KEY);
+  });
+  const [tab, setTab] = useState<MsgTab>(() => {
+    if (typeof window === "undefined") return "chats";
+    const v = window.sessionStorage.getItem(TAB_KEY);
+    window.sessionStorage.removeItem(TAB_KEY);
+    return v === "meetings" ? "meetings" : "chats";
   });
   const [q, setQ] = useState("");
   const [dialog, setDialog] = useState<{ kind: "new"; parent: ChatRoom | null } | { kind: "chooser" } | { kind: "settings" } | { kind: "terms" } | null>(null);
@@ -59,16 +69,25 @@ export default function MessagesSection({
     // Un aviso tocado con la app abierta: primero se trae la lista (la sala puede ser nueva) y luego se abre.
     const onOpen = (e: Event) => {
       const room = (e as CustomEvent<string>).detail;
+      setTab("chats");
       void refresh().then(() => room && setActiveId(room));
+    };
+    // Un aviso de reunión (o el asistente) pide la pestaña Reuniones.
+    const onTab = (e: Event) => {
+      const next = (e as CustomEvent<MsgTab>).detail;
+      window.sessionStorage.removeItem(TAB_KEY);
+      setTab(next === "meetings" ? "meetings" : "chats");
     };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("pz-chat-open", onOpen);
+    window.addEventListener("pz-messages-tab", onTab);
     window.addEventListener("pz-chat-refresh", tick);
     return () => {
       window.clearInterval(timer);
       timer = undefined;
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("pz-chat-open", onOpen);
+      window.removeEventListener("pz-messages-tab", onTab);
       window.removeEventListener("pz-chat-refresh", tick);
     };
   }, [refresh]);
@@ -294,6 +313,56 @@ export default function MessagesSection({
     );
   }
 
+  const live = data?.meetingsLive || 0;
+  const tabs = (
+    <div role="tablist" aria-label="Mensajes o reuniones" className={`grid grid-cols-2 gap-1 p-1 rounded-xl ${t.sub}`}>
+      {(
+        [
+          ["chats", "Chats", MessagesSquare],
+          ["meetings", "Reuniones", Video],
+        ] as const
+      ).map(([id, label, Icon]) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          aria-selected={tab === id}
+          onClick={() => {
+            if (id === "chats") void refresh();
+            setTab(id);
+          }}
+          className={`relative inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${tab === id ? (isLight ? "bg-white shadow-sm" : "bg-[#243023]") : `${t.muted} ${t.hover}`}`}
+        >
+          <Icon className="w-3.5 h-3.5" /> {label}
+          {id === "chats" && tab !== "chats" && (data?.unreadTotal || 0) > 0 && (
+            <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#A45D41] text-white text-[10px] font-bold flex items-center justify-center">{data!.unreadTotal > 99 ? "99+" : data!.unreadTotal}</span>
+          )}
+          {id === "meetings" && live > 0 && (
+            <span className="inline-flex items-center gap-1 px-1.5 h-[18px] rounded-full bg-[#8D996E] text-white text-[10px] font-bold" aria-label={`${live} en curso`}>
+              <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" aria-hidden /> {live}
+            </span>
+          )}
+        </button>
+      ))}
+    </div>
+  );
+
+  // Pestaña Reuniones: llamadas, videollamadas y actas, a lo ancho del recuadro.
+  if (tab === "meetings") {
+    return (
+      <div className={`${frame} flex-col`}>
+        <div className={`px-4 pt-4 pb-3 border-b ${t.line} space-y-3`}>
+          <div className="flex items-center gap-2">
+            <MessagesSquare className={`w-5 h-5 ${t.accent}`} />
+            <p className="flex-1 text-base font-semibold" role="heading" aria-level={1}>Mensajes</p>
+          </div>
+          <div className="md:max-w-sm">{tabs}</div>
+        </div>
+        <MeetingsSection user={user} isLight={isLight} />
+      </div>
+    );
+  }
+
   return (
     <div className={frame}>
       {/* Conversaciones */}
@@ -310,6 +379,7 @@ export default function MessagesSection({
               <Plus className="w-3.5 h-3.5" /> Nueva
             </button>
           </div>
+          {tabs}
           <label className={`flex items-center gap-2 px-3 py-2 rounded-xl border ${t.input}`}>
             <Search className={`w-4 h-4 ${t.muted}`} />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar conversación" className="flex-1 bg-transparent outline-none text-sm" />
