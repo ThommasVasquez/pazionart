@@ -1,0 +1,1095 @@
+"use client";
+
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowUp,
+  Ban,
+  Camera,
+  Check,
+  CheckCheck,
+  CircleAlert,
+  Clock,
+  Copy,
+  CornerUpLeft,
+  Download,
+  EyeOff,
+  FileText,
+  GitBranch,
+  Globe2,
+  Info,
+  Loader2,
+  Lock,
+  Mic,
+  MoreHorizontal,
+  Paperclip,
+  PenLine,
+  Settings2,
+  Trash2,
+  X,
+  BellOff,
+} from "lucide-react";
+import { UserAvatar } from "../ProfileModal";
+import {
+  chatApi,
+  chatDay,
+  chatDayKey,
+  chatFileUrl,
+  chatTime,
+  downloadChatFile,
+  formatBytes,
+  formatDuration,
+  type ChatMessage,
+  type ChatMessagesResponse,
+  type ChatPerson,
+  type ChatReceipt,
+  type ChatRoom,
+} from "@/lib/chat";
+import { ChatModal, MessageInfoDialog } from "./ChatDialogs";
+import ImageAnnotator from "./ImageAnnotator";
+import { VoicePlayer, useVoiceRecorder } from "./VoiceNote";
+import { chatTheme, nameColor } from "./theme";
+
+const IMAGE_TYPES = /^image\/(jpeg|png|webp|gif|heic|heif)$/i;
+
+type BlobOpts = { caption?: string; reply?: number | null; kind: "image" | "file" | "voice"; width?: number; height?: number; durationMs?: number };
+
+/** El cuadro de texto crece con lo escrito (hasta unas 6 líneas). */
+function autosize(el: HTMLTextAreaElement | null) {
+  if (!el) return;
+  el.style.height = "auto";
+  el.style.height = `${Math.min(el.scrollHeight, 144)}px`;
+}
+
+/** Fotos: se bajan a 2048 px en JPEG (las de iPhone en HEIC también) para que suban rápido. */
+async function prepareImage(file: File): Promise<{ blob: Blob; width: number; height: number; name: string } | null> {
+  try {
+    const bmp = await createImageBitmap(file);
+    const gif = file.type === "image/gif";
+    const scale = Math.min(1, 2048 / Math.max(bmp.width, bmp.height));
+    if (gif || (scale === 1 && /jpeg|png|webp/.test(file.type) && file.size < 1.2 * 1024 * 1024)) {
+      const out = { blob: file as Blob, width: bmp.width, height: bmp.height, name: file.name };
+      bmp.close();
+      return out;
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bmp.width * scale);
+    canvas.height = Math.round(bmp.height * scale);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    bmp.close();
+    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", 0.85));
+    if (!blob) return null;
+    return { blob, width: canvas.width, height: canvas.height, name: file.name.replace(/\.[a-z0-9]+$/i, "") + ".jpg" };
+  } catch {
+    return null;
+  }
+}
+
+/** Enlaces clicables dentro del texto. */
+function Linkified({ text }: { text: string }) {
+  const parts = text.split(/(https?:\/\/[^\s<]+)/g);
+  return (
+    <>
+      {parts.map((p, i) =>
+        /^https?:\/\//.test(p) ? (
+          <a key={i} href={p} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 break-all">
+            {p}
+          </a>
+        ) : (
+          <Fragment key={i}>{p}</Fragment>
+        )
+      )}
+    </>
+  );
+}
+
+function ChatImage({ m, onOpen, className = "" }: { m: ChatMessage; onOpen?: () => void; className?: string }) {
+  const [url, setUrl] = useState<string | null>(m.localUrl || null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (m.localUrl || m.tempId) return;
+    let alive = true;
+    chatFileUrl(m.id)
+      .then((u) => alive && setUrl(u))
+      .catch(() => alive && setFailed(true));
+    return () => {
+      alive = false;
+    };
+  }, [m.id, m.localUrl, m.tempId]);
+  const w = m.file?.width || 4;
+  const h = m.file?.height || 3;
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className={`block overflow-hidden rounded-xl bg-black/10 cursor-zoom-in ${className}`}
+      style={{ aspectRatio: `${w} / ${h}`, width: `min(260px, ${Math.round((w / h) * 320)}px)`, maxWidth: "100%" }}
+      aria-label="Ver foto"
+    >
+      {url ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={url} alt={m.text || "Foto"} className="w-full h-full object-cover" />
+      ) : (
+        <span className="w-full h-full flex items-center justify-center text-[11px] opacity-70">
+          {failed ? "No se pudo cargar" : <Loader2 className="w-4 h-4 animate-spin" />}
+        </span>
+      )}
+    </button>
+  );
+}
+
+function Ticks({ m, receipt }: { m: ChatMessage; receipt?: ChatReceipt }) {
+  if (m.failed) return <CircleAlert className="w-3.5 h-3.5 text-red-200" />;
+  if (m.tempId) return <Clock className="w-3 h-3" />;
+  if (!receipt || receipt.s === "sent") return <Check className="w-3.5 h-3.5" />;
+  if (receipt.s === "delivered") return <CheckCheck className="w-3.5 h-3.5" />;
+  return <CheckCheck className="w-3.5 h-3.5 text-[#9BE3FF]" />;
+}
+
+function receiptLabel(m: ChatMessage, r?: ChatReceipt): string {
+  if (m.tempId) return "Enviando";
+  if (!r || r.t === 0) return "Enviado";
+  const voice = m.kind === "voice";
+  if (r.s === "read") return r.t > 1 ? (voice ? "Escuchada por todos" : "Leído por todos") : voice ? "Escuchada" : "Leído";
+  const base = r.s === "delivered" ? (r.t > 1 ? "Entregado a todos" : "Entregado") : "Enviado";
+  return r.t > 1 && r.r > 0 ? `${base} · ${voice ? "escuchada" : "leído"} por ${r.r} de ${r.t}` : base;
+}
+
+function preview(m: ChatMessage | undefined): string {
+  if (!m) return "Mensaje anterior";
+  if (m.deleted) return "Mensaje eliminado";
+  if (m.kind === "image") return m.text || "Foto";
+  if (m.kind === "voice") return `Nota de voz (${formatDuration(m.durationMs)})`;
+  if (m.kind === "file") return m.text || m.file?.name || "Documento";
+  return m.text;
+}
+
+export default function ChatThread({
+  room,
+  people,
+  meId,
+  oversight,
+  isLight,
+  onBack,
+  onOpenSettings,
+  onRead,
+}: {
+  room: ChatRoom;
+  people: ChatPerson[];
+  meId: string;
+  oversight: boolean;
+  isLight: boolean;
+  onBack: () => void;
+  onOpenSettings: () => void;
+  onRead: () => void;
+}) {
+  const t = chatTheme(isLight);
+  const byId = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
+  const [info, setInfo] = useState<ChatRoom>(room);
+  const [msgs, setMsgs] = useState<ChatMessage[]>([]);
+  const [extra, setExtra] = useState<Map<number, ChatMessage>>(new Map());
+  const [receipts, setReceipts] = useState<Record<string, ChatReceipt>>({});
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [older, setOlder] = useState(false);
+  const [text, setText] = useState("");
+  const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
+  const [staged, setStaged] = useState<File[]>([]);
+  const [action, setAction] = useState<ChatMessage | null>(null);
+  const [viewer, setViewer] = useState<ChatMessage | null>(null);
+  const [annotate, setAnnotate] = useState<{ m: ChatMessage; src: string } | null>(null);
+  const [infoMsg, setInfoMsg] = useState<ChatMessage | null>(null);
+  const [newBelow, setNewBelow] = useState(0);
+  const [flash, setFlash] = useState<number | null>(null);
+  const [joining, setJoining] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  // Primer mensaje sin leer al abrir (para la línea «Sin leer»).
+  const [firstUnread] = useState(() => (room.unread > 0 ? room.lastSeq - room.unread + 1 : 0));
+
+  const listRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const photoRef = useRef<HTMLInputElement>(null);
+  const cursor = useRef({ lastSeq: 0, since: "", firstSeq: 0 });
+  const activity = useRef(0);
+  const stick = useRef(true);
+  const keepScroll = useRef<number | null>(null);
+  const busy = useRef(false);
+
+  const hidden = info.access === "hidden";
+  const msgById = useMemo(() => new Map(msgs.map((m) => [m.id, m])), [msgs]);
+  const findMsg = useCallback((id: number | null) => (id ? msgById.get(id) || extra.get(id) : undefined), [msgById, extra]);
+
+  const atBottom = () => {
+    const el = listRef.current;
+    return !el || el.scrollHeight - el.scrollTop - el.clientHeight < 140;
+  };
+  const toBottom = (smooth = false) => {
+    const el = listRef.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+    setNewBelow(0);
+  };
+
+  const apply = useCallback((r: ChatMessagesResponse, mode: "initial" | "after" | "before") => {
+    const incoming = [...r.messages, ...r.changed];
+    const added = mode === "after" ? r.messages.filter((m) => m.userId !== meId).length : 0;
+    setMsgs((prev) => {
+      const map = new Map(prev.filter((m) => !m.tempId).map((m) => [m.id, m]));
+      for (const m of incoming) {
+        const old = map.get(m.id);
+        map.set(m.id, { ...m, transcript: m.transcript ?? old?.transcript ?? null });
+      }
+      const pending = prev.filter((m) => m.tempId);
+      return [...[...map.values()].sort((a, b) => a.seq - b.seq), ...pending];
+    });
+    if (r.replies.length) setExtra((prev) => new Map([...prev, ...r.replies.map((m) => [m.id, m] as const)]));
+    setReceipts((prev) => ({ ...prev, ...r.receipts }));
+    setInfo(r.room);
+    const maxSeq = Math.max(r.lastSeq, ...r.messages.map((m) => m.seq), cursor.current.lastSeq);
+    cursor.current.lastSeq = maxSeq;
+    cursor.current.since = new Date(Date.parse(r.serverTime) - 3000).toISOString();
+    if (mode !== "after") {
+      if (r.messages.length) cursor.current.firstSeq = Math.min(r.messages[0].seq, cursor.current.firstSeq || Infinity);
+      setHasMore(r.hasMore);
+    }
+    if (r.messages.length || r.changed.length) activity.current = Date.now();
+    if (mode === "after" && added) {
+      if (stick.current) requestAnimationFrame(() => toBottom(true));
+      else setNewBelow((n) => n + added);
+    }
+  }, [meId]);
+
+  // Carga inicial y luego consulta seguido (más rápido si hay movimiento; se pausa con la app en segundo plano).
+  useEffect(() => {
+    let alive = true;
+    let timer: number | undefined;
+    const visible = () => document.visibilityState === "visible";
+    const poll = async () => {
+      if (!alive || busy.current) return;
+      busy.current = true;
+      try {
+        const r = await chatApi.messages(room.id, { after: cursor.current.lastSeq, since: cursor.current.since, read: visible() ? 1 : undefined });
+        if (alive) {
+          apply(r, "after");
+          setError(null);
+        }
+      } catch (err) {
+        if (alive && err instanceof Error && /encontr/i.test(err.message)) setError(err.message);
+      } finally {
+        busy.current = false;
+      }
+    };
+    const loop = () => {
+      const idle = Date.now() - activity.current;
+      const delay = idle < 60000 ? 3000 : idle < 300000 ? 6000 : 15000;
+      timer = window.setTimeout(async () => {
+        if (visible()) await poll();
+        if (alive) loop();
+      }, delay);
+    };
+    (async () => {
+      try {
+        const r = await chatApi.messages(room.id, { read: visible() ? 1 : undefined });
+        if (!alive) return;
+        apply(r, "initial");
+        activity.current = Date.now();
+        setLoading(false);
+        onRead();
+        requestAnimationFrame(() => {
+          const el = listRef.current;
+          const mark = el?.querySelector<HTMLElement>("[data-unread-mark]");
+          if (el && mark) el.scrollTop = Math.max(0, mark.offsetTop - 80);
+          else toBottom();
+        });
+      } catch (err) {
+        if (alive) {
+          setError(err instanceof Error ? err.message : "No se pudo abrir la conversación.");
+          setLoading(false);
+        }
+      }
+      if (alive) loop();
+    })();
+    const onVisible = () => {
+      if (visible()) {
+        activity.current = Date.now();
+        void poll().then(onRead);
+      }
+    };
+    const onPush = () => void poll();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pz-chat-refresh", onPush);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pz-chat-refresh", onPush);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- una sola vez por sala
+  }, [room.id]);
+
+  // Al cargar mensajes viejos arriba, la vista se queda donde estaba.
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (el && keepScroll.current !== null) {
+      el.scrollTop = el.scrollHeight - keepScroll.current;
+      keepScroll.current = null;
+    }
+  }, [msgs]);
+
+  const loadOlder = async () => {
+    if (older || !hasMore || !cursor.current.firstSeq) return;
+    setOlder(true);
+    try {
+      const r = await chatApi.messages(room.id, { before: cursor.current.firstSeq });
+      const el = listRef.current;
+      if (el) keepScroll.current = el.scrollHeight - el.scrollTop;
+      apply(r, "before");
+    } catch {
+      // se reintenta al volver a subir
+    } finally {
+      setOlder(false);
+    }
+  };
+
+  const onScroll = () => {
+    stick.current = atBottom();
+    if (stick.current && newBelow) setNewBelow(0);
+    const el = listRef.current;
+    if (el && el.scrollTop < 120) void loadOlder();
+  };
+
+  const addTemp = (m: Partial<ChatMessage>) => {
+    const tempId = `tmp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const temp: ChatMessage = {
+      id: -Date.now(),
+      seq: Number.MAX_SAFE_INTEGER,
+      userId: meId,
+      kind: "text",
+      text: "",
+      replyTo: null,
+      file: null,
+      durationMs: null,
+      transcript: null,
+      createdAt: new Date().toISOString(),
+      deleted: false,
+      ...m,
+      tempId,
+    };
+    setMsgs((prev) => [...prev, temp]);
+    stick.current = true;
+    activity.current = Date.now();
+    requestAnimationFrame(() => toBottom(true));
+    return tempId;
+  };
+  const settle = (tempId: string, res: { message: ChatMessage; receipt: ChatReceipt | null } | null, err?: unknown) => {
+    if (res) {
+      setMsgs((prev) => {
+        const rest = prev.filter((m) => m.tempId !== tempId && m.id !== res.message.id);
+        const real = rest.filter((m) => !m.tempId);
+        const pending = rest.filter((m) => m.tempId);
+        const local = prev.find((m) => m.tempId === tempId)?.localUrl;
+        return [...[...real, { ...res.message, localUrl: local }].sort((a, b) => a.seq - b.seq), ...pending];
+      });
+      if (res.receipt) setReceipts((r) => ({ ...r, [res.message.id]: res.receipt! }));
+      cursor.current.lastSeq = Math.max(cursor.current.lastSeq, res.message.seq);
+    } else {
+      const msg = err instanceof Error ? err.message : "No se envió.";
+      setMsgs((prev) => prev.map((m) => (m.tempId === tempId ? { ...m, failed: msg } : m)));
+    }
+  };
+
+  const sendText = async (body: string, reply: number | null, tempId?: string) => {
+    const id = tempId || addTemp({ kind: "text", text: body, replyTo: reply });
+    try {
+      settle(id, await chatApi.sendText(room.id, body, reply));
+    } catch (err) {
+      settle(id, null, err);
+    }
+  };
+
+  const retryBlobs = useRef(new Map<string, { blob: Blob; name: string; opts: BlobOpts }>());
+  const sendBlob = async (blob: Blob, name: string, opts: BlobOpts, tempId?: string) => {
+    const localUrl = tempId ? undefined : URL.createObjectURL(blob);
+    const id =
+      tempId ||
+      addTemp({
+        kind: opts.kind,
+        text: opts.caption || "",
+        replyTo: opts.reply ?? null,
+        durationMs: opts.durationMs ?? null,
+        file: { name, mime: blob.type, size: blob.size, width: opts.width ?? null, height: opts.height ?? null },
+        localUrl,
+      });
+    const form = new FormData();
+    form.append("file", blob, name);
+    if (opts.caption) form.append("text", opts.caption);
+    if (opts.reply) form.append("replyTo", String(opts.reply));
+    if (opts.kind === "voice") form.append("kind", "voice");
+    if (opts.width) form.append("width", String(opts.width));
+    if (opts.height) form.append("height", String(opts.height));
+    if (opts.durationMs) form.append("durationMs", String(Math.round(opts.durationMs)));
+    retryBlobs.current.set(id, { blob, name, opts });
+    try {
+      settle(id, await chatApi.sendFile(room.id, form));
+      retryBlobs.current.delete(id);
+    } catch (err) {
+      settle(id, null, err);
+    }
+  };
+
+  const sendFile = async (file: File, caption: string, reply: number | null) => {
+    if (file.size > 25 * 1024 * 1024) {
+      setNotice(`«${file.name}» pesa más de 25 MB.`);
+      return;
+    }
+    if (IMAGE_TYPES.test(file.type)) {
+      const img = await prepareImage(file);
+      if (img) return sendBlob(img.blob, img.name, { kind: "image", caption, reply, width: img.width, height: img.height });
+    }
+    return sendBlob(file, file.name, { kind: "file", caption, reply });
+  };
+
+  const retry = (m: ChatMessage) => {
+    if (!m.tempId) return;
+    setMsgs((prev) => prev.map((x) => (x.tempId === m.tempId ? { ...x, failed: undefined } : x)));
+    const b = retryBlobs.current.get(m.tempId);
+    if (b) void sendBlob(b.blob, b.name, b.opts, m.tempId);
+    else void sendText(m.text, m.replyTo, m.tempId);
+  };
+
+  const submit = async () => {
+    const body = text.trim();
+    if (!body && !staged.length) return;
+    const reply = replyTo?.id ?? null;
+    const files = staged;
+    setText("");
+    setReplyTo(null);
+    setStaged([]);
+    requestAnimationFrame(() => autosize(inputRef.current));
+    inputRef.current?.focus();
+    if (!files.length) return sendText(body, reply);
+    for (let i = 0; i < files.length; i++) await sendFile(files[i], i === 0 ? body : "", i === 0 ? reply : null);
+  };
+
+  const voice = useVoiceRecorder(
+    useCallback(
+      (blob: Blob, durationMs: number) => {
+        const ext = blob.type.includes("webm") ? "webm" : blob.type.includes("ogg") ? "ogg" : "m4a";
+        void sendBlob(blob, `nota-de-voz.${ext}`, { kind: "voice", durationMs, reply: replyTo?.id ?? null });
+        setReplyTo(null);
+      },
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- sendBlob usa la sala actual
+      [replyTo, room.id]
+    )
+  );
+
+  const onHeard = (m: ChatMessage) => {
+    void chatApi.heard(m.id).catch(() => {});
+  };
+  const onTranscribe = async (m: ChatMessage) => {
+    const r = await chatApi.transcript(m.id);
+    setMsgs((prev) => prev.map((x) => (x.id === m.id ? { ...x, transcript: r.transcript } : x)));
+  };
+
+  const remove = async (m: ChatMessage) => {
+    if (!window.confirm("¿Eliminar este mensaje para todos?")) return;
+    try {
+      await chatApi.remove(m.id);
+      setMsgs((prev) => prev.map((x) => (x.id === m.id ? { ...x, deleted: true, text: "", file: null, transcript: null } : x)));
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "No se pudo eliminar.");
+    }
+  };
+
+  const startAnnotate = async (m: ChatMessage) => {
+    setViewer(null);
+    setAction(null);
+    try {
+      const src = m.localUrl || (await chatFileUrl(m.id));
+      setAnnotate({ m, src });
+    } catch {
+      setNotice("No se pudo abrir la foto.");
+    }
+  };
+
+  const jumpTo = (id: number) => {
+    const el = document.getElementById(`msg-${id}`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    setFlash(id);
+    window.setTimeout(() => setFlash(null), 1600);
+  };
+
+  const join = async () => {
+    setJoining(true);
+    try {
+      await chatApi.join(room.id);
+      const r = await chatApi.messages(room.id, { after: cursor.current.lastSeq, since: cursor.current.since, read: 1 });
+      apply(r, "after");
+      onRead();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "No se pudo unir.");
+    } finally {
+      setJoining(false);
+    }
+  };
+
+  const coarse = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
+  const canDelete = (m: ChatMessage) => !m.tempId && !m.deleted && m.kind !== "system" && (m.userId === meId || (oversight && !hidden));
+  const canInfo = (m: ChatMessage) => !m.tempId && !m.deleted && m.kind !== "system" && (m.userId === meId || oversight);
+
+  const name = (id: string) => (id === meId ? "Tú" : byId.get(id)?.name || "Alguien");
+  const subtitle = hidden
+    ? "Modo invisible · nadie sabe que estás aquí"
+    : info.visibility === "private"
+    ? `${(info.members || []).length} integrantes`
+    : info.parentTitle && info.parentId
+    ? "Rama pública"
+    : "Todo el equipo";
+  const RoomIcon = info.parentId ? GitBranch : info.visibility === "private" ? Lock : Globe2;
+
+  // ---------- Mensajes ----------
+  const rendered: React.ReactNode[] = [];
+  let prevDay = "";
+  let prev: ChatMessage | null = null;
+  for (const m of msgs) {
+    const day = chatDayKey(m.createdAt);
+    if (day !== prevDay) {
+      rendered.push(
+        <div key={`d-${day}`} className="flex justify-center py-2">
+          <span className={`px-3 py-1 rounded-full text-[11px] font-medium capitalize ${t.sub} ${t.muted}`}>{chatDay(m.createdAt)}</span>
+        </div>
+      );
+      prevDay = day;
+      prev = null;
+    }
+    if (firstUnread && m.seq === firstUnread && m.userId !== meId) {
+      rendered.push(
+        <div key="unread" data-unread-mark className="flex items-center gap-3 py-2">
+          <span className={`flex-1 h-px ${isLight ? "bg-[#A45D41]/30" : "bg-[#D48B6A]/30"}`} />
+          <span className={`text-[11px] font-semibold ${t.accent}`}>Sin leer</span>
+          <span className={`flex-1 h-px ${isLight ? "bg-[#A45D41]/30" : "bg-[#D48B6A]/30"}`} />
+        </div>
+      );
+    }
+    if (m.kind === "system") {
+      rendered.push(
+        <div key={m.tempId || m.id} id={`msg-${m.id}`} className="flex justify-center py-1">
+          <span className={`max-w-[85%] text-center px-3 py-1 rounded-full text-[11px] ${t.sub} ${t.muted}`}>{m.text}</span>
+        </div>
+      );
+      prev = null;
+      continue;
+    }
+    const mine = m.userId === meId;
+    const grouped = Boolean(prev && prev.userId === m.userId && Date.parse(m.createdAt) - Date.parse(prev.createdAt) < 5 * 60000);
+    const person = byId.get(m.userId);
+    const reply = m.replyTo ? findMsg(m.replyTo) : undefined;
+    rendered.push(
+      <MessageRow
+        key={m.tempId || m.id}
+        m={m}
+        mine={mine}
+        grouped={grouped}
+        person={person}
+        reply={m.replyTo ? { m: reply, name: reply ? name(reply.userId) : "" } : null}
+        receipt={receipts[m.id]}
+        isLight={isLight}
+        flash={flash === m.id}
+        coarse={Boolean(coarse)}
+        canReply={!hidden}
+        onAction={() => setAction(m)}
+        onReply={() => {
+          setReplyTo(m);
+          inputRef.current?.focus();
+        }}
+        onOpenImage={() => setViewer(m)}
+        onJump={jumpTo}
+        onHeard={() => onHeard(m)}
+        onTranscribe={() => onTranscribe(m)}
+        onRetry={() => retry(m)}
+      />
+    );
+    prev = m;
+  }
+
+  const empty = !loading && !error && !msgs.length;
+
+  return (
+    <div className="flex flex-col h-full min-h-0">
+      {/* Encabezado */}
+      <div className={`flex items-center gap-2 px-3 sm:px-4 py-3 border-b ${t.line}`}>
+        <button type="button" onClick={onBack} className={`md:hidden p-2 -ml-1 rounded-lg cursor-pointer ${t.hover}`} aria-label="Volver a las conversaciones">
+          <ArrowLeft className="w-5 h-5" />
+        </button>
+        <span className={`w-9 h-9 shrink-0 rounded-xl flex items-center justify-center ${t.sub} ${hidden ? t.muted : t.accent}`}>
+          {hidden ? <EyeOff className="w-4 h-4" /> : <RoomIcon className="w-4 h-4" />}
+        </span>
+        <button type="button" onClick={onOpenSettings} className="flex-1 min-w-0 text-left cursor-pointer">
+          <p className="text-sm font-semibold truncate">
+            {info.parentTitle && <span className={`font-normal ${t.muted}`}>{info.parentTitle} › </span>}
+            {info.title}
+          </p>
+          <p className={`text-[11px] truncate ${hidden ? t.accent : t.muted}`}>{subtitle}</p>
+        </button>
+        {info.muted && <BellOff className={`w-4 h-4 ${t.muted}`} aria-label="Silenciada" />}
+        <button type="button" onClick={onOpenSettings} className={`p-2 rounded-lg cursor-pointer ${t.hover}`} aria-label="Detalles de la conversación" title="Detalles">
+          <Settings2 className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Lista */}
+      <div className="relative flex-1 min-h-0">
+        <div ref={listRef} onScroll={onScroll} className="h-full overflow-y-auto px-3 sm:px-5 py-3 space-y-0.5" aria-live="polite">
+          {older && (
+            <p className={`flex justify-center py-2 ${t.muted}`}>
+              <Loader2 className="w-4 h-4 animate-spin" />
+            </p>
+          )}
+          {loading && (
+            <p className={`flex items-center justify-center gap-2 py-10 text-xs ${t.muted}`}>
+              <Loader2 className="w-4 h-4 animate-spin" /> Abriendo la conversación…
+            </p>
+          )}
+          {error && <p className="py-10 text-center text-xs text-red-400">{error}</p>}
+          {empty && (
+            <div className={`py-12 text-center text-xs ${t.muted}`}>
+              <p className="font-semibold">Todavía no hay mensajes.</p>
+              <p className="mt-1">{hidden ? "Cuando escriban, lo verás aquí." : "Escribe el primero."}</p>
+            </div>
+          )}
+          {rendered}
+        </div>
+        {newBelow > 0 && (
+          <button
+            type="button"
+            onClick={() => toBottom(true)}
+            className={`absolute bottom-3 left-1/2 -translate-x-1/2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold shadow-lg cursor-pointer ${t.primary}`}
+          >
+            <ArrowDown className="w-3.5 h-3.5" /> {newBelow} {newBelow === 1 ? "nuevo" : "nuevos"}
+          </button>
+        )}
+      </div>
+
+      {notice && (
+        <div className="mx-3 mb-2 flex items-center gap-2 px-3 py-2 rounded-xl bg-red-500/12 text-xs text-red-400">
+          <span className="flex-1">{notice}</span>
+          <button type="button" onClick={() => setNotice(null)} aria-label="Cerrar aviso" className="cursor-pointer">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Redactar */}
+      {hidden ? (
+        <div className={`px-4 py-3 border-t ${t.line} flex flex-wrap items-center gap-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]`}>
+          <EyeOff className={`w-4 h-4 shrink-0 ${t.accent}`} />
+          <p className={`flex-1 min-w-[200px] text-xs ${t.muted}`}>
+            Estás en modo invisible: no apareces como integrante y tus lecturas no se registran. Para escribir, únete a la sala (todos lo verán).
+          </p>
+          <button type="button" onClick={() => void join()} disabled={joining} className={`px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-60 ${t.primary}`}>
+            {joining ? "Uniendo…" : "Unirme para escribir"}
+          </button>
+        </div>
+      ) : (
+        <div className={`px-2 sm:px-3 pt-2 border-t ${t.line} pb-[max(0.5rem,env(safe-area-inset-bottom))]`}>
+          {replyTo && (
+            <div className={`mx-1 mb-2 flex items-center gap-2 pl-3 pr-1 py-1.5 rounded-xl border-l-4 border-[#A45D41] ${t.sub}`}>
+              <CornerUpLeft className={`w-3.5 h-3.5 shrink-0 ${t.accent}`} />
+              <div className="flex-1 min-w-0">
+                <p className={`text-[11px] font-semibold ${t.accent}`}>Respondiendo a {name(replyTo.userId)}</p>
+                <p className={`text-xs truncate ${t.muted}`}>{preview(replyTo)}</p>
+              </div>
+              <button type="button" onClick={() => setReplyTo(null)} className={`p-1.5 rounded-lg cursor-pointer ${t.hover}`} aria-label="Cancelar respuesta">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+          {staged.length > 0 && (
+            <div className="mx-1 mb-2 flex gap-2 overflow-x-auto">
+              {staged.map((f, i) => (
+                <span key={i} className={`shrink-0 inline-flex items-center gap-2 pl-3 pr-1 py-1.5 rounded-xl text-xs ${t.sub}`}>
+                  {IMAGE_TYPES.test(f.type) ? <Camera className="w-3.5 h-3.5" /> : <FileText className="w-3.5 h-3.5" />}
+                  <span className="max-w-[160px] truncate">{f.name}</span>
+                  <span className={t.muted}>{formatBytes(f.size)}</span>
+                  <button type="button" onClick={() => setStaged((s) => s.filter((_, j) => j !== i))} className={`p-1 rounded-md cursor-pointer ${t.hover}`} aria-label={`Quitar ${f.name}`}>
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+          {voice.error && <p className="mx-2 mb-1 text-[11px] text-red-400">{voice.error}</p>}
+          {voice.recording ? (
+            <div className="flex items-center gap-2 px-1 py-1">
+              <button type="button" onClick={() => voice.stop(false)} className={`w-11 h-11 rounded-full flex items-center justify-center cursor-pointer ${t.hover}`} aria-label="Cancelar grabación">
+                <Trash2 className="w-5 h-5 text-red-400" />
+              </button>
+              <div className={`flex-1 flex items-center gap-2 px-4 py-2.5 rounded-full ${t.sub}`}>
+                <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />
+                <span className="text-sm tabular-nums">{formatDuration(voice.elapsed)}</span>
+                <span className={`text-xs ${t.muted}`}>Grabando…</span>
+              </div>
+              <button type="button" onClick={() => voice.stop(true)} className={`w-11 h-11 rounded-full flex items-center justify-center cursor-pointer ${t.primary}`} aria-label="Enviar nota de voz">
+                <ArrowUp className="w-5 h-5" />
+              </button>
+            </div>
+          ) : (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void submit();
+              }}
+              className="flex items-end gap-1"
+            >
+              <button type="button" onClick={() => fileRef.current?.click()} className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center cursor-pointer ${t.hover} ${t.muted}`} aria-label="Adjuntar documento" title="Adjuntar documento">
+                <Paperclip className="w-5 h-5" />
+              </button>
+              <button type="button" onClick={() => photoRef.current?.click()} className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center cursor-pointer ${t.hover} ${t.muted}`} aria-label="Foto" title="Foto o cámara">
+                <Camera className="w-5 h-5" />
+              </button>
+              <textarea
+                ref={inputRef}
+                value={text}
+                onChange={(e) => {
+                  setText(e.target.value);
+                  autosize(e.target);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey && !coarse && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    void submit();
+                  }
+                }}
+                onPaste={(e) => {
+                  const files = Array.from(e.clipboardData.files || []);
+                  if (files.length) {
+                    e.preventDefault();
+                    setStaged((s) => [...s, ...files].slice(0, 10));
+                  }
+                }}
+                rows={1}
+                maxLength={4000}
+                placeholder={staged.length ? "Agrega un mensaje (opcional)" : "Escribe un mensaje"}
+                aria-label="Mensaje"
+                className={`flex-1 min-w-0 resize-none max-h-36 px-4 py-2.5 rounded-3xl border text-sm outline-none ${t.input}`}
+              />
+              {text.trim() || staged.length ? (
+                <button type="submit" className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center cursor-pointer ${t.primary}`} aria-label="Enviar">
+                  <ArrowUp className="w-5 h-5" />
+                </button>
+              ) : (
+                <button type="button" onClick={() => void voice.start()} className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center cursor-pointer ${t.primary}`} aria-label="Grabar nota de voz" title="Nota de voz">
+                  <Mic className="w-5 h-5" />
+                </button>
+              )}
+              <input
+                ref={fileRef}
+                type="file"
+                multiple
+                className="hidden"
+                onChange={(e) => {
+                  const picked = Array.from(e.target.files || []);
+                  setStaged((s) => [...s, ...picked].slice(0, 10));
+                  e.target.value = "";
+                }}
+              />
+              <input
+                ref={photoRef}
+                type="file"
+                accept="image/*"
+                multiple
+                className="hidden"
+                onChange={(e) => {
+                  const picked = Array.from(e.target.files || []);
+                  setStaged((s) => [...s, ...picked].slice(0, 10));
+                  e.target.value = "";
+                }}
+              />
+            </form>
+          )}
+        </div>
+      )}
+
+      {/* Acciones de un mensaje */}
+      {action && (
+        <ChatModal title={action.userId === meId ? "Tu mensaje" : `Mensaje de ${name(action.userId)}`} isLight={isLight} onClose={() => setAction(null)}>
+          <div className="space-y-1">
+            {!hidden && !action.deleted && !action.tempId && (
+              <ActionBtn icon={CornerUpLeft} label="Responder" onClick={() => { setReplyTo(action); setAction(null); inputRef.current?.focus(); }} t={t} />
+            )}
+            {!hidden && action.kind === "image" && !action.deleted && !action.tempId && (
+              <ActionBtn icon={PenLine} label="Responder con dibujo" onClick={() => void startAnnotate(action)} t={t} />
+            )}
+            {action.text && !action.deleted && (
+              <ActionBtn icon={Copy} label="Copiar texto" onClick={() => { void navigator.clipboard?.writeText(action.text); setAction(null); }} t={t} />
+            )}
+            {action.transcript && (
+              <ActionBtn icon={Copy} label="Copiar transcripción" onClick={() => { void navigator.clipboard?.writeText(action.transcript || ""); setAction(null); }} t={t} />
+            )}
+            {action.file && !action.tempId && !action.deleted && (
+              <ActionBtn icon={Download} label="Descargar" onClick={() => { void downloadChatFile(action.id, action.file!.name); setAction(null); }} t={t} />
+            )}
+            {canInfo(action) && (
+              <ActionBtn icon={Info} label="Info: entregado y leído" onClick={() => { setInfoMsg(action); setAction(null); }} t={t} />
+            )}
+            {canDelete(action) && (
+              <ActionBtn icon={Trash2} label="Eliminar para todos" danger onClick={() => { const m = action; setAction(null); void remove(m); }} t={t} />
+            )}
+          </div>
+        </ChatModal>
+      )}
+
+      {/* Foto en grande */}
+      {viewer && (
+        <div className="fixed inset-0 z-[115] bg-black/95 text-white flex flex-col" role="dialog" aria-modal="true" aria-label="Foto">
+          <div className="flex items-center gap-2 px-3 py-2">
+            <button type="button" onClick={() => setViewer(null)} className="p-2 rounded-lg hover:bg-white/10 cursor-pointer" aria-label="Cerrar">
+              <X className="w-5 h-5" />
+            </button>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-semibold truncate">{name(viewer.userId)}</p>
+              <p className="text-[11px] opacity-60">{chatDay(viewer.createdAt)} · {chatTime(viewer.createdAt)}</p>
+            </div>
+            {!hidden && (
+              <button type="button" onClick={() => void startAnnotate(viewer)} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#A45D41] text-sm font-semibold cursor-pointer">
+                <PenLine className="w-4 h-4" /> <span className="hidden sm:inline">Responder con dibujo</span><span className="sm:hidden">Dibujar</span>
+              </button>
+            )}
+            {!hidden && (
+              <button type="button" onClick={() => { setReplyTo(viewer); setViewer(null); inputRef.current?.focus(); }} className="p-2 rounded-lg hover:bg-white/10 cursor-pointer" aria-label="Responder" title="Responder">
+                <CornerUpLeft className="w-5 h-5" />
+              </button>
+            )}
+            {viewer.file && !viewer.tempId && (
+              <button type="button" onClick={() => void downloadChatFile(viewer.id, viewer.file!.name)} className="p-2 rounded-lg hover:bg-white/10 cursor-pointer" aria-label="Descargar" title="Descargar">
+                <Download className="w-5 h-5" />
+              </button>
+            )}
+          </div>
+          <div className="flex-1 min-h-0 flex items-center justify-center p-2" onClick={() => setViewer(null)}>
+            <ViewerImage m={viewer} />
+          </div>
+          {viewer.text && <p className="px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 text-sm text-center">{viewer.text}</p>}
+        </div>
+      )}
+
+      {annotate && (
+        <ImageAnnotator
+          src={annotate.src}
+          title={`foto de ${name(annotate.m.userId)}`}
+          onCancel={() => setAnnotate(null)}
+          onSend={async (blob, caption, size) => {
+            const target = annotate.m;
+            setAnnotate(null);
+            await sendBlob(blob, "dibujo.jpg", { kind: "image", caption, reply: target.id, width: size.width, height: size.height });
+          }}
+        />
+      )}
+
+      {infoMsg && <MessageInfoDialog message={infoMsg} people={people} isLight={isLight} onClose={() => setInfoMsg(null)} />}
+    </div>
+  );
+}
+
+function ViewerImage({ m }: { m: ChatMessage }) {
+  const [url, setUrl] = useState<string | null>(m.localUrl || null);
+  useEffect(() => {
+    if (m.localUrl || m.tempId) return;
+    let alive = true;
+    chatFileUrl(m.id).then((u) => alive && setUrl(u)).catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [m.id, m.localUrl, m.tempId]);
+  return url ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={url} alt={m.text || "Foto"} className="max-w-full max-h-full object-contain" onClick={(e) => e.stopPropagation()} />
+  ) : (
+    <Loader2 className="w-6 h-6 animate-spin opacity-60" />
+  );
+}
+
+function ActionBtn({ icon: Icon, label, onClick, danger, t }: { icon: typeof Info; label: string; onClick: () => void; danger?: boolean; t: ReturnType<typeof chatTheme> }) {
+  return (
+    <button type="button" onClick={onClick} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-left cursor-pointer ${danger ? "text-red-400 hover:bg-red-500/10" : t.hover}`}>
+      <Icon className="w-4 h-4" /> {label}
+    </button>
+  );
+}
+
+function MessageRow({
+  m,
+  mine,
+  grouped,
+  person,
+  reply,
+  receipt,
+  isLight,
+  flash,
+  coarse,
+  canReply,
+  onAction,
+  onReply,
+  onOpenImage,
+  onJump,
+  onHeard,
+  onTranscribe,
+  onRetry,
+}: {
+  m: ChatMessage;
+  mine: boolean;
+  grouped: boolean;
+  person: ChatPerson | undefined;
+  reply: { m: ChatMessage | undefined; name: string } | null;
+  receipt: ChatReceipt | undefined;
+  isLight: boolean;
+  flash: boolean;
+  coarse: boolean;
+  canReply: boolean;
+  onAction: () => void;
+  onReply: () => void;
+  onOpenImage: () => void;
+  onJump: (id: number) => void;
+  onHeard: () => void;
+  onTranscribe: () => Promise<void>;
+  onRetry: () => void;
+}) {
+  const t = chatTheme(isLight);
+  const press = useRef<{ timer: number; x: number; y: number } | null>(null);
+  const cancel = () => {
+    if (press.current) window.clearTimeout(press.current.timer);
+    press.current = null;
+  };
+  const showName = !mine && !grouped;
+  const color = nameColor(m.userId, isLight);
+  const media = m.kind === "image" && !m.deleted;
+
+  return (
+    <div id={`msg-${m.id}`} className={`group flex items-end gap-2 ${mine ? "justify-end" : "justify-start"} ${grouped ? "pt-0.5" : "pt-2"}`}>
+      {!mine && (showName ? <UserAvatar name={person?.name || "?"} url={person?.avatarUrl} className="w-7 h-7 text-[11px] mb-0.5" /> : <span className="w-7 shrink-0" />)}
+      {mine && !coarse && !m.tempId && !m.deleted && (
+        <HoverActions onReply={canReply ? onReply : undefined} onAction={onAction} t={t} />
+      )}
+      <div
+        className={`relative max-w-[80%] sm:max-w-[68%] rounded-2xl ${media ? "p-1" : "px-3 py-2"} ${mine ? `${t.mine} rounded-br-md` : `${t.theirs} rounded-bl-md`} ${
+          flash ? "ring-2 ring-[#E2B862]" : ""
+        } ${m.tempId && !m.failed ? "opacity-80" : ""} pointer-coarse:select-none [-webkit-touch-callout:none]`}
+        onContextMenu={(e) => {
+          if (m.tempId) return;
+          e.preventDefault();
+          onAction();
+        }}
+        onPointerDown={(e) => {
+          if (e.pointerType === "mouse" || m.tempId) return;
+          const timer = window.setTimeout(() => {
+            press.current = null;
+            if (typeof navigator.vibrate === "function") navigator.vibrate(12);
+            onAction();
+          }, 450);
+          press.current = { timer, x: e.clientX, y: e.clientY };
+        }}
+        onPointerMove={(e) => {
+          if (press.current && Math.hypot(e.clientX - press.current.x, e.clientY - press.current.y) > 10) cancel();
+        }}
+        onPointerUp={cancel}
+        onPointerCancel={cancel}
+      >
+        {showName && (
+          <p className={`text-[11px] font-semibold mb-0.5 ${media ? "px-2 pt-1" : ""}`} style={{ color }}>
+            {person?.name || "Alguien"}
+          </p>
+        )}
+        {reply && (
+          <button
+            type="button"
+            onClick={() => m.replyTo && onJump(m.replyTo)}
+            className={`w-full text-left mb-1.5 px-2.5 py-1.5 rounded-lg border-l-[3px] cursor-pointer ${mine ? "bg-black/15 border-white/60" : isLight ? "bg-white/70 border-[#A45D41]" : "bg-black/20 border-[#D48B6A]"} ${media ? "mt-1" : ""}`}
+          >
+            <span className={`block text-[11px] font-semibold ${mine ? "text-white/90" : t.accent}`}>{reply.name || "Mensaje"}</span>
+            <span className="flex items-center gap-2">
+              {reply.m?.kind === "image" && !reply.m.deleted && <ChatImage m={reply.m} className="!w-9 shrink-0 pointer-events-none" />}
+              <span className="text-xs opacity-80 line-clamp-2">{preview(reply.m)}</span>
+            </span>
+          </button>
+        )}
+        {m.deleted ? (
+          <p className="flex items-center gap-1.5 text-sm italic opacity-70">
+            <Ban className="w-3.5 h-3.5" /> Mensaje eliminado
+          </p>
+        ) : m.kind === "image" ? (
+          <>
+            <ChatImage m={m} onOpen={onOpenImage} />
+            {m.text && (
+              <p className="px-2 pt-1.5 text-sm whitespace-pre-wrap break-words">
+                <Linkified text={m.text} />
+              </p>
+            )}
+          </>
+        ) : m.kind === "voice" ? (
+          <VoicePlayer message={m} mine={mine} isLight={isLight} onHeard={onHeard} onTranscribe={onTranscribe} />
+        ) : m.kind === "file" ? (
+          <>
+            <button
+              type="button"
+              onClick={() => !m.tempId && m.file && void downloadChatFile(m.id, m.file.name)}
+              className={`flex items-center gap-3 min-w-[200px] max-w-[280px] p-2 rounded-xl text-left cursor-pointer ${mine ? "bg-black/15" : isLight ? "bg-white/70" : "bg-black/20"}`}
+            >
+              <span className={`w-10 h-10 shrink-0 rounded-lg flex items-center justify-center ${mine ? "bg-white/20" : isLight ? "bg-[#A45D41]/12 text-[#A45D41]" : "bg-[#D48B6A]/15 text-[#D48B6A]"}`}>
+                <FileText className="w-5 h-5" />
+              </span>
+              <span className="flex-1 min-w-0">
+                <span className="block text-sm font-medium truncate">{m.file?.name}</span>
+                <span className="block text-[11px] opacity-70">
+                  {formatBytes(m.file?.size || 0)} · {(m.file?.name.split(".").pop() || "").toUpperCase()}
+                </span>
+              </span>
+              {!m.tempId && <Download className="w-4 h-4 opacity-70" />}
+            </button>
+            {m.text && (
+              <p className="pt-1.5 text-sm whitespace-pre-wrap break-words">
+                <Linkified text={m.text} />
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="text-sm whitespace-pre-wrap break-words">
+            <Linkified text={m.text} />
+          </p>
+        )}
+        <span className={`flex items-center justify-end gap-1 mt-0.5 text-[10px] ${media ? "px-2 pb-0.5" : ""} ${mine ? "text-white/75" : "opacity-60"}`} title={mine ? receiptLabel(m, receipt) : undefined}>
+          {chatTime(m.createdAt)}
+          {mine && <Ticks m={m} receipt={receipt} />}
+          {mine && receipt && receipt.t > 1 && receipt.r > 0 && receipt.s !== "read" && <span className="tabular-nums">{receipt.r}/{receipt.t}</span>}
+        </span>
+        {m.failed && (
+          <button type="button" onClick={onRetry} className="mt-1 block text-[11px] font-semibold underline cursor-pointer">
+            No se envió · Reintentar
+          </button>
+        )}
+      </div>
+      {!mine && !coarse && !m.deleted && <HoverActions onReply={canReply ? onReply : undefined} onAction={onAction} t={t} />}
+    </div>
+  );
+}
+
+function HoverActions({ onReply, onAction, t }: { onReply?: () => void; onAction: () => void; t: ReturnType<typeof chatTheme> }) {
+  return (
+    <span className="flex items-center gap-0.5 self-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+      {onReply && (
+        <button type="button" onClick={onReply} className={`p-1.5 rounded-lg cursor-pointer ${t.hover} ${t.muted}`} aria-label="Responder" title="Responder">
+          <CornerUpLeft className="w-4 h-4" />
+        </button>
+      )}
+      <button type="button" onClick={onAction} className={`p-1.5 rounded-lg cursor-pointer ${t.hover} ${t.muted}`} aria-label="Más opciones" title="Más">
+        <MoreHorizontal className="w-4 h-4" />
+      </button>
+    </span>
+  );
+}

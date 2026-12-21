@@ -18,6 +18,8 @@ interface Props {
   isLight: boolean;
   sections: Array<{ id: IntranetSectionId; label: string }>;
   onNavigate: (id: IntranetSectionId) => void;
+  /** En Mensajes, en el celular, el botón se esconde para no tapar la conversación. */
+  raised?: boolean;
 }
 
 interface ChatSummary {
@@ -147,7 +149,7 @@ function cameraName(): string {
   return `foto-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}-${two(d.getHours())}h${two(d.getMinutes())}.jpg`;
 }
 
-export default function AssistantWidget({ user, isLight, sections, onNavigate }: Props) {
+export default function AssistantWidget({ user, isLight, sections, onNavigate, raised = false }: Props) {
   const [open, setOpen] = useState(false);
   // La conversación vive en el servidor: se sigue igual desde el PC o el celular.
   const [chatId, setChatId] = useState<string | null>(null);
@@ -446,7 +448,7 @@ export default function AssistantWidget({ user, isLight, sections, onNavigate }:
           onClick={() => setOpen(true)}
           aria-label="Abrir el asistente de Pazionart"
           title="Pregúntale al asistente"
-          className="fixed bottom-5 right-5 z-[90] w-14 h-14 rounded-full bg-[#1A2219] border border-[#8D996E]/40 shadow-[0_10px_30px_rgba(0,0,0,0.35)] flex items-center justify-center cursor-pointer transition-transform hover:scale-105 active:scale-95 group"
+          className={`fixed ${raised ? "bottom-5 max-lg:hidden" : "bottom-5"} right-5 z-[90] w-14 h-14 rounded-full bg-[#1A2219] border border-[#8D996E]/40 shadow-[0_10px_30px_rgba(0,0,0,0.35)] flex items-center justify-center cursor-pointer transition-transform hover:scale-105 active:scale-95 group`}
         >
           <span className="absolute inset-0 rounded-full ring-2 ring-[#A45D41]/40 animate-ping [animation-duration:3s] group-hover:hidden" aria-hidden />
           <Image src="/brand/simbolo-pazionart.svg" alt="" width={34} height={34} />

@@ -126,6 +126,7 @@ export default function AppInstallCard({ isLight }: { isLight: boolean }) {
 }
 
 const PREF_LABELS: Array<{ key: keyof NonNullable<PazionartUser["notifyPrefs"]>; label: string }> = [
+  { key: "chat", label: "Mensajes del chat" },
   { key: "task_assigned", label: "Tareas que me asignan" },
   { key: "mention", label: "Menciones (@)" },
   { key: "comment", label: "Comentarios y respuestas" },
