@@ -1,8 +1,8 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
-import { ArrowRight, ArrowUp, Camera, Check, CheckCircle2, FileText, Image as ImageIcon, Loader2, Paperclip, RotateCcw, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUp, Camera, Check, CheckCircle2, FileText, History, Image as ImageIcon, Loader2, Paperclip, SquarePen, Trash2, X } from "lucide-react";
 import { IntranetApiError, intranetFetch, type PazionartUser } from "@/lib/intranet";
 import type { IntranetSectionId } from "./OverviewSection";
 
@@ -20,7 +20,29 @@ interface Props {
   onNavigate: (id: IntranetSectionId) => void;
 }
 
-const STORE = "pazionart_assistant_chat";
+interface ChatSummary {
+  id: string;
+  title: string;
+  updatedAt: string;
+}
+
+/** Id de una conversación nueva; el servidor la crea con la primera pregunta. */
+function newChatId(): string {
+  const raw = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}${Math.random()}`;
+  return "ach_" + raw.replace(/[^A-Za-z0-9]/g, "").slice(0, 40);
+}
+
+/** «Hoy · 3:40 p. m.», «Ayer · …» o «18 dic · …», en hora de Colombia. */
+function whenLabel(iso: string): string {
+  const d = new Date(iso);
+  const tz = { timeZone: "America/Bogota" } as const;
+  const day = (x: Date) => x.toLocaleDateString("es-CO", tz);
+  const time = d.toLocaleTimeString("es-CO", { ...tz, hour: "numeric", minute: "2-digit" });
+  const now = new Date();
+  if (day(d) === day(now)) return `Hoy · ${time}`;
+  if (day(d) === day(new Date(now.getTime() - 864e5))) return `Ayer · ${time}`;
+  return `${d.toLocaleDateString("es-CO", { ...tz, day: "numeric", month: "short" })} · ${time}`;
+}
 
 function suggestionsFor(user: PazionartUser): string[] {
   if (user.canViewReports) return ["¿Cómo van las ventas de esta semana?", "¿Qué llegadas tenemos este fin de semana?", "¿Qué cuentas vencen en los próximos 7 días?", "¿Qué insumos se están acabando?"];
@@ -127,16 +149,14 @@ function cameraName(): string {
 
 export default function AssistantWidget({ user, isLight, sections, onNavigate }: Props) {
   const [open, setOpen] = useState(false);
-  const storeKey = `${STORE}_${user.id}`;
-  const [msgs, setMsgs] = useState<Msg[]>(() => {
-    if (typeof window === "undefined") return [];
-    try {
-      const saved = JSON.parse(sessionStorage.getItem(storeKey) || "[]");
-      return Array.isArray(saved) ? saved.slice(-30) : [];
-    } catch {
-      return [];
-    }
-  });
+  // La conversación vive en el servidor: se sigue igual desde el PC o el celular.
+  const [chatId, setChatId] = useState<string | null>(null);
+  const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [fresh, setFresh] = useState(false); // eligió «Nueva conversación»: no se carga la anterior
+  const [loadingChat, setLoadingChat] = useState(false);
+  const [view, setView] = useState<"chat" | "history">("chat");
+  const [chats, setChats] = useState<ChatSummary[] | null>(null);
+  const [historyError, setHistoryError] = useState("");
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<Pending[]>([]);
@@ -148,13 +168,101 @@ export default function AssistantWidget({ user, isLight, sections, onNavigate }:
   const camRef = useRef<HTMLInputElement>(null);
   const sectionMap = new Map(sections.map((s) => [s.id as string, s.label]));
 
+  // Respuestas que llegan tarde (otra carga, una pregunta nueva) no pisan lo que se ve.
+  const seq = useRef(0);
+  const busyRef = useRef(false);
+  const live = useRef({ chatId: null as string | null, fresh: false, view: "chat" as "chat" | "history", at: 0 });
   useEffect(() => {
+    live.current = { ...live.current, chatId, fresh, view };
+  }, [chatId, fresh, view]);
+
+  const loadChat = useCallback(async (id: string) => {
+    const my = ++seq.current;
+    live.current.at = Date.now();
+    setLoadingChat(true);
     try {
-      sessionStorage.setItem(storeKey, JSON.stringify(msgs.filter((m) => !m.error).slice(-30)));
+      const d = await intranetFetch<{ chat: { id: string; messages: Msg[] } | null }>(`/api/assistant/chats/${id}`);
+      if (my !== seq.current || busyRef.current) return;
+      if (d.chat) {
+        setChatId(d.chat.id);
+        setMsgs(d.chat.messages);
+      } else if (id !== "latest") {
+        setChatId(null);
+        setMsgs([]);
+      }
     } catch {
-      /* sin almacenamiento */
+      /* sin conexión: se queda lo que ya se ve */
+    } finally {
+      if (my === seq.current) setLoadingChat(false);
     }
-  }, [msgs, storeKey]);
+  }, []);
+
+  // Al abrir el asistente o volver a la app se trae lo último: lo que se habló en el otro dispositivo aparece aquí.
+  useEffect(() => {
+    if (!open) return;
+    const refresh = (force = false) => {
+      const s = live.current;
+      if (document.visibilityState !== "visible" || busyRef.current || s.fresh || s.view !== "chat") return;
+      if (!force && Date.now() - s.at < 3000) return;
+      void loadChat(s.chatId ?? "latest");
+    };
+    refresh(true);
+    const onVisible = () => refresh();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
+  }, [open, loadChat]);
+
+  const newConversation = () => {
+    seq.current++;
+    setLoadingChat(false);
+    setChatId(null);
+    setMsgs([]);
+    setFresh(true);
+    setView("chat");
+    window.setTimeout(() => inputRef.current?.focus(), 50);
+  };
+
+  const openHistory = async () => {
+    setView("history");
+    setChats(null);
+    setHistoryError("");
+    try {
+      const d = await intranetFetch<{ chats: ChatSummary[] }>("/api/assistant/chats");
+      setChats(d.chats);
+    } catch (e) {
+      setChats([]);
+      setHistoryError((e as Error).message);
+    }
+  };
+
+  const pickChat = (id: string) => {
+    setView("chat");
+    setFresh(false);
+    if (id === chatId) return void loadChat(id);
+    setMsgs([]);
+    setChatId(id);
+    void loadChat(id);
+  };
+
+  const removeChat = async (c: ChatSummary) => {
+    if (!window.confirm(`¿Borrar la conversación «${c.title}»? No se puede recuperar.`)) return;
+    try {
+      await intranetFetch(`/api/assistant/chats/${c.id}`, { method: "DELETE" });
+      setChats((all) => (all || []).filter((x) => x.id !== c.id));
+      if (c.id === chatId) {
+        seq.current++;
+        setChatId(null);
+        setMsgs([]);
+        setFresh(true);
+      }
+    } catch (e) {
+      setHistoryError((e as Error).message);
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -216,21 +324,29 @@ export default function AssistantWidget({ user, isLight, sections, onNavigate }:
     const text = q.trim();
     if ((!text && !ready.length) || busy || uploading) return;
     const files = ready.map((p) => ({ id: p.id, name: p.name, mime: p.mime }));
+    const id = chatId ?? newChatId();
     const next: Msg[] = [...msgs.filter((m) => !m.error), { role: "user", text, files: files.length ? files : undefined }];
+    seq.current++; // una carga en curso ya no debe pisar la pregunta
+    setLoadingChat(false);
+    setChatId(id);
+    setFresh(false);
     setMsgs(next);
     setInput("");
     setPending([]);
     setBusy(true);
+    busyRef.current = true;
     try {
       const d = await intranetFetch<{ text: string; remaining: number; actions?: ActionCard[] }>("/api/assistant", {
         method: "POST",
-        body: JSON.stringify({ messages: next.slice(-16).map((m) => ({ role: m.role, text: m.text, files: m.files?.map((f) => f.id) })) }),
+        body: JSON.stringify({ chatId: id, text, files: files.map((f) => f.id) }),
       });
       setMsgs([...next, { role: "model", text: d.text, actions: d.actions?.length ? d.actions : undefined }]);
       setStatus((s) => (s ? { ...s, remaining: d.remaining } : s));
     } catch (e) {
       setMsgs([...next, { role: "model", text: (e as Error).message || "No pude responder. Intenta de nuevo.", error: true }]);
     } finally {
+      busyRef.current = false;
+      live.current.at = Date.now();
       setBusy(false);
       inputRef.current?.focus();
     }
@@ -367,11 +483,20 @@ export default function AssistantWidget({ user, isLight, sections, onNavigate }:
             </span>
             <div className="flex-1 min-w-0">
               <p className="text-sm font-semibold font-sans">Asistente Pazionart</p>
-              <p className="text-[11px] text-[#C5CCAE]">{busy ? "Pensando…" : "Pregunta, pide datos o súbeme un documento"}</p>
+              <p className="text-[11px] text-[#C5CCAE]">{busy ? "Pensando…" : view === "history" ? "Tus conversaciones, en el PC y en el celular" : "Pregunta, pide datos o súbeme un documento"}</p>
             </div>
-            {msgs.length > 0 && (
-              <button type="button" onClick={() => setMsgs([])} aria-label="Nueva conversación" title="Nueva conversación" className="p-2 rounded-lg hover:bg-[#F5F2ED]/10 cursor-pointer">
-                <RotateCcw className="w-4 h-4" />
+            {view === "chat" ? (
+              <button type="button" onClick={() => void openHistory()} aria-label="Conversaciones anteriores" title="Conversaciones anteriores" className="p-2 rounded-lg hover:bg-[#F5F2ED]/10 cursor-pointer">
+                <History className="w-4 h-4" />
+              </button>
+            ) : (
+              <button type="button" onClick={() => setView("chat")} aria-label="Volver a la conversación" title="Volver a la conversación" className="p-2 rounded-lg hover:bg-[#F5F2ED]/10 cursor-pointer">
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+            )}
+            {(msgs.length > 0 || view === "history") && (
+              <button type="button" onClick={newConversation} disabled={busy} aria-label="Nueva conversación" title="Nueva conversación" className="p-2 rounded-lg hover:bg-[#F5F2ED]/10 cursor-pointer disabled:opacity-40">
+                <SquarePen className="w-4 h-4" />
               </button>
             )}
             <button type="button" onClick={() => setOpen(false)} aria-label="Cerrar el asistente" className="p-2 rounded-lg hover:bg-[#F5F2ED]/10 cursor-pointer">
@@ -379,8 +504,44 @@ export default function AssistantWidget({ user, isLight, sections, onNavigate }:
             </button>
           </header>
 
-          <div ref={listRef} className="flex-1 overflow-y-auto px-4 py-4 space-y-3 text-sm leading-relaxed" aria-live="polite">
-            {msgs.length === 0 && (
+          {view === "history" && (
+            <div className="flex-1 overflow-y-auto px-3 py-3 text-sm">
+              <button type="button" onClick={newConversation} className={`w-full mb-2 inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer ${chip}`}>
+                <SquarePen className="w-3.5 h-3.5" /> Nueva conversación
+              </button>
+              {historyError && <p className="text-xs text-red-400 px-1 mb-2">{historyError}</p>}
+              {chats === null ? (
+                <p className={`flex items-center gap-2 px-1 py-3 text-xs ${muted}`}>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" /> Cargando…
+                </p>
+              ) : chats.length === 0 ? (
+                !historyError && <p className={`px-1 py-3 text-xs ${muted}`}>Todavía no tienes conversaciones guardadas.</p>
+              ) : (
+                <ul className="space-y-1">
+                  {chats.map((c) => (
+                    <li key={c.id} className={`group flex items-center gap-1 rounded-xl ${c.id === chatId ? (isLight ? "bg-[#A45D41]/10" : "bg-[#D48B6A]/12") : isLight ? "hover:bg-[#1A2219]/5" : "hover:bg-[#F5F2ED]/6"}`}>
+                      <button type="button" onClick={() => pickChat(c.id)} className="flex-1 min-w-0 text-left px-3 py-2 cursor-pointer">
+                        <span className="block truncate font-medium">{c.title}</span>
+                        <span className={`block text-[11px] ${muted}`}>{whenLabel(c.updatedAt)}</span>
+                      </button>
+                      <button type="button" onClick={() => void removeChat(c)} aria-label={`Borrar la conversación ${c.title}`} title="Borrar" className={`p-2 mr-1 rounded-lg cursor-pointer opacity-60 hover:opacity-100 hover:text-red-400`}>
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className={`text-[10px] mt-3 px-1 ${muted}`}>Solo tú ves tus conversaciones. Se guardan las 40 más recientes.</p>
+            </div>
+          )}
+
+          <div ref={listRef} className={`flex-1 overflow-y-auto px-4 py-4 space-y-3 text-sm leading-relaxed ${view === "chat" ? "" : "hidden"}`} aria-live="polite">
+            {msgs.length === 0 && loadingChat && (
+              <p className={`flex items-center gap-2 pt-2 text-xs ${muted}`}>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" /> Trayendo tu conversación…
+              </p>
+            )}
+            {msgs.length === 0 && !loadingChat && (
               <div className="space-y-4 pt-2">
                 <div className={`rounded-2xl rounded-tl-md px-3.5 py-2.5 ${bot}`}>
                   <p>
@@ -427,7 +588,7 @@ export default function AssistantWidget({ user, isLight, sections, onNavigate }:
               e.preventDefault();
               void ask(input);
             }}
-            className={`px-3 pt-2 pb-3 border-t ${isLight ? "border-[#1A2219]/8" : "border-[#8D996E]/15"}`}
+            className={`px-3 pt-2 pb-3 border-t ${isLight ? "border-[#1A2219]/8" : "border-[#8D996E]/15"} ${view === "chat" ? "" : "hidden"}`}
           >
             {pending.length > 0 && (
               <div className="flex flex-wrap gap-1 mb-2">
