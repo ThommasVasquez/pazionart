@@ -16,6 +16,7 @@ import {
   Download,
   EyeOff,
   FileText,
+  Forward,
   GitBranch,
   Globe2,
   Info,
@@ -25,7 +26,9 @@ import {
   MoreHorizontal,
   Paperclip,
   PenLine,
+  Pencil,
   Settings2,
+  SmilePlus,
   Trash2,
   X,
   BellOff,
@@ -33,24 +36,28 @@ import {
 import { UserAvatar } from "../ProfileModal";
 import {
   chatApi,
-  chatBoldParts,
+  chatFormat,
   chatDay,
   chatDayKey,
   chatFileUrl,
   chatMentionIds,
   chatMentionRegex,
+  chatPeerId,
+  chatRoomTitle,
   chatTime,
   downloadChatFile,
   formatBytes,
   formatDuration,
   stripChatFormat,
+  type ChatFmtNode,
   type ChatMessage,
   type ChatMessagesResponse,
+  type ChatReaction,
   type ChatPerson,
   type ChatReceipt,
   type ChatRoom,
 } from "@/lib/chat";
-import { ChatModal, MessageInfoDialog } from "./ChatDialogs";
+import { ChatModal, ForwardDialog, MessageInfoDialog, ReactionsDialog } from "./ChatDialogs";
 import ImageAnnotator from "./ImageAnnotator";
 import { VoicePlayer, useVoiceRecorder } from "./VoiceNote";
 import { chatTheme, nameColor } from "./theme";
@@ -99,7 +106,7 @@ async function prepareImage(file: File): Promise<{ blob: Blob; width: number; he
 }
 
 /** Enlaces clicables dentro del texto. */
-/** Texto del mensaje: enlaces que se abren, *negrita* entre asteriscos y «@Nombre» resaltado. */
+/** Texto del mensaje: formato como en WhatsApp, enlaces que se abren y «@Nombre» resaltado. */
 function Linkified({ text, mentions }: { text: string; mentions?: MentionStyle }) {
   const re = mentions?.names.length ? chatMentionRegex(mentions.names.map((n) => n.name)) : null;
   const idOf = new Map((mentions?.names || []).map((n) => [n.name, n.id]));
@@ -120,29 +127,63 @@ function Linkified({ text, mentions }: { text: string; mentions?: MentionStyle }
     if (last < p.length) out.push(p.slice(last));
     return <Fragment key={key}>{out}</Fragment>;
   };
-  return (
-    <>
-      {chatBoldParts(text).map((seg, i) => {
-        const inner = seg.text.split(/(https?:\/\/[^\s<]+)/g).map((p, j) =>
-          /^https?:\/\//.test(p) ? (
-            <a key={j} href={p} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
-              {p}
-            </a>
-          ) : (
-            plain(p, `${i}-${j}`)
-          )
+  const leaf = (v: string, key: string) =>
+    v.split(/(https?:\/\/[^\s<]+)/g).map((p, j) =>
+      /^https?:\/\//.test(p) ? (
+        <a key={`${key}-${j}`} href={p} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+          {p}
+        </a>
+      ) : (
+        plain(p, `${key}-${j}`)
+      )
+    );
+  const render = (nodes: ChatFmtNode[], key: string): ReactNode[] =>
+    nodes.map((n, i) => {
+      const k = `${key}.${i}`;
+      if (n.t === "text") return <Fragment key={k}>{leaf(n.v, k)}</Fragment>;
+      if (!("c" in n))
+        return n.t === "code" ? (
+          <code key={k} className="px-1 rounded bg-black/15 font-mono text-[0.85em]">
+            {n.v}
+          </code>
+        ) : (
+          <code key={k} className="block my-1 px-2 py-1.5 rounded-lg bg-black/15 font-mono text-[0.85em] whitespace-pre-wrap">
+            {n.v}
+          </code>
         );
-        return seg.bold ? (
-          <strong key={i} className="font-bold">
+      const inner = render(n.c, k);
+      if (n.t === "b")
+        return (
+          <strong key={k} className="font-bold">
             {inner}
           </strong>
-        ) : (
-          <Fragment key={i}>{inner}</Fragment>
         );
-      })}
-    </>
-  );
+      if (n.t === "i")
+        return (
+          <em key={k} className="italic">
+            {inner}
+          </em>
+        );
+      return <s key={k}>{inner}</s>;
+    });
+  return <>{render(chatFormat(text), "f")}</>;
 }
+
+/** Reacciones rápidas (como en WhatsApp) y más para elegir. */
+const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+const MORE_REACTIONS = ["🔥", "👏", "🎉", "💯", "✅", "❌", "👀", "🤔", "😍", "😅", "🙌", "💪", "🤝", "👌", "😡", "🥳", "🍽️", "☕", "🌿", "⚠️", "📌", "⏰", "🚗", "🛎️"];
+
+/** Mi reacción nueva (o ninguna) sobre la lista actual. */
+function withReaction(list: ChatReaction[], meId: string, emoji: string): ChatReaction[] {
+  const out = list.map((r) => ({ ...r, users: r.users.filter((u) => u !== meId) })).filter((r) => r.users.length);
+  if (!emoji) return out;
+  const g = out.find((r) => r.emoji === emoji);
+  if (g) g.users.push(meId);
+  else out.push({ emoji, users: [meId] });
+  return out;
+}
+
+const EDIT_WINDOW_MS = 15 * 60 * 1000;
 
 function ChatImage({ m, onOpen, className = "" }: { m: ChatMessage; onOpen?: () => void; className?: string }) {
   const [url, setUrl] = useState<string | null>(m.localUrl || null);
@@ -207,6 +248,7 @@ function preview(m: ChatMessage | undefined): string {
 
 export default function ChatThread({
   room,
+  rooms,
   people,
   audience,
   meId,
@@ -217,6 +259,8 @@ export default function ChatThread({
   onRead,
 }: {
   room: ChatRoom;
+  /** Todas las conversaciones (para reenviar). */
+  rooms: ChatRoom[];
   people: ChatPerson[];
   /** Quienes reciben esta sala (sin mí): a ellos se puede mencionar. */
   audience: ChatPerson[];
@@ -241,6 +285,11 @@ export default function ChatThread({
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [staged, setStaged] = useState<File[]>([]);
   const [action, setAction] = useState<ChatMessage | null>(null);
+  const [actionAt, setActionAt] = useState(0);
+  const openAction = (m: ChatMessage) => {
+    setActionAt(Date.now());
+    setAction(m);
+  };
   // «@» en el cuadro de texto: lista de personas para mencionar.
   const [mq, setMq] = useState<{ start: number; end: number; query: string } | null>(null);
   const [mIdx, setMIdx] = useState(0);
@@ -261,6 +310,11 @@ export default function ChatThread({
   const [flash, setFlash] = useState<number | null>(null);
   const [joining, setJoining] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [okNote, setOkNote] = useState<string | null>(null);
+  const [editing, setEditing] = useState<ChatMessage | null>(null);
+  const [forwarding, setForwarding] = useState<ChatMessage | null>(null);
+  const [reactionsOf, setReactionsOf] = useState<ChatMessage | null>(null);
+  const [moreEmoji, setMoreEmoji] = useState(false);
   // Primer mensaje sin leer al abrir (para la línea «Sin leer»).
   const [firstUnread] = useState(() => (room.unread > 0 ? room.lastSeq - room.unread + 1 : 0));
 
@@ -551,6 +605,16 @@ export default function ChatThread({
 
   const submit = async () => {
     const body = text.trim();
+    if (editing) {
+      const m = editing;
+      if (!body && m.kind === "text") return;
+      setEditing(null);
+      setMq(null);
+      setText("");
+      requestAnimationFrame(() => autosize(inputRef.current));
+      if (body !== m.text) void saveEdit(m, body);
+      return;
+    }
     if (!body && !staged.length) return;
     const reply = replyTo?.id ?? null;
     const files = staged;
@@ -582,6 +646,63 @@ export default function ChatThread({
   const onTranscribe = async (m: ChatMessage) => {
     const r = await chatApi.transcript(m.id);
     setMsgs((prev) => prev.map((x) => (x.id === m.id ? { ...x, transcript: r.transcript } : x)));
+  };
+
+  const patchMsg = (id: number, change: Partial<ChatMessage>) => setMsgs((prev) => prev.map((x) => (x.id === id ? { ...x, ...change } : x)));
+
+  // Reaccionar: tocar la misma reacción la quita.
+  const react = async (m: ChatMessage, emoji: string) => {
+    setAction(null);
+    setMoreEmoji(false);
+    const current = m.reactions?.find((r) => r.users.includes(meId))?.emoji || "";
+    const next = current === emoji ? "" : emoji;
+    patchMsg(m.id, { reactions: withReaction(m.reactions || [], meId, next) });
+    try {
+      const r = await chatApi.react(m.id, next);
+      patchMsg(m.id, { reactions: r.reactions });
+    } catch (err) {
+      patchMsg(m.id, { reactions: m.reactions });
+      setNotice(err instanceof Error ? err.message : "No se pudo reaccionar.");
+    }
+  };
+
+  const canEdit = (m: ChatMessage) =>
+    m.userId === meId && !m.tempId && !m.deleted && !m.forwarded && ["text", "image", "file"].includes(m.kind) && actionAt - Date.parse(m.createdAt) < EDIT_WINDOW_MS;
+
+  const startEdit = (m: ChatMessage) => {
+    setAction(null);
+    setReplyTo(null);
+    setEditing(m);
+    setText(m.text);
+    caretTo.current = m.text.length;
+  };
+
+  const saveEdit = async (m: ChatMessage, body: string) => {
+    const mentions = chatMentionIds(body, audience);
+    patchMsg(m.id, { text: body, mentions, editedAt: new Date().toISOString() });
+    try {
+      const r = await chatApi.edit(m.id, body, mentions);
+      patchMsg(m.id, r.message);
+    } catch (err) {
+      patchMsg(m.id, { text: m.text, mentions: m.mentions, editedAt: m.editedAt });
+      setNotice(err instanceof Error ? err.message : "No se pudo editar.");
+    }
+  };
+
+  const hideForMe = async (m: ChatMessage) => {
+    setAction(null);
+    if (!window.confirm("¿Eliminar este mensaje solo para ti? Los demás lo seguirán viendo.")) return;
+    setMsgs((prev) => prev.filter((x) => x.id !== m.id));
+    try {
+      await chatApi.hide(m.id);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "No se pudo eliminar.");
+    }
+  };
+
+  const showOk = (msg: string) => {
+    setOkNote(msg);
+    window.setTimeout(() => setOkNote((cur) => (cur === msg ? null : cur)), 2500);
   };
 
   const remove = async (m: ChatMessage) => {
@@ -632,8 +753,15 @@ export default function ChatThread({
   const canInfo = (m: ChatMessage) => !m.tempId && !m.deleted && m.kind !== "system" && (m.userId === meId || oversight);
 
   const name = (id: string) => (id === meId ? "Tú" : byId.get(id)?.name || "Alguien");
+  const direct = Boolean(info.direct);
+  const peer = direct ? byId.get(chatPeerId(info, meId) || "") : undefined;
+  const roomTitle = chatRoomTitle(info, meId, (id) => byId.get(id)?.name);
   const subtitle = hidden
-    ? "Modo invisible · nadie sabe que estás aquí"
+    ? direct
+      ? "Modo invisible · chat directo"
+      : "Modo invisible · nadie sabe que estás aquí"
+    : direct
+    ? peer?.jobTitle || "Chat directo"
     : info.visibility === "private"
     ? `${(info.members || []).length} integrantes`
     : info.parentTitle && info.parentId
@@ -688,12 +816,14 @@ export default function ChatThread({
         reply={m.replyTo ? { m: reply, name: reply ? name(reply.userId) : "" } : null}
         mentionNames={mentionNamesOf(m)}
         meId={meId}
+        direct={direct}
+        onReactions={() => setReactionsOf(m)}
         receipt={receipts[m.id]}
         isLight={isLight}
         flash={flash === m.id}
         coarse={Boolean(coarse)}
         canReply={!hidden}
-        onAction={() => setAction(m)}
+        onAction={() => openAction(m)}
         onReply={() => {
           setReplyTo(m);
           inputRef.current?.focus();
@@ -717,13 +847,17 @@ export default function ChatThread({
         <button type="button" onClick={onBack} className={`md:hidden p-2 -ml-1 rounded-lg cursor-pointer ${t.hover}`} aria-label="Volver a las conversaciones">
           <ArrowLeft className="w-5 h-5" />
         </button>
-        <span className={`w-9 h-9 shrink-0 rounded-xl flex items-center justify-center ${t.sub} ${hidden ? t.muted : t.accent}`}>
-          {hidden ? <EyeOff className="w-4 h-4" /> : <RoomIcon className="w-4 h-4" />}
-        </span>
+        {direct && !hidden ? (
+          <UserAvatar name={peer?.name || "?"} url={peer?.avatarUrl} className="w-9 h-9 text-xs shrink-0" />
+        ) : (
+          <span className={`w-9 h-9 shrink-0 rounded-xl flex items-center justify-center ${t.sub} ${hidden ? t.muted : t.accent}`}>
+            {hidden ? <EyeOff className="w-4 h-4" /> : <RoomIcon className="w-4 h-4" />}
+          </span>
+        )}
         <button type="button" onClick={onOpenSettings} className="flex-1 min-w-0 text-left cursor-pointer">
           <p className="text-sm font-semibold truncate">
             {info.parentTitle && <span className={`font-normal ${t.muted}`}>{info.parentTitle} › </span>}
-            {info.title}
+            {roomTitle}
           </p>
           <p className={`text-[11px] truncate ${hidden ? t.accent : t.muted}`}>{subtitle}</p>
         </button>
@@ -766,6 +900,11 @@ export default function ChatThread({
         )}
       </div>
 
+      {okNote && (
+        <div className={`mx-3 mb-2 flex items-center gap-2 px-3 py-2 rounded-xl text-xs ${t.active}`} role="status">
+          <Check className="w-3.5 h-3.5" /> {okNote}
+        </div>
+      )}
       {notice && (
         <div className="mx-3 mb-2 flex items-center gap-2 px-3 py-2 rounded-xl bg-red-500/12 text-xs text-red-400">
           <span className="flex-1">{notice}</span>
@@ -780,14 +919,38 @@ export default function ChatThread({
         <div className={`px-4 py-3 border-t ${t.line} flex flex-wrap items-center gap-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]`}>
           <EyeOff className={`w-4 h-4 shrink-0 ${t.accent}`} />
           <p className={`flex-1 min-w-[200px] text-xs ${t.muted}`}>
-            Estás en modo invisible: no apareces como integrante y tus lecturas no se registran. Para escribir, únete a la sala (todos lo verán).
+            {direct
+              ? "Estás en modo invisible: es un chat directo entre dos personas. Solo puedes leerlo y nadie sabe que estás aquí."
+              : "Estás en modo invisible: no apareces como integrante y tus lecturas no se registran. Para escribir, únete a la sala (todos lo verán)."}
           </p>
-          <button type="button" onClick={() => void join()} disabled={joining} className={`px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-60 ${t.primary}`}>
-            {joining ? "Uniendo…" : "Unirme para escribir"}
-          </button>
+          {!direct && (
+            <button type="button" onClick={() => void join()} disabled={joining} className={`px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-60 ${t.primary}`}>
+              {joining ? "Uniendo…" : "Unirme para escribir"}
+            </button>
+          )}
         </div>
       ) : (
         <div className={`px-2 sm:px-3 pt-2 border-t ${t.line} pb-[max(0.5rem,env(safe-area-inset-bottom))]`}>
+          {editing && (
+            <div className={`mx-1 mb-2 flex items-center gap-2 pl-3 pr-1 py-1.5 rounded-xl border-l-4 border-[#A45D41] ${t.sub}`}>
+              <Pencil className={`w-3.5 h-3.5 shrink-0 ${t.accent}`} />
+              <div className="flex-1 min-w-0">
+                <p className={`text-[11px] font-semibold ${t.accent}`}>Editando mensaje</p>
+                <p className={`text-xs truncate ${t.muted}`}>{preview(editing)}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditing(null);
+                  setText("");
+                }}
+                className={`p-1.5 rounded-lg cursor-pointer ${t.hover}`}
+                aria-label="Cancelar edición"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
           {replyTo && (
             <div className={`mx-1 mb-2 flex items-center gap-2 pl-3 pr-1 py-1.5 rounded-xl border-l-4 border-[#A45D41] ${t.sub}`}>
               <CornerUpLeft className={`w-3.5 h-3.5 shrink-0 ${t.accent}`} />
@@ -859,12 +1022,16 @@ export default function ChatThread({
               }}
               className="flex items-end gap-1"
             >
-              <button type="button" onClick={() => fileRef.current?.click()} className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center cursor-pointer ${t.hover} ${t.muted}`} aria-label="Adjuntar documento" title="Adjuntar documento">
-                <Paperclip className="w-5 h-5" />
-              </button>
-              <button type="button" onClick={() => photoRef.current?.click()} className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center cursor-pointer ${t.hover} ${t.muted}`} aria-label="Foto" title="Foto o cámara">
-                <Camera className="w-5 h-5" />
-              </button>
+              {!editing && (
+                <>
+                  <button type="button" onClick={() => fileRef.current?.click()} className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center cursor-pointer ${t.hover} ${t.muted}`} aria-label="Adjuntar documento" title="Adjuntar documento">
+                    <Paperclip className="w-5 h-5" />
+                  </button>
+                  <button type="button" onClick={() => photoRef.current?.click()} className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center cursor-pointer ${t.hover} ${t.muted}`} aria-label="Foto" title="Foto o cámara">
+                    <Camera className="w-5 h-5" />
+                  </button>
+                </>
+              )}
               <textarea
                 ref={inputRef}
                 value={text}
@@ -912,7 +1079,11 @@ export default function ChatThread({
                 aria-label="Mensaje"
                 className={`flex-1 min-w-0 resize-none max-h-36 px-4 py-2.5 rounded-3xl border text-sm outline-none ${t.input}`}
               />
-              {text.trim() || staged.length ? (
+              {editing ? (
+                <button type="submit" className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center cursor-pointer ${t.primary}`} aria-label="Guardar cambios">
+                  <Check className="w-5 h-5" />
+                </button>
+              ) : text.trim() || staged.length ? (
                 <button type="submit" className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center cursor-pointer ${t.primary}`} aria-label="Enviar">
                   <ArrowUp className="w-5 h-5" />
                 </button>
@@ -951,13 +1122,43 @@ export default function ChatThread({
 
       {/* Acciones de un mensaje */}
       {action && (
-        <ChatModal title={action.userId === meId ? "Tu mensaje" : `Mensaje de ${name(action.userId)}`} isLight={isLight} onClose={() => setAction(null)}>
+        <ChatModal title={action.userId === meId ? "Tu mensaje" : `Mensaje de ${name(action.userId)}`} isLight={isLight} onClose={() => { setAction(null); setMoreEmoji(false); }}>
+          {!hidden && !action.deleted && !action.tempId && action.kind !== "system" && (
+            <div className={`mb-3 pb-3 border-b ${t.line}`}>
+              <div className="flex items-center justify-between gap-1">
+                {QUICK_REACTIONS.map((e) => {
+                  const on = action.reactions?.some((r) => r.emoji === e && r.users.includes(meId));
+                  return (
+                    <button key={e} type="button" onClick={() => void react(action, e)} aria-label={`Reaccionar con ${e}`} aria-pressed={on} className={`w-11 h-11 rounded-full text-2xl flex items-center justify-center cursor-pointer transition-transform hover:scale-110 ${on ? t.active : t.hover}`}>
+                      {e}
+                    </button>
+                  );
+                })}
+                <button type="button" onClick={() => setMoreEmoji((v) => !v)} aria-label="Más reacciones" aria-expanded={moreEmoji} className={`w-11 h-11 rounded-full flex items-center justify-center cursor-pointer ${moreEmoji ? t.active : t.hover} ${t.muted}`}>
+                  <SmilePlus className="w-5 h-5" />
+                </button>
+              </div>
+              {moreEmoji && (
+                <div className="mt-2 grid grid-cols-8 gap-1">
+                  {MORE_REACTIONS.map((e) => (
+                    <button key={e} type="button" onClick={() => void react(action, e)} aria-label={`Reaccionar con ${e}`} className={`h-10 rounded-xl text-xl flex items-center justify-center cursor-pointer ${t.hover}`}>
+                      {e}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           <div className="space-y-1">
             {!hidden && !action.deleted && !action.tempId && (
               <ActionBtn icon={CornerUpLeft} label="Responder" onClick={() => { setReplyTo(action); setAction(null); inputRef.current?.focus(); }} t={t} />
             )}
             {!hidden && action.kind === "image" && !action.deleted && !action.tempId && (
               <ActionBtn icon={PenLine} label="Responder con dibujo" onClick={() => void startAnnotate(action)} t={t} />
+            )}
+            {canEdit(action) && <ActionBtn icon={Pencil} label="Editar" onClick={() => startEdit(action)} t={t} />}
+            {!action.deleted && !action.tempId && action.kind !== "system" && (
+              <ActionBtn icon={Forward} label="Reenviar" onClick={() => { setForwarding(action); setAction(null); }} t={t} />
             )}
             {action.text && !action.deleted && (
               <ActionBtn icon={Copy} label="Copiar texto" onClick={() => { void navigator.clipboard?.writeText(action.text); setAction(null); }} t={t} />
@@ -970,6 +1171,9 @@ export default function ChatThread({
             )}
             {canInfo(action) && (
               <ActionBtn icon={Info} label="Info: entregado y leído" onClick={() => { setInfoMsg(action); setAction(null); }} t={t} />
+            )}
+            {!action.tempId && action.kind !== "system" && (
+              <ActionBtn icon={Trash2} label="Eliminar para mí" danger onClick={() => void hideForMe(action)} t={t} />
             )}
             {canDelete(action) && (
               <ActionBtn icon={Trash2} label="Eliminar para todos" danger onClick={() => { const m = action; setAction(null); void remove(m); }} t={t} />
@@ -1030,6 +1234,34 @@ export default function ChatThread({
       )}
 
       {infoMsg && <MessageInfoDialog message={infoMsg} people={people} isLight={isLight} onClose={() => setInfoMsg(null)} />}
+      {forwarding && (
+        <ForwardDialog
+          message={forwarding}
+          rooms={rooms}
+          people={people}
+          meId={meId}
+          isLight={isLight}
+          onClose={() => setForwarding(null)}
+          onDone={(n) => {
+            setForwarding(null);
+            showOk(n === 1 ? "Reenviado" : `Reenviado a ${n} conversaciones`);
+          }}
+        />
+      )}
+      {reactionsOf && (
+        <ReactionsDialog
+          reactions={msgs.find((x) => x.id === reactionsOf.id)?.reactions || []}
+          people={people}
+          meId={meId}
+          isLight={isLight}
+          onClose={() => setReactionsOf(null)}
+          onRemoveMine={() => {
+            const m = msgs.find((x) => x.id === reactionsOf.id);
+            setReactionsOf(null);
+            if (m) void react(m, "");
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -1068,6 +1300,8 @@ function MessageRow({
   reply,
   mentionNames,
   meId,
+  direct,
+  onReactions,
   receipt,
   isLight,
   flash,
@@ -1088,6 +1322,8 @@ function MessageRow({
   reply: { m: ChatMessage | undefined; name: string } | null;
   mentionNames: MentionName[];
   meId: string;
+  direct: boolean;
+  onReactions: () => void;
   receipt: ChatReceipt | undefined;
   isLight: boolean;
   flash: boolean;
@@ -1107,7 +1343,9 @@ function MessageRow({
     if (press.current) window.clearTimeout(press.current.timer);
     press.current = null;
   };
-  const showName = !mine && !grouped;
+  const showName = !mine && !grouped && !direct;
+  const reactions = m.deleted ? [] : m.reactions || [];
+  const reactCount = reactions.reduce((n, r) => n + r.users.length, 0);
   const color = nameColor(m.userId, isLight);
   const media = m.kind === "image" && !m.deleted;
   const mentions: MentionStyle = {
@@ -1119,14 +1357,14 @@ function MessageRow({
 
   return (
     <div id={`msg-${m.id}`} className={`group flex items-end gap-2 ${mine ? "justify-end" : "justify-start"} ${grouped ? "pt-0.5" : "pt-2"}`}>
-      {!mine && (showName ? <UserAvatar name={person?.name || "?"} url={person?.avatarUrl} className="w-7 h-7 text-[11px] mb-0.5" /> : <span className="w-7 shrink-0" />)}
+      {!mine && !direct && (showName ? <UserAvatar name={person?.name || "?"} url={person?.avatarUrl} className="w-7 h-7 text-[11px] mb-0.5" /> : <span className="w-7 shrink-0" />)}
       {mine && !coarse && !m.tempId && !m.deleted && (
         <HoverActions onReply={canReply ? onReply : undefined} onAction={onAction} t={t} />
       )}
       <div
         className={`relative max-w-[80%] sm:max-w-[68%] rounded-2xl ${media ? "p-1" : "px-3 py-2"} ${mine ? `${t.mine} rounded-br-md` : `${t.theirs} rounded-bl-md`} ${
           flash ? "ring-2 ring-[#E2B862]" : ""
-        } ${m.tempId && !m.failed ? "opacity-80" : ""} pointer-coarse:select-none [-webkit-touch-callout:none]`}
+        } ${m.tempId && !m.failed ? "opacity-80" : ""} ${reactCount ? "mb-4" : ""} pointer-coarse:select-none [-webkit-touch-callout:none]`}
         onContextMenu={(e) => {
           if (m.tempId) return;
           e.preventDefault();
@@ -1150,6 +1388,11 @@ function MessageRow({
         {showName && (
           <p className={`text-[11px] font-semibold mb-0.5 ${media ? "px-2 pt-1" : ""}`} style={{ color }}>
             {person?.name || "Alguien"}
+          </p>
+        )}
+        {m.forwarded && !m.deleted && (
+          <p className={`flex items-center gap-1 text-[11px] italic opacity-70 mb-0.5 ${media ? "px-2 pt-1" : ""}`}>
+            <Forward className="w-3 h-3" /> Reenviado
           </p>
         )}
         {reply && (
@@ -1210,6 +1453,7 @@ function MessageRow({
           </p>
         )}
         <span className={`flex items-center justify-end gap-1 mt-0.5 text-[10px] ${media ? "px-2 pb-0.5" : ""} ${mine ? "text-white/75" : "opacity-60"}`} title={mine ? receiptLabel(m, receipt) : undefined}>
+          {m.editedAt && !m.deleted && <span className="italic">Editado ·</span>}
           {chatTime(m.createdAt)}
           {mine && <Ticks m={m} receipt={receipt} />}
           {mine && receipt && receipt.t > 1 && receipt.r > 0 && receipt.s !== "read" && <span className="tabular-nums">{receipt.r}/{receipt.t}</span>}
@@ -1217,6 +1461,21 @@ function MessageRow({
         {m.failed && (
           <button type="button" onClick={onRetry} className="mt-1 block text-[11px] font-semibold underline cursor-pointer">
             No se envió · Reintentar
+          </button>
+        )}
+        {reactCount > 0 && (
+          <button
+            type="button"
+            onClick={onReactions}
+            aria-label={`Reacciones: ${reactions.map((r) => `${r.emoji} ${r.users.length}`).join(", ")}`}
+            className={`absolute -bottom-4 ${mine ? "right-2" : "left-2"} inline-flex items-center gap-0.5 px-1.5 h-6 rounded-full border text-sm shadow-sm cursor-pointer ${
+              isLight ? "bg-white border-[#1A2219]/10 text-[#1A2219]" : "bg-[#243023] border-[#8D996E]/25 text-[#F5F2ED]"
+            } ${reactions.some((r) => r.users.includes(meId)) ? "ring-1 ring-[#D48B6A]/60" : ""}`}
+          >
+            {reactions.slice(0, 3).map((r) => (
+              <span key={r.emoji}>{r.emoji}</span>
+            ))}
+            {reactCount > 1 && <span className="ml-0.5 text-[11px] tabular-nums opacity-75">{reactCount}</span>}
           </button>
         )}
       </div>

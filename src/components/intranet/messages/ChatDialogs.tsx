@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Bell, BellOff, Check, CheckCheck, Clock, GitBranch, Globe2, Headphones, FileText, Loader2, Lock, LogOut, Search, Trash2, UserPlus, X } from "lucide-react";
+import { Bell, BellOff, Check, CheckCheck, Clock, Forward, GitBranch, Globe2, Headphones, FileText, Loader2, Lock, LogOut, Search, Trash2, UserPlus, Users, X } from "lucide-react";
 import { UserAvatar } from "../ProfileModal";
-import { chatApi, chatWhen, type ChatInfoPerson, type ChatMessage, type ChatPerson, type ChatRoom } from "@/lib/chat";
+import { chatApi, chatRoomTitle, chatWhen, stripChatFormat, type ChatInfoPerson, type ChatMessage, type ChatPerson, type ChatReaction, type ChatRoom } from "@/lib/chat";
 import { chatTheme } from "./theme";
 
 export function ChatModal({
@@ -225,6 +225,7 @@ export function NewRoomDialog({
 
 export function RoomSettingsDialog({
   room,
+  title: shownTitle,
   people,
   meId,
   isLight,
@@ -234,6 +235,8 @@ export function RoomSettingsDialog({
   onLeft,
 }: {
   room: ChatRoom;
+  /** Nombre visible (en un chat directo, la otra persona). */
+  title?: string;
   people: ChatPerson[];
   meId: string;
   isLight: boolean;
@@ -285,13 +288,15 @@ export function RoomSettingsDialog({
             </>
           ) : (
             <>
-              <p className="text-base font-semibold">{room.title}</p>
+              <p className="text-base font-semibold">{shownTitle || room.title}</p>
               {room.topic && <p className={`text-sm ${t.muted}`}>{room.topic}</p>}
             </>
           )}
           <p className={`flex items-center gap-1.5 text-xs ${t.muted}`}>
             {room.visibility === "private" ? <Lock className="w-3.5 h-3.5" /> : <Globe2 className="w-3.5 h-3.5" />}
-            {room.visibility === "private"
+            {room.direct
+              ? "Chat directo: solo lo ven ustedes dos."
+              : room.visibility === "private"
               ? "Privada: solo la ven sus integrantes."
               : room.parentId && room.parentTitle
               ? `Pública dentro de «${room.parentTitle}».`
@@ -312,7 +317,7 @@ export function RoomSettingsDialog({
           </button>
         )}
 
-        {!room.parentId && !hidden && (
+        {!room.parentId && !hidden && !room.direct && (
           <button type="button" onClick={onNewBranch} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border text-sm cursor-pointer ${t.line} ${t.hover}`}>
             <GitBranch className="w-4 h-4" />
             <span className="flex-1 text-left">Abrir una rama (un tema o un departamento)</span>
@@ -323,7 +328,7 @@ export function RoomSettingsDialog({
           <div>
             <div className="flex items-center gap-2 mb-2">
               <p className={`flex-1 text-xs font-semibold ${t.muted}`}>Integrantes · {members.length}</p>
-              {!hidden && !adding && (
+              {!hidden && !adding && !room.direct && (
                 <button type="button" onClick={() => setAdding(true)} className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${t.chip}`}>
                   <UserPlus className="w-3.5 h-3.5" /> Agregar
                 </button>
@@ -389,7 +394,7 @@ export function RoomSettingsDialog({
         {error && <p className="text-xs text-red-400">{error}</p>}
 
         <div className={`pt-3 border-t ${t.line} space-y-1`}>
-          {room.visibility === "private" && room.access === "member" && (
+          {room.visibility === "private" && room.access === "member" && !room.direct && (
             <button
               type="button"
               disabled={busy}
@@ -491,6 +496,211 @@ export function MessageInfoDialog({
           </p>
         )}
       </div>
+    </ChatModal>
+  );
+}
+
+/** «Nueva»: escribirle a una persona (chat directo) o abrir una conversación de grupo. */
+export function NewChatDialog({
+  people,
+  isLight,
+  onClose,
+  onPick,
+  onNewGroup,
+}: {
+  people: ChatPerson[];
+  isLight: boolean;
+  onClose: () => void;
+  onPick: (userId: string) => Promise<void>;
+  onNewGroup: () => void;
+}) {
+  const t = chatTheme(isLight);
+  const [q, setQ] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const shown = people.filter((p) => !q.trim() || `${p.name} ${p.jobTitle}`.toLowerCase().includes(q.trim().toLowerCase()));
+  const pick = async (id: string) => {
+    setBusy(id);
+    setError(null);
+    try {
+      await onPick(id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo abrir el chat.");
+      setBusy(null);
+    }
+  };
+  return (
+    <ChatModal title="Nuevo chat" isLight={isLight} onClose={onClose}>
+      <button type="button" onClick={onNewGroup} className={`w-full flex items-center gap-3 px-2 py-2.5 rounded-xl text-left cursor-pointer ${t.hover}`}>
+        <span className="w-9 h-9 rounded-full flex items-center justify-center bg-[#A45D41] text-white">
+          <Users className="w-4 h-4" />
+        </span>
+        <span className="flex-1 min-w-0">
+          <span className="block text-sm font-semibold">Nueva conversación o grupo</span>
+          <span className={`block text-[11px] ${t.muted}`}>Pública para todo el equipo o privada con quienes elijas</span>
+        </span>
+      </button>
+      <p className={`mt-4 mb-2 text-[11px] font-semibold uppercase tracking-wide ${t.muted}`}>Escríbele a una persona</p>
+      <label className={`flex items-center gap-2 px-3 py-2 rounded-xl border ${t.input}`}>
+        <Search className={`w-4 h-4 ${t.muted}`} />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar persona" className="flex-1 bg-transparent outline-none text-sm" />
+      </label>
+      {error && <p className="mt-2 text-xs text-red-400">{error}</p>}
+      <ul className="mt-2 space-y-0.5">
+        {shown.map((p) => (
+          <li key={p.id}>
+            <button
+              type="button"
+              disabled={Boolean(busy)}
+              onClick={() => void pick(p.id)}
+              className={`w-full flex items-center gap-3 px-2 py-1.5 rounded-xl text-left cursor-pointer disabled:opacity-60 ${t.hover}`}
+            >
+              <UserAvatar name={p.name} url={p.avatarUrl} className="w-9 h-9 text-xs" />
+              <span className="flex-1 min-w-0">
+                <span className="block text-sm truncate">{p.name}</span>
+                {p.jobTitle && <span className={`block text-[11px] truncate ${t.muted}`}>{p.jobTitle}</span>}
+              </span>
+              {busy === p.id && <Loader2 className="w-4 h-4 animate-spin" />}
+            </button>
+          </li>
+        ))}
+        {!shown.length && <li className={`px-2 py-4 text-xs ${t.muted}`}>No encontré a nadie con ese nombre.</li>}
+      </ul>
+    </ChatModal>
+  );
+}
+
+/** Reenviar un mensaje a hasta 5 conversaciones. */
+export function ForwardDialog({
+  message,
+  rooms,
+  people,
+  meId,
+  isLight,
+  onClose,
+  onDone,
+}: {
+  message: ChatMessage;
+  rooms: ChatRoom[];
+  people: ChatPerson[];
+  meId: string;
+  isLight: boolean;
+  onClose: () => void;
+  onDone: (count: number) => void;
+}) {
+  const t = chatTheme(isLight);
+  const byId = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
+  const [q, setQ] = useState("");
+  const [picked, setPicked] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const titleOf = (r: ChatRoom) => (r.parentTitle && !r.direct ? `${r.parentTitle} › ` : "") + chatRoomTitle(r, meId, (id) => byId.get(id)?.name);
+  const list = rooms
+    .filter((r) => r.access !== "hidden")
+    .filter((r) => !q.trim() || titleOf(r).toLowerCase().includes(q.trim().toLowerCase()))
+    .sort((a, b) => Date.parse(b.last?.at || b.updatedAt) - Date.parse(a.last?.at || a.updatedAt));
+  const toggle = (id: string) => setPicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : cur.length >= 5 ? cur : [...cur, id]));
+  const send = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await chatApi.forward(message.id, picked);
+      onDone(r.rooms.length);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo reenviar.");
+      setBusy(false);
+    }
+  };
+  const what = message.kind === "voice" ? "Nota de voz" : message.kind === "image" ? stripChatFormat(message.text) || "Foto" : message.kind === "file" ? message.file?.name || "Documento" : stripChatFormat(message.text);
+  return (
+    <ChatModal
+      title="Reenviar a…"
+      isLight={isLight}
+      onClose={onClose}
+      footer={
+        <div className="flex items-center gap-2">
+          <p className={`flex-1 text-xs ${t.muted}`}>{picked.length ? `${picked.length} de 5 elegidas` : "Elige hasta 5"}</p>
+          <button type="button" disabled={!picked.length || busy} onClick={() => void send()} className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold cursor-pointer disabled:opacity-50 ${t.primary}`}>
+            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Forward className="w-4 h-4" />} Reenviar
+          </button>
+        </div>
+      }
+    >
+      <p className={`mb-3 px-3 py-2 rounded-xl text-xs line-clamp-2 ${t.sub} ${t.muted}`}>{what}</p>
+      <label className={`flex items-center gap-2 px-3 py-2 rounded-xl border ${t.input}`}>
+        <Search className={`w-4 h-4 ${t.muted}`} />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar conversación" className="flex-1 bg-transparent outline-none text-sm" />
+      </label>
+      {error && <p className="mt-2 text-xs text-red-400">{error}</p>}
+      <ul className="mt-2 space-y-0.5">
+        {list.map((r) => {
+          const on = picked.includes(r.id);
+          const peer = r.direct ? byId.get((r.members || []).find((id) => id !== meId) || "") : undefined;
+          return (
+            <li key={r.id}>
+              <button type="button" onClick={() => toggle(r.id)} aria-pressed={on} className={`w-full flex items-center gap-3 px-2 py-1.5 rounded-xl text-left cursor-pointer ${on ? t.active : t.hover}`}>
+                {peer ? (
+                  <UserAvatar name={peer.name} url={peer.avatarUrl} className="w-8 h-8 text-xs" />
+                ) : (
+                  <span className={`w-8 h-8 rounded-xl flex items-center justify-center ${t.sub} ${t.accent}`}>
+                    {r.parentId ? <GitBranch className="w-3.5 h-3.5" /> : r.visibility === "private" ? <Lock className="w-3.5 h-3.5" /> : <Globe2 className="w-3.5 h-3.5" />}
+                  </span>
+                )}
+                <span className="flex-1 min-w-0 text-sm truncate">{titleOf(r)}</span>
+                <span className={`w-5 h-5 rounded-md border flex items-center justify-center ${on ? "bg-[#8D996E] border-[#8D996E] text-white" : t.line}`}>{on && <Check className="w-3.5 h-3.5" />}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </ChatModal>
+  );
+}
+
+/** Quién reaccionó y con qué; la reacción propia se quita desde aquí. */
+export function ReactionsDialog({
+  reactions,
+  people,
+  meId,
+  isLight,
+  onClose,
+  onRemoveMine,
+}: {
+  reactions: ChatReaction[];
+  people: ChatPerson[];
+  meId: string;
+  isLight: boolean;
+  onClose: () => void;
+  onRemoveMine: () => void;
+}) {
+  const t = chatTheme(isLight);
+  const byId = new Map(people.map((p) => [p.id, p]));
+  const rows = reactions.flatMap((r) => r.users.map((u) => ({ user: u, emoji: r.emoji })));
+  return (
+    <ChatModal title={`Reacciones · ${rows.length}`} isLight={isLight} onClose={onClose}>
+      <ul className="space-y-0.5">
+        {rows.map(({ user, emoji }) => {
+          const p = byId.get(user);
+          const mine = user === meId;
+          return (
+            <li key={user}>
+              <button
+                type="button"
+                disabled={!mine}
+                onClick={onRemoveMine}
+                className={`w-full flex items-center gap-3 px-2 py-1.5 rounded-xl text-left ${mine ? `cursor-pointer ${t.hover}` : "cursor-default"}`}
+              >
+                <UserAvatar name={p?.name || "?"} url={p?.avatarUrl} className="w-8 h-8 text-xs" />
+                <span className="flex-1 min-w-0">
+                  <span className="block text-sm truncate">{mine ? "Tú" : p?.name || "Alguien"}</span>
+                  {mine && <span className={`block text-[11px] ${t.muted}`}>Toca para quitarla</span>}
+                </span>
+                <span className="text-xl">{emoji}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
     </ChatModal>
   );
 }

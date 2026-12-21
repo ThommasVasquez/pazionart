@@ -30,6 +30,8 @@ export interface ChatRoom {
   canManage: boolean;
   /** Menciones a mí sin leer en esta sala. */
   mentions?: number;
+  /** Chat directo entre dos personas (members trae a las dos). */
+  direct?: boolean;
   last?: { userId: string; kind: string; text: string; at: string } | null;
 }
 
@@ -58,9 +60,18 @@ export interface ChatMessage {
   /** Solo en este equipo: mensaje que se está enviando o que falló. */
   /** Personas mencionadas con «@Nombre». */
   mentions?: string[];
+  reactions?: ChatReaction[];
+  editedAt?: string | null;
+  forwarded?: boolean;
   tempId?: string;
   failed?: string;
   localUrl?: string;
+}
+
+/** Una reacción y quiénes la pusieron (cada persona pone una sola). */
+export interface ChatReaction {
+  emoji: string;
+  users: string[];
 }
 
 export interface ChatReceipt {
@@ -106,22 +117,64 @@ export interface ChatInfoPerson {
 }
 
 /**
- * *texto* va en negrita, como en WhatsApp: el asterisco abre al inicio o después
- * de un espacio o signo, y cierra antes de un espacio, signo o el final.
+ * Formato como en WhatsApp: *negrita*, _cursiva_, ~tachado~, `código` y ```monoespaciado```.
+ * La marca abre al inicio o después de un espacio o signo, y cierra antes de un espacio, signo o el final.
  */
-const CHAT_BOLD = /(^|[\s(¡¿"'«[{_~-])\*(?=\S)([^*\n]*?\S)\*(?=$|[\s.,;:!?)"'»\]}…_~-])/g;
+export type ChatFmtNode = { t: "text"; v: string } | { t: "b" | "i" | "s"; c: ChatFmtNode[] } | { t: "code" | "mono"; v: string };
 
-export function chatBoldParts(text: string): { text: string; bold: boolean }[] {
-  const out: { text: string; bold: boolean }[] = [];
-  let last = 0;
-  for (const m of text.matchAll(CHAT_BOLD)) {
-    const start = (m.index ?? 0) + m[1].length;
-    if (start > last) out.push({ text: text.slice(last, start), bold: false });
-    out.push({ text: m[2], bold: true });
-    last = start + m[2].length + 2;
+const FMT_MARKS: [string, "b" | "i" | "s"][] = [
+  ["\\*", "b"],
+  ["_", "i"],
+  ["~", "s"],
+];
+const fmtRe = (m: string) => new RegExp(`(^|[\\s(¡¿"'«[{*_~-])${m}(?=\\S)([^${m}\\n]*?\\S)${m}(?=$|[\\s.,;:!?)"'»\\]}…*_~-])`);
+
+function parseInline(text: string, depth = 0): ChatFmtNode[] {
+  if (!text) return [];
+  if (depth > 3) return [{ t: "text", v: text }];
+  let best: { at: number; len: number; inner: string; kind: "b" | "i" | "s" } | null = null;
+  for (const [m, kind] of FMT_MARKS) {
+    const mm = fmtRe(m).exec(text);
+    if (!mm) continue;
+    const at = mm.index + mm[1].length;
+    if (!best || at < best.at) best = { at, len: mm[0].length - mm[1].length, inner: mm[2], kind };
   }
-  if (last < text.length) out.push({ text: text.slice(last), bold: false });
+  if (!best) return [{ t: "text", v: text }];
+  return [
+    ...(best.at > 0 ? [{ t: "text" as const, v: text.slice(0, best.at) }] : []),
+    { t: best.kind, c: parseInline(best.inner, depth + 1) },
+    ...parseInline(text.slice(best.at + best.len), depth),
+  ];
+}
+
+export function chatFormat(text: string): ChatFmtNode[] {
+  const out: ChatFmtNode[] = [];
+  let last = 0;
+  for (const mm of text.matchAll(/```([\s\S]+?)```|`([^`\n]+)`/g)) {
+    const at = mm.index ?? 0;
+    if (at > last) out.push(...parseInline(text.slice(last, at)));
+    out.push(mm[1] !== undefined ? { t: "mono", v: mm[1].replace(/^\n|\n$/g, "") } : { t: "code", v: mm[2] });
+    last = at + mm[0].length;
+  }
+  if (last < text.length) out.push(...parseInline(text.slice(last)));
   return out;
+}
+
+const flatFormat = (nodes: ChatFmtNode[]): string => nodes.map((n) => ("v" in n ? n.v : flatFormat(n.c))).join("");
+
+/** Para vistas previas: el texto sin las marcas de formato. */
+export const stripChatFormat = (text: string) => flatFormat(chatFormat(text || ""));
+
+/** La otra persona de un chat directo. */
+export function chatPeerId(room: ChatRoom, meId: string): string | null {
+  return room.direct ? (room.members || []).find((id) => id !== meId) || null : null;
+}
+
+/** Nombre visible de una sala: en un chat directo, la otra persona (o «Ana y Camilo» en modo invisible). */
+export function chatRoomTitle(room: ChatRoom, meId: string, nameOf: (id: string) => string | undefined): string {
+  if (!room.direct) return room.title;
+  if (room.access === "hidden") return (room.members || []).map((id) => nameOf(id) || "Alguien").join(" y ");
+  return nameOf(chatPeerId(room, meId) || "") || "Chat directo";
 }
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -141,13 +194,19 @@ export function chatMentionIds(text: string, people: ChatPerson[]): string[] {
   return people.filter((p) => found.has(p.name)).map((p) => p.id);
 }
 
-/** Para vistas previas: el texto sin los asteriscos de la negrita. */
-export const stripChatFormat = (text: string) => text.replace(CHAT_BOLD, "$1$2");
 
 const enc = encodeURIComponent;
 
 export const chatApi = {
   rooms: () => intranetFetch<ChatRoomsResponse>("/api/chat/rooms"),
+  direct: (userId: string) => intranetFetch<{ id: string }>("/api/chat/direct", { method: "POST", body: JSON.stringify({ userId }) }),
+  react: (messageId: number, emoji: string) =>
+    intranetFetch<{ reactions: ChatReaction[] }>(`/api/chat/messages/${messageId}/react`, { method: "POST", body: JSON.stringify({ emoji }) }),
+  edit: (messageId: number, text: string, mentions: string[]) =>
+    intranetFetch<{ message: ChatMessage }>(`/api/chat/messages/${messageId}`, { method: "PATCH", body: JSON.stringify({ text, mentions }) }),
+  forward: (messageId: number, rooms: string[]) =>
+    intranetFetch<{ rooms: string[] }>(`/api/chat/messages/${messageId}/forward`, { method: "POST", body: JSON.stringify({ rooms }) }),
+  hide: (messageId: number) => intranetFetch<{ ok: boolean }>(`/api/chat/messages/${messageId}/hide`, { method: "POST" }),
   acceptTerms: (version: number) =>
     intranetFetch<{ terms: ChatTerms }>("/api/chat/terms", { method: "POST", body: JSON.stringify({ version }) }),
   messages: (roomId: string, params: Record<string, string | number | undefined>) => {

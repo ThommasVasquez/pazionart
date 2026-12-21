@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BellOff, ChevronDown, EyeOff, GitBranch, Globe2, Loader2, Lock, MessagesSquare, Plus, Search, ShieldCheck } from "lucide-react";
 import type { PazionartUser } from "@/lib/intranet";
-import { chatApi, chatListTime, type ChatRoom, type ChatRoomsResponse } from "@/lib/chat";
+import { chatApi, chatListTime, chatPeerId, chatRoomTitle, type ChatRoom, type ChatRoomsResponse } from "@/lib/chat";
+import { UserAvatar } from "../ProfileModal";
 import ChatThread from "./ChatThread";
-import { NewRoomDialog, RoomSettingsDialog } from "./ChatDialogs";
+import { NewChatDialog, NewRoomDialog, RoomSettingsDialog } from "./ChatDialogs";
 import { ChatTermsDialog, ChatTermsGate } from "./ChatTerms";
 import { chatTheme } from "./theme";
 
@@ -29,7 +30,7 @@ export default function MessagesSection({
     return fromUrl || window.sessionStorage.getItem(ROOM_KEY);
   });
   const [q, setQ] = useState("");
-  const [dialog, setDialog] = useState<{ kind: "new"; parent: ChatRoom | null } | { kind: "settings" } | { kind: "terms" } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: "new"; parent: ChatRoom | null } | { kind: "chooser" } | { kind: "settings" } | { kind: "terms" } | null>(null);
   const [showHidden, setShowHidden] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -100,6 +101,8 @@ export default function MessagesSection({
   }, [data, activeId, rooms]);
 
   const people = useMemo(() => data?.people || [], [data]);
+  const personById = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
+  const titleOf = useCallback((r: ChatRoom) => chatRoomTitle(r, user.id, (id) => personById.get(id)?.name), [user.id, personById]);
   // A quién se puede mencionar: quienes reciben la sala abierta (en una rama pública de una privada, los de la privada).
   const audience = useMemo(() => {
     if (!active) return [];
@@ -112,11 +115,13 @@ export default function MessagesSection({
   // Árbol: conversaciones con sus ramas debajo; lo más reciente arriba.
   const { tree, hiddenTree } = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    const match = (r: ChatRoom) => !needle || `${r.title} ${r.topic} ${r.parentTitle || ""}`.toLowerCase().includes(needle);
+    const match = (r: ChatRoom) => !needle || `${titleOf(r)} ${r.topic} ${r.parentTitle || ""}`.toLowerCase().includes(needle);
     const recent = (r: ChatRoom) => Date.parse(r.last?.at || r.updatedAt);
-    const visibleIds = new Set(rooms.map((r) => r.id));
-    const tops = rooms.filter((r) => !r.parentId || !visibleIds.has(r.parentId));
-    const kids = (id: string) => rooms.filter((r) => r.parentId === id).sort((a, b) => recent(b) - recent(a));
+    // Un chat directo sin mensajes solo aparece para quien lo abrió (o mientras está abierto).
+    const listed = rooms.filter((r) => !r.direct || r.lastSeq > 0 || r.id === activeId || (r.createdBy === user.id && r.access !== "hidden"));
+    const visibleIds = new Set(listed.map((r) => r.id));
+    const tops = listed.filter((r) => !r.parentId || !visibleIds.has(r.parentId));
+    const kids = (id: string) => listed.filter((r) => r.parentId === id).sort((a, b) => recent(b) - recent(a));
     const groups = tops
       .map((top) => ({ top, branches: kids(top.id) }))
       .map((g) => ({ ...g, latest: Math.max(recent(g.top), ...g.branches.map(recent)) }))
@@ -126,7 +131,7 @@ export default function MessagesSection({
       tree: groups.filter((g) => g.top.access !== "hidden"),
       hiddenTree: groups.filter((g) => g.top.access === "hidden"),
     };
-  }, [rooms, q]);
+  }, [rooms, q, titleOf, activeId, user.id]);
 
   const open = (id: string) => setActiveId(id);
 
@@ -135,6 +140,7 @@ export default function MessagesSection({
     const unread = isActive ? 0 : r.unread;
     const mentioned = !isActive && (r.mentions || 0) > 0;
     const Icon = r.access === "hidden" ? EyeOff : branch || r.parentId ? GitBranch : r.visibility === "private" ? Lock : Globe2;
+    const peer = r.direct && r.access !== "hidden" ? personById.get(chatPeerId(r, user.id) || "") : undefined;
     const last = r.last;
     return (
       <button
@@ -144,21 +150,29 @@ export default function MessagesSection({
         aria-current={isActive ? "true" : undefined}
         className={`w-full flex items-center gap-3 text-left rounded-xl cursor-pointer ${branch ? "pl-7 pr-2 py-2" : "px-2 py-2.5"} ${isActive ? t.active : t.hover}`}
       >
-        <span className={`shrink-0 rounded-xl flex items-center justify-center ${branch ? "w-7 h-7" : "w-10 h-10"} ${t.sub} ${r.access === "hidden" ? t.muted : t.accent}`}>
-          <Icon className={branch ? "w-3.5 h-3.5" : "w-4 h-4"} />
-        </span>
+        {peer ? (
+          <UserAvatar name={peer.name} url={peer.avatarUrl} className="w-10 h-10 text-sm shrink-0" />
+        ) : (
+          <span className={`shrink-0 rounded-xl flex items-center justify-center ${branch ? "w-7 h-7" : "w-10 h-10"} ${t.sub} ${r.access === "hidden" ? t.muted : t.accent}`}>
+            <Icon className={branch ? "w-3.5 h-3.5" : "w-4 h-4"} />
+          </span>
+        )}
         <span className="flex-1 min-w-0">
           <span className="flex items-center gap-1.5">
             <span className={`flex-1 truncate text-sm ${unread ? "font-semibold" : "font-medium"}`}>
               {!branch && r.parentId && r.parentTitle && <span className={`font-normal ${t.muted}`}>{r.parentTitle} › </span>}
-              {r.title}
+              {titleOf(r)}
             </span>
-            {r.visibility === "private" && r.access !== "hidden" && (branch || r.parentId) && <Lock className={`w-3 h-3 shrink-0 ${t.muted}`} />}
+            {r.visibility === "private" && r.access !== "hidden" && !r.direct && (branch || r.parentId) && <Lock className={`w-3 h-3 shrink-0 ${t.muted}`} />}
             {last && <span className={`shrink-0 text-[10px] ${unread && !r.muted ? t.accent : t.faint}`}>{chatListTime(last.at)}</span>}
           </span>
           <span className="flex items-center gap-1.5 mt-0.5">
             <span className={`flex-1 truncate text-xs ${t.muted}`}>
-              {last ? (last.kind === "system" ? last.text : `${nameOf(last.userId)}: ${last.text}`) : r.topic || "Sin mensajes todavía"}
+              {last
+                ? last.kind === "system" || (r.direct && last.userId !== user.id && r.access !== "hidden")
+                  ? last.text
+                  : `${nameOf(last.userId)}: ${last.text}`
+                : r.topic || "Sin mensajes todavía"}
             </span>
             {r.muted && <BellOff className={`w-3 h-3 shrink-0 ${t.faint}`} />}
             {mentioned && (
@@ -212,7 +226,7 @@ export default function MessagesSection({
             <p className="flex-1 text-base font-semibold" role="heading" aria-level={1}>Mensajes</p>
             <button
               type="button"
-              onClick={() => setDialog({ kind: "new", parent: null })}
+              onClick={() => setDialog({ kind: "chooser" })}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer ${t.primary}`}
             >
               <Plus className="w-3.5 h-3.5" /> Nueva
@@ -267,6 +281,7 @@ export default function MessagesSection({
           <ChatThread
             key={active.id}
             room={active}
+            rooms={rooms}
             people={people}
             audience={audience}
             meId={user.id}
@@ -289,6 +304,20 @@ export default function MessagesSection({
         )}
       </section>
 
+      {dialog?.kind === "chooser" && data && (
+        <NewChatDialog
+          people={people.filter((p) => p.id !== user.id)}
+          isLight={isLight}
+          onClose={() => setDialog(null)}
+          onNewGroup={() => setDialog({ kind: "new", parent: null })}
+          onPick={async (userId) => {
+            const r = await chatApi.direct(userId);
+            setDialog(null);
+            await refresh();
+            setActiveId(r.id);
+          }}
+        />
+      )}
       {dialog?.kind === "new" && data && (
         <NewRoomDialog
           parent={dialog.parent}
@@ -307,6 +336,7 @@ export default function MessagesSection({
       {dialog?.kind === "settings" && active && data && (
         <RoomSettingsDialog
           room={active}
+          title={titleOf(active)}
           people={people}
           meId={user.id}
           isLight={isLight}
