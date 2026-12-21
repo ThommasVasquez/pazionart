@@ -1820,7 +1820,7 @@ var ASSISTANT_SECTIONS = {
 var ASSISTANT_MANUAL = `GUÍA DE LA INTRANET DE PAZIONART (para responder "cómo hago…")
 - Resumen [[overview]]: tablero del día con pendientes, llegadas y avisos.
 - Anuncios [[announcements]]: publicaciones del equipo con comentarios, reacciones, encuestas, menciones con @ y fecha límite. Dirección puede programar y fijar.
-- Mensajes [[messages]]: chat interno. Conversaciones públicas (las ve todo el equipo) o privadas (solo sus integrantes); dentro de una conversación se abren ramas, públicas o privadas, para cada departamento o tema. Cualquiera abre una conversación con «Nueva». Se adjuntan documentos, fotos y notas de voz (se pueden pasar a texto con «Pasar a texto»). Una foto se responde con un dibujo o anotación encima («Responder con dibujo»), sin descargarla. Las palomitas muestran entregado (grises) y leído (de color); en una nota de voz, leída es escuchada o pasada a texto. «Info» en tu mensaje dice quién lo recibió y lo leyó y a qué hora. Se puede silenciar una conversación. El texto entre asteriscos (*así*) sale en negrita. Al escribir «@» se elige a quién mencionar: le llega aviso aunque tenga la sala silenciada y la sala se marca con «@». La primera vez se leen y aceptan las «Normas de uso» (también en el enlace al pie de la lista).
+- Mensajes [[messages]]: chat interno. Conversaciones públicas (las ve todo el equipo) o privadas (solo sus integrantes); dentro de una conversación se abren ramas, públicas o privadas, para cada departamento o tema. Cualquiera abre una conversación con «Nueva». Se adjuntan documentos, fotos y notas de voz (se pueden pasar a texto con «Pasar a texto»). Una foto se responde con un dibujo o anotación encima («Responder con dibujo»), sin descargarla. Las palomitas muestran entregado (grises) y leído (de color); en una nota de voz, leída es escuchada o pasada a texto. «Info» en tu mensaje dice quién lo recibió y lo leyó y a qué hora. Se puede silenciar una conversación. El texto entre asteriscos (*así*) sale en negrita. También: _cursiva_, ~tachado~ y tres acentos graves alrededor para monoespaciado. Con «Nueva» se abre un chat directo con una persona o una conversación de grupo. Manteniendo presionado un mensaje (o clic derecho) se reacciona con un emoji, se responde, se edita (15 minutos), se reenvía o se elimina para todos o solo para ti. Al escribir «@» se elige a quién mencionar: le llega aviso aunque tenga la sala silenciada y la sala se marca con «@». La primera vez se leen y aceptan las «Normas de uso» (también en el enlace al pie de la lista).
 - Correo [[mail]]: buzón de PowerMail dentro de la intranet. Se conecta una vez con una "contraseña de app" creada en PowerMail (Ajustes → App passwords). Tiene carpetas, búsqueda, responder, reenviar y adjuntos.
 - Números y WhatsApp [[phones]]: líneas de la empresa y quién las usa.
 - Biblioteca de contenido [[content]] y Plataformas [[platforms]]: fotos, videos y redes (Instagram, Facebook, TikTok, Booking, Airbnb) con su responsable.
@@ -3108,12 +3108,19 @@ function chatMarkStmts(env, roomId, userId, current, seq, read, nowIso) {
   return out;
 }
 __name(chatMarkStmts, "chatMarkStmts");
-// *texto* en negrita (como en WhatsApp); en vistas previas y avisos se quitan los asteriscos.
-var CHAT_BOLD = /(^|[\s(¡¿"'«[{_~-])\*(?=\S)([^*\n]*?\S)\*(?=$|[\s.,;:!?)"'»\]}…_~-])/g;
+// Formato como en WhatsApp: *negrita*, _cursiva_, ~tachado~, `código` y ```monoespaciado```.
+// En vistas previas y avisos se quitan las marcas.
+var CHAT_FMT = ["\\*", "_", "~"].map((m) => new RegExp("(^|[\\s(¡¿\"'«[{*_~-])" + m + "(?=\\S)([^" + m + "\\n]*?\\S)" + m + "(?=$|[\\s.,;:!?)\"'»\\]}…*_~-])", "g"));
+function chatStripFormat(text) {
+  let s = String(text || "").replace(/```([\s\S]*?)```/g, "$1").replace(/`([^`\n]+)`/g, "$1");
+  for (let i = 0; i < 3; i++) for (const re of CHAT_FMT) s = s.replace(re, "$1$2");
+  return s;
+}
+__name(chatStripFormat, "chatStripFormat");
 function chatPreview(m) {
   if (!m) return "";
   if (m.deleted_at) return "Mensaje eliminado";
-  const cap = String(m.text || "").replace(CHAT_BOLD, "$1$2").replace(/\s+/g, " ").trim();
+  const cap = chatStripFormat(m.text).replace(/\s+/g, " ").trim();
   if (m.kind === "voice") return "\u{1F3A4} Nota de voz" + (m.duration_ms ? " (" + Math.floor(m.duration_ms / 6e4) + ":" + String(Math.round(m.duration_ms / 1e3) % 60).padStart(2, "0") + ")" : "");
   if (m.kind === "image") return "\u{1F4F7} " + (cap || "Foto");
   if (m.kind === "file") return "\u{1F4CE} " + (cap || m.file_name || "Documento");
@@ -3133,6 +3140,8 @@ function chatMsgOut(m, transcriptOk) {
     durationMs: m.duration_ms || null,
     transcript: !deleted && transcriptOk && m.transcript ? m.transcript : null,
     mentions: deleted ? [] : safeJsonParse(m.mentions, []) || [],
+    editedAt: deleted ? null : m.edited_at || null,
+    forwarded: Boolean(m.forwarded),
     createdAt: m.created_at,
     deleted
   };
@@ -3187,7 +3196,7 @@ async function chatPushMessage(env, actor, room, parent, msg, apiOrigin, mention
   const muted = new Set((mutedRes.results || []).map((r) => r.user_id));
   const off = new Set((usersRes.results || []).filter((r) => (safeJsonParse(r.notify_prefs_json, {}) || {}).chat === false).map((r) => r.id));
   const key = await chatAckKey(env);
-  const where = parent ? parent.title + " › " + room.title : room.title;
+  const where = room.direct_key ? "" : parent ? parent.title + " \u203A " + room.title : room.title;
   const jobs = [];
   for (const s of subsRes.results || []) {
     const named = mentioned.has(s.user_id);
@@ -3196,7 +3205,7 @@ async function chatPushMessage(env, actor, room, parent, msg, apiOrigin, mention
     const payload = {
       id: "chat-" + room.id,
       kind: "chat",
-      title: (actor.name || "Pazionart") + (named ? " te mencion\xF3" : "") + " \xB7 " + where,
+      title: (actor.name || "Pazionart") + (named ? " te mencion\xF3" : "") + (where ? " \xB7 " + where : ""),
       body: chatPreview(msg).slice(0, 180),
       section: "messages",
       room: room.id,
@@ -3220,6 +3229,81 @@ function chatSystemStmts(env, roomId, userId, text, nowIso) {
   ];
 }
 __name(chatSystemStmts, "chatSystemStmts");
+// Un mensaje nuevo con su número dentro de la sala; quien lo envía queda al día (entregado y leído).
+function chatInsertStmts(env, roomId, userId, f, nowIso) {
+  return [
+    env.DB.prepare("UPDATE chat_rooms SET last_seq = last_seq + 1, updated_at = ? WHERE id = ?").bind(nowIso, roomId),
+    env.DB.prepare(
+      "INSERT INTO chat_messages (room_id, seq, user_id, kind, text, reply_to, file_key, file_name, file_mime, file_size, width, height, duration_ms, mentions, forwarded, created_at) VALUES (?, (SELECT last_seq FROM chat_rooms WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *"
+    ).bind(roomId, roomId, userId, f.kind || "text", f.text || "", f.replyTo || null, f.fileKey || null, f.fileName || null, f.fileMime || null, f.fileSize || null, f.width || null, f.height || null, f.durationMs || null, f.mentions?.length ? JSON.stringify(f.mentions) : null, f.forwarded ? 1 : 0, nowIso),
+    env.DB.prepare(
+      "INSERT INTO chat_members (room_id, user_id, is_member, delivered_seq, read_seq, joined_at) VALUES (?, ?, 0, (SELECT last_seq FROM chat_rooms WHERE id = ?), (SELECT last_seq FROM chat_rooms WHERE id = ?), ?) ON CONFLICT(room_id, user_id) DO UPDATE SET delivered_seq = MAX(delivered_seq, excluded.delivered_seq), read_seq = MAX(read_seq, excluded.read_seq)"
+    ).bind(roomId, userId, roomId, roomId, nowIso)
+  ];
+}
+__name(chatInsertStmts, "chatInsertStmts");
+// Menciones válidas: personas que reciben la sala (no quien escribe) y cuyo «@Nombre» está en el texto.
+async function chatValidMentions(env, room, parent, authorId, text, wanted) {
+  const ids = [...new Set((Array.isArray(wanted) ? wanted : []).map(String))].filter((id) => id !== authorId).slice(0, 50);
+  if (!ids.length || !String(text).includes("@")) return [];
+  const aud = new Set(await chatAudience(env, room, parent));
+  const ok = ids.filter((id) => aud.has(id));
+  if (!ok.length) return [];
+  const named = (await env.DB.prepare("SELECT id, name FROM users WHERE id IN (" + ok.map(() => "?").join(",") + ")").bind(...ok).all()).results || [];
+  return named.filter((u) => u.name && String(text).includes("@" + u.name)).map((u) => u.id);
+}
+__name(chatValidMentions, "chatValidMentions");
+// Consultas con listas largas de mensajes, en tandas (D1 acepta hasta 100 valores por consulta).
+async function chatByIds(env, sql, ids, ...lead) {
+  const out = [];
+  for (let i = 0; i < ids.length; i += 90) {
+    const part = ids.slice(i, i + 90);
+    out.push(...(await env.DB.prepare(sql.replace("(?)", "(" + part.map(() => "?").join(",") + ")")).bind(...lead, ...part).all()).results || []);
+  }
+  return out;
+}
+__name(chatByIds, "chatByIds");
+// Reacciones de cada mensaje: [{ emoji, users: [ids] }] en el orden en que llegaron.
+async function chatReactionsFor(env, ids) {
+  const out = /* @__PURE__ */ new Map();
+  if (!ids.length) return out;
+  const rows = await chatByIds(env, "SELECT message_id, user_id, emoji FROM chat_reactions WHERE message_id IN (?) ORDER BY at", ids);
+  for (const r of rows) {
+    if (!out.has(r.message_id)) out.set(r.message_id, []);
+    const list = out.get(r.message_id);
+    let g = list.find((x) => x.emoji === r.emoji);
+    if (!g) list.push(g = { emoji: r.emoji, users: [] });
+    g.users.push(r.user_id);
+  }
+  return out;
+}
+__name(chatReactionsFor, "chatReactionsFor");
+// Aviso a quien escribió: «Camilo reaccionó 👍».
+async function chatPushReaction(env, actor, room, parent, msg, emoji) {
+  if (!env.VAPID_PRIVATE_JWK || !env.VAPID_PUBLIC_KEY) return 0;
+  const uid = msg.user_id;
+  const [member, subsRes, user] = await Promise.all([
+    env.DB.prepare("SELECT muted FROM chat_members WHERE room_id = ? AND user_id = ?").bind(room.id, uid).first(),
+    env.DB.prepare("SELECT endpoint, p256dh, auth, user_id FROM push_subscriptions WHERE user_id = ?").bind(uid).all(),
+    env.DB.prepare("SELECT notify_prefs_json FROM users WHERE id = ? AND disabled = 0").bind(uid).first()
+  ]);
+  if (!user || member?.muted || (safeJsonParse(user.notify_prefs_json, {}) || {}).chat === false) return 0;
+  const where = room.direct_key ? "" : parent ? parent.title + " \u203A " + room.title : room.title;
+  const payload = {
+    id: "chat-" + room.id,
+    kind: "chat",
+    title: (actor.name || "Alguien") + " reaccion\xF3 " + emoji + (where ? " \xB7 " + where : ""),
+    body: "A tu mensaje: \xAB" + chatPreview(msg).slice(0, 140) + "\xBB",
+    section: "messages",
+    room: room.id,
+    url: "/intranet?section=messages&room=" + encodeURIComponent(room.id),
+    renotify: true
+  };
+  const jobs = (subsRes.results || []).map((s) => sendPushToSubscription(env, s, payload, false).catch(() => false));
+  return (await Promise.all(jobs)).filter(Boolean).length;
+}
+__name(chatPushReaction, "chatPushReaction");
+var CHAT_EDIT_WINDOW_MS = 15 * 60 * 1e3;
 async function chatTranscribe(env, bytes, mime) {
   if (!env.GEMINI_API_KEY) throw new AssistantError("La transcripci\xF3n no est\xE1 configurada.", 503);
   const primary = env.GEMINI_MODEL || ASSISTANT_DEFAULT_MODEL;
@@ -4442,7 +4526,8 @@ var worker_default = {
           muted: Boolean(me?.muted),
           access: level,
           members: r.visibility === "private" ? members || [] : null,
-          canManage: r.created_by === authUser.id || oversight
+          canManage: !r.direct_key && (r.created_by === authUser.id || oversight),
+          direct: Boolean(r.direct_key)
         });
 
         // Normas de uso: se guarda quién las aceptó, qué versión, cuándo y desde qué equipo.
@@ -4452,6 +4537,39 @@ var worker_default = {
           await env.DB.prepare("INSERT OR IGNORE INTO chat_terms (user_id, version, accepted_at, user_agent) VALUES (?, ?, ?, ?)").bind(authUser.id, CHAT_TERMS_VERSION, nowIso, String(request.headers.get("User-Agent") || "").slice(0, 300)).run();
           const row = await env.DB.prepare("SELECT accepted_at FROM chat_terms WHERE user_id = ? AND version = ?").bind(authUser.id, CHAT_TERMS_VERSION).first();
           return json({ ok: true, terms: { version: CHAT_TERMS_VERSION, at: row?.accepted_at || nowIso } }, 200, cors);
+        }
+
+        // Chat directo con una persona: se reutiliza si ya existe.
+        if (url.pathname === "/api/chat/direct" && request.method === "POST") {
+          if (!await termsOk()) return termsError();
+          const body = await request.json().catch(() => null);
+          const peerId = String(body?.userId || "");
+          if (!peerId || peerId === authUser.id) return json({ ok: false, error: "Elige a otra persona." }, 400, cors);
+          const peer = await env.DB.prepare("SELECT id FROM users WHERE id = ? AND disabled = 0").bind(peerId).first();
+          if (!peer) return json({ ok: false, error: "Esa persona no est\xE1 activa." }, 404, cors);
+          const key = [authUser.id, peerId].sort().join("|");
+          const reuse = async (roomId) => {
+            await env.DB.batch([
+              ...[authUser.id, peerId].map((uid) => env.DB.prepare("INSERT INTO chat_members (room_id, user_id, is_member, joined_at) VALUES (?, ?, 1, ?) ON CONFLICT(room_id, user_id) DO UPDATE SET is_member = 1").bind(roomId, uid, nowIso)),
+              env.DB.prepare("UPDATE chat_rooms SET archived = 0 WHERE id = ?").bind(roomId)
+            ]);
+            return json({ ok: true, id: roomId }, 200, cors);
+          };
+          const found = await env.DB.prepare("SELECT id FROM chat_rooms WHERE direct_key = ?").bind(key).first();
+          if (found) return reuse(found.id);
+          const id = makeId("crm");
+          try {
+            await env.DB.batch([
+              env.DB.prepare("INSERT INTO chat_rooms (id, parent_id, title, topic, visibility, created_by, created_at, updated_at, last_seq, direct_key) VALUES (?, NULL, 'Chat directo', '', 'private', ?, ?, ?, 0, ?)").bind(id, authUser.id, nowIso, nowIso, key),
+              env.DB.prepare("INSERT INTO chat_members (room_id, user_id, is_member, joined_at) VALUES (?, ?, 1, ?)").bind(id, authUser.id, nowIso),
+              env.DB.prepare("INSERT INTO chat_members (room_id, user_id, is_member, joined_at) VALUES (?, ?, 1, ?)").bind(id, peerId, nowIso)
+            ]);
+          } catch (err) {
+            const again = await env.DB.prepare("SELECT id FROM chat_rooms WHERE direct_key = ?").bind(key).first();
+            if (again) return reuse(again.id);
+            throw err;
+          }
+          return json({ ok: true, id }, 201, cors);
         }
 
         // Salas que la persona puede ver; lo nuevo queda «entregado».
@@ -4516,6 +4634,7 @@ var worker_default = {
           if (body?.parentId) {
             const pc = await chatLoadRoom(env, authUser, String(body.parentId));
             if (!pc || pc.room.parent_id) return json({ ok: false, error: "No encontr\xE9 la conversaci\xF3n principal." }, 404, cors);
+            if (pc.room.direct_key) return json({ ok: false, error: "Los chats directos no tienen ramas." }, 400, cors);
             if (pc.level === "hidden") return json({ ok: false, error: "\xDAnete a la conversaci\xF3n para abrir una rama." }, 403, cors);
             parent = pc.room;
           }
@@ -4584,12 +4703,15 @@ var worker_default = {
                 if (st.length) await env.DB.batch(st);
               }
             }
-            const fmt = (m) => chatMsgOut(m, myText.has(m.id));
+            const pageIds = [...new Set([...rows, ...changed].map((m) => m.id))];
+            const reactMap = await chatReactionsFor(env, pageIds);
+            const hiddenSet = new Set((pageIds.length ? await chatByIds(env, "SELECT message_id FROM chat_hidden WHERE user_id = ? AND message_id IN (?)", pageIds, authUser.id) : []).map((r) => r.message_id));
+            const fmt = (m) => ({ ...chatMsgOut(m, myText.has(m.id)), reactions: reactMap.get(m.id) || [] });
             return json({
               ok: true,
               room: roomOut(room, parent, level, me, members, 0),
-              messages: rows.map(fmt),
-              changed: changed.map(fmt),
+              messages: rows.filter((m) => !hiddenSet.has(m.id)).map(fmt),
+              changed: changed.filter((m) => !hiddenSet.has(m.id)).map(fmt),
               replies: replies.map(fmt),
               receipts,
               lastSeq: Number(room.last_seq),
@@ -4623,17 +4745,7 @@ var worker_default = {
             }
             text = text.replace(/\r\n/g, "\n").trim().slice(0, 4e3);
             if (!text && !file) return json({ ok: false, error: "Escribe un mensaje." }, 400, cors);
-            // Menciones: solo personas que reciben esta sala y cuyo «@Nombre» está en el texto.
-            let mentions = [];
-            const wanted = [...new Set((Array.isArray(wantedMentions) ? wantedMentions : []).map(String))].filter((id) => id !== authUser.id).slice(0, 50);
-            if (wanted.length && text.includes("@")) {
-              const aud = new Set(await chatAudience(env, room, parent));
-              const ok = wanted.filter((id) => aud.has(id));
-              if (ok.length) {
-                const named = (await env.DB.prepare("SELECT id, name FROM users WHERE id IN (" + ok.map(() => "?").join(",") + ")").bind(...ok).all()).results || [];
-                mentions = named.filter((u) => u.name && text.includes("@" + u.name)).map((u) => u.id);
-              }
-            }
+            const mentions = await chatValidMentions(env, room, parent, authUser.id, text, wantedMentions);
             replyTo = parseInt(String(replyTo || ""), 10) || null;
             if (replyTo && !await env.DB.prepare("SELECT id FROM chat_messages WHERE id = ? AND room_id = ?").bind(replyTo, room.id).first()) replyTo = null;
             let kind = "text", fileKey = null, fileName = null, fileMime = null, fileSize = null;
@@ -4653,15 +4765,7 @@ var worker_default = {
               if (kind !== "voice") durationMs = null;
               await env.FILES.put(fileKey, buf, { httpMetadata: { contentType: type.mime } });
             }
-            const res = await env.DB.batch([
-              env.DB.prepare("UPDATE chat_rooms SET last_seq = last_seq + 1, updated_at = ? WHERE id = ?").bind(nowIso, room.id),
-              env.DB.prepare(
-                "INSERT INTO chat_messages (room_id, seq, user_id, kind, text, reply_to, file_key, file_name, file_mime, file_size, width, height, duration_ms, mentions, created_at) VALUES (?, (SELECT last_seq FROM chat_rooms WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *"
-              ).bind(room.id, room.id, authUser.id, kind, text, replyTo, fileKey, fileName, fileMime, fileSize, width, height, durationMs, mentions.length ? JSON.stringify(mentions) : null, nowIso),
-              env.DB.prepare(
-                "INSERT INTO chat_members (room_id, user_id, is_member, delivered_seq, read_seq, joined_at) VALUES (?, ?, 0, (SELECT last_seq FROM chat_rooms WHERE id = ?), (SELECT last_seq FROM chat_rooms WHERE id = ?), ?) ON CONFLICT(room_id, user_id) DO UPDATE SET delivered_seq = MAX(delivered_seq, excluded.delivered_seq), read_seq = MAX(read_seq, excluded.read_seq)"
-              ).bind(room.id, authUser.id, room.id, room.id, nowIso)
-            ]);
+            const res = await env.DB.batch(chatInsertStmts(env, room.id, authUser.id, { kind, text, replyTo, fileKey, fileName, fileMime, fileSize, width, height, durationMs, mentions }, nowIso));
             const msg = res[1]?.results?.[0];
             if (!msg) return json({ ok: false, error: "No se pudo enviar." }, 500, cors);
             if (mentions.length) await env.DB.batch(mentions.map((id) => env.DB.prepare("INSERT OR IGNORE INTO chat_mentions (message_id, room_id, seq, user_id) VALUES (?, ?, ?, ?)").bind(msg.id, room.id, msg.seq, id)));
@@ -4672,6 +4776,7 @@ var worker_default = {
 
           if (sub === "/join" && request.method === "POST") {
             if (!await termsOk()) return termsError();
+            if (room.direct_key) return json({ ok: false, error: "Es un chat directo entre dos personas: puedes leerlo, pero no unirte." }, 400, cors);
             if (level !== "hidden") return json({ ok: true }, 200, cors);
             const scope = room.visibility === "private" ? room : parent;
             await env.DB.batch([
@@ -4683,6 +4788,9 @@ var worker_default = {
 
           if (!sub && request.method === "PATCH") {
             const body = await request.json().catch(() => null) || {};
+            if (room.direct_key && (body.title !== void 0 || body.topic !== void 0 || body.addMembers || body.removeMember || body.archived !== void 0)) {
+              return json({ ok: false, error: "En un chat directo solo puedes silenciar los avisos." }, 400, cors);
+            }
             const canManage = room.created_by === authUser.id || oversight;
             const stmts = [];
             const who = authUser.name || "Alguien";
@@ -4734,7 +4842,7 @@ var worker_default = {
           }
         }
 
-        const msgMatch = url.pathname.match(/^\/api\/chat\/messages\/(\d{1,12})(\/file|\/heard|\/transcript|\/info)?$/);
+        const msgMatch = url.pathname.match(/^\/api\/chat\/messages\/(\d{1,12})(\/file|\/heard|\/transcript|\/info|\/react|\/forward|\/hide)?$/);
         if (msgMatch) {
           const msg = await env.DB.prepare("SELECT * FROM chat_messages WHERE id = ?").bind(Number(msgMatch[1])).first();
           const rc = msg ? await chatLoadRoom(env, authUser, msg.room_id) : null;
@@ -4805,6 +4913,77 @@ var worker_default = {
             });
             return json({ ok: true, kind: msg.kind, people }, 200, cors);
           }
+          // Reacción con emoji (una por persona; vacía la quita).
+          if (sub === "/react" && request.method === "POST") {
+            if (rc.level === "hidden") return json({ ok: false, error: "En modo invisible no puedes reaccionar." }, 403, cors);
+            if (msg.kind === "system" || msg.deleted_at) return json({ ok: false, error: "Ese mensaje no admite reacciones." }, 400, cors);
+            const body = await request.json().catch(() => null);
+            const emoji = String(body?.emoji || "").trim();
+            if (emoji && (emoji.length > 16 || !/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(emoji))) return json({ ok: false, error: "Esa reacci\xF3n no es un emoji." }, 400, cors);
+            const prev = await env.DB.prepare("SELECT emoji FROM chat_reactions WHERE message_id = ? AND user_id = ?").bind(msg.id, authUser.id).first();
+            await env.DB.batch([
+              emoji
+                ? env.DB.prepare("INSERT INTO chat_reactions (message_id, user_id, emoji, at) VALUES (?, ?, ?, ?) ON CONFLICT(message_id, user_id) DO UPDATE SET emoji = excluded.emoji, at = excluded.at").bind(msg.id, authUser.id, emoji, nowIso)
+                : env.DB.prepare("DELETE FROM chat_reactions WHERE message_id = ? AND user_id = ?").bind(msg.id, authUser.id),
+              env.DB.prepare("UPDATE chat_messages SET changed_at = ? WHERE id = ?").bind(nowIso, msg.id)
+            ]);
+            if (emoji && emoji !== prev?.emoji && msg.user_id !== authUser.id) later(chatPushReaction(env, authUser, rc.room, rc.parent, msg, emoji));
+            return json({ ok: true, reactions: (await chatReactionsFor(env, [msg.id])).get(msg.id) || [] }, 200, cors);
+          }
+
+          // Editar un mensaje propio durante los primeros 15 minutos (texto o pie de foto/documento).
+          if (!sub && request.method === "PATCH") {
+            if (!mineMsg) return json({ ok: false, error: "Solo puedes editar tus mensajes." }, 403, cors);
+            if (msg.deleted_at || !["text", "image", "file"].includes(msg.kind) || msg.forwarded) return json({ ok: false, error: "Ese mensaje no se puede editar." }, 400, cors);
+            if (Date.now() - Date.parse(msg.created_at) > CHAT_EDIT_WINDOW_MS) return json({ ok: false, error: "Solo se puede editar durante los primeros 15 minutos." }, 400, cors);
+            const body = await request.json().catch(() => null);
+            const text = String(body?.text || "").replace(/\r\n/g, "\n").trim().slice(0, 4e3);
+            if (!text && msg.kind === "text") return json({ ok: false, error: "Escribe el mensaje." }, 400, cors);
+            const mentions = await chatValidMentions(env, rc.room, rc.parent, authUser.id, text, body?.mentions);
+            await env.DB.batch([
+              env.DB.prepare("UPDATE chat_messages SET text = ?, mentions = ?, edited_at = ?, changed_at = ? WHERE id = ?").bind(text, mentions.length ? JSON.stringify(mentions) : null, nowIso, nowIso, msg.id),
+              env.DB.prepare("DELETE FROM chat_mentions WHERE message_id = ?").bind(msg.id),
+              ...mentions.map((id) => env.DB.prepare("INSERT OR IGNORE INTO chat_mentions (message_id, room_id, seq, user_id) VALUES (?, ?, ?, ?)").bind(msg.id, msg.room_id, msg.seq, id))
+            ]);
+            const row = await env.DB.prepare("SELECT * FROM chat_messages WHERE id = ?").bind(msg.id).first();
+            return json({ ok: true, message: { ...chatMsgOut(row, false), reactions: (await chatReactionsFor(env, [msg.id])).get(msg.id) || [] } }, 200, cors);
+          }
+
+          // Reenviar a hasta 5 conversaciones (los archivos se copian).
+          if (sub === "/forward" && request.method === "POST") {
+            if (!await termsOk()) return termsError();
+            if (msg.deleted_at || msg.kind === "system") return json({ ok: false, error: "Ese mensaje no se puede reenviar." }, 400, cors);
+            const body = await request.json().catch(() => null);
+            const targets = [...new Set((Array.isArray(body?.rooms) ? body.rooms : []).map(String))].slice(0, 5);
+            if (!targets.length) return json({ ok: false, error: "Elige a d\xF3nde reenviarlo." }, 400, cors);
+            const done = [];
+            for (const tid of targets) {
+              const tc = await chatLoadRoom(env, authUser, tid);
+              if (!tc || tc.level === "hidden") continue;
+              let fileKey = null;
+              if (msg.file_key) {
+                const obj = await env.FILES.get(msg.file_key);
+                if (!obj) continue;
+                fileKey = "chat/" + tc.room.id + "/" + crypto.randomUUID() + "." + (String(msg.file_key).split(".").pop() || "bin");
+                await env.FILES.put(fileKey, await obj.arrayBuffer(), { httpMetadata: { contentType: msg.file_mime || "application/octet-stream" } });
+              }
+              const res = await env.DB.batch(chatInsertStmts(env, tc.room.id, authUser.id, { kind: msg.kind, text: msg.text, fileKey, fileName: msg.file_name, fileMime: msg.file_mime, fileSize: msg.file_size, width: msg.width, height: msg.height, durationMs: msg.duration_ms, forwarded: true }, nowIso));
+              const fm = res[1]?.results?.[0];
+              if (fm) {
+                done.push(tc.room.id);
+                later(chatPushMessage(env, authUser, tc.room, tc.parent, fm, url.origin));
+              }
+            }
+            if (!done.length) return json({ ok: false, error: "No se pudo reenviar a esas conversaciones." }, 400, cors);
+            return json({ ok: true, rooms: done }, 200, cors);
+          }
+
+          // Eliminar para mí: deja de verse solo en mis equipos.
+          if (sub === "/hide" && request.method === "POST") {
+            await env.DB.prepare("INSERT OR IGNORE INTO chat_hidden (user_id, message_id, at) VALUES (?, ?, ?)").bind(authUser.id, msg.id, nowIso).run();
+            return json({ ok: true }, 200, cors);
+          }
+
           if (!sub && request.method === "DELETE") {
             if (!mineMsg && !(oversight && rc.level !== "hidden")) return json({ ok: false, error: "Solo puedes eliminar tus mensajes." }, 403, cors);
             if (msg.kind === "system") return json({ ok: false, error: "Ese aviso no se puede eliminar." }, 400, cors);
