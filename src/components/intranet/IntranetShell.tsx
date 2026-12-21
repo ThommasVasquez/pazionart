@@ -243,11 +243,6 @@ export default function IntranetShell() {
     return () => navigator.serviceWorker.removeEventListener("message", onMessage);
   }, [userId, refreshNotifications]);
 
-  // Número de pendientes en el ícono de la app.
-  useEffect(() => {
-    if (user) setAppBadge(notif.unread);
-  }, [user, notif.unread]);
-
   const enterTabletMode = (mode: TabletMode) => {
     saveTabletMode(mode);
     setTabletMode(mode);
@@ -309,7 +304,7 @@ export default function IntranetShell() {
       chatApi
         .rooms()
         .then((r) => {
-          if (alive) setChatUnread(r.rooms.reduce((n, x) => n + (x.access !== "hidden" && !x.muted ? x.unread : 0), 0));
+          if (alive) setChatUnread(r.rooms.reduce((n, x) => n + (x.access !== "hidden" && !x.muted ? x.unread || (x.markedUnread ? 1 : 0) : 0), 0));
         })
         .catch(() => {});
     };
@@ -324,6 +319,11 @@ export default function IntranetShell() {
       document.removeEventListener("visibilitychange", load);
     };
   }, [userId, tabletMode, activeSection]);
+  // Número en el ícono de la app: notificaciones y mensajes sin leer, como en WhatsApp.
+  useEffect(() => {
+    if (user) setAppBadge(notif.unread + chatUnread);
+  }, [user, notif.unread, chatUnread]);
+
   const handlePullRefresh = () => {
     setRefreshKey((k) => k + 1);
     return Promise.all([loadWorkspaceData(), notif.refresh()]);

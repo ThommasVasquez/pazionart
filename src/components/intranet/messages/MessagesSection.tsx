@@ -1,12 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { BellOff, ChevronDown, EyeOff, GitBranch, Globe2, Loader2, Lock, MessagesSquare, Plus, Search, ShieldCheck } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Bell, BellOff, ChevronDown, EyeOff, GitBranch, Globe2, Loader2, Lock, MailOpen, MessageSquareDot, MessagesSquare, Pin, PinOff, Plus, Search, ShieldCheck } from "lucide-react";
 import type { PazionartUser } from "@/lib/intranet";
-import { chatApi, chatListTime, chatPeerId, chatRoomTitle, type ChatRoom, type ChatRoomsResponse } from "@/lib/chat";
+import { chatApi, chatListTime, chatPeerId, chatRoomTitle, chatTypingText, type ChatRoom, type ChatRoomsResponse } from "@/lib/chat";
 import { UserAvatar } from "../ProfileModal";
 import ChatThread from "./ChatThread";
-import { NewChatDialog, NewRoomDialog, RoomSettingsDialog } from "./ChatDialogs";
+import { ChatModal, NewChatDialog, NewRoomDialog, RoomSettingsDialog } from "./ChatDialogs";
 import { ChatTermsDialog, ChatTermsGate } from "./ChatTerms";
 import { chatTheme } from "./theme";
 
@@ -32,6 +32,9 @@ export default function MessagesSection({
   const [q, setQ] = useState("");
   const [dialog, setDialog] = useState<{ kind: "new"; parent: ChatRoom | null } | { kind: "chooser" } | { kind: "settings" } | { kind: "terms" } | null>(null);
   const [showHidden, setShowHidden] = useState(false);
+  const [menu, setMenu] = useState<ChatRoom | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const press = useRef<{ timer: number; x: number; y: number; fired: boolean } | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -88,7 +91,10 @@ export default function MessagesSection({
   useEffect(() => {
     if (!data) return;
     // En una sala silenciada solo cuentan las menciones a mí.
-    const n = data.rooms.reduce((s, r) => s + (r.access !== "hidden" && r.id !== activeId ? (r.muted ? r.mentions || 0 : r.unread) : 0), 0);
+    const n = data.rooms.reduce(
+      (s, r) => s + (r.access !== "hidden" && r.id !== activeId ? (r.muted ? r.mentions || 0 : r.unread || (r.markedUnread ? 1 : 0)) : 0),
+      0
+    );
     onUnread?.(n);
   }, [data, activeId, onUnread]);
 
@@ -126,7 +132,7 @@ export default function MessagesSection({
       .map((top) => ({ top, branches: kids(top.id) }))
       .map((g) => ({ ...g, latest: Math.max(recent(g.top), ...g.branches.map(recent)) }))
       .filter((g) => match(g.top) || g.branches.some(match))
-      .sort((a, b) => b.latest - a.latest);
+      .sort((a, b) => (b.top.pinned || "").localeCompare(a.top.pinned || "") || b.latest - a.latest);
     return {
       tree: groups.filter((g) => g.top.access !== "hidden"),
       hiddenTree: groups.filter((g) => g.top.access === "hidden"),
@@ -135,6 +141,47 @@ export default function MessagesSection({
 
   const open = (id: string) => setActiveId(id);
 
+  // Cambios rápidos sobre un chat (se ven al instante y luego se confirman con el servidor).
+  const patchRoom = (id: string, change: Partial<ChatRoom>) =>
+    setData((d) => (d ? { ...d, rooms: d.rooms.map((r) => (r.id === id ? { ...r, ...change } : r)) } : d));
+  const roomAction = async (r: ChatRoom, kind: "pin" | "unread" | "read" | "mute") => {
+    setMenu(null);
+    setNote(null);
+    try {
+      if (kind === "pin") {
+        patchRoom(r.id, { pinned: r.pinned ? null : new Date().toISOString() });
+        await chatApi.updateRoom(r.id, { pinned: !r.pinned });
+      } else if (kind === "unread") {
+        // Si está abierto, se cierra: abierto se volvería a leer de inmediato.
+        if (r.id === activeId) setActiveId(null);
+        patchRoom(r.id, { markedUnread: true });
+        await chatApi.updateRoom(r.id, { markedUnread: true });
+      } else if (kind === "read") {
+        patchRoom(r.id, { markedUnread: false, unread: 0, mentions: 0 });
+        await chatApi.messages(r.id, { after: r.lastSeq, read: 1 });
+      } else {
+        patchRoom(r.id, { muted: !r.muted });
+        await chatApi.updateRoom(r.id, { muted: !r.muted });
+      }
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "No se pudo cambiar.");
+    }
+    void refresh();
+  };
+  const pressStart = (r: ChatRoom, e: React.PointerEvent) => {
+    press.current = null;
+    if (e.pointerType === "mouse") return;
+    const timer = window.setTimeout(() => {
+      if (press.current) press.current.fired = true;
+      if (typeof navigator.vibrate === "function") navigator.vibrate(12);
+      setMenu(r);
+    }, 480);
+    press.current = { timer, x: e.clientX, y: e.clientY, fired: false };
+  };
+  const pressEnd = () => {
+    if (press.current) window.clearTimeout(press.current.timer);
+  };
+
   const row = (r: ChatRoom, branch: boolean) => {
     const isActive = r.id === activeId;
     const unread = isActive ? 0 : r.unread;
@@ -142,13 +189,31 @@ export default function MessagesSection({
     const Icon = r.access === "hidden" ? EyeOff : branch || r.parentId ? GitBranch : r.visibility === "private" ? Lock : Globe2;
     const peer = r.direct && r.access !== "hidden" ? personById.get(chatPeerId(r, user.id) || "") : undefined;
     const last = r.last;
+    const marked = !isActive && !unread && Boolean(r.markedUnread);
+    const typingNow = chatTypingText(r.typing, Boolean(r.direct), (id) => personById.get(id)?.name || "Alguien");
     return (
+      <div key={r.id} className="group relative">
       <button
-        key={r.id}
         type="button"
-        onClick={() => open(r.id)}
+        onClick={() => {
+          if (press.current?.fired) {
+            press.current = null;
+            return;
+          }
+          open(r.id);
+        }}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          setMenu(r);
+        }}
+        onPointerDown={(e) => pressStart(r, e)}
+        onPointerMove={(e) => {
+          if (press.current && Math.hypot(e.clientX - press.current.x, e.clientY - press.current.y) > 10) pressEnd();
+        }}
+        onPointerUp={pressEnd}
+        onPointerCancel={pressEnd}
         aria-current={isActive ? "true" : undefined}
-        className={`w-full flex items-center gap-3 text-left rounded-xl cursor-pointer ${branch ? "pl-7 pr-2 py-2" : "px-2 py-2.5"} ${isActive ? t.active : t.hover}`}
+        className={`w-full flex items-center gap-3 text-left rounded-xl cursor-pointer pointer-coarse:select-none [-webkit-touch-callout:none] ${branch ? "pl-7 pr-2 py-2" : "px-2 py-2.5"} ${isActive ? t.active : t.hover}`}
       >
         {peer ? (
           <UserAvatar name={peer.name} url={peer.avatarUrl} className="w-10 h-10 text-sm shrink-0" />
@@ -167,14 +232,17 @@ export default function MessagesSection({
             {last && <span className={`shrink-0 text-[10px] ${unread && !r.muted ? t.accent : t.faint}`}>{chatListTime(last.at)}</span>}
           </span>
           <span className="flex items-center gap-1.5 mt-0.5">
-            <span className={`flex-1 truncate text-xs ${t.muted}`}>
-              {last
-                ? last.kind === "system" || (r.direct && last.userId !== user.id && r.access !== "hidden")
-                  ? last.text
-                  : `${nameOf(last.userId)}: ${last.text}`
-                : r.topic || "Sin mensajes todavía"}
+            <span className={`flex-1 truncate text-xs ${typingNow ? `${t.accent} font-medium` : t.muted}`}>
+              {typingNow ||
+                (last
+                  ? last.kind === "system" || (r.direct && last.userId !== user.id && r.access !== "hidden")
+                    ? last.text
+                    : `${nameOf(last.userId)}: ${last.text}`
+                  : r.topic || "Sin mensajes todavía")}
             </span>
             {r.muted && <BellOff className={`w-3 h-3 shrink-0 ${t.faint}`} />}
+            {r.pinned && <Pin className={`w-3 h-3 shrink-0 rotate-45 ${t.faint}`} aria-label="Fijado" />}
+            {marked && <span className="shrink-0 w-5 h-5 rounded-full bg-[#A45D41]" aria-label="Marcado como no leído" />}
             {mentioned && (
               <span className="shrink-0 w-5 h-5 rounded-full text-[11px] font-bold flex items-center justify-center bg-[#A45D41] text-white" title="Te mencionaron" aria-label="Te mencionaron">
                 @
@@ -185,9 +253,19 @@ export default function MessagesSection({
                 {unread > 99 ? "99+" : unread}
               </span>
             )}
+            <span className="w-0 group-hover:w-5 pointer-coarse:hidden shrink-0 transition-[width]" />
           </span>
         </span>
       </button>
+      <button
+        type="button"
+        onClick={() => setMenu(r)}
+        className={`absolute right-1.5 bottom-2 w-6 h-6 rounded-md flex items-center justify-center cursor-pointer opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:hidden ${t.hover} ${t.muted}`}
+        aria-label={`Opciones de ${titleOf(r)}`}
+      >
+        <ChevronDown className="w-4 h-4" />
+      </button>
+      </div>
     );
   };
 
@@ -264,6 +342,11 @@ export default function MessagesSection({
             </div>
           )}
         </div>
+        {note && (
+          <p role="alert" className="mx-3 mb-2 px-3 py-2 rounded-xl bg-red-500/12 text-xs text-red-400">
+            {note}
+          </p>
+        )}
         {data && (
           <button
             type="button"
@@ -304,6 +387,22 @@ export default function MessagesSection({
         )}
       </section>
 
+      {menu && (
+        <ChatModal title={titleOf(menu)} isLight={isLight} onClose={() => setMenu(null)}>
+          <div className="space-y-1">
+            <MenuBtn icon={menu.pinned ? PinOff : Pin} label={menu.pinned ? "Desfijar chat" : "Fijar chat"} onClick={() => void roomAction(menu, "pin")} t={t} />
+            {menu.access !== "hidden" &&
+              (menu.unread > 0 || menu.markedUnread ? (
+                <MenuBtn icon={MailOpen} label="Marcar como leído" onClick={() => void roomAction(menu, "read")} t={t} />
+              ) : (
+                <MenuBtn icon={MessageSquareDot} label="Marcar como no leído" onClick={() => void roomAction(menu, "unread")} t={t} />
+              ))}
+            {menu.access !== "hidden" && (
+              <MenuBtn icon={menu.muted ? Bell : BellOff} label={menu.muted ? "Activar avisos" : "Silenciar avisos"} onClick={() => void roomAction(menu, "mute")} t={t} />
+            )}
+          </div>
+        </ChatModal>
+      )}
       {dialog?.kind === "chooser" && data && (
         <NewChatDialog
           people={people.filter((p) => p.id !== user.id)}
@@ -350,5 +449,14 @@ export default function MessagesSection({
         />
       )}
     </div>
+  );
+}
+
+function MenuBtn({ icon: Icon, label, onClick, t }: { icon: typeof Pin; label: string; onClick: () => void; t: ReturnType<typeof chatTheme> }) {
+  return (
+    <button type="button" onClick={onClick} className={`w-full flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-left cursor-pointer ${t.hover}`}>
+      <Icon className={`w-4 h-4 ${t.muted}`} />
+      {label}
+    </button>
   );
 }
