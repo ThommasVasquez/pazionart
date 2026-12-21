@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowDown,
   ArrowLeft,
@@ -37,6 +37,8 @@ import {
   chatDay,
   chatDayKey,
   chatFileUrl,
+  chatMentionIds,
+  chatMentionRegex,
   chatTime,
   downloadChatFile,
   formatBytes,
@@ -54,6 +56,10 @@ import { VoicePlayer, useVoiceRecorder } from "./VoiceNote";
 import { chatTheme, nameColor } from "./theme";
 
 const IMAGE_TYPES = /^image\/(jpeg|png|webp|gif|heic|heif)$/i;
+
+type MentionName = { id: string; name: string };
+/** Cómo se ve «@Nombre» en la burbuja; si me nombran a mí, además resaltado. */
+type MentionStyle = { names: MentionName[]; meId: string; cls: string; meCls: string };
 
 type BlobOpts = { caption?: string; reply?: number | null; kind: "image" | "file" | "voice"; width?: number; height?: number; durationMs?: number };
 
@@ -93,8 +99,27 @@ async function prepareImage(file: File): Promise<{ blob: Blob; width: number; he
 }
 
 /** Enlaces clicables dentro del texto. */
-/** Texto del mensaje: enlaces que se abren y *negrita* entre asteriscos. */
-function Linkified({ text }: { text: string }) {
+/** Texto del mensaje: enlaces que se abren, *negrita* entre asteriscos y «@Nombre» resaltado. */
+function Linkified({ text, mentions }: { text: string; mentions?: MentionStyle }) {
+  const re = mentions?.names.length ? chatMentionRegex(mentions.names.map((n) => n.name)) : null;
+  const idOf = new Map((mentions?.names || []).map((n) => [n.name, n.id]));
+  const plain = (p: string, key: string): ReactNode => {
+    if (!re || !mentions || !p.includes("@")) return <Fragment key={key}>{p}</Fragment>;
+    const out: ReactNode[] = [];
+    let last = 0;
+    for (const mm of p.matchAll(re)) {
+      const at = mm.index ?? 0;
+      if (at > last) out.push(p.slice(last, at));
+      out.push(
+        <span key={`${key}-${at}`} className={`${mentions.cls} ${idOf.get(mm[1]) === mentions.meId ? mentions.meCls : ""}`}>
+          {mm[0]}
+        </span>
+      );
+      last = at + mm[0].length;
+    }
+    if (last < p.length) out.push(p.slice(last));
+    return <Fragment key={key}>{out}</Fragment>;
+  };
   return (
     <>
       {chatBoldParts(text).map((seg, i) => {
@@ -104,7 +129,7 @@ function Linkified({ text }: { text: string }) {
               {p}
             </a>
           ) : (
-            <Fragment key={j}>{p}</Fragment>
+            plain(p, `${i}-${j}`)
           )
         );
         return seg.bold ? (
@@ -183,6 +208,7 @@ function preview(m: ChatMessage | undefined): string {
 export default function ChatThread({
   room,
   people,
+  audience,
   meId,
   oversight,
   isLight,
@@ -192,6 +218,8 @@ export default function ChatThread({
 }: {
   room: ChatRoom;
   people: ChatPerson[];
+  /** Quienes reciben esta sala (sin mí): a ellos se puede mencionar. */
+  audience: ChatPerson[];
   meId: string;
   oversight: boolean;
   isLight: boolean;
@@ -213,6 +241,19 @@ export default function ChatThread({
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [staged, setStaged] = useState<File[]>([]);
   const [action, setAction] = useState<ChatMessage | null>(null);
+  // «@» en el cuadro de texto: lista de personas para mencionar.
+  const [mq, setMq] = useState<{ start: number; end: number; query: string } | null>(null);
+  const [mIdx, setMIdx] = useState(0);
+  const mentionCandidates = useMemo(() => {
+    if (!mq) return [];
+    const fold = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    const q = fold(mq.query);
+    const starts = (p: ChatPerson) => fold(p.name).split(/\s+/).some((w) => w.startsWith(q));
+    return audience
+      .filter((p) => !q || starts(p) || fold(p.name).includes(q))
+      .sort((a, b) => Number(starts(b)) - Number(starts(a)) || a.name.localeCompare(b.name, "es"))
+      .slice(0, 6);
+  }, [mq, audience]);
   const [viewer, setViewer] = useState<ChatMessage | null>(null);
   const [annotate, setAnnotate] = useState<{ m: ChatMessage; src: string } | null>(null);
   const [infoMsg, setInfoMsg] = useState<ChatMessage | null>(null);
@@ -225,6 +266,16 @@ export default function ChatThread({
 
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  // Tras elegir a quién mencionar, el cursor queda justo después del nombre.
+  const caretTo = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (caretTo.current === null || !el) return;
+    el.focus();
+    el.setSelectionRange(caretTo.current, caretTo.current);
+    autosize(el);
+    caretTo.current = null;
+  }, [text]);
   const fileRef = useRef<HTMLInputElement>(null);
   const photoRef = useRef<HTMLInputElement>(null);
   const cursor = useRef({ lastSeq: 0, since: "", firstSeq: 0 });
@@ -236,6 +287,11 @@ export default function ChatThread({
   const hidden = info.access === "hidden";
   const msgById = useMemo(() => new Map(msgs.map((m) => [m.id, m])), [msgs]);
   const findMsg = useCallback((id: number | null) => (id ? msgById.get(id) || extra.get(id) : undefined), [msgById, extra]);
+  const mentionNamesOf = (m: ChatMessage): MentionName[] =>
+    (m.mentions || []).flatMap((id) => {
+      const p = byId.get(id);
+      return p ? [{ id, name: p.name }] : [];
+    });
 
   const atBottom = () => {
     const el = listRef.current;
@@ -416,9 +472,10 @@ export default function ChatThread({
   };
 
   const sendText = async (body: string, reply: number | null, tempId?: string) => {
-    const id = tempId || addTemp({ kind: "text", text: body, replyTo: reply });
+    const mentions = chatMentionIds(body, audience);
+    const id = tempId || addTemp({ kind: "text", text: body, replyTo: reply, mentions });
     try {
-      settle(id, await chatApi.sendText(room.id, body, reply));
+      settle(id, await chatApi.sendText(room.id, body, reply, mentions));
     } catch (err) {
       settle(id, null, err);
     }
@@ -427,11 +484,13 @@ export default function ChatThread({
   const retryBlobs = useRef(new Map<string, { blob: Blob; name: string; opts: BlobOpts }>());
   const sendBlob = async (blob: Blob, name: string, opts: BlobOpts, tempId?: string) => {
     const localUrl = tempId ? undefined : URL.createObjectURL(blob);
+    const mentions = opts.caption ? chatMentionIds(opts.caption, audience) : [];
     const id =
       tempId ||
       addTemp({
         kind: opts.kind,
         text: opts.caption || "",
+        mentions,
         replyTo: opts.reply ?? null,
         durationMs: opts.durationMs ?? null,
         file: { name, mime: blob.type, size: blob.size, width: opts.width ?? null, height: opts.height ?? null },
@@ -440,6 +499,7 @@ export default function ChatThread({
     const form = new FormData();
     form.append("file", blob, name);
     if (opts.caption) form.append("text", opts.caption);
+    if (mentions.length) form.append("mentions", JSON.stringify(mentions));
     if (opts.reply) form.append("replyTo", String(opts.reply));
     if (opts.kind === "voice") form.append("kind", "voice");
     if (opts.width) form.append("width", String(opts.width));
@@ -474,11 +534,27 @@ export default function ChatThread({
     else void sendText(m.text, m.replyTo, m.tempId);
   };
 
+  const detectMention = (el: HTMLTextAreaElement) => {
+    const caret = el.selectionStart ?? el.value.length;
+    const m = audience.length ? el.value.slice(0, caret).match(/(^|\s)@([^\s@]{0,24})$/) : null;
+    setMq(m ? { start: caret - m[2].length - 1, end: caret, query: m[2] } : null);
+    setMIdx(0);
+  };
+  const pickMention = (p: ChatPerson) => {
+    if (!mq) return;
+    const insert = `@${p.name} `;
+    const pos = mq.start + insert.length;
+    caretTo.current = pos;
+    setText(text.slice(0, mq.start) + insert + text.slice(mq.end));
+    setMq(null);
+  };
+
   const submit = async () => {
     const body = text.trim();
     if (!body && !staged.length) return;
     const reply = replyTo?.id ?? null;
     const files = staged;
+    setMq(null);
     setText("");
     setReplyTo(null);
     setStaged([]);
@@ -610,6 +686,8 @@ export default function ChatThread({
         grouped={grouped}
         person={person}
         reply={m.replyTo ? { m: reply, name: reply ? name(reply.userId) : "" } : null}
+        mentionNames={mentionNamesOf(m)}
+        meId={meId}
         receipt={receipts[m.id]}
         isLight={isLight}
         flash={flash === m.id}
@@ -736,6 +814,28 @@ export default function ChatThread({
               ))}
             </div>
           )}
+          {mq && mentionCandidates.length > 0 && !voice.recording && (
+            <ul role="listbox" aria-label="Mencionar a" className={`mx-1 mb-2 max-h-56 overflow-y-auto rounded-2xl border p-1 ${t.sheet}`}>
+              {mentionCandidates.map((p, i) => (
+                <li key={p.id}>
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={i === mIdx}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => pickMention(p)}
+                    className={`w-full flex items-center gap-3 px-2 py-1.5 rounded-xl text-left cursor-pointer ${i === mIdx ? t.active : t.hover}`}
+                  >
+                    <UserAvatar name={p.name} url={p.avatarUrl} className="w-7 h-7 text-[11px]" />
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-sm truncate">{p.name}</span>
+                      {p.jobTitle && <span className={`block text-[11px] truncate ${t.muted}`}>{p.jobTitle}</span>}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
           {voice.error && <p className="mx-2 mb-1 text-[11px] text-red-400">{voice.error}</p>}
           {voice.recording ? (
             <div className="flex items-center gap-2 px-1 py-1">
@@ -771,8 +871,29 @@ export default function ChatThread({
                 onChange={(e) => {
                   setText(e.target.value);
                   autosize(e.target);
+                  detectMention(e.target);
                 }}
+                onSelect={(e) => detectMention(e.currentTarget)}
+                onBlur={() => window.setTimeout(() => setMq(null), 150)}
                 onKeyDown={(e) => {
+                  if (mq && mentionCandidates.length && !e.nativeEvent.isComposing) {
+                    const n = mentionCandidates.length;
+                    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                      e.preventDefault();
+                      setMIdx((i) => (i + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+                      return;
+                    }
+                    if (e.key === "Enter" || e.key === "Tab") {
+                      e.preventDefault();
+                      pickMention(mentionCandidates[Math.min(mIdx, n - 1)]);
+                      return;
+                    }
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      setMq(null);
+                      return;
+                    }
+                  }
                   if (e.key === "Enter" && !e.shiftKey && !coarse && !e.nativeEvent.isComposing) {
                     e.preventDefault();
                     void submit();
@@ -889,7 +1010,7 @@ export default function ChatThread({
           </div>
           {viewer.text && (
             <p className="px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 text-sm text-center whitespace-pre-wrap break-words">
-              <Linkified text={viewer.text} />
+              <Linkified text={viewer.text} mentions={{ names: mentionNamesOf(viewer), meId, cls: "font-semibold text-[#FFE3CF]", meCls: "rounded px-0.5 bg-white/15" }} />
             </p>
           )}
         </div>
@@ -945,6 +1066,8 @@ function MessageRow({
   grouped,
   person,
   reply,
+  mentionNames,
+  meId,
   receipt,
   isLight,
   flash,
@@ -963,6 +1086,8 @@ function MessageRow({
   grouped: boolean;
   person: ChatPerson | undefined;
   reply: { m: ChatMessage | undefined; name: string } | null;
+  mentionNames: MentionName[];
+  meId: string;
   receipt: ChatReceipt | undefined;
   isLight: boolean;
   flash: boolean;
@@ -985,6 +1110,12 @@ function MessageRow({
   const showName = !mine && !grouped;
   const color = nameColor(m.userId, isLight);
   const media = m.kind === "image" && !m.deleted;
+  const mentions: MentionStyle = {
+    names: mentionNames,
+    meId,
+    cls: mine ? "font-semibold text-[#FFE3CF]" : `font-semibold ${t.accent}`,
+    meCls: `rounded px-0.5 ${mine ? "bg-white/15" : isLight ? "bg-[#A45D41]/12" : "bg-[#D48B6A]/18"}`,
+  };
 
   return (
     <div id={`msg-${m.id}`} className={`group flex items-end gap-2 ${mine ? "justify-end" : "justify-start"} ${grouped ? "pt-0.5" : "pt-2"}`}>
@@ -1043,7 +1174,7 @@ function MessageRow({
             <ChatImage m={m} onOpen={onOpenImage} />
             {m.text && (
               <p className="px-2 pt-1.5 text-sm whitespace-pre-wrap break-words">
-                <Linkified text={m.text} />
+                <Linkified text={m.text} mentions={mentions} />
               </p>
             )}
           </>
@@ -1069,13 +1200,13 @@ function MessageRow({
             </button>
             {m.text && (
               <p className="pt-1.5 text-sm whitespace-pre-wrap break-words">
-                <Linkified text={m.text} />
+                <Linkified text={m.text} mentions={mentions} />
               </p>
             )}
           </>
         ) : (
           <p className="text-sm whitespace-pre-wrap break-words">
-            <Linkified text={m.text} />
+            <Linkified text={m.text} mentions={mentions} />
           </p>
         )}
         <span className={`flex items-center justify-end gap-1 mt-0.5 text-[10px] ${media ? "px-2 pb-0.5" : ""} ${mine ? "text-white/75" : "opacity-60"}`} title={mine ? receiptLabel(m, receipt) : undefined}>
