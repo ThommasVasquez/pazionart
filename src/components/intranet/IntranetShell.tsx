@@ -43,7 +43,6 @@ import {
   Wrench,
   MailOpen,
   MessagesSquare,
-  Video,
 } from "lucide-react";
 import MessagesSection from "./messages/MessagesSection";
 import MeetingHost from "./meetings/MeetingHost";
@@ -102,7 +101,6 @@ const DEEP_LINK_SECTIONS: IntranetSectionId[] = [
   "overview",
   "announcements",
   "messages",
-  "meetings",
   "content",
   "restaurant",
   "shop",
@@ -128,7 +126,7 @@ const SIDEBAR_MAX = 440;
 const clampSidebar = (w: number) => Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, w)));
 
 const NAV_GROUPS: Array<{ id: string; label: string; items: IntranetSectionId[] }> = [
-  { id: "comunicacion", label: "Comunicación", items: ["messages", "meetings", "announcements", "mail", "phones"] },
+  { id: "comunicacion", label: "Comunicación", items: ["messages", "announcements", "mail", "phones"] },
   { id: "redes", label: "Redes y contenido", items: ["content", "platforms", "signage"] },
   { id: "operacion", label: "Operación", items: ["operations", "shifts", "reservations", "turnovers", "maintenance"] },
   { id: "restaurante", label: "Restaurante y tienda", items: ["restaurant", "shop", "cash"] },
@@ -687,7 +685,6 @@ export default function IntranetShell() {
   }> = [
     { id: "overview", label: "Resumen", icon: LayoutDashboard },
     { id: "messages", label: "Mensajes", icon: MessagesSquare },
-    { id: "meetings", label: "Reuniones", icon: Video },
     { id: "announcements", label: "Anuncios", icon: Megaphone },
     { id: "content", label: "Biblioteca de contenido", icon: Clapperboard },
     { id: "restaurant", label: "Control restaurante", icon: UtensilsCrossed },
@@ -767,7 +764,6 @@ export default function IntranetShell() {
     const group = NAV_GROUPS.find((g) => g.items.includes(id));
     if (group) setGroupCollapsed(group.id, false);
     setOpenAnnComposer(Boolean(options?.openComposer));
-    if (id === "meetings") window.dispatchEvent(new CustomEvent("pz-meeting-open", { detail: "" }));
     setActiveSection(id);
     setMobileNavOpen(false);
     if (id === "overview") {
@@ -1068,7 +1064,6 @@ export default function IntranetShell() {
           )}
 
           {activeSection === "messages" && <MessagesSection user={user} isLight={isLight} onUnread={setChatUnread} />}
-          {activeSection === "meetings" && <MeetingsSection user={user} isLight={isLight} />}
 
           {activeSection === "announcements" && (
             <AnnouncementsSection
