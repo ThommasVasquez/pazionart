@@ -23,7 +23,6 @@ import type { PazionartUser } from "@/lib/intranet";
 import { actaText, joinMeeting, meetingsApi, type Meeting, type MeetingDetail, type MeetingKind, type MeetingsResponse } from "@/lib/meetings";
 import { UserAvatar } from "../ProfileModal";
 import { ChatModal } from "../messages/ChatDialogs";
-import { ChatTermsGate } from "../messages/ChatTerms";
 import { chatTheme } from "../messages/theme";
 
 const OPEN_KEY = "pz_meeting_open";
@@ -95,15 +94,8 @@ export default function MeetingsSection({ user, isLight }: { user: PazionartUser
   const live = (data?.meetings || []).filter((m) => m.open);
   const past = (data?.meetings || []).filter((m) => !m.open);
 
-  const frame = `rounded-2xl border ${t.surface}`;
-
-  if (data && data.me.terms.version < data.termsVersion) {
-    return (
-      <div className={`${frame} flex h-[calc(100dvh-7.5rem)] lg:h-[calc(100dvh-10rem)]`}>
-        <ChatTermsGate version={data.termsVersion} isLight={isLight} onAccepted={() => void refresh()} />
-      </div>
-    );
-  }
+  // Va dentro del recuadro de Mensajes (pestaña Reuniones); las normas ya se aceptaron allí.
+  const frame = `rounded-2xl border ${t.line}`;
 
   if (openId && data) {
     return (
@@ -124,18 +116,10 @@ export default function MeetingsSection({ user, isLight }: { user: PazionartUser
   }
 
   return (
-    <div className="space-y-5">
-      <div className={`${frame} p-5`}>
+    <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
+      <div>
         <div className="flex flex-wrap items-center gap-3">
-          <span className={`w-11 h-11 rounded-2xl flex items-center justify-center ${t.sub} ${t.accent}`}>
-            <Video className="w-5 h-5" />
-          </span>
-          <div className="flex-1 min-w-[200px]">
-            <p className="text-lg font-semibold" role="heading" aria-level={1}>
-              Reuniones
-            </p>
-            <p className={`text-xs ${t.muted}`}>Llamadas y videollamadas del equipo. Al terminar, la IA redacta el acta con resumen, decisiones y tareas.</p>
-          </div>
+          <p className={`flex-1 min-w-[200px] text-xs ${t.muted}`}>Llamadas y videollamadas del equipo. Al terminar, la IA redacta el acta con resumen, decisiones y tareas.</p>
           <button
             type="button"
             onClick={() => setCreating(true)}
@@ -146,7 +130,7 @@ export default function MeetingsSection({ user, isLight }: { user: PazionartUser
           </button>
         </div>
         {data && !data.ready && (
-          <p className={`mt-4 p-3 rounded-xl text-xs ${t.sub} ${t.muted}`}>
+          <p className={`mt-3 p-3 rounded-xl text-xs ${t.sub} ${t.muted}`}>
             Las reuniones todavía no están activadas: falta configurar el servicio de video de Cloudflare. {data.me.oversight ? "Hay que guardar el token REALTIME_API_TOKEN en el worker." : "Avísale a Dirección."}
           </p>
         )}
@@ -451,12 +435,12 @@ function MeetingDetailView({
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   };
-  const block = `rounded-2xl border p-5 ${t.surface}`;
+  const block = `rounded-2xl border p-5 ${t.line}`;
 
   return (
-    <div className="space-y-4">
+    <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
       <button type="button" onClick={onBack} className={`inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer ${t.accent}`}>
-        <ArrowLeft className="w-4 h-4" /> Reuniones
+        <ArrowLeft className="w-4 h-4" /> Todas las reuniones
       </button>
       {!m && !error && (
         <p className={`flex items-center gap-2 text-xs ${t.muted}`}>
@@ -469,7 +453,7 @@ function MeetingDetailView({
           <div className={block}>
             <div className="flex flex-wrap items-start gap-3">
               <div className="flex-1 min-w-[220px]">
-                <p className="text-lg font-semibold" role="heading" aria-level={1}>
+                <p className="text-lg font-semibold" role="heading" aria-level={2}>
                   {m.title}
                 </p>
                 <p className={`text-xs ${t.muted}`}>

@@ -43,10 +43,8 @@ import {
   Wrench,
   MailOpen,
   MessagesSquare,
-  Video,
 } from "lucide-react";
 import MessagesSection from "./messages/MessagesSection";
-import MeetingsSection from "./meetings/MeetingsSection";
 import MeetingHost from "./meetings/MeetingHost";
 import { chatApi } from "@/lib/chat";
 import LogoTexto from "@/components/LogoTexto";
@@ -103,7 +101,6 @@ const DEEP_LINK_SECTIONS: IntranetSectionId[] = [
   "overview",
   "announcements",
   "messages",
-  "meetings",
   "content",
   "restaurant",
   "shop",
@@ -129,7 +126,7 @@ const SIDEBAR_MAX = 440;
 const clampSidebar = (w: number) => Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, w)));
 
 const NAV_GROUPS: Array<{ id: string; label: string; items: IntranetSectionId[] }> = [
-  { id: "comunicacion", label: "Comunicación", items: ["messages", "meetings", "announcements", "mail", "phones"] },
+  { id: "comunicacion", label: "Comunicación", items: ["messages", "announcements", "mail", "phones"] },
   { id: "redes", label: "Redes y contenido", items: ["content", "platforms", "signage"] },
   { id: "operacion", label: "Operación", items: ["operations", "shifts", "reservations", "turnovers", "maintenance"] },
   { id: "restaurante", label: "Restaurante y tienda", items: ["restaurant", "shop", "cash"] },
@@ -156,8 +153,12 @@ export default function IntranetShell() {
     const fromUrl = params.get("section") as IntranetSectionId | null;
     // Un aviso de chat abre directo su conversación.
     if (fromUrl === "messages" && params.get("room")) window.sessionStorage.setItem("pz_chat_room", params.get("room") || "");
-    // Un aviso de reunión abre directo esa reunión.
-    if (fromUrl === "meetings" && params.get("meeting")) window.sessionStorage.setItem("pz_meeting_open", params.get("meeting") || "");
+    // Reuniones vive dentro de Mensajes: un aviso de reunión abre esa pestaña (y esa reunión).
+    if (fromUrl === "meetings") {
+      window.sessionStorage.setItem("pz_msg_tab", "meetings");
+      if (params.get("meeting")) window.sessionStorage.setItem("pz_meeting_open", params.get("meeting") || "");
+      return "messages";
+    }
     return fromUrl && DEEP_LINK_SECTIONS.includes(fromUrl) ? fromUrl : "overview";
   });
   const [offline, setOffline] = useState(false);
@@ -233,15 +234,20 @@ export default function IntranetShell() {
       if (data?.type === "pz-chat") window.dispatchEvent(new Event("pz-chat-refresh"));
       if (data?.type === "pz-navigate") {
         void refreshNotifications();
-        const section = data.section as IntranetSectionId | undefined;
+        let section = data.section as IntranetSectionId | undefined;
         if (data.tab === "pedido") sessionStorage.setItem("pz_rest_tab", "pedido");
         if (section === "messages" && data.room) {
           sessionStorage.setItem("pz_chat_room", data.room);
           window.dispatchEvent(new CustomEvent("pz-chat-open", { detail: data.room }));
         }
-        if (section === "meetings" && data.meeting) {
-          sessionStorage.setItem("pz_meeting_open", data.meeting);
-          window.dispatchEvent(new CustomEvent("pz-meeting-open", { detail: data.meeting }));
+        if (section === "meetings") {
+          sessionStorage.setItem("pz_msg_tab", "meetings");
+          window.dispatchEvent(new CustomEvent("pz-messages-tab", { detail: "meetings" }));
+          if (data.meeting) {
+            sessionStorage.setItem("pz_meeting_open", data.meeting);
+            window.dispatchEvent(new CustomEvent("pz-meeting-open", { detail: data.meeting }));
+          }
+          section = "messages";
         }
         if (section && DEEP_LINK_SECTIONS.includes(section)) {
           setActiveSection(section);
@@ -679,7 +685,6 @@ export default function IntranetShell() {
   }> = [
     { id: "overview", label: "Resumen", icon: LayoutDashboard },
     { id: "messages", label: "Mensajes", icon: MessagesSquare },
-    { id: "meetings", label: "Reuniones", icon: Video },
     { id: "announcements", label: "Anuncios", icon: Megaphone },
     { id: "content", label: "Biblioteca de contenido", icon: Clapperboard },
     { id: "restaurant", label: "Control restaurante", icon: UtensilsCrossed },
@@ -737,17 +742,28 @@ export default function IntranetShell() {
     // Un pedido de chalet abre directo «Tomar pedido» para llevarlo y cobrarlo.
     if (n.kind === "chalet_order") sessionStorage.setItem("pz_rest_tab", "pedido");
     if (NOTIFICATION_SECTIONS.includes(section)) handleSelectSection(section);
+    // Llamada o acta: Mensajes › Reuniones, con esa reunión abierta.
+    if (section === "meetings") {
+      if (n.ref_id) sessionStorage.setItem("pz_meeting_open", n.ref_id);
+      handleSelectSection("meetings");
+      if (n.ref_id) window.dispatchEvent(new CustomEvent("pz-meeting-open", { detail: n.ref_id }));
+    }
   };
 
   const handleSelectSection = (
-    id: IntranetSectionId,
+    target: IntranetSectionId,
     options?: { openComposer?: boolean }
   ) => {
+    // Reuniones es una pestaña de Mensajes (avisos, el asistente y «Ver en Reuniones» llegan con «meetings»).
+    if (target === "meetings") {
+      sessionStorage.setItem("pz_msg_tab", "meetings");
+      window.dispatchEvent(new CustomEvent("pz-messages-tab", { detail: "meetings" }));
+    }
+    const id: IntranetSectionId = target === "meetings" ? "messages" : target;
     // Si se llega a una sección desde otro lado (p. ej. el Resumen), se abre su grupo.
     const group = NAV_GROUPS.find((g) => g.items.includes(id));
     if (group) setGroupCollapsed(group.id, false);
     setOpenAnnComposer(Boolean(options?.openComposer));
-    if (id === "meetings") window.dispatchEvent(new CustomEvent("pz-meeting-open", { detail: "" }));
     setActiveSection(id);
     setMobileNavOpen(false);
     if (id === "overview") {
@@ -1048,7 +1064,6 @@ export default function IntranetShell() {
           )}
 
           {activeSection === "messages" && <MessagesSection user={user} isLight={isLight} onUnread={setChatUnread} />}
-          {activeSection === "meetings" && <MeetingsSection user={user} isLight={isLight} />}
 
           {activeSection === "announcements" && (
             <AnnouncementsSection

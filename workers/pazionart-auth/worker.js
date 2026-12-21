@@ -1811,7 +1811,7 @@ function formatAssistantAction(row, fileName) {
 }
 __name(formatAssistantAction, "formatAssistantAction");
 var ASSISTANT_SECTIONS = {
-  overview: "Resumen", announcements: "Anuncios", messages: "Mensajes", meetings: "Reuniones", mail: "Correo", phones: "Números y WhatsApp", content: "Biblioteca de contenido",
+  overview: "Resumen", announcements: "Anuncios", messages: "Mensajes", meetings: "Reuniones (en Mensajes)", mail: "Correo", phones: "Números y WhatsApp", content: "Biblioteca de contenido",
   platforms: "Plataformas", operations: "Operación diaria", shifts: "Turnos del equipo", reservations: "Reservas",
   turnovers: "Alistamiento chalets", maintenance: "Mantenimiento", restaurant: "Control restaurante", shop: "Tienda y ventas (POS)",
   cash: "Cierre de caja", library: "Manual corporativo", payroll: "Nómina / Mi ficha laboral", reports: "Reportes",
@@ -1822,7 +1822,7 @@ var ASSISTANT_MANUAL = `GUÍA DE LA INTRANET DE PAZIONART (para responder "cómo
 - Resumen [[overview]]: tablero del día con pendientes, llegadas y avisos.
 - Anuncios [[announcements]]: publicaciones del equipo con comentarios, reacciones, encuestas, menciones con @ y fecha límite. Dirección puede programar y fijar.
 - Mensajes [[messages]]: chat interno. Conversaciones públicas (las ve todo el equipo) o privadas (solo sus integrantes); dentro de una conversación se abren ramas, públicas o privadas, para cada departamento o tema. Cualquiera abre una conversación con «Nueva». Se adjuntan documentos, fotos y notas de voz (se pueden pasar a texto con «Pasar a texto»). Una foto se responde con un dibujo o anotación encima («Responder con dibujo»), sin descargarla. Las palomitas muestran entregado (grises) y leído (de color); en una nota de voz, leída es escuchada o pasada a texto. «Info» en tu mensaje dice quién lo recibió y lo leyó y a qué hora. Se puede silenciar una conversación. El texto entre asteriscos (*así*) sale en negrita. También: _cursiva_, ~tachado~ y tres acentos graves alrededor para monoespaciado. Con «Nueva» se abre un chat directo con una persona o una conversación de grupo. Manteniendo presionado un mensaje (o clic derecho) se reacciona con un emoji, se responde, se edita (15 minutos), se reenvía o se elimina para todos o solo para ti. Al escribir «@» se elige a quién mencionar: le llega aviso aunque tenga la sala silenciada y la sala se marca con «@». La primera vez se leen y aceptan las «Normas de uso» (también en el enlace al pie de la lista).
-- Reuniones [[meetings]]: llamadas y videollamadas del equipo dentro de la intranet, con copiloto de IA. Al terminar, la reunión se transcribe y la IA (Gemini) redacta el acta: resumen, temas, decisiones, tareas con responsable y fecha, y pendientes. El acta llega como notificación a quienes estuvieron y queda en Reuniones, donde se puede copiar o descargar. Se abre una reunión con «Nueva reunión» (para todo el equipo o para personas elegidas), o se llama desde un chat directo o privado de Mensajes con los botones de teléfono y cámara. Quien abre la reunión (y Dirección) puede terminarla para todos.
+- Reuniones (pestaña «Reuniones» dentro de Mensajes [[messages]]): llamadas y videollamadas del equipo dentro de la intranet, con copiloto de IA. Al terminar, la reunión se transcribe y la IA (Gemini) redacta el acta: resumen, temas, decisiones, tareas con responsable y fecha, y pendientes. El acta llega como notificación a quienes estuvieron y queda en la pestaña Reuniones de Mensajes, donde se puede copiar o descargar. Se abre una reunión con «Nueva reunión» en esa pestaña (para todo el equipo o para personas elegidas), o se llama desde un chat directo o privado de Mensajes con los botones de teléfono y cámara. Quien abre la reunión (y Dirección) puede terminarla para todos.
 - Correo [[mail]]: buzón de PowerMail dentro de la intranet. Se conecta una vez con una "contraseña de app" creada en PowerMail (Ajustes → App passwords). Tiene carpetas, búsqueda, responder, reenviar y adjuntos.
 - Números y WhatsApp [[phones]]: líneas de la empresa y quién las usa.
 - Biblioteca de contenido [[content]] y Plataformas [[platforms]]: fotos, videos y redes (Instagram, Facebook, TikTok, Booking, Airbnb) con su responsable.
@@ -5194,7 +5194,11 @@ var worker_default = {
           }
           if (marks.length) await env.DB.batch(marks);
           const people = (peopleRes.results || []).map((p) => ({ id: p.id, name: p.name, avatarUrl: p.avatar_url || null, jobTitle: p.job_title || "" }));
-          return json({ ok: true, rooms: out, people, me: { id: authUser.id, oversight, terms: { version: Number(termsRow?.version || 0), at: termsRow?.accepted_at || null } }, termsVersion: CHAT_TERMS_VERSION, unreadTotal, serverTime: nowIso }, 200, cors);
+          // Reuniones en curso que esta persona puede ver (para el aviso en la pestaña Reuniones).
+          const liveRow = await env.DB.prepare(
+            "SELECT COUNT(*) AS n FROM meetings WHERE ((status = 'live' AND started_at > ?) OR (status = 'waiting' AND started_at > ?)) AND (? = 1 OR created_by = ? OR invited IS NULL OR invited LIKE ?)"
+          ).bind(new Date(Date.now() - MEETING_OPEN_MS).toISOString(), new Date(Date.now() - MEETING_WAIT_MS).toISOString(), oversight ? 1 : 0, authUser.id, '%"' + authUser.id + '"%').first().catch(() => null);
+          return json({ ok: true, rooms: out, people, me: { id: authUser.id, oversight, terms: { version: Number(termsRow?.version || 0), at: termsRow?.accepted_at || null } }, termsVersion: CHAT_TERMS_VERSION, unreadTotal, meetingsLive: Number(liveRow?.n || 0), serverTime: nowIso }, 200, cors);
         }
 
         // Nueva conversación (o rama dentro de una conversación).
