@@ -1691,6 +1691,9 @@ var ASSISTANT_DAILY_LIMIT = 80;
 var ASSISTANT_FILE_MAX = 10 * 1024 * 1024;
 var ASSISTANT_INLINE_MAX = 12 * 1024 * 1024;
 var ASSISTANT_FILE_DAYS = 3;
+var ASSISTANT_CHATS_KEEP = 40;
+var ASSISTANT_CHAT_SHOW = 200;
+var ASSISTANT_CHAT_CONTEXT = 16;
 var LIBRARY_CATEGORIES = { manuales: "Manuales", brandbook: "Brandbook", formatos: "Formatos", politicas: "Políticas", fotos: "Fotos" };
 var ASSISTANT_ACTION_TITLES = { payable: "Cuenta por pagar", compliance: "Vencimiento legal", library: "Manual corporativo", maintenance: "Reporte de mantenimiento", note_add: "Regla para el asistente", note_delete: "Olvidar una regla", inventory: "Insumos al inventario", purchase: "Mercado que llegó" };
 var ASSISTANT_NOTES_MAX = 80;
@@ -2701,7 +2704,11 @@ async function askAssistant(env, u, history) {
       parts.push({ text: "[Adjunto anterior, ya no visible: " + f.file_name + " · archivo_id: " + f.id + "]" });
     }
     parts.push({ text: m.text || "(Sin texto, solo el adjunto.)" });
-    contents.push({ role: m.role === "user" ? "user" : "model", parts });
+    const role = m.role === "user" ? "user" : "model";
+    // Una pregunta que falló y su reintento quedan seguidas: se juntan en un solo turno (Gemini espera turnos alternos).
+    const prevTurn = contents[contents.length - 1];
+    if (prevTurn && prevTurn.role === role) prevTurn.parts.push(...parts);
+    else contents.push({ role, parts });
   }
   const notes = ((await env.DB.prepare("SELECT id, text FROM assistant_notes ORDER BY created_at LIMIT ?").bind(ASSISTANT_NOTES_MAX).all().catch(() => ({ results: [] }))).results) || [];
   const ctx = { files, actions: [] };
@@ -2988,6 +2995,63 @@ async function cleanupAssistantFiles(env) {
   await env.DB.prepare("UPDATE assistant_actions SET status = 'vencida', updated_at = ? WHERE status = 'pendiente' AND created_at < ?").bind(new Date().toISOString(), cutoff).run();
 }
 __name(cleanupAssistantFiles, "cleanupAssistantFiles");
+
+// ---- Conversaciones del asistente guardadas en el servidor (se siguen desde cualquier dispositivo) ----
+function assistantChatTitle(text) {
+  const t = String(text || "").replace(/\s+/g, " ").trim();
+  return t.length > 70 ? t.slice(0, 67).trimEnd() + "…" : t;
+}
+__name(assistantChatTitle, "assistantChatTitle");
+/** Una conversación con sus mensajes; las tarjetas traen su estado actual (confirmada en otro dispositivo, vencida…). */
+async function loadAssistantChat(env, u, chatId) {
+  const chat = chatId === "latest"
+    ? await env.DB.prepare("SELECT id, title, updated_at FROM assistant_chats WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1").bind(u.id).first()
+    : await env.DB.prepare("SELECT id, title, updated_at FROM assistant_chats WHERE id = ? AND user_id = ?").bind(chatId, u.id).first();
+  if (!chat) return null;
+  const rows = ((await env.DB.prepare("SELECT role, text, files_json, actions_json FROM assistant_chat_messages WHERE chat_id = ? ORDER BY id DESC LIMIT ?").bind(chat.id, ASSISTANT_CHAT_SHOW).all()).results || []).reverse();
+  const messages = rows.map((r) => {
+    const m = { role: r.role === "user" ? "user" : "model", text: r.text || "" };
+    const files = safeJsonParse(r.files_json, null);
+    const actions = safeJsonParse(r.actions_json, null);
+    if (Array.isArray(files) && files.length) m.files = files;
+    if (Array.isArray(actions) && actions.length) m.actions = actions;
+    return m;
+  });
+  const ids = messages.flatMap((m) => (m.actions || []).map((a) => a.id)).filter(Boolean);
+  if (ids.length) {
+    const st = new Map();
+    for (let i = 0; i < ids.length; i += 90) {
+      const part = ids.slice(i, i + 90);
+      const res = (await env.DB.prepare("SELECT id, status, error, result_message FROM assistant_actions WHERE user_id = ? AND id IN (" + part.map(() => "?").join(",") + ")").bind(u.id, ...part).all()).results || [];
+      for (const r of res) st.set(r.id, r);
+    }
+    for (const m of messages) {
+      if (!m.actions) continue;
+      m.actions = m.actions.map((a) => {
+        const r = st.get(a.id);
+        return r ? { ...a, status: r.status, error: r.error || null, message: r.result_message || void 0 } : a;
+      });
+    }
+  }
+  return { id: chat.id, title: chat.title, updatedAt: chat.updated_at, messages };
+}
+__name(loadAssistantChat, "loadAssistantChat");
+async function deleteAssistantChats(env, ids) {
+  for (let i = 0; i < ids.length; i += 90) {
+    const part = ids.slice(i, i + 90), q = part.map(() => "?").join(",");
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM assistant_chat_messages WHERE chat_id IN (" + q + ")").bind(...part),
+      env.DB.prepare("DELETE FROM assistant_chats WHERE id IN (" + q + ")").bind(...part)
+    ]);
+  }
+}
+__name(deleteAssistantChats, "deleteAssistantChats");
+/** Solo se guardan las conversaciones más recientes de cada persona. */
+async function pruneAssistantChats(env, userId) {
+  const old = (await env.DB.prepare("SELECT id FROM assistant_chats WHERE user_id = ? ORDER BY updated_at DESC LIMIT -1 OFFSET ?").bind(userId, ASSISTANT_CHATS_KEEP).all()).results || [];
+  if (old.length) await deleteAssistantChats(env, old.map((r) => r.id));
+}
+__name(pruneAssistantChats, "pruneAssistantChats");
 
 
 async function computeReport(env, from, to) {
@@ -4138,7 +4202,7 @@ var worker_default = {
           if (!claim.meta?.changes) return json({ ok: false, error: row.status === "hecha" ? "Eso ya qued\xF3 guardado." : "Esa propuesta ya no est\xE1 pendiente." }, 409, cors);
           try {
             const out = await executeAssistantAction(env, authUser, row, request.headers.get("Authorization") || "");
-            await env.DB.prepare("UPDATE assistant_actions SET status = 'hecha', result_id = ?, error = NULL, updated_at = ? WHERE id = ?").bind(out.resultId, new Date().toISOString(), row.id).run();
+            await env.DB.prepare("UPDATE assistant_actions SET status = 'hecha', result_id = ?, result_message = ?, error = NULL, updated_at = ? WHERE id = ?").bind(out.resultId, out.message || null, new Date().toISOString(), row.id).run();
             return json({ ok: true, status: "hecha", message: out.message, section: out.section || ASSISTANT_ACTION_SECTIONS[row.kind] }, 200, cors);
           } catch (err) {
             const msg = err instanceof AssistantError ? err.message : "No se pudo guardar. Intenta de nuevo.";
@@ -4147,6 +4211,20 @@ var worker_default = {
             return json({ ok: false, error: msg }, err instanceof AssistantError ? err.status : 500, cors);
           }
         }
+        // Conversaciones guardadas: lista, una (o la más reciente) y borrar.
+        if (url.pathname === "/api/assistant/chats" && request.method === "GET") {
+          const rows = (await env.DB.prepare("SELECT id, title, updated_at FROM assistant_chats WHERE user_id = ? ORDER BY updated_at DESC LIMIT ?").bind(authUser.id, ASSISTANT_CHATS_KEEP).all()).results || [];
+          return json({ ok: true, chats: rows.map((r) => ({ id: r.id, title: r.title || "Conversación", updatedAt: r.updated_at })) }, 200, cors);
+        }
+        const chatPath = url.pathname.match(/^\/api\/assistant\/chats\/(latest|ach_[A-Za-z0-9_-]{8,64})$/);
+        if (chatPath && request.method === "GET") {
+          return json({ ok: true, chat: await loadAssistantChat(env, authUser, chatPath[1]) }, 200, cors);
+        }
+        if (chatPath && chatPath[1] !== "latest" && request.method === "DELETE") {
+          const own = await env.DB.prepare("SELECT id FROM assistant_chats WHERE id = ? AND user_id = ?").bind(chatPath[1], authUser.id).first();
+          if (own) await deleteAssistantChats(env, [own.id]);
+          return json({ ok: true }, 200, cors);
+        }
         if (url.pathname !== "/api/assistant" || (request.method !== "GET" && request.method !== "POST")) return json({ ok: false, error: "Not found" }, 404, cors);
         const usage = await env.DB.prepare("SELECT questions FROM assistant_usage WHERE user_id = ? AND day = ?").bind(authUser.id, day).first();
         const usedToday = Number(usage?.questions) || 0;
@@ -4154,6 +4232,43 @@ var worker_default = {
         if (!configured) return json({ ok: false, error: "El asistente todav\xEDa no est\xE1 activado. Falta la clave de Gemini." }, 503, cors);
         if (usedToday >= ASSISTANT_DAILY_LIMIT) return json({ ok: false, error: "Llegaste al l\xEDmite de preguntas de hoy. Ma\xF1ana seguimos." }, 429, cors);
         const body = await request.json().catch(() => null);
+        if (body && !Array.isArray(body.messages)) {
+          // La conversación vive en el servidor: se guarda cada pregunta y respuesta para seguirla desde otro dispositivo.
+          const text = String(body.text || "").slice(0, 4e3).trim();
+          const fileIds = [...new Set((Array.isArray(body.files) ? body.files : []).filter((f) => typeof f === "string" && /^asf_[A-Za-z0-9_-]+$/.test(f)))].slice(0, 6);
+          const fileRows = fileIds.length ? (await env.DB.prepare("SELECT id, file_name, mime_type FROM assistant_files WHERE user_id = ? AND id IN (" + fileIds.map(() => "?").join(",") + ")").bind(authUser.id, ...fileIds).all()).results || [] : [];
+          const files = fileIds.map((id) => fileRows.find((r) => r.id === id)).filter(Boolean).map((r) => ({ id: r.id, name: r.file_name, mime: r.mime_type }));
+          if (!text && !files.length) return json({ ok: false, error: "Escribe tu pregunta." }, 400, cors);
+          const chatId = typeof body.chatId === "string" && /^ach_[A-Za-z0-9_-]{8,64}$/.test(body.chatId) ? body.chatId : makeId("ach");
+          const chat = await env.DB.prepare("SELECT id, user_id FROM assistant_chats WHERE id = ?").bind(chatId).first();
+          if (chat && chat.user_id !== authUser.id) return json({ ok: false, error: "Esa conversación no es tuya." }, 403, cors);
+          const prev = chat ? ((await env.DB.prepare("SELECT role, text, files_json FROM assistant_chat_messages WHERE chat_id = ? ORDER BY id DESC LIMIT ?").bind(chatId, ASSISTANT_CHAT_CONTEXT - 1).all()).results || []).reverse() : [];
+          await env.DB.batch([
+            chat
+              ? env.DB.prepare("UPDATE assistant_chats SET updated_at = ? WHERE id = ?").bind(nowIso, chatId)
+              : env.DB.prepare("INSERT INTO assistant_chats (id, user_id, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)").bind(chatId, authUser.id, assistantChatTitle(text || files[0].name), nowIso, nowIso),
+            env.DB.prepare("INSERT INTO assistant_chat_messages (chat_id, role, text, files_json, created_at) VALUES (?, 'user', ?, ?, ?)").bind(chatId, text, files.length ? JSON.stringify(files) : null, nowIso),
+            env.DB.prepare("INSERT INTO assistant_usage (user_id, day, questions) VALUES (?, ?, 1) ON CONFLICT(user_id, day) DO UPDATE SET questions = questions + 1").bind(authUser.id, day)
+          ]);
+          if (!chat) await pruneAssistantChats(env, authUser.id);
+          const history = prev.map((r) => ({ role: r.role === "user" ? "user" : "model", text: r.text || "", files: r.role === "user" ? (safeJsonParse(r.files_json, []) || []).map((f) => f.id).filter(Boolean) : [] }));
+          history.push({ role: "user", text, files: files.map((f) => f.id) });
+          while (history.length && history[0].role !== "user") history.shift();
+          let out;
+          try {
+            out = await askAssistant(env, authUser, history);
+          } catch (err) {
+            // La pregunta queda guardada; el error solo se muestra.
+            if (err instanceof AssistantError) return json({ ok: false, error: err.message, chatId }, err.status, cors);
+            throw err;
+          }
+          const doneIso = new Date().toISOString();
+          await env.DB.batch([
+            env.DB.prepare("INSERT INTO assistant_chat_messages (chat_id, role, text, actions_json, created_at) VALUES (?, 'model', ?, ?, ?)").bind(chatId, out.text, out.actions?.length ? JSON.stringify(out.actions) : null, doneIso),
+            env.DB.prepare("UPDATE assistant_chats SET updated_at = ? WHERE id = ?").bind(doneIso, chatId)
+          ]);
+          return json({ ok: true, chatId, text: out.text, actions: out.actions, used: out.used, remaining: Math.max(0, ASSISTANT_DAILY_LIMIT - usedToday - 1) }, 200, cors);
+        }
         const msgs = (Array.isArray(body?.messages) ? body.messages : []).slice(-16)
           .map((m) => ({
             role: m?.role === "user" ? "user" : "model",
