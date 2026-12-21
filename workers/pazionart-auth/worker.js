@@ -1820,7 +1820,7 @@ var ASSISTANT_SECTIONS = {
 var ASSISTANT_MANUAL = `GUÍA DE LA INTRANET DE PAZIONART (para responder "cómo hago…")
 - Resumen [[overview]]: tablero del día con pendientes, llegadas y avisos.
 - Anuncios [[announcements]]: publicaciones del equipo con comentarios, reacciones, encuestas, menciones con @ y fecha límite. Dirección puede programar y fijar.
-- Mensajes [[messages]]: chat interno. Conversaciones públicas (las ve todo el equipo) o privadas (solo sus integrantes); dentro de una conversación se abren ramas, públicas o privadas, para cada departamento o tema. Cualquiera abre una conversación con «Nueva». Se adjuntan documentos, fotos y notas de voz (se pueden pasar a texto con «Pasar a texto»). Una foto se responde con un dibujo o anotación encima («Responder con dibujo»), sin descargarla. Las palomitas muestran entregado (grises) y leído (de color); en una nota de voz, leída es escuchada o pasada a texto. «Info» en tu mensaje dice quién lo recibió y lo leyó y a qué hora. Se puede silenciar una conversación.
+- Mensajes [[messages]]: chat interno. Conversaciones públicas (las ve todo el equipo) o privadas (solo sus integrantes); dentro de una conversación se abren ramas, públicas o privadas, para cada departamento o tema. Cualquiera abre una conversación con «Nueva». Se adjuntan documentos, fotos y notas de voz (se pueden pasar a texto con «Pasar a texto»). Una foto se responde con un dibujo o anotación encima («Responder con dibujo»), sin descargarla. Las palomitas muestran entregado (grises) y leído (de color); en una nota de voz, leída es escuchada o pasada a texto. «Info» en tu mensaje dice quién lo recibió y lo leyó y a qué hora. Se puede silenciar una conversación. El texto entre asteriscos (*así*) sale en negrita. La primera vez se leen y aceptan las «Normas de uso» (también en el enlace al pie de la lista).
 - Correo [[mail]]: buzón de PowerMail dentro de la intranet. Se conecta una vez con una "contraseña de app" creada en PowerMail (Ajustes → App passwords). Tiene carpetas, búsqueda, responder, reenviar y adjuntos.
 - Números y WhatsApp [[phones]]: líneas de la empresa y quién las usa.
 - Biblioteca de contenido [[content]] y Plataformas [[platforms]]: fotos, videos y redes (Instagram, Facebook, TikTok, Booking, Airbnb) con su responsable.
@@ -3059,6 +3059,8 @@ var CHAT_OVERSIGHT_IDS = /* @__PURE__ */ new Set(["usr_paz_sandra", "usr_paz_ser
 var CHAT_FILE_MAX = 25 * 1024 * 1024;
 var CHAT_VOICE_MAX = 10 * 1024 * 1024;
 var CHAT_PAGE = 60;
+// Normas de uso de Mensajes: cada persona las acepta antes de escribir. Súbela si cambia el texto de fondo.
+var CHAT_TERMS_VERSION = 1;
 var CHAT_FILE_EXT = /* @__PURE__ */ new Set(["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "rtf", "txt", "csv", "zip", "rar", "7z", "jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "mp3", "m4a", "wav", "ogg", "aac", "mp4", "mov", "m4v", "webm"]);
 function chatOversight(u) {
   return CHAT_OVERSIGHT_IDS.has(u?.id) || u?.role === "superadmin";
@@ -3106,10 +3108,12 @@ function chatMarkStmts(env, roomId, userId, current, seq, read, nowIso) {
   return out;
 }
 __name(chatMarkStmts, "chatMarkStmts");
+// *texto* en negrita (como en WhatsApp); en vistas previas y avisos se quitan los asteriscos.
+var CHAT_BOLD = /(^|[\s(¡¿"'«[{_~-])\*(?=\S)([^*\n]*?\S)\*(?=$|[\s.,;:!?)"'»\]}…_~-])/g;
 function chatPreview(m) {
   if (!m) return "";
   if (m.deleted_at) return "Mensaje eliminado";
-  const cap = String(m.text || "").replace(/\s+/g, " ").trim();
+  const cap = String(m.text || "").replace(CHAT_BOLD, "$1$2").replace(/\s+/g, " ").trim();
   if (m.kind === "voice") return "\u{1F3A4} Nota de voz" + (m.duration_ms ? " (" + Math.floor(m.duration_ms / 6e4) + ":" + String(Math.round(m.duration_ms / 1e3) % 60).padStart(2, "0") + ")" : "");
   if (m.kind === "image") return "\u{1F4F7} " + (cap || "Foto");
   if (m.kind === "file") return "\u{1F4CE} " + (cap || m.file_name || "Documento");
@@ -4393,6 +4397,8 @@ var worker_default = {
           const p = job.catch((err) => console.error(JSON.stringify({ event: "chat_push_error", message: String(err) })));
           if (env.__ctx?.waitUntil) env.__ctx.waitUntil(p);
         };
+        const termsOk = async () => Boolean(await env.DB.prepare("SELECT 1 FROM chat_terms WHERE user_id = ? AND version = ?").bind(authUser.id, CHAT_TERMS_VERSION).first());
+        const termsError = () => json({ ok: false, code: "terms", error: "Acepta las normas de uso de Mensajes para escribir." }, 403, cors);
         // Estado de mis mensajes: enviado, entregado a todos o leído por todos (en voz: escuchado o pasado a texto).
         const receiptsFor = async (room, parent, mineRows) => {
           if (!mineRows.length) return {};
@@ -4437,16 +4443,27 @@ var worker_default = {
           canManage: r.created_by === authUser.id || oversight
         });
 
+        // Normas de uso: se guarda quién las aceptó, qué versión, cuándo y desde qué equipo.
+        if (url.pathname === "/api/chat/terms" && request.method === "POST") {
+          const body = await request.json().catch(() => null);
+          if (Number(body?.version) !== CHAT_TERMS_VERSION) return json({ ok: false, error: "Las normas cambiaron. Recarga la p\xE1gina y vuelve a leerlas." }, 409, cors);
+          await env.DB.prepare("INSERT OR IGNORE INTO chat_terms (user_id, version, accepted_at, user_agent) VALUES (?, ?, ?, ?)").bind(authUser.id, CHAT_TERMS_VERSION, nowIso, String(request.headers.get("User-Agent") || "").slice(0, 300)).run();
+          const row = await env.DB.prepare("SELECT accepted_at FROM chat_terms WHERE user_id = ? AND version = ?").bind(authUser.id, CHAT_TERMS_VERSION).first();
+          return json({ ok: true, terms: { version: CHAT_TERMS_VERSION, at: row?.accepted_at || nowIso } }, 200, cors);
+        }
+
         // Salas que la persona puede ver; lo nuevo queda «entregado».
         if (url.pathname === "/api/chat/rooms" && request.method === "GET") {
-          const [roomsRes, mineRes, shadowRes, membersRes, lastRes, peopleRes] = await env.DB.batch([
+          const [roomsRes, mineRes, shadowRes, membersRes, lastRes, peopleRes, termsRes] = await env.DB.batch([
             env.DB.prepare("SELECT * FROM chat_rooms WHERE archived = 0"),
             env.DB.prepare("SELECT * FROM chat_members WHERE user_id = ?").bind(authUser.id),
             env.DB.prepare("SELECT room_id, read_seq FROM chat_shadow WHERE user_id = ?").bind(authUser.id),
             env.DB.prepare("SELECT m.room_id, m.user_id FROM chat_members m JOIN chat_rooms r ON r.id = m.room_id WHERE m.is_member = 1 AND r.visibility = 'private' AND r.archived = 0"),
             env.DB.prepare("SELECT m.room_id, m.user_id, m.kind, m.text, m.file_name, m.duration_ms, m.created_at, m.deleted_at FROM chat_rooms r JOIN chat_messages m ON m.room_id = r.id AND m.seq = r.last_seq WHERE r.archived = 0"),
-            env.DB.prepare("SELECT id, name, avatar_url, job_title FROM users WHERE disabled = 0 ORDER BY name COLLATE NOCASE")
+            env.DB.prepare("SELECT id, name, avatar_url, job_title FROM users WHERE disabled = 0 ORDER BY name COLLATE NOCASE"),
+            env.DB.prepare("SELECT version, accepted_at FROM chat_terms WHERE user_id = ? ORDER BY version DESC LIMIT 1").bind(authUser.id)
           ]);
+          const termsRow = termsRes.results?.[0];
           const rooms = roomsRes.results || [];
           const byId = new Map(rooms.map((r) => [r.id, r]));
           const mine = new Map((mineRes.results || []).map((r) => [r.room_id, r]));
@@ -4478,11 +4495,12 @@ var worker_default = {
           }
           if (marks.length) await env.DB.batch(marks);
           const people = (peopleRes.results || []).map((p) => ({ id: p.id, name: p.name, avatarUrl: p.avatar_url || null, jobTitle: p.job_title || "" }));
-          return json({ ok: true, rooms: out, people, me: { id: authUser.id, oversight }, unreadTotal, serverTime: nowIso }, 200, cors);
+          return json({ ok: true, rooms: out, people, me: { id: authUser.id, oversight, terms: { version: Number(termsRow?.version || 0), at: termsRow?.accepted_at || null } }, termsVersion: CHAT_TERMS_VERSION, unreadTotal, serverTime: nowIso }, 200, cors);
         }
 
         // Nueva conversación (o rama dentro de una conversación).
         if (url.pathname === "/api/chat/rooms" && request.method === "POST") {
+          if (!await termsOk()) return termsError();
           const body = await request.json().catch(() => null);
           const title = String(body?.title || "").replace(/\s+/g, " ").trim().slice(0, 80);
           if (!title) return json({ ok: false, error: "Ponle un nombre a la conversaci\xF3n." }, 400, cors);
@@ -4576,6 +4594,7 @@ var worker_default = {
 
           if (sub === "/messages" && request.method === "POST") {
             if (level === "hidden") return json({ ok: false, error: "Est\xE1s en modo invisible. \xDAnete a la sala para escribir." }, 403, cors);
+            if (!await termsOk()) return termsError();
             const ct = request.headers.get("Content-Type") || "";
             let text = "", replyTo = null, file = null, declared = "", width = null, height = null, durationMs = null;
             if (ct.includes("multipart/form-data")) {
@@ -4632,6 +4651,7 @@ var worker_default = {
           }
 
           if (sub === "/join" && request.method === "POST") {
+            if (!await termsOk()) return termsError();
             if (level !== "hidden") return json({ ok: true }, 200, cors);
             const scope = room.visibility === "private" ? room : parent;
             await env.DB.batch([

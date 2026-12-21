@@ -66,10 +66,18 @@ export interface ChatReceipt {
   t: number;
 }
 
+/** Normas de uso aceptadas: versión y fecha (0 y null si todavía no). */
+export interface ChatTerms {
+  version: number;
+  at: string | null;
+}
+
 export interface ChatRoomsResponse {
   rooms: ChatRoom[];
   people: ChatPerson[];
-  me: { id: string; oversight: boolean };
+  me: { id: string; oversight: boolean; terms: ChatTerms };
+  /** Versión vigente de las normas de uso. */
+  termsVersion: number;
   unreadTotal: number;
   serverTime: string;
 }
@@ -93,10 +101,34 @@ export interface ChatInfoPerson {
   heardVia: "play" | "text" | null;
 }
 
+/**
+ * *texto* va en negrita, como en WhatsApp: el asterisco abre al inicio o después
+ * de un espacio o signo, y cierra antes de un espacio, signo o el final.
+ */
+const CHAT_BOLD = /(^|[\s(¡¿"'«[{_~-])\*(?=\S)([^*\n]*?\S)\*(?=$|[\s.,;:!?)"'»\]}…_~-])/g;
+
+export function chatBoldParts(text: string): { text: string; bold: boolean }[] {
+  const out: { text: string; bold: boolean }[] = [];
+  let last = 0;
+  for (const m of text.matchAll(CHAT_BOLD)) {
+    const start = (m.index ?? 0) + m[1].length;
+    if (start > last) out.push({ text: text.slice(last, start), bold: false });
+    out.push({ text: m[2], bold: true });
+    last = start + m[2].length + 2;
+  }
+  if (last < text.length) out.push({ text: text.slice(last), bold: false });
+  return out;
+}
+
+/** Para vistas previas: el texto sin los asteriscos de la negrita. */
+export const stripChatFormat = (text: string) => text.replace(CHAT_BOLD, "$1$2");
+
 const enc = encodeURIComponent;
 
 export const chatApi = {
   rooms: () => intranetFetch<ChatRoomsResponse>("/api/chat/rooms"),
+  acceptTerms: (version: number) =>
+    intranetFetch<{ terms: ChatTerms }>("/api/chat/terms", { method: "POST", body: JSON.stringify({ version }) }),
   messages: (roomId: string, params: Record<string, string | number | undefined>) => {
     const q = Object.entries(params)
       .filter(([, v]) => v !== undefined && v !== "")

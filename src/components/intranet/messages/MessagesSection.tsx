@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BellOff, ChevronDown, EyeOff, GitBranch, Globe2, Loader2, Lock, MessagesSquare, Plus, Search } from "lucide-react";
+import { BellOff, ChevronDown, EyeOff, GitBranch, Globe2, Loader2, Lock, MessagesSquare, Plus, Search, ShieldCheck } from "lucide-react";
 import type { PazionartUser } from "@/lib/intranet";
 import { chatApi, chatListTime, type ChatRoom, type ChatRoomsResponse } from "@/lib/chat";
 import ChatThread from "./ChatThread";
 import { NewRoomDialog, RoomSettingsDialog } from "./ChatDialogs";
+import { ChatTermsDialog, ChatTermsGate } from "./ChatTerms";
 import { chatTheme } from "./theme";
 
 const ROOM_KEY = "pz_chat_room";
@@ -28,7 +29,7 @@ export default function MessagesSection({
     return fromUrl || window.sessionStorage.getItem(ROOM_KEY);
   });
   const [q, setQ] = useState("");
-  const [dialog, setDialog] = useState<{ kind: "new"; parent: ChatRoom | null } | { kind: "settings" } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: "new"; parent: ChatRoom | null } | { kind: "settings" } | { kind: "terms" } | null>(null);
   const [showHidden, setShowHidden] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -169,8 +170,26 @@ export default function MessagesSection({
     </div>
   );
 
+  const frame = `flex rounded-2xl border overflow-hidden h-[calc(100dvh-7.5rem)] lg:h-[calc(100dvh-10rem)] min-h-[420px] ${t.surface}`;
+
+  // Primero las normas de uso: se leen y se aceptan antes de ver o escribir.
+  if (data && data.me.terms.version < data.termsVersion) {
+    return (
+      <div className={frame}>
+        <ChatTermsGate
+          version={data.termsVersion}
+          isLight={isLight}
+          onAccepted={(terms) => {
+            setData((d) => (d ? { ...d, me: { ...d.me, terms } } : d));
+            void refresh();
+          }}
+        />
+      </div>
+    );
+  }
+
   return (
-    <div className={`flex rounded-2xl border overflow-hidden h-[calc(100dvh-7.5rem)] lg:h-[calc(100dvh-10rem)] min-h-[420px] ${t.surface}`}>
+    <div className={frame}>
       {/* Conversaciones */}
       <aside className={`${activeId ? "hidden md:flex" : "flex"} flex-col w-full md:w-80 lg:w-[340px] shrink-0 border-r ${t.line}`}>
         <div className={`px-4 pt-4 pb-3 border-b ${t.line} space-y-3`}>
@@ -217,6 +236,15 @@ export default function MessagesSection({
             </div>
           )}
         </div>
+        {data && (
+          <button
+            type="button"
+            onClick={() => setDialog({ kind: "terms" })}
+            className={`flex items-center gap-1.5 px-4 py-2.5 border-t ${t.line} text-[11px] cursor-pointer ${t.faint} ${t.hover}`}
+          >
+            <ShieldCheck className="w-3.5 h-3.5" /> Normas de uso
+          </button>
+        )}
       </aside>
 
       {/* Conversación abierta */}
@@ -260,6 +288,7 @@ export default function MessagesSection({
           }}
         />
       )}
+      {dialog?.kind === "terms" && data && <ChatTermsDialog terms={data.me.terms} isLight={isLight} onClose={() => setDialog(null)} />}
       {dialog?.kind === "settings" && active && data && (
         <RoomSettingsDialog
           room={active}

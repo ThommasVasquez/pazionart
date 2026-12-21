@@ -47,6 +47,13 @@ export default function PrivacyPolicyPage() {
           llamada.
         </li>
         <li>
+          <strong>Equipo de trabajo:</strong> datos de contacto, cargo y turnos, y lo
+          que se escribe en las herramientas internas (intranet, correo y Mensajes).
+          Estas herramientas son de la empresa y la Dirección puede revisarlas con
+          fines laborales, de seguridad y de atención de reclamos, según las normas de
+          uso que cada persona acepta antes de usarlas.
+        </li>
+        <li>
           <strong>Navegación:</strong> el sitio no usa cookies propias de analítica ni
           de publicidad. Ver la <Link href={COOKIE_POLICY_PATH}>Política de Cookies</Link>.
         </li>
@@ -63,6 +70,7 @@ export default function PrivacyPolicyPage() {
         <li>Gestionar, confirmar, cobrar y facturar reservas de chalets y restaurante.</li>
         <li>Atender solicitudes, preguntas, quejas y cambios de reserva.</li>
         <li>Cumplir obligaciones legales, contables, tributarias y de registro hotelero (TRA).</li>
+        <li>Gestionar la relación laboral, los turnos y la comunicación interna del equipo.</li>
         <li>
           Enviar información de promociones y eventos, <strong>solo</strong> si lo
           autorizas expresamente; puedes retirarte en cualquier momento.
@@ -73,8 +81,9 @@ export default function PrivacyPolicyPage() {
       <p>
         Solo con encargados necesarios para prestar el servicio, que deben proteger la
         información: la pasarela de pagos Wompi (Bancolombia), WhatsApp (Meta
-        Platforms) para la comunicación que tú inicias, y los proveedores de
-        alojamiento web y correo. Algunos de ellos guardan datos fuera de Colombia,
+        Platforms) para la comunicación que tú inicias, Google (Gemini) para pasar a
+        texto las notas de voz del chat interno, y los proveedores de alojamiento web
+        y correo. Algunos de ellos guardan datos fuera de Colombia,
         en países con niveles adecuados de protección o con garantías contractuales.
         No vendemos ni alquilamos tus datos.
       </p>
@@ -113,7 +122,8 @@ export default function PrivacyPolicyPage() {
 
       <h2>8. Vigencia y cambios</h2>
       <p>
-        Esta política rige desde el {LEGAL.effectiveDate}. Las bases de datos estarán
+        Esta política rige desde el {LEGAL.effectiveDate} (actualizada el{" "}
+        {LEGAL.updatedDate}: datos del equipo de trabajo). Las bases de datos estarán
         vigentes mientras Pazionart opere. Si la cambiamos de forma sustancial, lo
         avisaremos en este sitio y, cuando aplique, pediremos de nuevo tu autorización.
       </p>

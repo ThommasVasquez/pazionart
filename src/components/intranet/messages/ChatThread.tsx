@@ -33,6 +33,7 @@ import {
 import { UserAvatar } from "../ProfileModal";
 import {
   chatApi,
+  chatBoldParts,
   chatDay,
   chatDayKey,
   chatFileUrl,
@@ -40,6 +41,7 @@ import {
   downloadChatFile,
   formatBytes,
   formatDuration,
+  stripChatFormat,
   type ChatMessage,
   type ChatMessagesResponse,
   type ChatPerson,
@@ -91,19 +93,28 @@ async function prepareImage(file: File): Promise<{ blob: Blob; width: number; he
 }
 
 /** Enlaces clicables dentro del texto. */
+/** Texto del mensaje: enlaces que se abren y *negrita* entre asteriscos. */
 function Linkified({ text }: { text: string }) {
-  const parts = text.split(/(https?:\/\/[^\s<]+)/g);
   return (
     <>
-      {parts.map((p, i) =>
-        /^https?:\/\//.test(p) ? (
-          <a key={i} href={p} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 break-all">
-            {p}
-          </a>
+      {chatBoldParts(text).map((seg, i) => {
+        const inner = seg.text.split(/(https?:\/\/[^\s<]+)/g).map((p, j) =>
+          /^https?:\/\//.test(p) ? (
+            <a key={j} href={p} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+              {p}
+            </a>
+          ) : (
+            <Fragment key={j}>{p}</Fragment>
+          )
+        );
+        return seg.bold ? (
+          <strong key={i} className="font-bold">
+            {inner}
+          </strong>
         ) : (
-          <Fragment key={i}>{p}</Fragment>
-        )
-      )}
+          <Fragment key={i}>{inner}</Fragment>
+        );
+      })}
     </>
   );
 }
@@ -163,10 +174,10 @@ function receiptLabel(m: ChatMessage, r?: ChatReceipt): string {
 function preview(m: ChatMessage | undefined): string {
   if (!m) return "Mensaje anterior";
   if (m.deleted) return "Mensaje eliminado";
-  if (m.kind === "image") return m.text || "Foto";
+  if (m.kind === "image") return stripChatFormat(m.text) || "Foto";
   if (m.kind === "voice") return `Nota de voz (${formatDuration(m.durationMs)})`;
-  if (m.kind === "file") return m.text || m.file?.name || "Documento";
-  return m.text;
+  if (m.kind === "file") return stripChatFormat(m.text) || m.file?.name || "Documento";
+  return stripChatFormat(m.text);
 }
 
 export default function ChatThread({
@@ -876,7 +887,11 @@ export default function ChatThread({
           <div className="flex-1 min-h-0 flex items-center justify-center p-2" onClick={() => setViewer(null)}>
             <ViewerImage m={viewer} />
           </div>
-          {viewer.text && <p className="px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 text-sm text-center">{viewer.text}</p>}
+          {viewer.text && (
+            <p className="px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 text-sm text-center whitespace-pre-wrap break-words">
+              <Linkified text={viewer.text} />
+            </p>
+          )}
         </div>
       )}
 
