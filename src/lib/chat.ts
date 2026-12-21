@@ -28,6 +28,8 @@ export interface ChatRoom {
   access: ChatAccess;
   members: string[] | null;
   canManage: boolean;
+  /** Menciones a mí sin leer en esta sala. */
+  mentions?: number;
   last?: { userId: string; kind: string; text: string; at: string } | null;
 }
 
@@ -54,6 +56,8 @@ export interface ChatMessage {
   createdAt: string;
   deleted: boolean;
   /** Solo en este equipo: mensaje que se está enviando o que falló. */
+  /** Personas mencionadas con «@Nombre». */
+  mentions?: string[];
   tempId?: string;
   failed?: string;
   localUrl?: string;
@@ -120,6 +124,23 @@ export function chatBoldParts(text: string): { text: string; bold: boolean }[] {
   return out;
 }
 
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Busca «@Nombre» de las personas dadas; si un nombre contiene a otro, gana el más largo. */
+export function chatMentionRegex(names: string[]): RegExp | null {
+  const list = [...new Set(names.filter(Boolean))].sort((a, b) => b.length - a.length);
+  return list.length ? new RegExp(`@(${list.map(escapeRe).join("|")})`, "g") : null;
+}
+
+/** A quiénes nombra el texto (de las personas que reciben la sala). */
+export function chatMentionIds(text: string, people: ChatPerson[]): string[] {
+  if (!text.includes("@")) return [];
+  const re = chatMentionRegex(people.map((p) => p.name));
+  if (!re) return [];
+  const found = new Set(Array.from(text.matchAll(re), (m) => m[1]));
+  return people.filter((p) => found.has(p.name)).map((p) => p.id);
+}
+
 /** Para vistas previas: el texto sin los asteriscos de la negrita. */
 export const stripChatFormat = (text: string) => text.replace(CHAT_BOLD, "$1$2");
 
@@ -136,10 +157,10 @@ export const chatApi = {
       .join("&");
     return intranetFetch<ChatMessagesResponse>(`/api/chat/rooms/${enc(roomId)}/messages${q ? `?${q}` : ""}`);
   },
-  sendText: (roomId: string, text: string, replyTo: number | null) =>
+  sendText: (roomId: string, text: string, replyTo: number | null, mentions: string[] = []) =>
     intranetFetch<{ message: ChatMessage; receipt: ChatReceipt | null }>(`/api/chat/rooms/${enc(roomId)}/messages`, {
       method: "POST",
-      body: JSON.stringify({ text, replyTo }),
+      body: JSON.stringify({ text, replyTo, mentions }),
     }),
   sendFile: (roomId: string, form: FormData) =>
     intranetFetch<{ message: ChatMessage; receipt: ChatReceipt | null }>(`/api/chat/rooms/${enc(roomId)}/messages`, {

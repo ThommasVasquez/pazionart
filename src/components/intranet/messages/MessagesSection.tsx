@@ -86,7 +86,8 @@ export default function MessagesSection({
   // Sin leer para el menú: lo abierto en pantalla no cuenta.
   useEffect(() => {
     if (!data) return;
-    const n = data.rooms.reduce((s, r) => s + (r.access !== "hidden" && !r.muted && r.id !== activeId ? r.unread : 0), 0);
+    // En una sala silenciada solo cuentan las menciones a mí.
+    const n = data.rooms.reduce((s, r) => s + (r.access !== "hidden" && r.id !== activeId ? (r.muted ? r.mentions || 0 : r.unread) : 0), 0);
     onUnread?.(n);
   }, [data, activeId, onUnread]);
 
@@ -99,6 +100,13 @@ export default function MessagesSection({
   }, [data, activeId, rooms]);
 
   const people = useMemo(() => data?.people || [], [data]);
+  // A quién se puede mencionar: quienes reciben la sala abierta (en una rama pública de una privada, los de la privada).
+  const audience = useMemo(() => {
+    if (!active) return [];
+    const parent = active.parentId ? rooms.find((r) => r.id === active.parentId) : null;
+    const scope = active.visibility === "private" ? active.members : parent?.visibility === "private" ? parent.members : null;
+    return people.filter((p) => p.id !== user.id && (!scope || scope.includes(p.id)));
+  }, [active, rooms, people, user.id]);
   const nameOf = (id: string) => (id === user.id ? "Tú" : people.find((p) => p.id === id)?.name.split(" ")[0] || "Alguien");
 
   // Árbol: conversaciones con sus ramas debajo; lo más reciente arriba.
@@ -125,6 +133,7 @@ export default function MessagesSection({
   const row = (r: ChatRoom, branch: boolean) => {
     const isActive = r.id === activeId;
     const unread = isActive ? 0 : r.unread;
+    const mentioned = !isActive && (r.mentions || 0) > 0;
     const Icon = r.access === "hidden" ? EyeOff : branch || r.parentId ? GitBranch : r.visibility === "private" ? Lock : Globe2;
     const last = r.last;
     return (
@@ -152,6 +161,11 @@ export default function MessagesSection({
               {last ? (last.kind === "system" ? last.text : `${nameOf(last.userId)}: ${last.text}`) : r.topic || "Sin mensajes todavía"}
             </span>
             {r.muted && <BellOff className={`w-3 h-3 shrink-0 ${t.faint}`} />}
+            {mentioned && (
+              <span className="shrink-0 w-5 h-5 rounded-full text-[11px] font-bold flex items-center justify-center bg-[#A45D41] text-white" title="Te mencionaron" aria-label="Te mencionaron">
+                @
+              </span>
+            )}
             {unread > 0 && (
               <span className={`shrink-0 min-w-5 h-5 px-1.5 rounded-full text-[10px] font-bold flex items-center justify-center ${r.muted || r.access === "hidden" ? (isLight ? "bg-[#1A2219]/15 text-[#1A2219]/70" : "bg-[#F5F2ED]/15 text-[#F5F2ED]/70") : "bg-[#A45D41] text-white"}`}>
                 {unread > 99 ? "99+" : unread}
@@ -254,6 +268,7 @@ export default function MessagesSection({
             key={active.id}
             room={active}
             people={people}
+            audience={audience}
             meId={user.id}
             oversight={data.me.oversight}
             isLight={isLight}

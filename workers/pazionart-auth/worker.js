@@ -1820,7 +1820,7 @@ var ASSISTANT_SECTIONS = {
 var ASSISTANT_MANUAL = `GUÍA DE LA INTRANET DE PAZIONART (para responder "cómo hago…")
 - Resumen [[overview]]: tablero del día con pendientes, llegadas y avisos.
 - Anuncios [[announcements]]: publicaciones del equipo con comentarios, reacciones, encuestas, menciones con @ y fecha límite. Dirección puede programar y fijar.
-- Mensajes [[messages]]: chat interno. Conversaciones públicas (las ve todo el equipo) o privadas (solo sus integrantes); dentro de una conversación se abren ramas, públicas o privadas, para cada departamento o tema. Cualquiera abre una conversación con «Nueva». Se adjuntan documentos, fotos y notas de voz (se pueden pasar a texto con «Pasar a texto»). Una foto se responde con un dibujo o anotación encima («Responder con dibujo»), sin descargarla. Las palomitas muestran entregado (grises) y leído (de color); en una nota de voz, leída es escuchada o pasada a texto. «Info» en tu mensaje dice quién lo recibió y lo leyó y a qué hora. Se puede silenciar una conversación. El texto entre asteriscos (*así*) sale en negrita. La primera vez se leen y aceptan las «Normas de uso» (también en el enlace al pie de la lista).
+- Mensajes [[messages]]: chat interno. Conversaciones públicas (las ve todo el equipo) o privadas (solo sus integrantes); dentro de una conversación se abren ramas, públicas o privadas, para cada departamento o tema. Cualquiera abre una conversación con «Nueva». Se adjuntan documentos, fotos y notas de voz (se pueden pasar a texto con «Pasar a texto»). Una foto se responde con un dibujo o anotación encima («Responder con dibujo»), sin descargarla. Las palomitas muestran entregado (grises) y leído (de color); en una nota de voz, leída es escuchada o pasada a texto. «Info» en tu mensaje dice quién lo recibió y lo leyó y a qué hora. Se puede silenciar una conversación. El texto entre asteriscos (*así*) sale en negrita. Al escribir «@» se elige a quién mencionar: le llega aviso aunque tenga la sala silenciada y la sala se marca con «@». La primera vez se leen y aceptan las «Normas de uso» (también en el enlace al pie de la lista).
 - Correo [[mail]]: buzón de PowerMail dentro de la intranet. Se conecta una vez con una "contraseña de app" creada en PowerMail (Ajustes → App passwords). Tiene carpetas, búsqueda, responder, reenviar y adjuntos.
 - Números y WhatsApp [[phones]]: líneas de la empresa y quién las usa.
 - Biblioteca de contenido [[content]] y Plataformas [[platforms]]: fotos, videos y redes (Instagram, Facebook, TikTok, Booking, Airbnb) con su responsable.
@@ -3132,6 +3132,7 @@ function chatMsgOut(m, transcriptOk) {
     file: m.file_key && !deleted ? { name: m.file_name || "archivo", mime: m.file_mime || "application/octet-stream", size: m.file_size || 0, width: m.width || null, height: m.height || null } : null,
     durationMs: m.duration_ms || null,
     transcript: !deleted && transcriptOk && m.transcript ? m.transcript : null,
+    mentions: deleted ? [] : safeJsonParse(m.mentions, []) || [],
     createdAt: m.created_at,
     deleted
   };
@@ -3173,7 +3174,7 @@ async function chatAckToken(key, roomId, seq, userId) {
   return body + "." + bytesToB64url(sig);
 }
 __name(chatAckToken, "chatAckToken");
-async function chatPushMessage(env, actor, room, parent, msg, apiOrigin) {
+async function chatPushMessage(env, actor, room, parent, msg, apiOrigin, mentioned = /* @__PURE__ */ new Set()) {
   if (!env.VAPID_PRIVATE_JWK || !env.VAPID_PUBLIC_KEY) return 0;
   const audience = (await chatAudience(env, room, parent)).filter((id) => id !== actor.id);
   if (!audience.length) return 0;
@@ -3189,12 +3190,13 @@ async function chatPushMessage(env, actor, room, parent, msg, apiOrigin) {
   const where = parent ? parent.title + " › " + room.title : room.title;
   const jobs = [];
   for (const s of subsRes.results || []) {
-    if (muted.has(s.user_id) || off.has(s.user_id)) continue;
+    const named = mentioned.has(s.user_id);
+    if (off.has(s.user_id) || muted.has(s.user_id) && !named) continue;
     const ack = key ? apiOrigin + "/api/chat/ack?t=" + encodeURIComponent(await chatAckToken(key, room.id, msg.seq, s.user_id)) : "";
     const payload = {
       id: "chat-" + room.id,
       kind: "chat",
-      title: (actor.name || "Pazionart") + " \xB7 " + where,
+      title: (actor.name || "Pazionart") + (named ? " te mencion\xF3" : "") + " \xB7 " + where,
       body: chatPreview(msg).slice(0, 180),
       section: "messages",
       room: room.id,
@@ -4454,15 +4456,17 @@ var worker_default = {
 
         // Salas que la persona puede ver; lo nuevo queda «entregado».
         if (url.pathname === "/api/chat/rooms" && request.method === "GET") {
-          const [roomsRes, mineRes, shadowRes, membersRes, lastRes, peopleRes, termsRes] = await env.DB.batch([
+          const [roomsRes, mineRes, shadowRes, membersRes, lastRes, peopleRes, termsRes, mentionRes] = await env.DB.batch([
             env.DB.prepare("SELECT * FROM chat_rooms WHERE archived = 0"),
             env.DB.prepare("SELECT * FROM chat_members WHERE user_id = ?").bind(authUser.id),
             env.DB.prepare("SELECT room_id, read_seq FROM chat_shadow WHERE user_id = ?").bind(authUser.id),
             env.DB.prepare("SELECT m.room_id, m.user_id FROM chat_members m JOIN chat_rooms r ON r.id = m.room_id WHERE m.is_member = 1 AND r.visibility = 'private' AND r.archived = 0"),
             env.DB.prepare("SELECT m.room_id, m.user_id, m.kind, m.text, m.file_name, m.duration_ms, m.created_at, m.deleted_at FROM chat_rooms r JOIN chat_messages m ON m.room_id = r.id AND m.seq = r.last_seq WHERE r.archived = 0"),
             env.DB.prepare("SELECT id, name, avatar_url, job_title FROM users WHERE disabled = 0 ORDER BY name COLLATE NOCASE"),
-            env.DB.prepare("SELECT version, accepted_at FROM chat_terms WHERE user_id = ? ORDER BY version DESC LIMIT 1").bind(authUser.id)
+            env.DB.prepare("SELECT version, accepted_at FROM chat_terms WHERE user_id = ? ORDER BY version DESC LIMIT 1").bind(authUser.id),
+            env.DB.prepare("SELECT cm.room_id, COUNT(*) AS n FROM chat_mentions cm LEFT JOIN chat_members m ON m.room_id = cm.room_id AND m.user_id = cm.user_id WHERE cm.user_id = ? AND cm.seq > COALESCE(m.read_seq, 0) GROUP BY cm.room_id").bind(authUser.id)
           ]);
+          const mentionsBy = new Map((mentionRes.results || []).map((r) => [r.room_id, Number(r.n || 0)]));
           const termsRow = termsRes.results?.[0];
           const rooms = roomsRes.results || [];
           const byId = new Map(rooms.map((r) => [r.id, r]));
@@ -4486,10 +4490,12 @@ var worker_default = {
             if (level !== "hidden") {
               marks.push(...chatMarkStmts(env, r.id, authUser.id, me, Number(r.last_seq || 0), false, nowIso));
               if (!me?.muted && unread > 0) unreadTotal += unread;
+              else if (me?.muted && mentionsBy.get(r.id)) unreadTotal += mentionsBy.get(r.id);
             }
             const last = lastBy.get(r.id);
             out.push({
               ...roomOut(r, parent, level, me, membersBy.get(r.id), unread),
+              mentions: level === "hidden" ? 0 : mentionsBy.get(r.id) || 0,
               last: last ? { userId: last.user_id, kind: last.kind, text: chatPreview(last).slice(0, 140), at: last.created_at } : null
             });
           }
@@ -4596,7 +4602,7 @@ var worker_default = {
             if (level === "hidden") return json({ ok: false, error: "Est\xE1s en modo invisible. \xDAnete a la sala para escribir." }, 403, cors);
             if (!await termsOk()) return termsError();
             const ct = request.headers.get("Content-Type") || "";
-            let text = "", replyTo = null, file = null, declared = "", width = null, height = null, durationMs = null;
+            let text = "", replyTo = null, file = null, declared = "", width = null, height = null, durationMs = null, wantedMentions = [];
             if (ct.includes("multipart/form-data")) {
               const form = await request.formData().catch(() => null);
               if (!form) return json({ ok: false, error: "No lleg\xF3 el archivo." }, 400, cors);
@@ -4608,13 +4614,26 @@ var worker_default = {
               width = parseInt(String(form.get("width") || ""), 10) || null;
               height = parseInt(String(form.get("height") || ""), 10) || null;
               durationMs = parseInt(String(form.get("durationMs") || ""), 10) || null;
+              wantedMentions = safeJsonParse(String(form.get("mentions") || "[]"), []);
             } else {
               const body = await request.json().catch(() => null);
               text = String(body?.text || "");
               replyTo = body?.replyTo;
+              wantedMentions = body?.mentions;
             }
             text = text.replace(/\r\n/g, "\n").trim().slice(0, 4e3);
             if (!text && !file) return json({ ok: false, error: "Escribe un mensaje." }, 400, cors);
+            // Menciones: solo personas que reciben esta sala y cuyo «@Nombre» está en el texto.
+            let mentions = [];
+            const wanted = [...new Set((Array.isArray(wantedMentions) ? wantedMentions : []).map(String))].filter((id) => id !== authUser.id).slice(0, 50);
+            if (wanted.length && text.includes("@")) {
+              const aud = new Set(await chatAudience(env, room, parent));
+              const ok = wanted.filter((id) => aud.has(id));
+              if (ok.length) {
+                const named = (await env.DB.prepare("SELECT id, name FROM users WHERE id IN (" + ok.map(() => "?").join(",") + ")").bind(...ok).all()).results || [];
+                mentions = named.filter((u) => u.name && text.includes("@" + u.name)).map((u) => u.id);
+              }
+            }
             replyTo = parseInt(String(replyTo || ""), 10) || null;
             if (replyTo && !await env.DB.prepare("SELECT id FROM chat_messages WHERE id = ? AND room_id = ?").bind(replyTo, room.id).first()) replyTo = null;
             let kind = "text", fileKey = null, fileName = null, fileMime = null, fileSize = null;
@@ -4637,15 +4656,16 @@ var worker_default = {
             const res = await env.DB.batch([
               env.DB.prepare("UPDATE chat_rooms SET last_seq = last_seq + 1, updated_at = ? WHERE id = ?").bind(nowIso, room.id),
               env.DB.prepare(
-                "INSERT INTO chat_messages (room_id, seq, user_id, kind, text, reply_to, file_key, file_name, file_mime, file_size, width, height, duration_ms, created_at) VALUES (?, (SELECT last_seq FROM chat_rooms WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *"
-              ).bind(room.id, room.id, authUser.id, kind, text, replyTo, fileKey, fileName, fileMime, fileSize, width, height, durationMs, nowIso),
+                "INSERT INTO chat_messages (room_id, seq, user_id, kind, text, reply_to, file_key, file_name, file_mime, file_size, width, height, duration_ms, mentions, created_at) VALUES (?, (SELECT last_seq FROM chat_rooms WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *"
+              ).bind(room.id, room.id, authUser.id, kind, text, replyTo, fileKey, fileName, fileMime, fileSize, width, height, durationMs, mentions.length ? JSON.stringify(mentions) : null, nowIso),
               env.DB.prepare(
                 "INSERT INTO chat_members (room_id, user_id, is_member, delivered_seq, read_seq, joined_at) VALUES (?, ?, 0, (SELECT last_seq FROM chat_rooms WHERE id = ?), (SELECT last_seq FROM chat_rooms WHERE id = ?), ?) ON CONFLICT(room_id, user_id) DO UPDATE SET delivered_seq = MAX(delivered_seq, excluded.delivered_seq), read_seq = MAX(read_seq, excluded.read_seq)"
               ).bind(room.id, authUser.id, room.id, room.id, nowIso)
             ]);
             const msg = res[1]?.results?.[0];
             if (!msg) return json({ ok: false, error: "No se pudo enviar." }, 500, cors);
-            later(chatPushMessage(env, authUser, room, parent, msg, url.origin));
+            if (mentions.length) await env.DB.batch(mentions.map((id) => env.DB.prepare("INSERT OR IGNORE INTO chat_mentions (message_id, room_id, seq, user_id) VALUES (?, ?, ?, ?)").bind(msg.id, room.id, msg.seq, id)));
+            later(chatPushMessage(env, authUser, room, parent, msg, url.origin, new Set(mentions)));
             const receipts = await receiptsFor(room, parent, [msg]);
             return json({ ok: true, message: chatMsgOut(msg, false), receipt: receipts[msg.id] || null }, 201, cors);
           }
@@ -4789,7 +4809,10 @@ var worker_default = {
             if (!mineMsg && !(oversight && rc.level !== "hidden")) return json({ ok: false, error: "Solo puedes eliminar tus mensajes." }, 403, cors);
             if (msg.kind === "system") return json({ ok: false, error: "Ese aviso no se puede eliminar." }, 400, cors);
             if (!msg.deleted_at) {
-              await env.DB.prepare("UPDATE chat_messages SET deleted_at = ?, changed_at = ?, text = '', transcript = NULL WHERE id = ?").bind(nowIso, nowIso, msg.id).run();
+              await env.DB.batch([
+                env.DB.prepare("UPDATE chat_messages SET deleted_at = ?, changed_at = ?, text = '', transcript = NULL, mentions = NULL WHERE id = ?").bind(nowIso, nowIso, msg.id),
+                env.DB.prepare("DELETE FROM chat_mentions WHERE message_id = ?").bind(msg.id)
+              ]);
               if (msg.file_key) await env.FILES.delete(msg.file_key).catch(() => {});
             }
             return json({ ok: true }, 200, cors);
