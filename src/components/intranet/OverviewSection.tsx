@@ -73,6 +73,7 @@ export type IntranetSectionId =
   | "maintenance"
   | "compliance"
   | "announcements"
+  | "messages"
   | "content"
   | "restaurant"
   | "shop"

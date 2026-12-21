@@ -42,7 +42,10 @@ import {
   ShieldCheck,
   Wrench,
   MailOpen,
+  MessagesSquare,
 } from "lucide-react";
+import MessagesSection from "./messages/MessagesSection";
+import { chatApi } from "@/lib/chat";
 import LogoTexto from "@/components/LogoTexto";
 import ThemeSwitch from "@/components/ThemeSwitch";
 import { usePreferences } from "@/context/PreferencesContext";
@@ -96,6 +99,7 @@ const NAV_COLLAPSED_KEY = "pazionart_nav_collapsed";
 const DEEP_LINK_SECTIONS: IntranetSectionId[] = [
   "overview",
   "announcements",
+  "messages",
   "content",
   "restaurant",
   "shop",
@@ -121,7 +125,7 @@ const SIDEBAR_MAX = 440;
 const clampSidebar = (w: number) => Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, w)));
 
 const NAV_GROUPS: Array<{ id: string; label: string; items: IntranetSectionId[] }> = [
-  { id: "comunicacion", label: "Comunicación", items: ["announcements", "mail", "phones"] },
+  { id: "comunicacion", label: "Comunicación", items: ["messages", "announcements", "mail", "phones"] },
   { id: "redes", label: "Redes y contenido", items: ["content", "platforms", "signage"] },
   { id: "operacion", label: "Operación", items: ["operations", "shifts", "reservations", "turnovers", "maintenance"] },
   { id: "restaurante", label: "Restaurante y tienda", items: ["restaurant", "shop", "cash"] },
@@ -144,7 +148,10 @@ export default function IntranetShell() {
   // La sección puede llegar en la URL (?section=…): accesos directos de la app y notificaciones.
   const [activeSection, setActiveSection] = useState<IntranetSectionId>(() => {
     if (typeof window === "undefined") return "overview";
-    const fromUrl = new URLSearchParams(window.location.search).get("section") as IntranetSectionId | null;
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = params.get("section") as IntranetSectionId | null;
+    // Un aviso de chat abre directo su conversación.
+    if (fromUrl === "messages" && params.get("room")) window.sessionStorage.setItem("pz_chat_room", params.get("room") || "");
     return fromUrl && DEEP_LINK_SECTIONS.includes(fromUrl) ? fromUrl : "overview";
   });
   const [offline, setOffline] = useState(false);
@@ -215,12 +222,17 @@ export default function IntranetShell() {
   useEffect(() => {
     if (!userId || !("serviceWorker" in navigator)) return;
     const onMessage = (e: MessageEvent) => {
-      const data = e.data as { type?: string; section?: string; tab?: string | null } | null;
+      const data = e.data as { type?: string; section?: string; tab?: string | null; room?: string | null } | null;
       if (data?.type === "pz-notification") void refreshNotifications();
+      if (data?.type === "pz-chat") window.dispatchEvent(new Event("pz-chat-refresh"));
       if (data?.type === "pz-navigate") {
         void refreshNotifications();
         const section = data.section as IntranetSectionId | undefined;
         if (data.tab === "pedido") sessionStorage.setItem("pz_rest_tab", "pedido");
+        if (section === "messages" && data.room) {
+          sessionStorage.setItem("pz_chat_room", data.room);
+          window.dispatchEvent(new CustomEvent("pz-chat-open", { detail: data.room }));
+        }
         if (section && DEEP_LINK_SECTIONS.includes(section)) {
           setActiveSection(section);
           setMobileNavOpen(false);
@@ -285,6 +297,33 @@ export default function IntranetShell() {
 
   // Deslizar hacia abajo en el celular: se vuelve a montar la sección (recarga sus datos) y el resumen.
   const [refreshKey, setRefreshKey] = useState(0);
+
+  // Mensajes sin leer para el menú. Dentro de Mensajes los informa la sección; fuera, se consulta cada minuto
+  // (y al llegar un aviso). Consultar también deja los mensajes como «entregados».
+  const [chatUnread, setChatUnread] = useState(0);
+  useEffect(() => {
+    if (!userId || tabletMode || activeSection === "messages") return;
+    let alive = true;
+    const load = () => {
+      if (document.visibilityState !== "visible") return;
+      chatApi
+        .rooms()
+        .then((r) => {
+          if (alive) setChatUnread(r.rooms.reduce((n, x) => n + (x.access !== "hidden" && !x.muted ? x.unread : 0), 0));
+        })
+        .catch(() => {});
+    };
+    load();
+    const timer = window.setInterval(load, 60000);
+    window.addEventListener("pz-chat-refresh", load);
+    document.addEventListener("visibilitychange", load);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+      window.removeEventListener("pz-chat-refresh", load);
+      document.removeEventListener("visibilitychange", load);
+    };
+  }, [userId, tabletMode, activeSection]);
   const handlePullRefresh = () => {
     setRefreshKey((k) => k + 1);
     return Promise.all([loadWorkspaceData(), notif.refresh()]);
@@ -629,6 +668,7 @@ export default function IntranetShell() {
     icon: React.ComponentType<{ className?: string }>;
   }> = [
     { id: "overview", label: "Resumen", icon: LayoutDashboard },
+    { id: "messages", label: "Mensajes", icon: MessagesSquare },
     { id: "announcements", label: "Anuncios", icon: Megaphone },
     { id: "content", label: "Biblioteca de contenido", icon: Clapperboard },
     { id: "restaurant", label: "Control restaurante", icon: UtensilsCrossed },
@@ -721,7 +761,12 @@ export default function IntranetShell() {
         }`}
       >
         <Icon className="w-4 h-4 shrink-0" />
-        <span className="truncate">{item.label}</span>
+        <span className="truncate flex-1 text-left">{item.label}</span>
+        {item.id === "messages" && chatUnread > 0 && (
+          <span className={`shrink-0 min-w-5 h-5 px-1.5 rounded-full text-[10px] font-bold flex items-center justify-center ${isActive ? "bg-[#151D14] text-[#F5F2ED]" : "bg-[#A45D41] text-white"}`}>
+            {chatUnread > 99 ? "99+" : chatUnread}
+          </span>
+        )}
       </button>
     );
   };
@@ -944,7 +989,10 @@ export default function IntranetShell() {
             className="p-2 -ml-2 rounded-lg cursor-pointer"
             aria-label="Abrir menú"
           >
-            <Menu className="w-5 h-5" />
+            <span className="relative block">
+              <Menu className="w-5 h-5" />
+              {chatUnread > 0 && activeSection !== "messages" && <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-[#A45D41] ring-2 ring-current/0" aria-label="Mensajes sin leer" />}
+            </span>
           </button>
           <p className="text-sm font-semibold truncate">
             {navItems.find((n) => n.id === activeSection)?.label || "Intranet"}
@@ -986,6 +1034,8 @@ export default function IntranetShell() {
               team={team}
             />
           )}
+
+          {activeSection === "messages" && <MessagesSection user={user} isLight={isLight} onUnread={setChatUnread} />}
 
           {activeSection === "announcements" && (
             <AnnouncementsSection
@@ -1169,7 +1219,7 @@ export default function IntranetShell() {
         </div>
       )}
 
-      <AssistantWidget user={user} isLight={isLight} sections={navItems.map((n) => ({ id: n.id, label: n.label }))} onNavigate={(id) => handleSelectSection(id)} />
+      <AssistantWidget raised={activeSection === "messages"} user={user} isLight={isLight} sections={navItems.map((n) => ({ id: n.id, label: n.label }))} onNavigate={(id) => handleSelectSection(id)} />
     </div>
   );
 }

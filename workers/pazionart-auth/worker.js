@@ -216,7 +216,7 @@ __name(registerRecipeSale, "registerRecipeSale");
 // Claves: secretos VAPID_PUBLIC_KEY (base64url, 65 bytes) y VAPID_PRIVATE_JWK.
 // ===========================================================================
 var PUSH_HOSTS = [/(^|\.)fcm\.googleapis\.com$/, /(^|\.)push\.apple\.com$/, /(^|\.)push\.services\.mozilla\.com$/, /(^|\.)notify\.windows\.com$/];
-var NOTIFY_PREF_KINDS = ["mention", "task_assigned", "comment", "apaziona", "content_assigned", "reservation", "payroll", "payables", "maintenance", "compliance", "inventory", "chalet_order"];
+var NOTIFY_PREF_KINDS = ["mention", "task_assigned", "comment", "apaziona", "content_assigned", "reservation", "payroll", "payables", "maintenance", "compliance", "inventory", "chalet_order", "chat"];
 // Precios oficiales de reservas web (COP). Deben coincidir con lo que muestra la página.
 var WEB_BOOKING_PRICES = {
   susurros: { code: "SUSURR", label: "Chalet Susurros", full: 28e4, deposit: 14e4 },
@@ -1810,7 +1810,7 @@ function formatAssistantAction(row, fileName) {
 }
 __name(formatAssistantAction, "formatAssistantAction");
 var ASSISTANT_SECTIONS = {
-  overview: "Resumen", announcements: "Anuncios", mail: "Correo", phones: "Números y WhatsApp", content: "Biblioteca de contenido",
+  overview: "Resumen", announcements: "Anuncios", messages: "Mensajes", mail: "Correo", phones: "Números y WhatsApp", content: "Biblioteca de contenido",
   platforms: "Plataformas", operations: "Operación diaria", shifts: "Turnos del equipo", reservations: "Reservas",
   turnovers: "Alistamiento chalets", maintenance: "Mantenimiento", restaurant: "Control restaurante", shop: "Tienda y ventas (POS)",
   cash: "Cierre de caja", library: "Manual corporativo", payroll: "Nómina / Mi ficha laboral", reports: "Reportes",
@@ -1820,6 +1820,7 @@ var ASSISTANT_SECTIONS = {
 var ASSISTANT_MANUAL = `GUÍA DE LA INTRANET DE PAZIONART (para responder "cómo hago…")
 - Resumen [[overview]]: tablero del día con pendientes, llegadas y avisos.
 - Anuncios [[announcements]]: publicaciones del equipo con comentarios, reacciones, encuestas, menciones con @ y fecha límite. Dirección puede programar y fijar.
+- Mensajes [[messages]]: chat interno. Conversaciones públicas (las ve todo el equipo) o privadas (solo sus integrantes); dentro de una conversación se abren ramas, públicas o privadas, para cada departamento o tema. Cualquiera abre una conversación con «Nueva». Se adjuntan documentos, fotos y notas de voz (se pueden pasar a texto con «Pasar a texto»). Una foto se responde con un dibujo o anotación encima («Responder con dibujo»), sin descargarla. Las palomitas muestran entregado (grises) y leído (de color); en una nota de voz, leída es escuchada o pasada a texto. «Info» en tu mensaje dice quién lo recibió y lo leyó y a qué hora. Se puede silenciar una conversación.
 - Correo [[mail]]: buzón de PowerMail dentro de la intranet. Se conecta una vez con una "contraseña de app" creada en PowerMail (Ajustes → App passwords). Tiene carpetas, búsqueda, responder, reenviar y adjuntos.
 - Números y WhatsApp [[phones]]: líneas de la empresa y quién las usa.
 - Biblioteca de contenido [[content]] y Plataformas [[platforms]]: fotos, videos y redes (Instagram, Facebook, TikTok, Booking, Airbnb) con su responsable.
@@ -3052,6 +3053,201 @@ async function pruneAssistantChats(env, userId) {
   if (old.length) await deleteAssistantChats(env, old.map((r) => r.id));
 }
 __name(pruneAssistantChats, "pruneAssistantChats");
+// ===== Centro de mensajes (chat interno) =====
+// Dirección: entra a cualquier sala privada sin aparecer (no deja entregas, lecturas ni escuchas).
+var CHAT_OVERSIGHT_IDS = /* @__PURE__ */ new Set(["usr_paz_sandra", "usr_paz_sergio", "usr_paz_89d4b7d54ee7b954"]);
+var CHAT_FILE_MAX = 25 * 1024 * 1024;
+var CHAT_VOICE_MAX = 10 * 1024 * 1024;
+var CHAT_PAGE = 60;
+var CHAT_FILE_EXT = /* @__PURE__ */ new Set(["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "rtf", "txt", "csv", "zip", "rar", "7z", "jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "mp3", "m4a", "wav", "ogg", "aac", "mp4", "mov", "m4v", "webm"]);
+function chatOversight(u) {
+  return CHAT_OVERSIGHT_IDS.has(u?.id) || u?.role === "superadmin";
+}
+__name(chatOversight, "chatOversight");
+// Nivel de acceso: "member" (integrante de una privada), "open" (pública), "hidden" (Dirección sin ser integrante) o null.
+function chatLevel(room, parent, mine, oversight) {
+  if (!room || room.archived) return null;
+  if (room.visibility === "private") return mine.get(room.id)?.is_member === 1 ? "member" : oversight ? "hidden" : null;
+  if (!room.parent_id) return "open";
+  if (!parent || parent.archived) return null;
+  const pl = chatLevel(parent, null, mine, oversight);
+  return pl === "hidden" ? "hidden" : pl ? "open" : null;
+}
+__name(chatLevel, "chatLevel");
+async function chatLoadRoom(env, u, roomId) {
+  const room = await env.DB.prepare("SELECT * FROM chat_rooms WHERE id = ?").bind(roomId).first();
+  if (!room) return null;
+  const parent = room.parent_id ? await env.DB.prepare("SELECT * FROM chat_rooms WHERE id = ?").bind(room.parent_id).first() : null;
+  const ids = [room.id, parent?.id].filter(Boolean);
+  const rows = (await env.DB.prepare("SELECT * FROM chat_members WHERE user_id = ? AND room_id IN (" + ids.map(() => "?").join(",") + ")").bind(u.id, ...ids).all()).results || [];
+  const mine = new Map(rows.map((r) => [r.room_id, r]));
+  const level = chatLevel(room, parent, mine, chatOversight(u));
+  return level ? { room, parent, mine, level, me: mine.get(room.id) || null } : null;
+}
+__name(chatLoadRoom, "chatLoadRoom");
+// Quiénes reciben los mensajes de una sala (para entregas, lecturas y avisos).
+async function chatAudience(env, room, parent) {
+  const scope = room.visibility === "private" ? room.id : parent && parent.visibility === "private" ? parent.id : null;
+  const rows = scope
+    ? (await env.DB.prepare("SELECT u.id FROM chat_members m JOIN users u ON u.id = m.user_id WHERE m.room_id = ? AND m.is_member = 1 AND u.disabled = 0").bind(scope).all()).results || []
+    : (await env.DB.prepare("SELECT id FROM users WHERE disabled = 0").all()).results || [];
+  return rows.map((r) => r.id);
+}
+__name(chatAudience, "chatAudience");
+// Avanza los cursores de entrega/lectura de una persona y deja la hora de cada avance.
+function chatMarkStmts(env, roomId, userId, current, seq, read, nowIso) {
+  const d = Number(current?.delivered_seq || 0), r = Number(current?.read_seq || 0);
+  if (seq <= d && (!read || seq <= r)) return [];
+  const out = [env.DB.prepare(
+    "INSERT INTO chat_members (room_id, user_id, is_member, delivered_seq, read_seq, joined_at) VALUES (?, ?, 0, ?, ?, ?) ON CONFLICT(room_id, user_id) DO UPDATE SET delivered_seq = MAX(delivered_seq, excluded.delivered_seq), read_seq = MAX(read_seq, excluded.read_seq)"
+  ).bind(roomId, userId, seq, read ? seq : 0, nowIso)];
+  if (seq > d) out.push(env.DB.prepare("INSERT INTO chat_marks (room_id, user_id, kind, upto_seq, at) VALUES (?, ?, 'd', ?, ?)").bind(roomId, userId, seq, nowIso));
+  if (read && seq > r) out.push(env.DB.prepare("INSERT INTO chat_marks (room_id, user_id, kind, upto_seq, at) VALUES (?, ?, 'r', ?, ?)").bind(roomId, userId, seq, nowIso));
+  return out;
+}
+__name(chatMarkStmts, "chatMarkStmts");
+function chatPreview(m) {
+  if (!m) return "";
+  if (m.deleted_at) return "Mensaje eliminado";
+  const cap = String(m.text || "").replace(/\s+/g, " ").trim();
+  if (m.kind === "voice") return "\u{1F3A4} Nota de voz" + (m.duration_ms ? " (" + Math.floor(m.duration_ms / 6e4) + ":" + String(Math.round(m.duration_ms / 1e3) % 60).padStart(2, "0") + ")" : "");
+  if (m.kind === "image") return "\u{1F4F7} " + (cap || "Foto");
+  if (m.kind === "file") return "\u{1F4CE} " + (cap || m.file_name || "Documento");
+  return cap;
+}
+__name(chatPreview, "chatPreview");
+function chatMsgOut(m, transcriptOk) {
+  const deleted = Boolean(m.deleted_at);
+  return {
+    id: m.id,
+    seq: m.seq,
+    userId: m.user_id,
+    kind: m.kind,
+    text: deleted ? "" : m.text || "",
+    replyTo: m.reply_to || null,
+    file: m.file_key && !deleted ? { name: m.file_name || "archivo", mime: m.file_mime || "application/octet-stream", size: m.file_size || 0, width: m.width || null, height: m.height || null } : null,
+    durationMs: m.duration_ms || null,
+    transcript: !deleted && transcriptOk && m.transcript ? m.transcript : null,
+    createdAt: m.created_at,
+    deleted
+  };
+}
+__name(chatMsgOut, "chatMsgOut");
+function sniffChatFile(buf, fileName, declared) {
+  const hex = Array.from(buf.slice(0, 12), (b) => b.toString(16).padStart(2, "0")).join("");
+  const brand = String.fromCharCode(...buf.slice(4, 12));
+  if (declared === "voice") {
+    if (hex.startsWith("1a45dfa3")) return { kind: "voice", mime: "audio/webm", ext: "webm" };
+    if (hex.startsWith("4f676753")) return { kind: "voice", mime: "audio/ogg", ext: "ogg" };
+    if (brand.startsWith("ftyp")) return { kind: "voice", mime: "audio/mp4", ext: "m4a" };
+    if (hex.startsWith("52494646") && hex.slice(16, 24) === "57415645") return { kind: "voice", mime: "audio/wav", ext: "wav" };
+    if (hex.startsWith("494433") || /^ff[ef][0-9a-f]/.test(hex)) return { kind: "voice", mime: "audio/mpeg", ext: "mp3" };
+    if (/^fff[19]/.test(hex)) return { kind: "voice", mime: "audio/aac", ext: "aac" };
+    return null;
+  }
+  if (hex.startsWith("ffd8ff")) return { kind: "image", mime: "image/jpeg", ext: "jpg" };
+  if (hex.startsWith("89504e47")) return { kind: "image", mime: "image/png", ext: "png" };
+  if (hex.startsWith("52494646") && hex.slice(16, 24) === "57454250") return { kind: "image", mime: "image/webp", ext: "webp" };
+  if (hex.startsWith("47494638")) return { kind: "image", mime: "image/gif", ext: "gif" };
+  const ext = (String(fileName || "").match(/\.([a-z0-9]{1,5})$/i)?.[1] || "").toLowerCase();
+  if (hex.startsWith("25504446")) return { kind: "file", mime: "application/pdf", ext: "pdf" };
+  if (!CHAT_FILE_EXT.has(ext)) return null;
+  const mimes = { doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", xls: "application/vnd.ms-excel", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ppt: "application/vnd.ms-powerpoint", pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation", txt: "text/plain", csv: "text/csv", zip: "application/zip", mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav", mp4: "video/mp4", mov: "video/quicktime", heic: "image/heic", heif: "image/heif" };
+  return { kind: "file", mime: mimes[ext] || "application/octet-stream", ext };
+}
+__name(sniffChatFile, "sniffChatFile");
+async function chatAckKey(env) {
+  if (!env.VAPID_PRIVATE_JWK) return null;
+  const raw = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(env.VAPID_PRIVATE_JWK) + "|chat-ack"));
+  return crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+}
+__name(chatAckKey, "chatAckKey");
+// Firma corta para que el celular confirme la entrega al recibir el aviso (sin sesión).
+async function chatAckToken(key, roomId, seq, userId) {
+  const body = roomId + "." + seq + "." + userId;
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))).slice(0, 18);
+  return body + "." + bytesToB64url(sig);
+}
+__name(chatAckToken, "chatAckToken");
+async function chatPushMessage(env, actor, room, parent, msg, apiOrigin) {
+  if (!env.VAPID_PRIVATE_JWK || !env.VAPID_PUBLIC_KEY) return 0;
+  const audience = (await chatAudience(env, room, parent)).filter((id) => id !== actor.id);
+  if (!audience.length) return 0;
+  const ph = audience.map(() => "?").join(",");
+  const [mutedRes, subsRes, usersRes] = await Promise.all([
+    env.DB.prepare("SELECT user_id FROM chat_members WHERE room_id = ? AND muted = 1").bind(room.id).all(),
+    env.DB.prepare("SELECT endpoint, p256dh, auth, user_id FROM push_subscriptions WHERE user_id IN (" + ph + ")").bind(...audience).all(),
+    env.DB.prepare("SELECT id, notify_prefs_json FROM users WHERE id IN (" + ph + ")").bind(...audience).all()
+  ]);
+  const muted = new Set((mutedRes.results || []).map((r) => r.user_id));
+  const off = new Set((usersRes.results || []).filter((r) => (safeJsonParse(r.notify_prefs_json, {}) || {}).chat === false).map((r) => r.id));
+  const key = await chatAckKey(env);
+  const where = parent ? parent.title + " › " + room.title : room.title;
+  const jobs = [];
+  for (const s of subsRes.results || []) {
+    if (muted.has(s.user_id) || off.has(s.user_id)) continue;
+    const ack = key ? apiOrigin + "/api/chat/ack?t=" + encodeURIComponent(await chatAckToken(key, room.id, msg.seq, s.user_id)) : "";
+    const payload = {
+      id: "chat-" + room.id,
+      kind: "chat",
+      title: (actor.name || "Pazionart") + " \xB7 " + where,
+      body: chatPreview(msg).slice(0, 180),
+      section: "messages",
+      room: room.id,
+      url: "/intranet?section=messages&room=" + encodeURIComponent(room.id),
+      renotify: true,
+      ack
+    };
+    jobs.push(sendPushToSubscription(env, s, payload, false).catch((err) => {
+      console.error(JSON.stringify({ event: "chat_push_error", message: String(err) }));
+      return false;
+    }));
+  }
+  return (await Promise.all(jobs)).filter(Boolean).length;
+}
+__name(chatPushMessage, "chatPushMessage");
+// Mensaje de sistema («Sandra creó la conversación», «Camilo salió»…), con su número dentro de la sala.
+function chatSystemStmts(env, roomId, userId, text, nowIso) {
+  return [
+    env.DB.prepare("UPDATE chat_rooms SET last_seq = last_seq + 1, updated_at = ? WHERE id = ?").bind(nowIso, roomId),
+    env.DB.prepare("INSERT INTO chat_messages (room_id, seq, user_id, kind, text, created_at) VALUES (?, (SELECT last_seq FROM chat_rooms WHERE id = ?), ?, 'system', ?, ?)").bind(roomId, roomId, userId, String(text).slice(0, 300), nowIso)
+  ];
+}
+__name(chatSystemStmts, "chatSystemStmts");
+async function chatTranscribe(env, bytes, mime) {
+  if (!env.GEMINI_API_KEY) throw new AssistantError("La transcripci\xF3n no est\xE1 configurada.", 503);
+  const primary = env.GEMINI_MODEL || ASSISTANT_DEFAULT_MODEL;
+  const candidates = [primary, ...String(env.GEMINI_FALLBACK_MODELS ?? ASSISTANT_FALLBACK_MODELS).split(",").map((m) => m.trim()).filter((m) => m && m !== primary)];
+  const gm = mime === "audio/mp4" ? "audio/m4a" : mime;
+  const payload = JSON.stringify({
+    systemInstruction: { parts: [{ text: "Eres un transcriptor. Escribes literalmente lo que se dice en notas de voz de un equipo de trabajo en Colombia." }] },
+    contents: [{ role: "user", parts: [{ inlineData: { mimeType: gm, data: bytesToBase64(bytes) } }, { text: "Transcribe esta nota de voz tal como se dice, en su idioma original, con puntuaci\xF3n y may\xFAsculas correctas. Responde solo con el texto, sin comillas ni comentarios. Si no se entiende nada, responde exactamente: (no se entiende el audio)" }] }],
+    generationConfig: { maxOutputTokens: 4096, thinkingConfig: { thinkingLevel: "low" } }
+  });
+  const busy = (st) => st === 408 || st === 429 || st === 499 || st >= 500;
+  let res = null, detail = "";
+  for (const m of candidates) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt) await new Promise((r) => setTimeout(r, 1500));
+      res = await fetch((env.GEMINI_URL || "https://generativelanguage.googleapis.com") + "/v1beta/models/" + encodeURIComponent(m) + ":generateContent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
+        body: payload
+      });
+      if (res.ok) break;
+      detail = await res.text().catch(() => "");
+      console.error(JSON.stringify({ event: "chat_transcribe_error", status: res.status, model: m, attempt, detail: detail.slice(0, 300) }));
+      if (!busy(res.status)) break;
+    }
+    if (res.ok || (!busy(res.status) && res.status !== 404)) break;
+  }
+  if (!res.ok) throw new AssistantError(busy(res.status) ? "Google (Gemini) est\xE1 saturado. Intenta de nuevo en un minuto." : "No se pudo pasar a texto esta nota de voz.", busy(res.status) ? 503 : 502);
+  const data = await res.json();
+  const text = (data?.candidates?.[0]?.content?.parts || []).filter((p) => typeof p.text === "string" && !p.thought).map((p) => p.text).join("").trim();
+  if (!text) throw new AssistantError("No se pudo pasar a texto esta nota de voz.", 502);
+  return text.slice(0, 8e3);
+}
+__name(chatTranscribe, "chatTranscribe");
 
 
 async function computeReport(env, from, to) {
@@ -4161,6 +4357,429 @@ var worker_default = {
       } catch (err) {
         console.error(JSON.stringify({ event: "accountant_export_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo armar el Excel." }, 500, cors);
+      }
+    }
+    // Confirmación de entrega desde el aviso del celular: viene firmada y no lleva sesión.
+    if (url.pathname === "/api/chat/ack" && (request.method === "POST" || request.method === "GET")) {
+      try {
+        const t = String(url.searchParams.get("t") || "");
+        const m = t.match(/^(crm_[A-Za-z0-9]{4,40})\.(\d{1,9})\.([A-Za-z0-9_-]{1,64})\.[A-Za-z0-9_-]{20,40}$/);
+        const key = m ? await chatAckKey(env) : null;
+        if (key) {
+          const expected = await chatAckToken(key, m[1], m[2], m[3]);
+          const enc = new TextEncoder();
+          if (constantTimeEqual(enc.encode(expected), enc.encode(t))) {
+            const u = await env.DB.prepare("SELECT id, role FROM users WHERE id = ? AND disabled = 0").bind(m[3]).first();
+            const rc = u ? await chatLoadRoom(env, u, m[1]) : null;
+            if (rc && rc.level !== "hidden") {
+              const seq = Math.min(Number(m[2]), Number(rc.room.last_seq));
+              const stmts = chatMarkStmts(env, rc.room.id, u.id, rc.me, seq, false, new Date().toISOString());
+              if (stmts.length) await env.DB.batch(stmts);
+            }
+          }
+        }
+      } catch (err) {
+        console.error(JSON.stringify({ event: "chat_ack_error", message: String(err) }));
+      }
+      return new Response(null, { status: 204, headers: cors });
+    }
+    if (url.pathname.startsWith("/api/chat/")) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        const nowIso = new Date().toISOString();
+        const oversight = chatOversight(authUser);
+        const later = (job) => {
+          const p = job.catch((err) => console.error(JSON.stringify({ event: "chat_push_error", message: String(err) })));
+          if (env.__ctx?.waitUntil) env.__ctx.waitUntil(p);
+        };
+        // Estado de mis mensajes: enviado, entregado a todos o leído por todos (en voz: escuchado o pasado a texto).
+        const receiptsFor = async (room, parent, mineRows) => {
+          if (!mineRows.length) return {};
+          const audience = await chatAudience(env, room, parent);
+          const cur = new Map(((await env.DB.prepare("SELECT user_id, delivered_seq, read_seq FROM chat_members WHERE room_id = ?").bind(room.id).all()).results || []).map((r) => [r.user_id, r]));
+          const voice = mineRows.filter((m) => m.kind === "voice").map((m) => m.id).slice(0, 90);
+          const heardBy = /* @__PURE__ */ new Map();
+          if (voice.length) {
+            for (const h of (await env.DB.prepare("SELECT message_id, user_id FROM chat_heard WHERE message_id IN (" + voice.map(() => "?").join(",") + ")").bind(...voice).all()).results || []) {
+              if (!heardBy.has(h.message_id)) heardBy.set(h.message_id, /* @__PURE__ */ new Set());
+              heardBy.get(h.message_id).add(h.user_id);
+            }
+          }
+          const out = {};
+          for (const m of mineRows) {
+            const aud = audience.filter((id) => id !== m.user_id);
+            if (!aud.length) {
+              out[m.id] = { s: "sent", r: 0, t: 0 };
+              continue;
+            }
+            const delivered = aud.filter((id) => Number(cur.get(id)?.delivered_seq || 0) >= m.seq || Number(cur.get(id)?.read_seq || 0) >= m.seq).length;
+            const read = m.kind === "voice" ? aud.filter((id) => heardBy.get(m.id)?.has(id)).length : aud.filter((id) => Number(cur.get(id)?.read_seq || 0) >= m.seq).length;
+            out[m.id] = { s: read === aud.length ? "read" : delivered === aud.length ? "delivered" : "sent", r: read, t: aud.length };
+          }
+          return out;
+        };
+        const roomOut = (r, parent, level, me, members, unread) => ({
+          id: r.id,
+          parentId: r.parent_id || null,
+          parentTitle: parent?.title || null,
+          title: r.title,
+          topic: r.topic || "",
+          visibility: r.visibility,
+          createdBy: r.created_by,
+          createdAt: r.created_at,
+          updatedAt: r.updated_at,
+          lastSeq: Number(r.last_seq || 0),
+          unread: Math.max(0, unread || 0),
+          muted: Boolean(me?.muted),
+          access: level,
+          members: r.visibility === "private" ? members || [] : null,
+          canManage: r.created_by === authUser.id || oversight
+        });
+
+        // Salas que la persona puede ver; lo nuevo queda «entregado».
+        if (url.pathname === "/api/chat/rooms" && request.method === "GET") {
+          const [roomsRes, mineRes, shadowRes, membersRes, lastRes, peopleRes] = await env.DB.batch([
+            env.DB.prepare("SELECT * FROM chat_rooms WHERE archived = 0"),
+            env.DB.prepare("SELECT * FROM chat_members WHERE user_id = ?").bind(authUser.id),
+            env.DB.prepare("SELECT room_id, read_seq FROM chat_shadow WHERE user_id = ?").bind(authUser.id),
+            env.DB.prepare("SELECT m.room_id, m.user_id FROM chat_members m JOIN chat_rooms r ON r.id = m.room_id WHERE m.is_member = 1 AND r.visibility = 'private' AND r.archived = 0"),
+            env.DB.prepare("SELECT m.room_id, m.user_id, m.kind, m.text, m.file_name, m.duration_ms, m.created_at, m.deleted_at FROM chat_rooms r JOIN chat_messages m ON m.room_id = r.id AND m.seq = r.last_seq WHERE r.archived = 0"),
+            env.DB.prepare("SELECT id, name, avatar_url, job_title FROM users WHERE disabled = 0 ORDER BY name COLLATE NOCASE")
+          ]);
+          const rooms = roomsRes.results || [];
+          const byId = new Map(rooms.map((r) => [r.id, r]));
+          const mine = new Map((mineRes.results || []).map((r) => [r.room_id, r]));
+          const shadow = new Map((shadowRes.results || []).map((r) => [r.room_id, Number(r.read_seq || 0)]));
+          const membersBy = /* @__PURE__ */ new Map();
+          for (const m of membersRes.results || []) {
+            if (!membersBy.has(m.room_id)) membersBy.set(m.room_id, []);
+            membersBy.get(m.room_id).push(m.user_id);
+          }
+          const lastBy = new Map((lastRes.results || []).map((m) => [m.room_id, m]));
+          const out = [];
+          const marks = [];
+          let unreadTotal = 0;
+          for (const r of rooms) {
+            const parent = r.parent_id ? byId.get(r.parent_id) : null;
+            const level = chatLevel(r, parent, mine, oversight);
+            if (!level) continue;
+            const me = mine.get(r.id);
+            const unread = Number(r.last_seq || 0) - (level === "hidden" ? shadow.get(r.id) || 0 : Number(me?.read_seq || 0));
+            if (level !== "hidden") {
+              marks.push(...chatMarkStmts(env, r.id, authUser.id, me, Number(r.last_seq || 0), false, nowIso));
+              if (!me?.muted && unread > 0) unreadTotal += unread;
+            }
+            const last = lastBy.get(r.id);
+            out.push({
+              ...roomOut(r, parent, level, me, membersBy.get(r.id), unread),
+              last: last ? { userId: last.user_id, kind: last.kind, text: chatPreview(last).slice(0, 140), at: last.created_at } : null
+            });
+          }
+          if (marks.length) await env.DB.batch(marks);
+          const people = (peopleRes.results || []).map((p) => ({ id: p.id, name: p.name, avatarUrl: p.avatar_url || null, jobTitle: p.job_title || "" }));
+          return json({ ok: true, rooms: out, people, me: { id: authUser.id, oversight }, unreadTotal, serverTime: nowIso }, 200, cors);
+        }
+
+        // Nueva conversación (o rama dentro de una conversación).
+        if (url.pathname === "/api/chat/rooms" && request.method === "POST") {
+          const body = await request.json().catch(() => null);
+          const title = String(body?.title || "").replace(/\s+/g, " ").trim().slice(0, 80);
+          if (!title) return json({ ok: false, error: "Ponle un nombre a la conversaci\xF3n." }, 400, cors);
+          const topic = String(body?.topic || "").trim().slice(0, 300);
+          const visibility = body?.visibility === "private" ? "private" : "public";
+          let parent = null;
+          if (body?.parentId) {
+            const pc = await chatLoadRoom(env, authUser, String(body.parentId));
+            if (!pc || pc.room.parent_id) return json({ ok: false, error: "No encontr\xE9 la conversaci\xF3n principal." }, 404, cors);
+            if (pc.level === "hidden") return json({ ok: false, error: "\xDAnete a la conversaci\xF3n para abrir una rama." }, 403, cors);
+            parent = pc.room;
+          }
+          let members = [];
+          if (visibility === "private") {
+            const wanted = [...new Set((Array.isArray(body?.members) ? body.members : []).map(String))].filter((id) => id !== authUser.id).slice(0, 150);
+            const pool = parent && parent.visibility === "private"
+              ? new Set(((await env.DB.prepare("SELECT user_id FROM chat_members WHERE room_id = ? AND is_member = 1").bind(parent.id).all()).results || []).map((r) => r.user_id))
+              : new Set(((await env.DB.prepare("SELECT id FROM users WHERE disabled = 0").all()).results || []).map((r) => r.id));
+            members = wanted.filter((id) => pool.has(id));
+            if (!members.length) return json({ ok: false, error: "Elige al menos una persona para la sala privada." }, 400, cors);
+          }
+          const id = makeId("crm");
+          const who = authUser.name || "Alguien";
+          const sysText = parent ? who + " abri\xF3 la rama \xAB" + title + "\xBB" + (visibility === "private" ? " (privada)" : "") : who + (visibility === "private" ? " cre\xF3 esta sala privada" : " cre\xF3 esta conversaci\xF3n");
+          const stmts = [
+            env.DB.prepare("INSERT INTO chat_rooms (id, parent_id, title, topic, visibility, created_by, created_at, updated_at, last_seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)").bind(id, parent?.id || null, title, topic, visibility, authUser.id, nowIso, nowIso),
+            env.DB.prepare("INSERT INTO chat_members (room_id, user_id, is_member, joined_at) VALUES (?, ?, ?, ?)").bind(id, authUser.id, visibility === "private" ? 1 : 0, nowIso),
+            ...members.map((uid) => env.DB.prepare("INSERT INTO chat_members (room_id, user_id, is_member, joined_at) VALUES (?, ?, 1, ?)").bind(id, uid, nowIso)),
+            ...chatSystemStmts(env, id, authUser.id, sysText, nowIso),
+            env.DB.prepare("UPDATE chat_members SET delivered_seq = 1, read_seq = 1 WHERE room_id = ? AND user_id = ?").bind(id, authUser.id)
+          ];
+          // Una rama pública se anuncia en su conversación para que el equipo la encuentre.
+          if (parent && visibility === "public") stmts.push(...chatSystemStmts(env, parent.id, authUser.id, who + " abri\xF3 la rama \xAB" + title + "\xBB", nowIso));
+          await env.DB.batch(stmts);
+          if (visibility === "private") {
+            const room = await env.DB.prepare("SELECT * FROM chat_rooms WHERE id = ?").bind(id).first();
+            later(chatPushMessage(env, authUser, room, parent, { kind: "system", text: who + " te agreg\xF3 a \xAB" + title + "\xBB", seq: 1 }, url.origin));
+          }
+          return json({ ok: true, id }, 201, cors);
+        }
+
+        const roomMatch = url.pathname.match(/^\/api\/chat\/rooms\/(crm_[A-Za-z0-9]{4,40})(\/messages|\/join)?$/);
+        if (roomMatch) {
+          const rc = await chatLoadRoom(env, authUser, roomMatch[1]);
+          if (!rc) return json({ ok: false, error: "No encontr\xE9 esa conversaci\xF3n." }, 404, cors);
+          const { room, parent, level, me } = rc;
+          const sub = roomMatch[2] || "";
+          const members = room.visibility === "private" ? (((await env.DB.prepare("SELECT user_id FROM chat_members WHERE room_id = ? AND is_member = 1").bind(room.id).all()).results) || []).map((r) => r.user_id) : null;
+
+          if (sub === "/messages" && request.method === "GET") {
+            const after = parseInt(url.searchParams.get("after") || "", 10);
+            const before = parseInt(url.searchParams.get("before") || "", 10);
+            const since = String(url.searchParams.get("since") || "");
+            let rows;
+            if (Number.isFinite(after)) rows = (await env.DB.prepare("SELECT * FROM chat_messages WHERE room_id = ? AND seq > ? ORDER BY seq LIMIT 200").bind(room.id, after).all()).results || [];
+            else {
+              rows = (await env.DB.prepare("SELECT * FROM chat_messages WHERE room_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?").bind(room.id, Number.isFinite(before) ? before : 2147483647, CHAT_PAGE).all()).results || [];
+              rows.reverse();
+            }
+            const changed = /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(since) ? (await env.DB.prepare("SELECT * FROM chat_messages WHERE room_id = ? AND changed_at > ? LIMIT 200").bind(room.id, since).all()).results || [] : [];
+            const have = new Set([...rows, ...changed].map((m) => m.id));
+            const replyIds = [...new Set([...rows, ...changed].map((m) => m.reply_to).filter((x) => x && !have.has(x)))].slice(0, 90);
+            const replies = replyIds.length ? (await env.DB.prepare("SELECT * FROM chat_messages WHERE room_id = ? AND id IN (" + replyIds.map(() => "?").join(",") + ")").bind(room.id, ...replyIds).all()).results || [] : [];
+            const voiceIds = [...rows, ...changed, ...replies].filter((m) => m.kind === "voice").map((m) => m.id).slice(0, 90);
+            const myText = new Set(voiceIds.length ? ((await env.DB.prepare("SELECT message_id FROM chat_heard WHERE user_id = ? AND via = 'text' AND message_id IN (" + voiceIds.map(() => "?").join(",") + ")").bind(authUser.id, ...voiceIds).all()).results || []).map((r) => r.message_id) : []);
+            // Estado de mis mensajes recientes (en las consultas seguidas, solo los últimos) y de los de esta página.
+            const recentMine = (await env.DB.prepare("SELECT id, seq, kind, user_id FROM chat_messages WHERE room_id = ? AND user_id = ? AND seq > ? AND kind != 'system' AND deleted_at IS NULL").bind(room.id, authUser.id, Math.max(0, Number(room.last_seq) - (Number.isFinite(after) ? 40 : 150))).all()).results || [];
+            const mineRows = [...new Map([...recentMine, ...rows.filter((m) => m.user_id === authUser.id && m.kind !== "system" && !m.deleted_at)].map((m) => [m.id, m])).values()];
+            const receipts = await receiptsFor(room, parent, mineRows);
+            if (url.searchParams.get("read") === "1" && Number(room.last_seq) > 0) {
+              if (level === "hidden") {
+                await env.DB.prepare("INSERT INTO chat_shadow (room_id, user_id, read_seq) VALUES (?, ?, ?) ON CONFLICT(room_id, user_id) DO UPDATE SET read_seq = MAX(read_seq, excluded.read_seq)").bind(room.id, authUser.id, Number(room.last_seq)).run();
+              } else {
+                const st = chatMarkStmts(env, room.id, authUser.id, me, Number(room.last_seq), true, nowIso);
+                if (st.length) await env.DB.batch(st);
+              }
+            }
+            const fmt = (m) => chatMsgOut(m, myText.has(m.id));
+            return json({
+              ok: true,
+              room: roomOut(room, parent, level, me, members, 0),
+              messages: rows.map(fmt),
+              changed: changed.map(fmt),
+              replies: replies.map(fmt),
+              receipts,
+              lastSeq: Number(room.last_seq),
+              hasMore: !Number.isFinite(after) && rows.length === CHAT_PAGE && Number(rows[0]?.seq) > 1,
+              serverTime: nowIso
+            }, 200, cors);
+          }
+
+          if (sub === "/messages" && request.method === "POST") {
+            if (level === "hidden") return json({ ok: false, error: "Est\xE1s en modo invisible. \xDAnete a la sala para escribir." }, 403, cors);
+            const ct = request.headers.get("Content-Type") || "";
+            let text = "", replyTo = null, file = null, declared = "", width = null, height = null, durationMs = null;
+            if (ct.includes("multipart/form-data")) {
+              const form = await request.formData().catch(() => null);
+              if (!form) return json({ ok: false, error: "No lleg\xF3 el archivo." }, 400, cors);
+              const f = form.get("file");
+              file = f && typeof f !== "string" ? f : null;
+              text = String(form.get("text") || "");
+              replyTo = form.get("replyTo");
+              declared = form.get("kind") === "voice" ? "voice" : "";
+              width = parseInt(String(form.get("width") || ""), 10) || null;
+              height = parseInt(String(form.get("height") || ""), 10) || null;
+              durationMs = parseInt(String(form.get("durationMs") || ""), 10) || null;
+            } else {
+              const body = await request.json().catch(() => null);
+              text = String(body?.text || "");
+              replyTo = body?.replyTo;
+            }
+            text = text.replace(/\r\n/g, "\n").trim().slice(0, 4e3);
+            if (!text && !file) return json({ ok: false, error: "Escribe un mensaje." }, 400, cors);
+            replyTo = parseInt(String(replyTo || ""), 10) || null;
+            if (replyTo && !await env.DB.prepare("SELECT id FROM chat_messages WHERE id = ? AND room_id = ?").bind(replyTo, room.id).first()) replyTo = null;
+            let kind = "text", fileKey = null, fileName = null, fileMime = null, fileSize = null;
+            if (file) {
+              const max = declared === "voice" ? CHAT_VOICE_MAX : CHAT_FILE_MAX;
+              if (file.size > max) return json({ ok: false, error: declared === "voice" ? "La nota de voz es muy larga." : "El archivo debe pesar menos de 25 MB." }, 400, cors);
+              const buf = new Uint8Array(await file.arrayBuffer());
+              const type = sniffChatFile(buf, file.name, declared);
+              if (!type) return json({ ok: false, error: declared === "voice" ? "No reconoc\xED el formato de la nota de voz." : "Ese tipo de archivo no se puede enviar. Usa PDF, Word, Excel, PowerPoint, fotos o audio." }, 400, cors);
+              kind = type.kind;
+              fileKey = "chat/" + room.id + "/" + crypto.randomUUID() + "." + type.ext;
+              fileMime = type.mime;
+              fileSize = buf.length;
+              const base = sanitizeFileName(String(file.name || "").replace(/\.[a-z0-9]{1,5}$/i, "")).slice(0, 100);
+              fileName = kind === "voice" ? "nota-de-voz." + type.ext : (base || (kind === "image" ? "foto" : "archivo")) + "." + type.ext;
+              if (kind !== "image") width = height = null;
+              if (kind !== "voice") durationMs = null;
+              await env.FILES.put(fileKey, buf, { httpMetadata: { contentType: type.mime } });
+            }
+            const res = await env.DB.batch([
+              env.DB.prepare("UPDATE chat_rooms SET last_seq = last_seq + 1, updated_at = ? WHERE id = ?").bind(nowIso, room.id),
+              env.DB.prepare(
+                "INSERT INTO chat_messages (room_id, seq, user_id, kind, text, reply_to, file_key, file_name, file_mime, file_size, width, height, duration_ms, created_at) VALUES (?, (SELECT last_seq FROM chat_rooms WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *"
+              ).bind(room.id, room.id, authUser.id, kind, text, replyTo, fileKey, fileName, fileMime, fileSize, width, height, durationMs, nowIso),
+              env.DB.prepare(
+                "INSERT INTO chat_members (room_id, user_id, is_member, delivered_seq, read_seq, joined_at) VALUES (?, ?, 0, (SELECT last_seq FROM chat_rooms WHERE id = ?), (SELECT last_seq FROM chat_rooms WHERE id = ?), ?) ON CONFLICT(room_id, user_id) DO UPDATE SET delivered_seq = MAX(delivered_seq, excluded.delivered_seq), read_seq = MAX(read_seq, excluded.read_seq)"
+              ).bind(room.id, authUser.id, room.id, room.id, nowIso)
+            ]);
+            const msg = res[1]?.results?.[0];
+            if (!msg) return json({ ok: false, error: "No se pudo enviar." }, 500, cors);
+            later(chatPushMessage(env, authUser, room, parent, msg, url.origin));
+            const receipts = await receiptsFor(room, parent, [msg]);
+            return json({ ok: true, message: chatMsgOut(msg, false), receipt: receipts[msg.id] || null }, 201, cors);
+          }
+
+          if (sub === "/join" && request.method === "POST") {
+            if (level !== "hidden") return json({ ok: true }, 200, cors);
+            const scope = room.visibility === "private" ? room : parent;
+            await env.DB.batch([
+              env.DB.prepare("INSERT INTO chat_members (room_id, user_id, is_member, joined_at) VALUES (?, ?, 1, ?) ON CONFLICT(room_id, user_id) DO UPDATE SET is_member = 1").bind(scope.id, authUser.id, nowIso),
+              ...chatSystemStmts(env, room.id, authUser.id, (authUser.name || "Alguien") + " se uni\xF3", nowIso)
+            ]);
+            return json({ ok: true }, 200, cors);
+          }
+
+          if (!sub && request.method === "PATCH") {
+            const body = await request.json().catch(() => null) || {};
+            const canManage = room.created_by === authUser.id || oversight;
+            const stmts = [];
+            const who = authUser.name || "Alguien";
+            if (typeof body.muted === "boolean") {
+              if (level === "hidden") return json({ ok: false, error: "En modo invisible no hay avisos que silenciar." }, 400, cors);
+              stmts.push(env.DB.prepare("INSERT INTO chat_members (room_id, user_id, is_member, muted, joined_at) VALUES (?, ?, 0, ?, ?) ON CONFLICT(room_id, user_id) DO UPDATE SET muted = excluded.muted").bind(room.id, authUser.id, body.muted ? 1 : 0, nowIso));
+            }
+            if (typeof body.title === "string" || typeof body.topic === "string") {
+              if (!canManage) return json({ ok: false, error: "Solo quien la cre\xF3 o Direcci\xF3n pueden cambiarla." }, 403, cors);
+              const title = typeof body.title === "string" ? body.title.replace(/\s+/g, " ").trim().slice(0, 80) : room.title;
+              if (!title) return json({ ok: false, error: "Ponle un nombre a la conversaci\xF3n." }, 400, cors);
+              const topic = typeof body.topic === "string" ? body.topic.trim().slice(0, 300) : room.topic;
+              stmts.push(env.DB.prepare("UPDATE chat_rooms SET title = ?, topic = ? WHERE id = ?").bind(title, topic, room.id));
+            }
+            let added = [];
+            if (Array.isArray(body.addMembers) && body.addMembers.length) {
+              if (room.visibility !== "private") return json({ ok: false, error: "En una conversaci\xF3n p\xFAblica ya est\xE1n todos." }, 400, cors);
+              if (level === "hidden") return json({ ok: false, error: "\xDAnete a la sala para agregar personas." }, 403, cors);
+              const pool = parent && parent.visibility === "private"
+                ? new Set(((await env.DB.prepare("SELECT user_id FROM chat_members WHERE room_id = ? AND is_member = 1").bind(parent.id).all()).results || []).map((r) => r.user_id))
+                : new Set(((await env.DB.prepare("SELECT id FROM users WHERE disabled = 0").all()).results || []).map((r) => r.id));
+              const current = new Set(members);
+              added = [...new Set(body.addMembers.map(String))].filter((id) => pool.has(id) && !current.has(id)).slice(0, 150);
+              if (added.length) {
+                const names = ((await env.DB.prepare("SELECT name FROM users WHERE id IN (" + added.map(() => "?").join(",") + ")").bind(...added).all()).results || []).map((r) => r.name);
+                for (const id of added) stmts.push(env.DB.prepare("INSERT INTO chat_members (room_id, user_id, is_member, joined_at) VALUES (?, ?, 1, ?) ON CONFLICT(room_id, user_id) DO UPDATE SET is_member = 1").bind(room.id, id, nowIso));
+                stmts.push(...chatSystemStmts(env, room.id, authUser.id, who + " agreg\xF3 a " + names.join(", "), nowIso));
+              }
+            }
+            if (typeof body.removeMember === "string" && room.visibility === "private") {
+              const target = body.removeMember;
+              if (target !== authUser.id && !canManage) return json({ ok: false, error: "Solo quien la cre\xF3 o Direcci\xF3n pueden sacar a alguien." }, 403, cors);
+              if (members.includes(target)) {
+                const tName = target === authUser.id ? who : (await env.DB.prepare("SELECT name FROM users WHERE id = ?").bind(target).first())?.name || "alguien";
+                stmts.push(env.DB.prepare("UPDATE chat_members SET is_member = 0 WHERE room_id = ? AND user_id = ?").bind(room.id, target));
+                stmts.push(...chatSystemStmts(env, room.id, authUser.id, target === authUser.id ? who + " sali\xF3" : who + " sac\xF3 a " + tName, nowIso));
+              }
+            }
+            if (body.archived === true) {
+              if (!canManage) return json({ ok: false, error: "Solo quien la cre\xF3 o Direcci\xF3n pueden cerrarla." }, 403, cors);
+              stmts.push(env.DB.prepare("UPDATE chat_rooms SET archived = 1, updated_at = ? WHERE id = ? OR parent_id = ?").bind(nowIso, room.id, room.id));
+            }
+            if (stmts.length) await env.DB.batch(stmts);
+            if (added.length) {
+              const fresh = await env.DB.prepare("SELECT * FROM chat_rooms WHERE id = ?").bind(room.id).first();
+              later(chatPushMessage(env, authUser, fresh, parent, { kind: "system", text: who + " te agreg\xF3 a \xAB" + room.title + "\xBB", seq: fresh.last_seq }, url.origin));
+            }
+            return json({ ok: true }, 200, cors);
+          }
+        }
+
+        const msgMatch = url.pathname.match(/^\/api\/chat\/messages\/(\d{1,12})(\/file|\/heard|\/transcript|\/info)?$/);
+        if (msgMatch) {
+          const msg = await env.DB.prepare("SELECT * FROM chat_messages WHERE id = ?").bind(Number(msgMatch[1])).first();
+          const rc = msg ? await chatLoadRoom(env, authUser, msg.room_id) : null;
+          if (!msg || !rc) return json({ ok: false, error: "No encontr\xE9 ese mensaje." }, 404, cors);
+          const sub = msgMatch[2] || "";
+          const mineMsg = msg.user_id === authUser.id;
+
+          if (sub === "/file" && request.method === "GET") {
+            if (!msg.file_key || msg.deleted_at) return json({ ok: false, error: "Archivo no disponible." }, 404, cors);
+            const obj = await env.FILES.get(msg.file_key);
+            if (!obj) return json({ ok: false, error: "Archivo no disponible." }, 404, cors);
+            const inline = url.searchParams.get("download") !== "1" && /^(image\/(jpeg|png|webp|gif)|audio\/|application\/pdf)/.test(msg.file_mime || "");
+            const safeName = sanitizeFileName(msg.file_name || "archivo");
+            return new Response(obj.body, {
+              status: 200,
+              headers: {
+                ...cors,
+                "Content-Type": msg.file_mime || "application/octet-stream",
+                "Content-Disposition": (inline ? "inline" : "attachment") + '; filename="' + safeName.replace(/"/g, "") + "\"; filename*=UTF-8''" + encodeURIComponent(msg.file_name || "archivo"),
+                "Content-Security-Policy": "sandbox",
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "private, max-age=31536000, immutable"
+              }
+            });
+          }
+          if (sub === "/heard" && request.method === "POST") {
+            if (msg.kind !== "voice") return json({ ok: false, error: "No es una nota de voz." }, 400, cors);
+            if (rc.level !== "hidden" && !mineMsg) await env.DB.prepare("INSERT OR IGNORE INTO chat_heard (message_id, user_id, via, at) VALUES (?, ?, 'play', ?)").bind(msg.id, authUser.id, nowIso).run();
+            return json({ ok: true }, 200, cors);
+          }
+          if (sub === "/transcript" && request.method === "POST") {
+            if (msg.kind !== "voice" || msg.deleted_at || !msg.file_key) return json({ ok: false, error: "No es una nota de voz." }, 400, cors);
+            let transcript = msg.transcript;
+            if (!transcript) {
+              const obj = await env.FILES.get(msg.file_key);
+              if (!obj) return json({ ok: false, error: "La nota de voz ya no est\xE1 disponible." }, 404, cors);
+              transcript = await chatTranscribe(env, new Uint8Array(await obj.arrayBuffer()), msg.file_mime || "audio/mp4");
+              await env.DB.prepare("UPDATE chat_messages SET transcript = ? WHERE id = ?").bind(transcript, msg.id).run();
+            }
+            // Pasarla a texto cuenta como escucharla (salvo en modo invisible).
+            if (rc.level !== "hidden") await env.DB.prepare("INSERT INTO chat_heard (message_id, user_id, via, at) VALUES (?, ?, 'text', ?) ON CONFLICT(message_id, user_id) DO UPDATE SET via = 'text'").bind(msg.id, authUser.id, nowIso).run();
+            return json({ ok: true, transcript }, 200, cors);
+          }
+          if (sub === "/info" && request.method === "GET") {
+            if (!mineMsg && !oversight) return json({ ok: false, error: "Solo quien lo envi\xF3 ve sus confirmaciones." }, 403, cors);
+            const audience = (await chatAudience(env, rc.room, rc.parent)).filter((id) => id !== msg.user_id);
+            const [marksRes, curRes, heardRes] = await env.DB.batch([
+              env.DB.prepare("SELECT user_id, kind, MIN(at) AS at FROM chat_marks WHERE room_id = ? AND upto_seq >= ? GROUP BY user_id, kind").bind(msg.room_id, msg.seq),
+              env.DB.prepare("SELECT user_id, delivered_seq, read_seq FROM chat_members WHERE room_id = ?").bind(msg.room_id),
+              env.DB.prepare("SELECT user_id, via, at FROM chat_heard WHERE message_id = ?").bind(msg.id)
+            ]);
+            const marks = /* @__PURE__ */ new Map();
+            for (const m of marksRes.results || []) marks.set(m.user_id + ":" + m.kind, m.at);
+            const cur = new Map((curRes.results || []).map((r) => [r.user_id, r]));
+            const heard = new Map((heardRes.results || []).map((h) => [h.user_id, h]));
+            const people = audience.map((id) => {
+              const c = cur.get(id);
+              const read = Number(c?.read_seq || 0) >= msg.seq;
+              const delivered = read || Number(c?.delivered_seq || 0) >= msg.seq;
+              const readAt = read ? marks.get(id + ":r") || null : null;
+              return {
+                userId: id,
+                deliveredAt: delivered ? marks.get(id + ":d") || readAt || msg.created_at : null,
+                readAt: read ? readAt || msg.created_at : null,
+                heardAt: heard.get(id)?.at || null,
+                heardVia: heard.get(id)?.via || null
+              };
+            });
+            return json({ ok: true, kind: msg.kind, people }, 200, cors);
+          }
+          if (!sub && request.method === "DELETE") {
+            if (!mineMsg && !(oversight && rc.level !== "hidden")) return json({ ok: false, error: "Solo puedes eliminar tus mensajes." }, 403, cors);
+            if (msg.kind === "system") return json({ ok: false, error: "Ese aviso no se puede eliminar." }, 400, cors);
+            if (!msg.deleted_at) {
+              await env.DB.prepare("UPDATE chat_messages SET deleted_at = ?, changed_at = ?, text = '', transcript = NULL WHERE id = ?").bind(nowIso, nowIso, msg.id).run();
+              if (msg.file_key) await env.FILES.delete(msg.file_key).catch(() => {});
+            }
+            return json({ ok: true }, 200, cors);
+          }
+        }
+        return json({ ok: false, error: "Not found" }, 404, cors);
+      } catch (err) {
+        if (err instanceof AssistantError) return json({ ok: false, error: err.message }, err.status, cors);
+        console.error(JSON.stringify({ event: "chat_error", path: url.pathname, message: String(err) }));
+        return json({ ok: false, error: "No se pudo completar. Intenta de nuevo." }, 500, cors);
       }
     }
     if (url.pathname === "/api/assistant" || url.pathname.startsWith("/api/assistant/")) {

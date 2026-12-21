@@ -88,11 +88,13 @@ self.addEventListener("push", (event) => {
     icon: "/brand/app/icon-192.png",
     badge: "/brand/app/badge-96.png",
     tag: data.id || undefined,
-    renotify: Boolean(data.urgent),
+    renotify: Boolean(data.urgent || data.renotify),
     requireInteraction: Boolean(data.urgent),
     vibrate: data.urgent ? [200, 100, 200, 100, 200] : [120],
-    data: { url: data.url || SHELL_URL, section: data.section || "", id: data.id || "" },
+    data: { url: data.url || SHELL_URL, section: data.section || "", id: data.id || "", room: data.room || "" },
   };
+  // Mensajes del chat: el celular confirma que le llegó (palomitas de «entregado»).
+  const ack = data.ack ? fetch(data.ack, { method: "POST", mode: "no-cors", keepalive: true }).catch(() => {}) : Promise.resolve();
   event.waitUntil(
     Promise.all([
       self.registration.showNotification(title, options),
@@ -101,21 +103,22 @@ self.addEventListener("push", (event) => {
         : Promise.resolve(),
       // Si la intranet está abierta, que actualice la campana de una vez.
       self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
-        list.forEach((c) => c.postMessage({ type: "pz-notification" }));
+        list.forEach((c) => c.postMessage({ type: data.kind === "chat" ? "pz-chat" : "pz-notification", room: data.room || null }));
       }),
+      ack,
     ])
   );
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const { url, section } = event.notification.data || {};
+  const { url, section, room } = event.notification.data || {};
   const target = new URL(url || SHELL_URL, self.location.origin).href;
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
       const open = list.find((c) => new URL(c.url).pathname.startsWith("/intranet"));
       if (open) {
-        open.postMessage({ type: "pz-navigate", section, tab: new URL(target).searchParams.get("tab") });
+        open.postMessage({ type: "pz-navigate", section, room: room || null, tab: new URL(target).searchParams.get("tab") });
         return open.focus();
       }
       return self.clients.openWindow(target);
