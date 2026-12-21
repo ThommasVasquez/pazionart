@@ -74,6 +74,7 @@ export type IntranetSectionId =
   | "compliance"
   | "announcements"
   | "messages"
+  | "meetings"
   | "content"
   | "restaurant"
   | "shop"

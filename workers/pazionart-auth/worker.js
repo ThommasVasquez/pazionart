@@ -347,7 +347,7 @@ async function pushNotificationRows(env, rows) {
       title: r.title,
       body: r.body || "",
       section: r.section || "",
-      url: "/intranet" + (r.section ? "?section=" + encodeURIComponent(r.section) + (r.kind === "chalet_order" ? "&tab=pedido" : "") : ""),
+      url: "/intranet" + (r.section ? "?section=" + encodeURIComponent(r.section) + (r.kind === "chalet_order" ? "&tab=pedido" : "") + (r.kind === "meeting" && r.ref_id ? "&meeting=" + encodeURIComponent(r.ref_id) : "") : ""),
       urgent: Boolean(r.urgent),
       unread: unreadByUser.get(r.user_id) || 1
     };
@@ -368,7 +368,7 @@ __name(pushNotificationRows, "pushNotificationRows");
 async function pushDueNotifications(env) {
   const nowIso = new Date().toISOString();
   const since = new Date(Date.now() - 24 * 3600 * 1e3).toISOString();
-  const due = await env.DB.prepare("SELECT id, user_id, kind, urgent, title, body, section FROM notifications WHERE pushed_at IS NULL AND read_at IS NULL AND created_at <= ? AND created_at >= ? LIMIT 200").bind(nowIso, since).all();
+  const due = await env.DB.prepare("SELECT id, user_id, kind, urgent, title, body, section, ref_id FROM notifications WHERE pushed_at IS NULL AND read_at IS NULL AND created_at <= ? AND created_at >= ? LIMIT 200").bind(nowIso, since).all();
   return pushNotificationRows(env, due.results || []);
 }
 __name(pushDueNotifications, "pushDueNotifications");
@@ -388,7 +388,8 @@ async function notifyUsers(env, actor, userIds, n) {
     urgent: n.urgent ? 1 : 0,
     title: String(n.title || "").slice(0, 160),
     body: String(n.body || "").slice(0, 400),
-    section: n.section || ""
+    section: n.section || "",
+    ref_id: n.refId || null
   }));
   await env.DB.batch(rows.map((r) => env.DB.prepare(
     "INSERT INTO notifications (id, user_id, kind, urgent, title, body, section, ref_id, actor_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
@@ -1810,7 +1811,7 @@ function formatAssistantAction(row, fileName) {
 }
 __name(formatAssistantAction, "formatAssistantAction");
 var ASSISTANT_SECTIONS = {
-  overview: "Resumen", announcements: "Anuncios", messages: "Mensajes", mail: "Correo", phones: "Números y WhatsApp", content: "Biblioteca de contenido",
+  overview: "Resumen", announcements: "Anuncios", messages: "Mensajes", meetings: "Reuniones", mail: "Correo", phones: "Números y WhatsApp", content: "Biblioteca de contenido",
   platforms: "Plataformas", operations: "Operación diaria", shifts: "Turnos del equipo", reservations: "Reservas",
   turnovers: "Alistamiento chalets", maintenance: "Mantenimiento", restaurant: "Control restaurante", shop: "Tienda y ventas (POS)",
   cash: "Cierre de caja", library: "Manual corporativo", payroll: "Nómina / Mi ficha laboral", reports: "Reportes",
@@ -1821,6 +1822,7 @@ var ASSISTANT_MANUAL = `GUÍA DE LA INTRANET DE PAZIONART (para responder "cómo
 - Resumen [[overview]]: tablero del día con pendientes, llegadas y avisos.
 - Anuncios [[announcements]]: publicaciones del equipo con comentarios, reacciones, encuestas, menciones con @ y fecha límite. Dirección puede programar y fijar.
 - Mensajes [[messages]]: chat interno. Conversaciones públicas (las ve todo el equipo) o privadas (solo sus integrantes); dentro de una conversación se abren ramas, públicas o privadas, para cada departamento o tema. Cualquiera abre una conversación con «Nueva». Se adjuntan documentos, fotos y notas de voz (se pueden pasar a texto con «Pasar a texto»). Una foto se responde con un dibujo o anotación encima («Responder con dibujo»), sin descargarla. Las palomitas muestran entregado (grises) y leído (de color); en una nota de voz, leída es escuchada o pasada a texto. «Info» en tu mensaje dice quién lo recibió y lo leyó y a qué hora. Se puede silenciar una conversación. El texto entre asteriscos (*así*) sale en negrita. También: _cursiva_, ~tachado~ y tres acentos graves alrededor para monoespaciado. Con «Nueva» se abre un chat directo con una persona o una conversación de grupo. Manteniendo presionado un mensaje (o clic derecho) se reacciona con un emoji, se responde, se edita (15 minutos), se reenvía o se elimina para todos o solo para ti. Al escribir «@» se elige a quién mencionar: le llega aviso aunque tenga la sala silenciada y la sala se marca con «@». La primera vez se leen y aceptan las «Normas de uso» (también en el enlace al pie de la lista).
+- Reuniones [[meetings]]: llamadas y videollamadas del equipo dentro de la intranet, con copiloto de IA. Al terminar, la reunión se transcribe y la IA (Gemini) redacta el acta: resumen, temas, decisiones, tareas con responsable y fecha, y pendientes. El acta llega como notificación a quienes estuvieron y queda en Reuniones, donde se puede copiar o descargar. Se abre una reunión con «Nueva reunión» (para todo el equipo o para personas elegidas), o se llama desde un chat directo o privado de Mensajes con los botones de teléfono y cámara. Quien abre la reunión (y Dirección) puede terminarla para todos.
 - Correo [[mail]]: buzón de PowerMail dentro de la intranet. Se conecta una vez con una "contraseña de app" creada en PowerMail (Ajustes → App passwords). Tiene carpetas, búsqueda, responder, reenviar y adjuntos.
 - Números y WhatsApp [[phones]]: líneas de la empresa y quién las usa.
 - Biblioteca de contenido [[content]] y Plataformas [[platforms]]: fotos, videos y redes (Instagram, Facebook, TikTok, Booking, Airbnb) con su responsable.
@@ -3060,7 +3062,7 @@ var CHAT_FILE_MAX = 25 * 1024 * 1024;
 var CHAT_VOICE_MAX = 10 * 1024 * 1024;
 var CHAT_PAGE = 60;
 // Normas de uso de Mensajes: cada persona las acepta antes de escribir. Súbela si cambia el texto de fondo.
-var CHAT_TERMS_VERSION = 1;
+var CHAT_TERMS_VERSION = 2;
 var CHAT_FILE_EXT = /* @__PURE__ */ new Set(["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "rtf", "txt", "csv", "zip", "rar", "7z", "jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "mp3", "m4a", "wav", "ogg", "aac", "mp4", "mov", "m4v", "webm"]);
 function chatOversight(u) {
   return CHAT_OVERSIGHT_IDS.has(u?.id) || u?.role === "superadmin";
@@ -3124,6 +3126,7 @@ function chatPreview(m) {
   if (m.kind === "voice") return "\u{1F3A4} Nota de voz" + (m.duration_ms ? " (" + Math.floor(m.duration_ms / 6e4) + ":" + String(Math.round(m.duration_ms / 1e3) % 60).padStart(2, "0") + ")" : "");
   if (m.kind === "image") return "\u{1F4F7} " + (cap || "Foto");
   if (m.kind === "file") return "\u{1F4CE} " + (cap || m.file_name || "Documento");
+  if (m.kind === "call") return (cap === "Llamada" ? "\u{1F4DE} " : "\u{1F3A5} ") + cap;
   return cap;
 }
 __name(chatPreview, "chatPreview");
@@ -3142,6 +3145,7 @@ function chatMsgOut(m, transcriptOk) {
     mentions: deleted ? [] : safeJsonParse(m.mentions, []) || [],
     editedAt: deleted ? null : m.edited_at || null,
     forwarded: Boolean(m.forwarded),
+    meetingId: m.meeting_id || null,
     createdAt: m.created_at,
     deleted
   };
@@ -3236,8 +3240,8 @@ function chatInsertStmts(env, roomId, userId, f, nowIso) {
   return [
     env.DB.prepare("UPDATE chat_rooms SET last_seq = last_seq + 1, updated_at = ? WHERE id = ?").bind(nowIso, roomId),
     env.DB.prepare(
-      "INSERT INTO chat_messages (room_id, seq, user_id, kind, text, reply_to, file_key, file_name, file_mime, file_size, width, height, duration_ms, mentions, forwarded, created_at) VALUES (?, (SELECT last_seq FROM chat_rooms WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *"
-    ).bind(roomId, roomId, userId, f.kind || "text", f.text || "", f.replyTo || null, f.fileKey || null, f.fileName || null, f.fileMime || null, f.fileSize || null, f.width || null, f.height || null, f.durationMs || null, f.mentions?.length ? JSON.stringify(f.mentions) : null, f.forwarded ? 1 : 0, nowIso),
+      "INSERT INTO chat_messages (room_id, seq, user_id, kind, text, reply_to, file_key, file_name, file_mime, file_size, width, height, duration_ms, mentions, forwarded, meeting_id, created_at) VALUES (?, (SELECT last_seq FROM chat_rooms WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *"
+    ).bind(roomId, roomId, userId, f.kind || "text", f.text || "", f.replyTo || null, f.fileKey || null, f.fileName || null, f.fileMime || null, f.fileSize || null, f.width || null, f.height || null, f.durationMs || null, f.mentions?.length ? JSON.stringify(f.mentions) : null, f.forwarded ? 1 : 0, f.meetingId || null, nowIso),
     env.DB.prepare(
       "INSERT INTO chat_members (room_id, user_id, is_member, delivered_seq, read_seq, joined_at) VALUES (?, ?, 0, (SELECT last_seq FROM chat_rooms WHERE id = ?), (SELECT last_seq FROM chat_rooms WHERE id = ?), ?) ON CONFLICT(room_id, user_id) DO UPDATE SET delivered_seq = MAX(delivered_seq, excluded.delivered_seq), read_seq = MAX(read_seq, excluded.read_seq)"
     ).bind(roomId, userId, roomId, roomId, nowIso),
@@ -3375,6 +3379,331 @@ async function chatTranscribe(env, bytes, mime) {
   return text.slice(0, 8e3);
 }
 __name(chatTranscribe, "chatTranscribe");
+
+// ---------- Reuniones: llamadas y videollamadas (Cloudflare RealtimeKit) con acta por IA (Gemini) ----------
+var RTK_API = "https://api.cloudflare.com/client/v4";
+var RTK_ACCOUNT = "d5f357cfa26db7a7345bdfbd63e1eafc";
+var RTK_SETUP_VERSION = "1";
+var RTK_PRESET_HOST = "pz-anfitrion";
+var RTK_PRESET_GUEST = "pz-equipo";
+var MEETING_OPEN_MS = 12 * 36e5;
+var MEETING_WAIT_MS = 36e5;
+function rtkConfigured(env) {
+  return Boolean(env.REALTIME_API_TOKEN);
+}
+__name(rtkConfigured, "rtkConfigured");
+async function rtkCall(env, path, init = {}) {
+  const res = await fetch((env.REALTIME_API_URL || RTK_API) + "/accounts/" + (env.CF_ACCOUNT_ID || RTK_ACCOUNT) + "/realtime/kit" + path, {
+    ...init,
+    headers: { Authorization: "Bearer " + env.REALTIME_API_TOKEN, "Content-Type": "application/json" }
+  });
+  const raw = await res.text();
+  const data = safeJsonParse(raw, null);
+  if (!res.ok || data?.success === false) {
+    console.error(JSON.stringify({ event: "rtk_error", path: path.replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ":id"), status: res.status, detail: raw.slice(0, 400) }));
+    const err = new AssistantError(res.status === 401 || res.status === 403 ? "El token de video no tiene permiso. Revisa que tenga el permiso Realtime." : "El servicio de video no respondi\xF3. Intenta de nuevo en un momento.", 502);
+    err.rtkStatus = res.status;
+    throw err;
+  }
+  return data || {};
+}
+__name(rtkCall, "rtkCall");
+// Permisos de la sala: quien la abre (y Dirección) puede silenciar o sacar a alguien; el resto, hablar, ver y compartir pantalla.
+function rtkPresetBody(name, host) {
+  return {
+    name,
+    config: {
+      view_type: "GROUP_CALL",
+      max_screenshare_count: 1,
+      max_video_streams: { desktop: 9, mobile: 4 },
+      media: { video: { quality: "vga", frame_rate: 24, simulcast: true }, screenshare: { quality: "hd", frame_rate: 5 }, audio: { enable_high_bitrate: false, enable_stereo: false } }
+    },
+    permissions: {
+      accept_waiting_requests: host,
+      can_accept_production_requests: host,
+      can_change_participant_permissions: host,
+      can_edit_display_name: false,
+      can_edit_meeting_title: false,
+      can_livestream: false,
+      can_record: false,
+      can_spotlight: host,
+      chat: { public: { can_send: true, text: true, files: true }, private: { can_send: true, can_receive: true, text: true, files: true } },
+      connected_meetings: { can_alter_connected_meetings: false, can_switch_connected_meetings: false, can_switch_to_parent_meeting: false },
+      disable_participant_audio: host,
+      disable_participant_screensharing: host,
+      disable_participant_video: host,
+      hidden_participant: false,
+      is_recorder: false,
+      kick_participant: host,
+      media: { audio: { can_produce: "ALLOWED" }, video: { can_produce: "ALLOWED" }, screenshare: { can_produce: "ALLOWED" } },
+      pin_participant: true,
+      plugins: { can_close: false, can_edit_config: false, can_start: false, config: {} },
+      polls: { can_create: host, can_view: true, can_vote: true },
+      recorder_type: "NONE",
+      show_participant_list: true,
+      waiting_room_type: "SKIP",
+      transcription_enabled: false
+    },
+    ui: {
+      design_tokens: {
+        border_radius: "rounded",
+        border_width: "thin",
+        spacing_base: 4,
+        theme: "dark",
+        colors: {
+          background: { "1000": "#0F150E", "900": "#151D14", "800": "#1C261B", "700": "#243023", "600": "#2E3B2D" },
+          brand: { "300": "#E0A083", "400": "#D48B6A", "500": "#A45D41", "600": "#8E4F37", "700": "#733F2C" },
+          danger: "#E5484D",
+          success: "#8D996E",
+          text: "#F5F2ED",
+          text_on_brand: "#FFFFFF",
+          video_bg: "#1C261B",
+          warning: "#E2B862"
+        }
+      }
+    }
+  };
+}
+__name(rtkPresetBody, "rtkPresetBody");
+// Se prepara una sola vez: la app de video, sus dos perfiles y el aviso (webhook) que trae la transcripción.
+async function rtkSetup(env, origin) {
+  const cfg = Object.fromEntries((((await env.DB.prepare("SELECT k, v FROM realtime_config").all()).results) || []).map((r) => [r.k, r.v]));
+  if (cfg.app_id && cfg.setup === RTK_SETUP_VERSION) return cfg;
+  const save = /* @__PURE__ */ __name((k, v) => env.DB.prepare("INSERT INTO realtime_config (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(k, String(v)).run(), "save");
+  let appId = cfg.app_id;
+  if (!appId) {
+    const apps = (await rtkCall(env, "/apps")).data || [];
+    appId = (Array.isArray(apps) ? apps : []).find((a) => a.name === "Pazionart intranet")?.id;
+    if (!appId) appId = (await rtkCall(env, "/apps", { method: "POST", body: JSON.stringify({ name: "Pazionart intranet" }) })).data?.app?.id;
+    if (!appId) throw new AssistantError("No se pudo preparar el servicio de video.", 502);
+    await save("app_id", appId);
+  }
+  const have = new Set(((await rtkCall(env, "/" + appId + "/presets?per_page=100")).data || []).map((p) => p.name));
+  for (const [name, host] of [[RTK_PRESET_HOST, true], [RTK_PRESET_GUEST, false]]) {
+    if (!have.has(name)) await rtkCall(env, "/" + appId + "/presets", { method: "POST", body: JSON.stringify(rtkPresetBody(name, host)) });
+  }
+  if (!cfg.webhook_id) {
+    const hook = await rtkCall(env, "/" + appId + "/webhooks", {
+      method: "POST",
+      body: JSON.stringify({ name: "Pazionart actas", url: origin + "/api/realtime/webhook", events: ["meeting.started", "meeting.ended", "meeting.participantJoined", "meeting.participantLeft", "meeting.transcript"], enabled: true })
+    });
+    await save("webhook_id", hook.data?.id || "ok");
+  }
+  await save("setup", RTK_SETUP_VERSION);
+  return { ...cfg, app_id: appId, setup: RTK_SETUP_VERSION };
+}
+__name(rtkSetup, "rtkSetup");
+// Los avisos de Cloudflare vienen firmados (RSA-SHA256 sobre el cuerpo, cabecera rtk-signature).
+var rtkKeyCache = null;
+async function rtkKey(env, force) {
+  if (!force && rtkKeyCache && rtkKeyCache.at > Date.now() - 36e5) return rtkKeyCache.key;
+  const res = await fetch(env.REALTIME_WEBHOOK_KEYS_URL || "https://api.realtime.cloudflare.com/.well-known/webhooks.json");
+  const pem = String((await res.json())?.data?.publicKey || "");
+  const der = Uint8Array.from(atob(pem.replace(/-----[^-]+-----/g, "").replace(/\s+/g, "")), (c) => c.charCodeAt(0));
+  rtkKeyCache = { key: await crypto.subtle.importKey("spki", der, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]), at: Date.now() };
+  return rtkKeyCache.key;
+}
+__name(rtkKey, "rtkKey");
+async function rtkVerify(env, raw, sig) {
+  if (!sig) return false;
+  try {
+    const s = Uint8Array.from(atob(String(sig).trim()), (c) => c.charCodeAt(0));
+    if (await crypto.subtle.verify("RSASSA-PKCS1-v1_5", await rtkKey(env, false), s, raw)) return true;
+    // Si Cloudflare cambió la llave, se vuelve a pedir (como mucho cada 5 minutos).
+    if (rtkKeyCache && rtkKeyCache.at < Date.now() - 3e5) return await crypto.subtle.verify("RSASSA-PKCS1-v1_5", await rtkKey(env, true), s, raw);
+    return false;
+  } catch (err) {
+    console.error(JSON.stringify({ event: "rtk_verify_error", message: String(err) }));
+    return false;
+  }
+}
+__name(rtkVerify, "rtkVerify");
+// Guarda la transcripción de una sesión (llega por aviso o se pide al servicio): líneas con hora, persona y frase.
+async function meetingStoreTranscript(env, meetingId, sessionId, downloadUrl) {
+  const res = await fetch(downloadUrl);
+  if (!res.ok) throw new Error("transcript download " + res.status);
+  const raw = await res.text();
+  const rows = safeJsonParse(raw, null);
+  const lines = Array.isArray(rows)
+    ? rows.map((r) => ({ t: r.startTime || r.start_time || "", name: r.peerData?.displayName || r.displayName || r.name || "", userId: r.peerData?.cpi || r.peerData?.customParticipantId || r.customParticipantId || "", text: String(r.sentence || r.text || r.transcript || "").trim() })).filter((l) => l.text)
+    : raw.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).map((text) => ({ t: "", name: "", userId: "", text }));
+  await env.FILES.put("meetings/" + meetingId + "/" + String(sessionId || "sesion").replace(/[^A-Za-z0-9_-]/g, "") + ".json", JSON.stringify(lines), { httpMetadata: { contentType: "application/json" } });
+  return lines.length;
+}
+__name(meetingStoreTranscript, "meetingStoreTranscript");
+async function meetingTranscript(env, meetingId) {
+  const list = await env.FILES.list({ prefix: "meetings/" + meetingId + "/" });
+  const all = [];
+  for (const o of list.objects || []) {
+    const obj = await env.FILES.get(o.key);
+    const lines = obj ? safeJsonParse(await obj.text(), []) : [];
+    if (Array.isArray(lines)) all.push(...lines);
+  }
+  const ts = /* @__PURE__ */ __name((l) => Date.parse(l.t) || Number(l.t) || 0, "ts");
+  return all.sort((a, b) => ts(a) - ts(b));
+}
+__name(meetingTranscript, "meetingTranscript");
+// Si el aviso no llegó, se piden al servicio las sesiones de la reunión y sus transcripciones.
+async function meetingFetchTranscripts(env, m) {
+  const appId = (await env.DB.prepare("SELECT v FROM realtime_config WHERE k = 'app_id'").first())?.v;
+  if (!appId || !m.rtk_meeting_id) return 0;
+  const sessions = (await rtkCall(env, "/" + appId + "/sessions?associated_id=" + encodeURIComponent(m.rtk_meeting_id) + "&per_page=20")).data?.sessions || [];
+  let n = 0;
+  for (const s of sessions) {
+    if (s.status && s.status !== "ENDED") continue;
+    try {
+      const t = await rtkCall(env, "/" + appId + "/sessions/" + encodeURIComponent(s.id) + "/transcript");
+      if (t.data?.transcript_download_url) n += await meetingStoreTranscript(env, m.id, s.id, t.data.transcript_download_url);
+    } catch (err) {
+      if (err?.rtkStatus !== 404) throw err;
+    }
+  }
+  return n;
+}
+__name(meetingFetchTranscripts, "meetingFetchTranscripts");
+async function geminiGenerate(env, payload, logEvent) {
+  if (!env.GEMINI_API_KEY) throw new AssistantError("La IA no est\xE1 configurada.", 503);
+  const primary = env.GEMINI_MODEL || ASSISTANT_DEFAULT_MODEL;
+  const candidates = [primary, ...String(env.GEMINI_FALLBACK_MODELS ?? ASSISTANT_FALLBACK_MODELS).split(",").map((m) => m.trim()).filter((m) => m && m !== primary)];
+  const body = JSON.stringify(payload);
+  const busy = /* @__PURE__ */ __name((st) => st === 408 || st === 429 || st === 499 || st >= 500, "busy");
+  let res = null;
+  for (const m of candidates) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt) await new Promise((r) => setTimeout(r, 2e3 * attempt));
+      res = await fetch((env.GEMINI_URL || "https://generativelanguage.googleapis.com") + "/v1beta/models/" + encodeURIComponent(m) + ":generateContent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
+        body
+      });
+      if (res.ok) break;
+      const detail = await res.text().catch(() => "");
+      console.error(JSON.stringify({ event: logEvent, status: res.status, model: m, attempt, detail: detail.slice(0, 300) }));
+      if (!busy(res.status)) break;
+    }
+    if (res.ok || !busy(res.status) && res.status !== 404) break;
+  }
+  if (!res.ok) throw new AssistantError(busy(res.status) ? "Google (Gemini) est\xE1 saturado. Intenta de nuevo en unos minutos." : "La IA no pudo responder.", busy(res.status) ? 503 : 502);
+  const data = await res.json();
+  return (data?.candidates?.[0]?.content?.parts || []).filter((p) => typeof p.text === "string" && !p.thought).map((p) => p.text).join("").trim();
+}
+__name(geminiGenerate, "geminiGenerate");
+var MEETING_ACTA_SYSTEM = "Eres el secretario de actas de Pazionart, un hotel boutique con restaurante en Colombia. Redactas actas de reuni\xF3n claras y fieles, en espa\xF1ol de Colombia, sin inventar nada que no est\xE9 en la transcripci\xF3n. Si algo no se dijo, no lo pones.";
+// Redacta el acta con la transcripción y avisa a quienes estuvieron.
+async function meetingActa(env, meetingId) {
+  const m = await env.DB.prepare("SELECT * FROM meetings WHERE id = ?").bind(meetingId).first();
+  if (!m) return null;
+  const lines = await meetingTranscript(env, m.id);
+  const nowIso = new Date().toISOString();
+  if (!lines.length) {
+    await env.DB.prepare("UPDATE meetings SET status = 'empty', acta_error = NULL, updated_at = ? WHERE id = ?").bind(nowIso, m.id).run();
+    return null;
+  }
+  const people = (await env.DB.prepare("SELECT u.id, u.name, u.job_title FROM meeting_people p JOIN users u ON u.id = p.user_id WHERE p.meeting_id = ? AND p.joined_at IS NOT NULL").bind(m.id).all()).results || [];
+  const clock = /* @__PURE__ */ __name((t) => {
+    const d = Date.parse(t);
+    return Number.isFinite(d) ? new Date(d - 5 * 36e5).toISOString().slice(11, 16) : "";
+  }, "clock");
+  const text = lines.map((l) => (clock(l.t) ? clock(l.t) + " \xB7 " : "") + (l.name || "Alguien") + ": " + l.text).join("\n").slice(0, 3e5);
+  const day = new Date(Date.parse(m.live_at || m.started_at) - 5 * 36e5).toISOString().slice(0, 10);
+  const prompt = "Reuni\xF3n: \xAB" + m.title + "\xBB (" + (m.kind === "audio" ? "llamada" : "videollamada") + ") del " + day + ".\nAsistentes: " + (people.map((p) => p.name + (p.job_title ? " (" + p.job_title + ")" : "")).join(", ") || "sin registro") + ".\n\nTranscripci\xF3n (hora de Colombia \xB7 persona: frase):\n" + text + '\n\nDevuelve solo un objeto JSON con esta forma:\n{"resumen": "3 a 6 frases con lo esencial", "temas": [{"titulo": "...", "detalle": "lo que se habl\xF3, en 1 a 3 frases"}], "decisiones": ["..."], "tareas": [{"tarea": "...", "responsable": "nombre o vac\xEDo", "fecha": "como se dijo (por ejemplo, viernes 10 de enero) o vac\xEDo"}], "pendientes": ["temas abiertos o sin resolver"], "proxima_reunion": "si se acord\xF3, cu\xE1ndo; si no, vac\xEDo"}\nReglas: una tarea solo si alguien se comprometi\xF3 o se le asign\xF3 algo. Usa los nombres de los asistentes. Si una lista no tiene nada, d\xE9jala vac\xEDa. Corrige muletillas y errores de la transcripci\xF3n, pero sin cambiar lo que se quiso decir.';
+  let acta = null;
+  try {
+    const out = await geminiGenerate(env, {
+      systemInstruction: { parts: [{ text: MEETING_ACTA_SYSTEM }] },
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      generationConfig: { responseMimeType: "application/json", maxOutputTokens: 8192, thinkingConfig: { thinkingLevel: "low" } }
+    }, "meeting_acta_error");
+    acta = safeJsonParse(out.replace(/^```(?:json)?\s*|\s*```$/g, ""), null);
+    if (!acta || typeof acta !== "object" || typeof acta.resumen !== "string") throw new AssistantError("La IA no devolvi\xF3 un acta v\xE1lida.", 502);
+  } catch (err) {
+    await env.DB.prepare("UPDATE meetings SET status = 'failed', acta_error = ?, updated_at = ? WHERE id = ?").bind(String(err?.message || err).slice(0, 300), nowIso, m.id).run();
+    throw err;
+  }
+  const arr = /* @__PURE__ */ __name((v) => Array.isArray(v) ? v : [], "arr");
+  const clean = {
+    resumen: String(acta.resumen || "").slice(0, 4e3),
+    temas: arr(acta.temas).slice(0, 30).map((x) => ({ titulo: String(x?.titulo || "").slice(0, 200), detalle: String(x?.detalle || "").slice(0, 1500) })),
+    decisiones: arr(acta.decisiones).slice(0, 40).map((x) => String(x).slice(0, 500)),
+    tareas: arr(acta.tareas).slice(0, 60).map((x) => ({ tarea: String(x?.tarea || "").slice(0, 500), responsable: String(x?.responsable || "").slice(0, 120), fecha: String(x?.fecha || "").slice(0, 120) })),
+    pendientes: arr(acta.pendientes).slice(0, 40).map((x) => String(x).slice(0, 500)),
+    proxima_reunion: String(acta.proxima_reunion || "").slice(0, 200),
+    generada: nowIso
+  };
+  await env.DB.prepare("UPDATE meetings SET status = 'done', acta_json = ?, acta_error = NULL, updated_at = ? WHERE id = ?").bind(JSON.stringify(clean), nowIso, m.id).run();
+  const notify = [...new Set([m.created_by, ...people.map((p) => p.id)])];
+  await notifyUsers(env, { id: "", name: "Pazionart" }, notify, { kind: "meeting", title: "Acta lista: " + m.title, body: clean.resumen.slice(0, 300), section: "meetings", refId: m.id }).catch(() => 0);
+  if (m.chat_room_id) {
+    const room = await env.DB.prepare("SELECT id FROM chat_rooms WHERE id = ? AND archived = 0").bind(m.chat_room_id).first();
+    if (room) await env.DB.batch(chatSystemStmts(env, room.id, m.created_by, "\u{1F4DD} El acta de \xAB" + m.title + "\xBB est\xE1 lista en Reuniones.", nowIso));
+  }
+  return clean;
+}
+__name(meetingActa, "meetingActa");
+// Lo que llega de Cloudflare: inicio, entradas y salidas, fin y transcripción.
+async function meetingWebhook(env, ev) {
+  const rtkId = ev?.meeting?.id;
+  if (!rtkId) return;
+  const m = await env.DB.prepare("SELECT * FROM meetings WHERE rtk_meeting_id = ?").bind(rtkId).first();
+  if (!m) return;
+  const nowIso = new Date().toISOString();
+  const uid = String(ev.participant?.customParticipantId || "").split(".")[0];
+  switch (ev.event) {
+    case "meeting.started":
+      await env.DB.prepare("UPDATE meetings SET status = 'live', live_at = COALESCE(live_at, ?), updated_at = ? WHERE id = ? AND status IN ('waiting', 'live')").bind(ev.meeting.startedAt || nowIso, nowIso, m.id).run();
+      break;
+    case "meeting.participantJoined":
+      if (uid) await env.DB.prepare("INSERT INTO meeting_people (meeting_id, user_id, joined_at) VALUES (?, ?, ?) ON CONFLICT(meeting_id, user_id) DO UPDATE SET joined_at = COALESCE(joined_at, excluded.joined_at), left_at = NULL").bind(m.id, uid, ev.participant?.joinedAt || nowIso).run();
+      await env.DB.prepare("UPDATE meetings SET status = 'live', live_at = COALESCE(live_at, ?), updated_at = ? WHERE id = ? AND status = 'waiting'").bind(nowIso, nowIso, m.id).run();
+      break;
+    case "meeting.participantLeft":
+      if (uid) await env.DB.prepare("UPDATE meeting_people SET left_at = ? WHERE meeting_id = ? AND user_id = ?").bind(ev.participant?.leftAt || nowIso, m.id, uid).run();
+      break;
+    case "meeting.ended":
+      await env.DB.prepare("UPDATE meetings SET status = 'processing', ended_at = ?, updated_at = ? WHERE id = ? AND status IN ('waiting', 'live')").bind(ev.meeting.endedAt || nowIso, nowIso, m.id).run();
+      break;
+    case "meeting.transcript": {
+      const link = ev.transcriptDownloadUrl || ev.transcript?.downloadUrl;
+      if (!link) break;
+      await meetingStoreTranscript(env, m.id, ev.meeting.sessionId || ev.sessionId || "sesion", link);
+      await env.DB.prepare("UPDATE meetings SET status = 'transcribed', ended_at = COALESCE(ended_at, ?), updated_at = ? WHERE id = ? AND status != 'done'").bind(nowIso, nowIso, m.id).run();
+      const job = meetingActa(env, m.id).catch((err) => console.error(JSON.stringify({ event: "meeting_acta_error", message: String(err?.message || err) })));
+      if (env.__ctx?.waitUntil) env.__ctx.waitUntil(job);
+      break;
+    }
+  }
+}
+__name(meetingWebhook, "meetingWebhook");
+// Cada 5 minutos: actas que quedaron a medias y reuniones cuyo aviso de fin o transcripción no llegó.
+async function meetingSweep(env) {
+  if (!rtkConfigured(env)) return;
+  const now = Date.now();
+  const iso = /* @__PURE__ */ __name((ms) => new Date(now - ms).toISOString(), "iso");
+  const rows = (await env.DB.prepare(
+    "SELECT * FROM meetings WHERE (status = 'transcribed' AND updated_at < ?) OR (status = 'processing' AND updated_at < ?) OR (status = 'live' AND started_at < ?) OR (status = 'waiting' AND started_at < ?) ORDER BY updated_at LIMIT 3"
+  ).bind(iso(3 * 6e4), iso(10 * 6e4), iso(MEETING_OPEN_MS), iso(MEETING_WAIT_MS)).all()).results || [];
+  for (const m of rows) {
+    try {
+      if (m.status === "transcribed") {
+        await meetingActa(env, m.id);
+        continue;
+      }
+      const n = await meetingFetchTranscripts(env, m);
+      const joined = m.status === "waiting" ? await env.DB.prepare("SELECT 1 FROM meeting_people WHERE meeting_id = ? AND joined_at IS NOT NULL LIMIT 1").bind(m.id).first() : true;
+      if (n) await meetingActa(env, m.id);
+      else if (m.status !== "processing" || Date.parse(m.ended_at || m.updated_at) < now - 3 * 36e5) {
+        // Sin nadie que haya entrado, no hay acta que esperar.
+        const next = m.status === "processing" || !joined ? "empty" : "processing";
+        await env.DB.prepare("UPDATE meetings SET status = ?, ended_at = COALESCE(ended_at, ?), updated_at = ? WHERE id = ?").bind(next, new Date(now).toISOString(), new Date(now).toISOString(), m.id).run();
+      } else {
+        await env.DB.prepare("UPDATE meetings SET updated_at = ? WHERE id = ?").bind(new Date(now).toISOString(), m.id).run();
+      }
+    } catch (err) {
+      console.error(JSON.stringify({ event: "meeting_sweep_error", meeting: m.id, message: String(err?.message || err) }));
+    }
+  }
+}
+__name(meetingSweep, "meetingSweep");
 
 
 async function computeReport(env, from, to) {
@@ -4352,6 +4681,7 @@ var worker_default = {
   async scheduled(event, env, ctx) {
     env = { ...env, __ctx: ctx };
     ctx.waitUntil(pushDueNotifications(env).catch((err) => console.error(JSON.stringify({ event: "push_cron_error", message: String(err) }))));
+    ctx.waitUntil(meetingSweep(env).catch((err) => console.error(JSON.stringify({ event: "meeting_cron_error", message: String(err) }))));
     const sched = new Date(event.scheduledTime);
     if (sched.getUTCHours() === 13 && sched.getUTCMinutes() < 5) {
       ctx.waitUntil(remindPayables(env).catch((err) => console.error(JSON.stringify({ event: "payables_cron_error", message: String(err) }))));
@@ -4484,6 +4814,209 @@ var worker_default = {
       } catch (err) {
         console.error(JSON.stringify({ event: "accountant_export_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo armar el Excel." }, 500, cors);
+      }
+    }
+    // Avisos del servicio de video (inicio, fin, transcripción). Sin sesión: vienen firmados.
+    if (url.pathname === "/api/realtime/webhook" && request.method === "POST") {
+      const raw = new Uint8Array(await request.arrayBuffer());
+      if (!await rtkVerify(env, raw, request.headers.get("rtk-signature"))) return json({ ok: false }, 401, cors);
+      try {
+        await meetingWebhook(env, safeJsonParse(new TextDecoder().decode(raw), null));
+      } catch (err) {
+        console.error(JSON.stringify({ event: "meeting_webhook_error", message: String(err?.message || err) }));
+        return json({ ok: false }, 500, cors);
+      }
+      return json({ ok: true }, 200, cors);
+    }
+    if (url.pathname === "/api/meetings" || url.pathname.startsWith("/api/meetings/")) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        const nowIso = new Date().toISOString();
+        const oversight = chatOversight(authUser);
+        const termsRow = await env.DB.prepare("SELECT version, accepted_at FROM chat_terms WHERE user_id = ? ORDER BY version DESC LIMIT 1").bind(authUser.id).first();
+        const termsOk = Number(termsRow?.version || 0) >= CHAT_TERMS_VERSION;
+        const termsError = () => json({ ok: false, code: "terms", error: "Acepta las normas de uso para entrar a las reuniones." }, 403, cors);
+        const notReady = () => json({ ok: false, code: "setup", error: "Las reuniones todav\xEDa no est\xE1n activadas (falta el token del servicio de video)." }, 503, cors);
+        const invitedOf = (m) => m.invited ? safeJsonParse(m.invited, []) || [] : null;
+        const canSee = (m, mine) => oversight || m.created_by === authUser.id || !m.invited || invitedOf(m).includes(authUser.id) || mine;
+        const isOpen = (m) => m.status === "live" && Date.parse(m.started_at) > Date.now() - MEETING_OPEN_MS || m.status === "waiting" && Date.parse(m.started_at) > Date.now() - MEETING_WAIT_MS;
+        const out = (m, people) => {
+          const acta = safeJsonParse(m.acta_json, null);
+          return {
+            id: m.id,
+            title: m.title,
+            kind: m.kind,
+            status: m.status,
+            open: isOpen(m),
+            roomId: m.chat_room_id || null,
+            createdBy: m.created_by,
+            invited: invitedOf(m),
+            startedAt: m.started_at,
+            liveAt: m.live_at || null,
+            endedAt: m.ended_at || null,
+            people: people.filter((p) => p.meeting_id === m.id).map((p) => ({ userId: p.user_id, joinedAt: p.joined_at || null, leftAt: p.left_at || null })),
+            resumen: acta?.resumen || null,
+            actaError: m.status === "failed" ? m.acta_error || "No se pudo redactar el acta." : null,
+            canManage: m.created_by === authUser.id || oversight
+          };
+        };
+        const load = async (id) => {
+          const m = await env.DB.prepare("SELECT * FROM meetings WHERE id = ?").bind(id).first();
+          if (!m) return null;
+          const people = (await env.DB.prepare("SELECT * FROM meeting_people WHERE meeting_id = ?").bind(m.id).all()).results || [];
+          return canSee(m, people.some((p) => p.user_id === authUser.id)) ? { m, people } : null;
+        };
+
+        if (url.pathname === "/api/meetings" && request.method === "GET") {
+          const [listRes, peopleRes, usersRes] = await env.DB.batch([
+            env.DB.prepare("SELECT * FROM meetings ORDER BY started_at DESC LIMIT 200"),
+            env.DB.prepare("SELECT p.* FROM meeting_people p JOIN (SELECT id FROM meetings ORDER BY started_at DESC LIMIT 200) x ON x.id = p.meeting_id"),
+            env.DB.prepare("SELECT id, name, avatar_url, job_title FROM users WHERE disabled = 0 ORDER BY name COLLATE NOCASE")
+          ]);
+          const people = peopleRes.results || [];
+          const mineIds = new Set(people.filter((p) => p.user_id === authUser.id).map((p) => p.meeting_id));
+          const meetings = (listRes.results || []).filter((m) => canSee(m, mineIds.has(m.id))).slice(0, 80).map((m) => out(m, people));
+          return json({
+            ok: true,
+            ready: rtkConfigured(env),
+            meetings,
+            people: (usersRes.results || []).map((p) => ({ id: p.id, name: p.name, avatarUrl: p.avatar_url || null, jobTitle: p.job_title || "" })),
+            me: { id: authUser.id, oversight, terms: { version: Number(termsRow?.version || 0), at: termsRow?.accepted_at || null } },
+            termsVersion: CHAT_TERMS_VERSION
+          }, 200, cors);
+        }
+
+        // Nueva reunión (desde Reuniones o con el botón de llamar de un chat).
+        if (url.pathname === "/api/meetings" && request.method === "POST") {
+          if (!rtkConfigured(env)) return notReady();
+          if (!termsOk) return termsError();
+          const body = await request.json().catch(() => null) || {};
+          const kind = body.kind === "audio" ? "audio" : "video";
+          let invited = Array.isArray(body.invite) ? [...new Set(body.invite.map(String))].filter((id) => id !== authUser.id).slice(0, 60) : null;
+          let title = String(body.title || "").replace(/\s+/g, " ").trim().slice(0, 100);
+          let room = null;
+          if (body.roomId) {
+            const rc = await chatLoadRoom(env, authUser, String(body.roomId));
+            if (!rc || rc.level === "hidden") return json({ ok: false, error: "No encontr\xE9 esa conversaci\xF3n." }, 404, cors);
+            if (rc.room.visibility !== "private") return json({ ok: false, error: "Las llamadas desde un chat son para chats directos o privados. Para todo el equipo, abre una reuni\xF3n en Reuniones." }, 400, cors);
+            room = rc.room;
+            invited = (await chatAudience(env, rc.room, rc.parent)).filter((id) => id !== authUser.id);
+            if (!title) {
+              if (room.direct_key) {
+                const peer = await env.DB.prepare("SELECT name FROM users WHERE id = ?").bind(invited[0] || "").first();
+                title = (kind === "audio" ? "Llamada" : "Videollamada") + " con " + (peer?.name || "un compa\xF1ero");
+              } else title = (kind === "audio" ? "Llamada" : "Videollamada") + " \xB7 " + room.title;
+            }
+          }
+          if (!title) title = kind === "audio" ? "Llamada del equipo" : "Reuni\xF3n del equipo";
+          if (invited && !invited.length) return json({ ok: false, error: "Invita al menos a una persona." }, 400, cors);
+          const cfg = await rtkSetup(env, url.origin);
+          const created = await rtkCall(env, "/" + cfg.app_id + "/meetings", {
+            method: "POST",
+            body: JSON.stringify({
+              title,
+              record_on_start: false,
+              live_stream_on_start: false,
+              persist_chat: false,
+              transcribe_on_end: true,
+              summarize_on_end: false,
+              session_keep_alive_time_in_secs: 120,
+              ai_config: { transcription: { keywords: ["Pazionart", "chalet", "chalets"], profanity_filter: false } }
+            })
+          });
+          const rtkId = created.data?.id;
+          if (!rtkId) return json({ ok: false, error: "El servicio de video no cre\xF3 la sala." }, 502, cors);
+          const id = makeId("mtg");
+          const stmts = [
+            env.DB.prepare("INSERT INTO meetings (id, title, kind, chat_room_id, created_by, rtk_meeting_id, invited, status, started_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?)").bind(id, title, kind, room?.id || null, authUser.id, rtkId, invited ? JSON.stringify(invited) : null, nowIso, nowIso)
+          ];
+          if (room) stmts.push(...chatInsertStmts(env, room.id, authUser.id, { kind: "call", text: kind === "audio" ? "Llamada" : "Videollamada", meetingId: id }, nowIso));
+          const res = await env.DB.batch(stmts);
+          const who = authUser.name || "Alguien";
+          const what = kind === "audio" ? "llamada" : "videollamada";
+          const targets = invited || ((await env.DB.prepare("SELECT id FROM users WHERE disabled = 0").all()).results || []).map((u) => u.id);
+          const job = notifyUsers(env, authUser, targets, { kind: "meeting", urgent: true, title: room?.direct_key ? who + " te est\xE1 llamando" : who + " abri\xF3 una " + what, body: "\xAB" + title + "\xBB \xB7 Toca para entrar desde Reuniones.", section: "meetings", refId: id });
+          if (env.__ctx?.waitUntil) env.__ctx.waitUntil(job.catch(() => 0));
+          if (room) {
+            const msg = res[2]?.results?.[0];
+            const parent = room.parent_id ? await env.DB.prepare("SELECT * FROM chat_rooms WHERE id = ?").bind(room.parent_id).first() : null;
+            if (msg && env.__ctx?.waitUntil) env.__ctx.waitUntil(chatPushMessage(env, authUser, room, parent, msg, url.origin).catch(() => 0));
+          }
+          return json({ ok: true, id }, 201, cors);
+        }
+
+        const mm = url.pathname.match(/^\/api\/meetings\/(mtg_[A-Za-z0-9]{4,40})(\/join|\/end|\/acta)?$/);
+        if (!mm) return json({ ok: false, error: "Ruta no encontrada." }, 404, cors);
+        const found = await load(mm[1]);
+        if (!found) return json({ ok: false, error: "No encontr\xE9 esa reuni\xF3n." }, 404, cors);
+        const { m, people } = found;
+        const sub = mm[2] || "";
+
+        if (!sub && request.method === "GET") {
+          const lines = m.status === "waiting" || m.status === "live" ? [] : await meetingTranscript(env, m.id);
+          return json({ ok: true, meeting: { ...out(m, people), acta: safeJsonParse(m.acta_json, null), transcript: lines.slice(0, 5e3) } }, 200, cors);
+        }
+
+        if (sub === "/join" && request.method === "POST") {
+          if (!rtkConfigured(env)) return notReady();
+          if (!termsOk) return termsError();
+          if (!isOpen(m)) return json({ ok: false, code: "ended", error: "Esta reuni\xF3n ya termin\xF3." }, 409, cors);
+          const cfg = await rtkSetup(env, url.origin);
+          const host = m.created_by === authUser.id || oversight;
+          const mine = people.find((p) => p.user_id === authUser.id);
+          let token = null, pid = mine?.rtk_participant_id || null;
+          if (pid) {
+            try {
+              token = (await rtkCall(env, "/" + cfg.app_id + "/meetings/" + m.rtk_meeting_id + "/participants/" + pid + "/token", { method: "POST", body: "{}" })).data?.token || null;
+            } catch {
+              pid = null;
+            }
+          }
+          if (!token) {
+            const pic = /^https:\/\//.test(String(authUser.avatar_url || authUser.avatarUrl || "")) ? String(authUser.avatar_url || authUser.avatarUrl) : null;
+            const p = await rtkCall(env, "/" + cfg.app_id + "/meetings/" + m.rtk_meeting_id + "/participants", {
+              method: "POST",
+              body: JSON.stringify({ custom_participant_id: authUser.id, preset_name: host ? RTK_PRESET_HOST : RTK_PRESET_GUEST, name: authUser.name || "Equipo Pazionart", picture: pic, token: { expires_on: new Date(Date.now() + MEETING_OPEN_MS).toISOString() } })
+            });
+            token = p.data?.token || null;
+            pid = p.data?.id || null;
+          }
+          if (!token) return json({ ok: false, error: "El servicio de video no dio acceso. Intenta de nuevo." }, 502, cors);
+          await env.DB.prepare("INSERT INTO meeting_people (meeting_id, user_id, rtk_participant_id) VALUES (?, ?, ?) ON CONFLICT(meeting_id, user_id) DO UPDATE SET rtk_participant_id = excluded.rtk_participant_id").bind(m.id, authUser.id, pid).run();
+          return json({ ok: true, token, kind: m.kind, title: m.title, host }, 200, cors);
+        }
+
+        if (sub === "/end" && request.method === "POST") {
+          if (m.created_by !== authUser.id && !oversight) return json({ ok: false, error: "Solo quien abri\xF3 la reuni\xF3n o Direcci\xF3n pueden terminarla para todos." }, 403, cors);
+          if (rtkConfigured(env) && m.rtk_meeting_id) {
+            const cfg = await rtkSetup(env, url.origin);
+            await rtkCall(env, "/" + cfg.app_id + "/meetings/" + m.rtk_meeting_id + "/active-session/kick-all", { method: "POST", body: "{}" }).catch(() => null);
+            await rtkCall(env, "/" + cfg.app_id + "/meetings/" + m.rtk_meeting_id, { method: "PATCH", body: JSON.stringify({ status: "INACTIVE" }) }).catch(() => null);
+          }
+          const next = m.status === "live" ? "processing" : m.status === "waiting" ? (people.some((p) => p.joined_at) ? "processing" : "empty") : m.status;
+          await env.DB.prepare("UPDATE meetings SET status = ?, ended_at = COALESCE(ended_at, ?), updated_at = ? WHERE id = ?").bind(next, nowIso, nowIso, m.id).run();
+          return json({ ok: true, status: next }, 200, cors);
+        }
+
+        // Redactar (o volver a redactar) el acta: si falta la transcripción, se pide al servicio.
+        if (sub === "/acta" && request.method === "POST") {
+          if (m.created_by !== authUser.id && !oversight && !people.some((p) => p.user_id === authUser.id && p.joined_at)) return json({ ok: false, error: "Solo quienes estuvieron en la reuni\xF3n pueden pedir el acta." }, 403, cors);
+          if (isOpen(m) && m.status === "live") return json({ ok: false, error: "La reuni\xF3n sigue en curso." }, 409, cors);
+          let lines = await meetingTranscript(env, m.id);
+          if (!lines.length && rtkConfigured(env)) {
+            await meetingFetchTranscripts(env, m);
+            lines = await meetingTranscript(env, m.id);
+          }
+          if (!lines.length) return json({ ok: false, error: "Todav\xEDa no hay transcripci\xF3n. Suele tardar unos minutos despu\xE9s de terminar." }, 409, cors);
+          const acta = await meetingActa(env, m.id);
+          return json({ ok: true, acta }, 200, cors);
+        }
+        return json({ ok: false, error: "Ruta no encontrada." }, 404, cors);
+      } catch (err) {
+        if (err instanceof AssistantError) return json({ ok: false, error: err.message }, err.status || 502, cors);
+        console.error(JSON.stringify({ event: "meetings_error", message: String(err?.message || err) }));
+        return json({ ok: false, error: "No se pudo completar. Intenta de nuevo." }, 500, cors);
       }
     }
     // Confirmación de entrega desde el aviso del celular: viene firmada y no lleva sesión.
@@ -5043,7 +5576,7 @@ var worker_default = {
           // Reenviar a hasta 5 conversaciones (los archivos se copian).
           if (sub === "/forward" && request.method === "POST") {
             if (!await termsOk()) return termsError();
-            if (msg.deleted_at || msg.kind === "system") return json({ ok: false, error: "Ese mensaje no se puede reenviar." }, 400, cors);
+            if (msg.deleted_at || msg.kind === "system" || msg.kind === "call") return json({ ok: false, error: "Ese mensaje no se puede reenviar." }, 400, cors);
             const body = await request.json().catch(() => null);
             const targets = [...new Set((Array.isArray(body?.rooms) ? body.rooms : []).map(String))].slice(0, 5);
             if (!targets.length) return json({ ok: false, error: "Elige a d\xF3nde reenviarlo." }, 400, cors);
