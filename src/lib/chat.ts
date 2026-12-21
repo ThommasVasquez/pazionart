@@ -63,7 +63,7 @@ export interface ChatFile {
   height: number | null;
 }
 
-export type ChatKind = "text" | "image" | "file" | "voice" | "system";
+export type ChatKind = "text" | "image" | "file" | "voice" | "system" | "call";
 
 export interface ChatMessage {
   id: number;
@@ -75,6 +75,8 @@ export interface ChatMessage {
   file: ChatFile | null;
   durationMs: number | null;
   transcript: string | null;
+  /** Mensaje de llamada: la reunión a la que lleva. */
+  meetingId?: string | null;
   createdAt: string;
   deleted: boolean;
   /** Solo en este equipo: mensaje que se está enviando o que falló. */

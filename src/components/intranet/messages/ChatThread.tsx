@@ -33,7 +33,10 @@ import {
   Trash2,
   X,
   BellOff,
+  Phone,
+  Video,
 } from "lucide-react";
+import { joinMeeting, meetingsApi, type MeetingKind } from "@/lib/meetings";
 import { UserAvatar } from "../ProfileModal";
 import {
   chatApi,
@@ -269,6 +272,7 @@ function preview(m: ChatMessage | undefined): string {
   if (m.kind === "image") return stripChatFormat(m.text) || "Foto";
   if (m.kind === "voice") return `Nota de voz (${formatDuration(m.durationMs)})`;
   if (m.kind === "file") return stripChatFormat(m.text) || m.file?.name || "Documento";
+  if (m.kind === "call") return m.text === "Llamada" ? "📞 Llamada" : "🎥 Videollamada";
   return stripChatFormat(m.text);
 }
 
@@ -342,6 +346,7 @@ export default function ChatThread({
   const jumpAfter = useRef<number | null>(null);
   const [joining, setJoining] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [calling, setCalling] = useState<MeetingKind | null>(null);
   const [okNote, setOkNote] = useState<string | null>(null);
   const [editing, setEditing] = useState<ChatMessage | null>(null);
   const [forwarding, setForwarding] = useState<ChatMessage | null>(null);
@@ -817,6 +822,21 @@ export default function ChatThread({
     }
   };
 
+  // Llamar desde el chat: se abre una reunión con quienes están en él, que queda como mensaje para entrar.
+  const startCall = async (kind: MeetingKind) => {
+    if (calling) return;
+    setCalling(kind);
+    setNotice(null);
+    try {
+      const r = await meetingsApi.create({ kind, roomId: info.id });
+      joinMeeting(r.id);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "No se pudo iniciar la llamada.");
+    } finally {
+      setCalling(null);
+    }
+  };
+
   const showOk = (msg: string) => {
     setOkNote(msg);
     window.setTimeout(() => setOkNote((cur) => (cur === msg ? null : cur)), 2500);
@@ -991,6 +1011,16 @@ export default function ChatThread({
           </p>
         </button>
         {info.muted && <BellOff className={`w-4 h-4 ${t.muted}`} aria-label="Silenciada" />}
+        {!hidden && info.visibility === "private" && (
+          <>
+            <button type="button" onClick={() => void startCall("audio")} disabled={Boolean(calling)} className={`p-2 rounded-lg cursor-pointer disabled:opacity-50 ${t.hover}`} aria-label="Llamar" title="Llamada">
+              {calling === "audio" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Phone className="w-4 h-4" />}
+            </button>
+            <button type="button" onClick={() => void startCall("video")} disabled={Boolean(calling)} className={`p-2 rounded-lg cursor-pointer disabled:opacity-50 ${t.hover}`} aria-label="Videollamada" title="Videollamada">
+              {calling === "video" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Video className="w-4 h-4" />}
+            </button>
+          </>
+        )}
         <button
           type="button"
           onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
@@ -1349,10 +1379,10 @@ export default function ChatThread({
               <ActionBtn icon={PenLine} label="Responder con dibujo" onClick={() => void startAnnotate(action)} t={t} />
             )}
             {canEdit(action) && <ActionBtn icon={Pencil} label="Editar" onClick={() => startEdit(action)} t={t} />}
-            {!action.deleted && !action.tempId && action.kind !== "system" && (
+            {!action.deleted && !action.tempId && action.kind !== "system" && action.kind !== "call" && (
               <ActionBtn icon={Forward} label="Reenviar" onClick={() => { setForwarding(action); setAction(null); }} t={t} />
             )}
-            {action.text && !action.deleted && (
+            {action.text && !action.deleted && action.kind !== "call" && (
               <ActionBtn icon={Copy} label="Copiar texto" onClick={() => { void navigator.clipboard?.writeText(action.text); setAction(null); }} t={t} />
             )}
             {action.transcript && (
@@ -1664,6 +1694,25 @@ function MessageRow({
               </p>
             )}
           </>
+        ) : m.kind === "call" ? (
+          <div className="flex items-center gap-3 min-w-[210px] py-0.5">
+            <span className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center ${mine ? "bg-white/20" : "bg-[#A45D41] text-white"}`}>
+              {m.text === "Llamada" ? <Phone className="w-4 h-4" /> : <Video className="w-4 h-4" />}
+            </span>
+            <span className="flex-1 min-w-0">
+              <span className="block text-sm font-semibold">{m.text}</span>
+              <span className="block text-[11px] opacity-75">{mine ? "Iniciaste la llamada" : "Te invita a entrar"}</span>
+            </span>
+            {m.meetingId && (
+              <button
+                type="button"
+                onClick={() => joinMeeting(m.meetingId!)}
+                className={`px-3 py-1.5 rounded-full text-xs font-semibold cursor-pointer ${mine ? "bg-white text-[#8E4F37] hover:bg-white/90" : "bg-[#A45D41] text-white hover:bg-[#8E4F37]"}`}
+              >
+                Entrar
+              </button>
+            )}
+          </div>
         ) : m.kind === "voice" ? (
           <VoicePlayer message={m} mine={mine} isLight={isLight} onHeard={onHeard} onTranscribe={onTranscribe} onEnded={onVoiceEnded} />
         ) : m.kind === "file" ? (

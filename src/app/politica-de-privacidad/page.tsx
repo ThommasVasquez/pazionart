@@ -48,7 +48,8 @@ export default function PrivacyPolicyPage() {
         </li>
         <li>
           <strong>Equipo de trabajo:</strong> datos de contacto, cargo y turnos, y lo
-          que se escribe en las herramientas internas (intranet, correo y Mensajes).
+          que se escribe o se habla en las herramientas internas (intranet, correo,
+          Mensajes y Reuniones; las reuniones se transcriben para redactar su acta).
           Estas herramientas son de la empresa y la Dirección puede revisarlas con
           fines laborales, de seguridad y de atención de reclamos, según las normas de
           uso que cada persona acepta antes de usarlas.
@@ -82,7 +83,9 @@ export default function PrivacyPolicyPage() {
         Solo con encargados necesarios para prestar el servicio, que deben proteger la
         información: la pasarela de pagos Wompi (Bancolombia), WhatsApp (Meta
         Platforms) para la comunicación que tú inicias, Google (Gemini) para pasar a
-        texto las notas de voz del chat interno, y los proveedores de alojamiento web
+        texto las notas de voz del chat interno y redactar las actas de las reuniones
+        del equipo, Cloudflare para las llamadas internas y su transcripción, y los
+        proveedores de alojamiento web
         y correo. Algunos de ellos guardan datos fuera de Colombia,
         en países con niveles adecuados de protección o con garantías contractuales.
         No vendemos ni alquilamos tus datos.

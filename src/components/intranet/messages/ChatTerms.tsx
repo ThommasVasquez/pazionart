@@ -9,7 +9,7 @@ import { ChatModal } from "./ChatDialogs";
 import { chatTheme } from "./theme";
 
 /**
- * Normas de uso de Mensajes (versión 1). Si cambia el texto de fondo, sube
+ * Normas de uso de Mensajes y Reuniones (versión 2: llamadas transcritas con acta por IA). Si cambia el texto de fondo, sube
  * CHAT_TERMS_VERSION en el worker: todos las vuelven a aceptar.
  */
 function TermsText({ isLight }: { isLight: boolean }) {
@@ -25,6 +25,10 @@ function TermsText({ isLight }: { isLight: boolean }) {
       "Cuida los datos de huéspedes y compañeros. No envíes contraseñas, datos de tarjetas ni información de salud.",
     ],
     ["Voz a texto.", "Las notas de voz que se pasan a texto las procesa Gemini, el servicio de inteligencia artificial de Google."],
+    [
+      "Las llamadas y reuniones se transcriben.",
+      "En Reuniones (y al llamar desde un chat), Cloudflare lleva el audio y el video y transcribe lo que se dice; con esa transcripción, Gemini redacta el acta (resumen, decisiones y tareas), que reciben quienes estuvieron. No se graba el video. La transcripción y el acta quedan como información de la empresa.",
+    ],
     ["Trato respetuoso siempre.", "No se permiten ofensas, acoso, discriminación ni contenido ajeno al trabajo."],
     [
       "Tu descanso se respeta.",
@@ -34,7 +38,7 @@ function TermsText({ isLight }: { isLight: boolean }) {
   ];
   return (
     <div className="space-y-3 text-sm">
-      <p className={t.muted}>Mensajes es la herramienta de comunicación interna de Pazionart. Así funciona:</p>
+      <p className={t.muted}>Mensajes y Reuniones son las herramientas de comunicación interna de Pazionart. Así funcionan:</p>
       <ol className="space-y-2.5">
         {items.map(([head, body], i) => (
           <li key={head} className="flex gap-3">
@@ -77,7 +81,7 @@ export function ChatTermsGate({ version, isLight, onAccepted }: { version: numbe
       <div className="max-w-xl mx-auto px-5 py-8">
         <ShieldCheck className={`w-9 h-9 ${t.accent}`} />
         <p className="mt-3 text-lg font-semibold" role="heading" aria-level={1}>
-          Normas de uso de Mensajes
+          Normas de uso de Mensajes y Reuniones
         </p>
         <p className={`mt-1 mb-5 text-xs ${t.muted}`}>Léelas antes de empezar. Se aceptan una sola vez.</p>
         <TermsText isLight={isLight} />
@@ -99,7 +103,7 @@ export function ChatTermsGate({ version, isLight, onAccepted }: { version: numbe
 export function ChatTermsDialog({ terms, isLight, onClose }: { terms: ChatTerms; isLight: boolean; onClose: () => void }) {
   const t = chatTheme(isLight);
   return (
-    <ChatModal title="Normas de uso de Mensajes" isLight={isLight} onClose={onClose} wide>
+    <ChatModal title="Normas de uso de Mensajes y Reuniones" isLight={isLight} onClose={onClose} wide>
       <TermsText isLight={isLight} />
       {terms.at && <p className={`mt-4 text-xs ${t.faint}`}>Las aceptaste {chatWhen(terms.at)}</p>}
     </ChatModal>

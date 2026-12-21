@@ -118,7 +118,8 @@ self.addEventListener("notificationclick", (event) => {
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
       const open = list.find((c) => new URL(c.url).pathname.startsWith("/intranet"));
       if (open) {
-        open.postMessage({ type: "pz-navigate", section, room: room || null, tab: new URL(target).searchParams.get("tab") });
+        const params = new URL(target).searchParams;
+        open.postMessage({ type: "pz-navigate", section, room: room || null, tab: params.get("tab"), meeting: params.get("meeting") });
         return open.focus();
       }
       return self.clients.openWindow(target);
