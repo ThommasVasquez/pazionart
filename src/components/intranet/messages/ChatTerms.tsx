@@ -38,7 +38,7 @@ function TermsText({ isLight }: { isLight: boolean }) {
   ];
   return (
     <div className="space-y-3 text-sm">
-      <p className={t.muted}>Mensajes y Reuniones son las herramientas de comunicación interna de Pazionart. Así funcionan:</p>
+      <p className={t.muted}>El Chat y Reuniones son las herramientas de comunicación interna de Pazionart. Así funcionan:</p>
       <ol className="space-y-2.5">
         {items.map(([head, body], i) => (
           <li key={head} className="flex gap-3">
@@ -81,7 +81,7 @@ export function ChatTermsGate({ version, isLight, onAccepted }: { version: numbe
       <div className="max-w-xl mx-auto px-5 py-8">
         <ShieldCheck className={`w-9 h-9 ${t.accent}`} />
         <p className="mt-3 text-lg font-semibold" role="heading" aria-level={1}>
-          Normas de uso de Mensajes y Reuniones
+          Normas de uso del Chat y Reuniones
         </p>
         <p className={`mt-1 mb-5 text-xs ${t.muted}`}>Léelas antes de empezar. Se aceptan una sola vez.</p>
         <TermsText isLight={isLight} />
@@ -103,7 +103,7 @@ export function ChatTermsGate({ version, isLight, onAccepted }: { version: numbe
 export function ChatTermsDialog({ terms, isLight, onClose }: { terms: ChatTerms; isLight: boolean; onClose: () => void }) {
   const t = chatTheme(isLight);
   return (
-    <ChatModal title="Normas de uso de Mensajes y Reuniones" isLight={isLight} onClose={onClose} wide>
+    <ChatModal title="Normas de uso del Chat y Reuniones" isLight={isLight} onClose={onClose} wide>
       <TermsText isLight={isLight} />
       {terms.at && <p className={`mt-4 text-xs ${t.faint}`}>Las aceptaste {chatWhen(terms.at)}</p>}
     </ChatModal>

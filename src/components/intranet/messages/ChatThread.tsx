@@ -68,6 +68,8 @@ import { ChatModal, ForwardDialog, MessageInfoDialog, ReactionsDialog } from "./
 import ImageAnnotator from "./ImageAnnotator";
 import { VoicePlayer, playVoice, useVoiceRecorder } from "./VoiceNote";
 import { chatTheme, nameColor } from "./theme";
+import { APAZIONA, MORE_REACTIONS, QUICK_REACTIONS, ReactionGlyph, reactionLabel } from "./reactions";
+import { RoomAvatar } from "./RoomAvatar";
 
 const IMAGE_TYPES = /^image\/(jpeg|png|webp|gif|heic|heif)$/i;
 
@@ -197,10 +199,6 @@ function Highlight({ text, q }: { text: string; q: string }) {
     </>
   );
 }
-
-/** Reacciones rápidas (como en WhatsApp) y más para elegir. */
-const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
-const MORE_REACTIONS = ["🔥", "👏", "🎉", "💯", "✅", "❌", "👀", "🤔", "😍", "😅", "🙌", "💪", "🤝", "👌", "😡", "🥳", "🍽️", "☕", "🌿", "⚠️", "📌", "⏰", "🚗", "🛎️"];
 
 /** Mi reacción nueva (o ninguna) sobre la lista actual. */
 function withReaction(list: ChatReaction[], meId: string, emoji: string): ChatReaction[] {
@@ -997,9 +995,13 @@ export default function ChatThread({
         {direct && !hidden ? (
           <UserAvatar name={peer?.name || "?"} url={peer?.avatarUrl} className="w-9 h-9 text-xs shrink-0" />
         ) : (
-          <span className={`w-9 h-9 shrink-0 rounded-xl flex items-center justify-center ${t.sub} ${hidden ? t.muted : t.accent}`}>
-            {hidden ? <EyeOff className="w-4 h-4" /> : <RoomIcon className="w-4 h-4" />}
-          </span>
+          <RoomAvatar
+            icon={hidden ? null : info.icon}
+            fallback={hidden ? <EyeOff className="w-4 h-4" /> : <RoomIcon className="w-4 h-4" />}
+            className={`w-9 h-9 shrink-0 rounded-xl ${t.sub} ${hidden ? t.muted : t.accent}`}
+            emojiClass="text-lg"
+            label={roomTitle}
+          />
         )}
         <button type="button" onClick={onOpenSettings} className="flex-1 min-w-0 text-left cursor-pointer">
           <p className="text-sm font-semibold truncate">
@@ -1347,16 +1349,16 @@ export default function ChatThread({
         <ChatModal title={action.userId === meId ? "Tu mensaje" : `Mensaje de ${name(action.userId)}`} isLight={isLight} onClose={() => { setAction(null); setMoreEmoji(false); }}>
           {!hidden && !action.deleted && !action.tempId && action.kind !== "system" && (
             <div className={`mb-3 pb-3 border-b ${t.line}`}>
-              <div className="flex items-center justify-between gap-1">
+              <div className="flex items-center justify-between gap-0.5">
                 {QUICK_REACTIONS.map((e) => {
                   const on = action.reactions?.some((r) => r.emoji === e && r.users.includes(meId));
                   return (
-                    <button key={e} type="button" onClick={() => void react(action, e)} aria-label={`Reaccionar con ${e}`} aria-pressed={on} className={`w-11 h-11 rounded-full text-2xl flex items-center justify-center cursor-pointer transition-transform hover:scale-110 ${on ? t.active : t.hover}`}>
-                      {e}
+                    <button key={e} type="button" onClick={() => void react(action, e)} aria-label={`Reaccionar con ${reactionLabel(e)}`} title={e === APAZIONA ? "Me apaziona" : undefined} aria-pressed={on} className={`w-10 h-10 sm:w-11 sm:h-11 shrink-0 rounded-full text-2xl flex items-center justify-center cursor-pointer transition-transform hover:scale-110 ${on ? t.active : t.hover}`}>
+                      <ReactionGlyph emoji={e} />
                     </button>
                   );
                 })}
-                <button type="button" onClick={() => setMoreEmoji((v) => !v)} aria-label="Más reacciones" aria-expanded={moreEmoji} className={`w-11 h-11 rounded-full flex items-center justify-center cursor-pointer ${moreEmoji ? t.active : t.hover} ${t.muted}`}>
+                <button type="button" onClick={() => setMoreEmoji((v) => !v)} aria-label="Más reacciones" aria-expanded={moreEmoji} className={`w-10 h-10 sm:w-11 sm:h-11 shrink-0 rounded-full flex items-center justify-center cursor-pointer ${moreEmoji ? t.active : t.hover} ${t.muted}`}>
                   <SmilePlus className="w-5 h-5" />
                 </button>
               </div>
@@ -1759,13 +1761,13 @@ function MessageRow({
           <button
             type="button"
             onClick={onReactions}
-            aria-label={`Reacciones: ${reactions.map((r) => `${r.emoji} ${r.users.length}`).join(", ")}`}
+            aria-label={`Reacciones: ${reactions.map((r) => `${reactionLabel(r.emoji)} ${r.users.length}`).join(", ")}`}
             className={`absolute -bottom-4 ${mine ? "right-2" : "left-2"} inline-flex items-center gap-0.5 px-1.5 h-6 rounded-full border text-sm shadow-sm cursor-pointer ${
               isLight ? "bg-white border-[#1A2219]/10 text-[#1A2219]" : "bg-[#243023] border-[#8D996E]/25 text-[#F5F2ED]"
             } ${reactions.some((r) => r.users.includes(meId)) ? "ring-1 ring-[#D48B6A]/60" : ""}`}
           >
             {reactions.slice(0, 3).map((r) => (
-              <span key={r.emoji}>{r.emoji}</span>
+              <ReactionGlyph key={r.emoji} emoji={r.emoji} />
             ))}
             {reactCount > 1 && <span className="ml-0.5 text-[11px] tabular-nums opacity-75">{reactCount}</span>}
           </button>

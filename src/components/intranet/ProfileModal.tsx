@@ -6,7 +6,7 @@ import { getApiBase, getStoredToken, intranetFetch, type PazionartUser } from "@
 import { PushSettings } from "./AppInstallCard";
 
 /** Recorta la foto al centro en cuadrado y la reduce a 512 px (JPEG) para que pese poco. */
-async function squareJpeg(file: File, size = 512): Promise<Blob> {
+export async function squareJpeg(file: File, size = 512): Promise<Blob> {
   const bitmap = await createImageBitmap(file).catch(() => {
     throw new Error("No pudimos leer esa foto. Prueba con una JPG o PNG.");
   });

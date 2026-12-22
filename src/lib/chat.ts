@@ -17,6 +17,8 @@ export interface ChatRoom {
   parentTitle: string | null;
   title: string;
   topic: string;
+  /** Icono: un emoji o la URL de una foto. */
+  icon?: string | null;
   visibility: "public" | "private";
   createdBy: string;
   createdAt: string;
@@ -251,10 +253,13 @@ export const chatApi = {
       method: "POST",
       body: form,
     }),
-  createRoom: (body: { title: string; topic?: string; visibility: "public" | "private"; members?: string[]; parentId?: string | null }) =>
+  createRoom: (body: { title: string; topic?: string; icon?: string; visibility: "public" | "private"; members?: string[]; parentId?: string | null }) =>
     intranetFetch<{ id: string }>("/api/chat/rooms", { method: "POST", body: JSON.stringify(body) }),
   updateRoom: (roomId: string, body: Record<string, unknown>) =>
     intranetFetch<{ ok: boolean }>(`/api/chat/rooms/${enc(roomId)}`, { method: "PATCH", body: JSON.stringify(body) }),
+  /** Foto como icono (form con "icon"); DELETE la quita. */
+  setRoomIcon: (roomId: string, form: FormData) => intranetFetch<{ icon: string | null }>(`/api/chat/rooms/${enc(roomId)}/icon`, { method: "POST", body: form }),
+  removeRoomIcon: (roomId: string) => intranetFetch<{ icon: string | null }>(`/api/chat/rooms/${enc(roomId)}/icon`, { method: "DELETE" }),
   join: (roomId: string) => intranetFetch<{ ok: boolean }>(`/api/chat/rooms/${enc(roomId)}/join`, { method: "POST" }),
   typing: (roomId: string, state: "text" | "voice" | "") =>
     intranetFetch<{ ok: boolean }>(`/api/chat/rooms/${enc(roomId)}/typing`, { method: "POST", body: JSON.stringify({ state }), keepalive: true }),
