@@ -469,7 +469,7 @@ function MeetingDetailView({
                   .filter((p) => p.joinedAt)
                   .map((p) => (
                     <span key={p.userId} className={`inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full text-xs ${t.sub}`}>
-                      <UserAvatar name={byId.get(p.userId)?.name || "?"} url={byId.get(p.userId)?.avatarUrl} userId={p.userId} className="w-6 h-6 text-[10px]" />
+                      <UserAvatar name={byId.get(p.userId)?.name || "?"} url={byId.get(p.userId)?.avatarUrl} userId={p.userId} aura={false} className="w-6 h-6 text-[10px]" />
                       {nameOf(p.userId)}
                     </span>
                   ))}

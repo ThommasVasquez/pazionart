@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Camera, Loader2, Trash2, X } from "lucide-react";
 import { getApiBase, getStoredToken, intranetFetch, type PazionartUser } from "@/lib/intranet";
-import { awayDateLabel } from "@/lib/roleEmoji";
+import { awayDateLabel, nextShiftLabel } from "@/lib/roleEmoji";
 import { PushSettings } from "./AppInstallCard";
 
 /** Recorta la foto al centro en cuadrado y la reduce a 512 px (JPEG) para que pese poco. */
@@ -29,6 +29,9 @@ export interface PersonBadge {
   emoji: string | null;
   title: string;
   awayUntil: string | null;
+  /** Aura: «on» en su turno (verde azulado), «off» fuera de horario (rosa y rojo), null sin turnos publicados. */
+  status: "on" | "off" | null;
+  nextStart: number | null;
 }
 export const PersonBadgeContext = createContext<ReadonlyMap<string, PersonBadge>>(new Map());
 
@@ -40,24 +43,36 @@ export function awayLabel(until: string): string {
   return `De vacaciones hasta el ${awayDateLabel(until)}: no contactar`;
 }
 
+/** «Fuera de horario laboral · entra mañana 8:00 a. m.» */
+export function offShiftLabel(nextStart: number | null): string {
+  return nextStart ? `Fuera de horario laboral · entra ${nextShiftLabel(nextStart, Date.now())}` : "Fuera de horario laboral";
+}
+
 export function UserAvatar({
   name,
   url,
   className = "w-10 h-10 text-sm",
   userId,
+  aura = true,
 }: {
   name: string;
   url?: string | null;
   className?: string;
   /** Con el id se muestra la insignia del cargo (y el 🚫 de vacaciones) abajo a la derecha. */
   userId?: string | null;
+  /** Aura según su horario (verde azulado en turno, rosa y rojo fuera). En las fotos diminutas se apaga. */
+  aura?: boolean;
 }) {
   const badge = usePersonBadge(userId);
   const away = badge?.awayUntil || null;
   const show = Boolean(badge && (badge.emoji || away));
-  const label = badge ? [badge.title, away ? awayLabel(away) : ""].filter(Boolean).join(" · ") : "";
+  const status = aura ? badge?.status || null : null;
+  const label = badge
+    ? [badge.title, away ? awayLabel(away) : badge.status === "off" ? offShiftLabel(badge.nextStart) : badge.status === "on" ? "En horario laboral" : ""].filter(Boolean).join(" · ")
+    : "";
   return (
     <span className={`relative inline-flex shrink-0 @container ${className}`}>
+      {status && <span className={status === "off" ? "pz-aura pz-aura-off" : "pz-aura"} aria-hidden />}
       <span className="absolute inset-0 inline-flex items-center justify-center rounded-full overflow-hidden bg-[#8D996E]/20 text-[#8D996E] font-semibold">
         {url ? (
           // eslint-disable-next-line @next/next/no-img-element

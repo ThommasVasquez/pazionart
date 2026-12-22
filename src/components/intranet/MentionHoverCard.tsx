@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { Loader2, Mail, Megaphone, MessageCircle, MessageSquare, Phone } from "lucide-react";
 import { callPerson, composeAnnouncement, composeMailTo, openDirectChat } from "@/lib/chatActions";
 import { ROLE_LABELS, type TeamMember } from "@/lib/intranet";
-import { UserAvatar, awayLabel, usePersonBadge } from "./ProfileModal";
+import { UserAvatar, awayLabel, offShiftLabel, usePersonBadge } from "./ProfileModal";
 import { PazionartHeart } from "./ApazionaButton";
 
 /** Busca a quién se refiere «@Nombre» (primer nombre, sin importar tildes ni mayúsculas). */
@@ -61,7 +61,8 @@ export function MentionHoverCard({
   const open = pos !== null;
   const person = member === "all" ? null : member;
   const canAct = Boolean(person && meId && person.id !== meId);
-  const personAway = usePersonBadge(person?.id)?.awayUntil || null;
+  const personBadge = usePersonBadge(person?.id);
+  const personAway = personBadge?.awayUntil || null;
   const emailsAll = (allEmails || viewer?.teamEmails || []).filter(Boolean);
   const canAnnounce = member === "all" && Boolean(viewer?.canAnnounce);
   const canMailAll = member === "all" && emailsAll.length > 0;
@@ -226,7 +227,13 @@ export function MentionHoverCard({
                   <span className="min-w-0">
                     <span className="block text-sm font-semibold leading-snug break-words">{person.name}</span>
                     {person.jobTitle && <span className={`block text-xs ${muted}`}>{person.jobTitle}</span>}
-                    {personAway && <span className="block text-xs font-semibold text-red-400">🚫 {awayLabel(personAway)}</span>}
+                    {personAway ? (
+                      <span className="block text-xs font-semibold text-red-400">🚫 {awayLabel(personAway)}</span>
+                    ) : personBadge?.status === "off" ? (
+                      <span className="block text-xs text-rose-400">🌙 {offShiftLabel(personBadge.nextStart)}</span>
+                    ) : personBadge?.status === "on" ? (
+                      <span className="block text-xs text-teal-400">En horario laboral</span>
+                    ) : null}
                     {person.role && (
                       <span className="mt-1 inline-block text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded bg-[#8D996E]/15 text-[#8D996E]">
                         {ROLE_LABELS[person.role] || person.role}

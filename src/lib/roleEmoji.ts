@@ -45,6 +45,28 @@ export function roleEmoji(...titles: Array<string | null | undefined>): string |
   return null;
 }
 
+/** Estado laboral ahora: «on» dentro de un turno publicado, «off» fuera (o de vacaciones), null si no hay turnos publicados. */
+export function workStatus(
+  windows: Array<[number, number]> | null | undefined,
+  awayUntil: string | null | undefined,
+  now: number
+): { status: "on" | "off" | null; nextStart: number | null } {
+  if (awayUntil) return { status: "off", nextStart: null };
+  if (!windows) return { status: null, nextStart: null };
+  if (windows.some(([a, b]) => now >= a && now < b)) return { status: "on", nextStart: null };
+  const next = windows.find(([a]) => a > now);
+  return { status: "off", nextStart: next ? next[0] : null };
+}
+
+/** «hoy 2:00 p. m.», «mañana 8:00 a. m.» o «lun 8:00 a. m.» (hora de Colombia). */
+export function nextShiftLabel(ms: number, now: number): string {
+  const day = (t: number) => new Date(t - 5 * 3600e3).toISOString().slice(0, 10);
+  const time = new Date(ms).toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit", timeZone: "America/Bogota" });
+  if (day(ms) === day(now)) return `hoy ${time}`;
+  if (day(ms) === day(now + 864e5)) return `mañana ${time}`;
+  return `${new Date(ms).toLocaleDateString("es-CO", { weekday: "short", timeZone: "America/Bogota" })} ${time}`;
+}
+
 /** «15 de ene.»: fecha corta para «De vacaciones hasta…». */
 export function awayDateLabel(iso: string): string {
   return new Date(iso + "T12:00:00").toLocaleDateString("es-CO", { day: "numeric", month: "short" });

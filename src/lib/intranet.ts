@@ -239,6 +239,8 @@ export interface TeamMember {
   workTitle?: string;
   /** Último día de las vacaciones aprobadas que cubren hoy. */
   awayUntil?: string | null;
+  /** Turnos publicados cercanos [inicio, fin] en ms; null si no tiene turnos publicados (horario desconocido). */
+  workWindows?: Array<[number, number]> | null;
 }
 
 export interface AdminChannelRow {

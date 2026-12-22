@@ -81,7 +81,7 @@ import EnergySoftSignature from "@/components/EnergySoftSignature";
 import TabletModeScreen from "./restaurant/TabletModeScreen";
 import { NotificationBell, UrgentTaskModal } from "./NotificationCenter";
 import ProfileModal, { PersonBadgeContext, UserAvatar, type PersonBadge } from "./ProfileModal";
-import { roleEmoji } from "@/lib/roleEmoji";
+import { roleEmoji, workStatus } from "@/lib/roleEmoji";
 import { useNotifications, type NotificationItem } from "@/lib/notifications";
 import { disablePush, registerIntranetServiceWorker, resyncPush, setAppBadge } from "@/lib/push";
 import AppInstallCard from "./AppInstallCard";
@@ -221,12 +221,26 @@ export default function IntranetShell() {
   const userId = user?.id;
 
   // Insignia junto a cada foto: emoji del cargo (ficha laboral o perfil) y 🚫 mientras esté de vacaciones.
+  // El aura depende de la hora: se recalcula cada minuto.
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(t);
+  }, []);
   const personBadges = useMemo(
     () =>
       new Map<string, PersonBadge>(
-        team.map((m) => [m.id, { emoji: roleEmoji(m.workTitle, m.jobTitle), title: m.workTitle || m.jobTitle || "", awayUntil: m.awayUntil || null }])
+        team.map((m) => [
+          m.id,
+          {
+            emoji: roleEmoji(m.workTitle, m.jobTitle),
+            title: m.workTitle || m.jobTitle || "",
+            awayUntil: m.awayUntil || null,
+            ...workStatus(m.workWindows, m.awayUntil, nowMs),
+          },
+        ])
       ),
-    [team]
+    [team, nowMs]
   );
 
   // Quien administra nómina y además tiene ficha propia ve «Mi ficha laboral» aparte de «Nómina».
