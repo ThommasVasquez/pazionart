@@ -60,10 +60,13 @@ export function RoomIconEditor({
   onEmoji,
   onPhoto,
   onRemove,
+  round = false,
 }: {
   icon: string | null | undefined;
   fallback: React.ReactNode;
   isLight: boolean;
+  /** Redondo, como la foto de una persona (chat directo). */
+  round?: boolean;
   busy?: boolean;
   onEmoji: (emoji: string) => void;
   onPhoto: (file: File) => void;
@@ -76,9 +79,9 @@ export function RoomIconEditor({
     <div>
       <div className="flex items-center gap-3">
         <span className="relative shrink-0">
-          <RoomAvatar icon={icon} fallback={fallback} className={`w-16 h-16 rounded-2xl ${t.sub} ${t.accent}`} emojiClass="text-4xl" label="Icono" />
+          <RoomAvatar icon={icon} fallback={fallback} className={`w-16 h-16 ${round ? "rounded-full" : "rounded-2xl"} ${t.sub} ${t.accent}`} emojiClass="text-4xl" label="Icono" />
           {busy && (
-            <span className="absolute inset-0 rounded-2xl bg-black/40 flex items-center justify-center">
+            <span className={`absolute inset-0 ${round ? "rounded-full" : "rounded-2xl"} bg-black/40 flex items-center justify-center`}>
               <Loader2 className="w-5 h-5 animate-spin text-white" />
             </span>
           )}

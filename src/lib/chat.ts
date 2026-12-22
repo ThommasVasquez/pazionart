@@ -30,6 +30,8 @@ export interface ChatRoom {
   access: ChatAccess;
   members: string[] | null;
   canManage: boolean;
+  /** Puede cambiar el icono (en un chat directo, cualquiera de los dos). */
+  canIcon?: boolean;
   /** Menciones a mí sin leer en esta sala. */
   mentions?: number;
   /** Chat directo entre dos personas (members trae a las dos). */

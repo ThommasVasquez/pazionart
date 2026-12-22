@@ -1821,7 +1821,7 @@ var ASSISTANT_SECTIONS = {
 var ASSISTANT_MANUAL = `GUÍA DE LA INTRANET DE PAZIONART (para responder "cómo hago…")
 - Resumen [[overview]]: tablero del día con pendientes, llegadas y avisos.
 - Anuncios [[announcements]]: publicaciones del equipo con comentarios, reacciones, encuestas, menciones con @ y fecha límite. Dirección puede programar y fijar.
-- Chat [[messages]]: chat interno (antes se llamaba «Mensajes»). Conversaciones públicas (las ve todo el equipo) o privadas (solo sus integrantes); dentro de una conversación se abren ramas, públicas o privadas, para cada departamento o tema. Cualquiera abre una conversación con «Nueva». Se adjuntan documentos, fotos y notas de voz (se pueden pasar a texto con «Pasar a texto»). Una foto se responde con un dibujo o anotación encima («Responder con dibujo»), sin descargarla. Las palomitas muestran entregado (grises) y leído (de color); en una nota de voz, leída es escuchada o pasada a texto. «Info» en tu mensaje dice quién lo recibió y lo leyó y a qué hora. Se puede silenciar una conversación. El texto entre asteriscos (*así*) sale en negrita. También: _cursiva_, ~tachado~ y tres acentos graves alrededor para monoespaciado. Con «Nueva» se abre un chat directo con una persona o una conversación de grupo. Manteniendo presionado un mensaje (o clic derecho) se reacciona con un emoji o con «Me apaziona» (la reacción de Pazionart, con su isotipo), se responde, se edita (15 minutos), se reenvía o se elimina para todos o solo para ti. Al escribir «@» se elige a quién mencionar: le llega aviso aunque tenga la sala silenciada y la sala se marca con «@». La primera vez se leen y aceptan las «Normas de uso» (también en el enlace al pie de la lista). A una conversación o rama se le pone icono, un emoji o una foto, en sus detalles (tocando su nombre arriba) o al crearla; lo cambian quien la creó o Dirección.
+- Chat [[messages]]: chat interno (antes se llamaba «Mensajes»). Conversaciones públicas (las ve todo el equipo) o privadas (solo sus integrantes); dentro de una conversación se abren ramas, públicas o privadas, para cada departamento o tema. Cualquiera abre una conversación con «Nueva». Se adjuntan documentos, fotos y notas de voz (se pueden pasar a texto con «Pasar a texto»). Una foto se responde con un dibujo o anotación encima («Responder con dibujo»), sin descargarla. Las palomitas muestran entregado (grises) y leído (de color); en una nota de voz, leída es escuchada o pasada a texto. «Info» en tu mensaje dice quién lo recibió y lo leyó y a qué hora. Se puede silenciar una conversación. El texto entre asteriscos (*así*) sale en negrita. También: _cursiva_, ~tachado~ y tres acentos graves alrededor para monoespaciado. Con «Nueva» se abre un chat directo con una persona o una conversación de grupo. Manteniendo presionado un mensaje (o clic derecho) se reacciona con un emoji o con «Me apaziona» (la reacción de Pazionart, con su isotipo), se responde, se edita (15 minutos), se reenvía o se elimina para todos o solo para ti. Al escribir «@» se elige a quién mencionar: le llega aviso aunque tenga la sala silenciada y la sala se marca con «@». La primera vez se leen y aceptan las «Normas de uso» (también en el enlace al pie de la lista). A una conversación o rama se le pone icono, un emoji o una foto, en sus detalles (tocando su nombre arriba) o al crearla; lo cambian quien la creó o Dirección. Un chat directo también puede tener icono (lo pone cualquiera de los dos y lo ven ambos); sin icono muestra la foto de la otra persona.
 - Reuniones (pestaña «Reuniones» dentro de Chat [[messages]]): llamadas y videollamadas del equipo dentro de la intranet, con copiloto de IA. Al terminar, la reunión se transcribe y la IA (Gemini) redacta el acta: resumen, temas, decisiones, tareas con responsable y fecha, y pendientes. El acta llega como notificación a quienes estuvieron y queda en la pestaña Reuniones del Chat, donde se puede copiar o descargar. Se abre una reunión con «Nueva reunión» en esa pestaña (para todo el equipo o para personas elegidas), o se llama desde un chat directo o privado del Chat con los botones de teléfono y cámara. Quien abre la reunión (y Dirección) puede terminarla para todos.
 - Correo [[mail]]: buzón de PowerMail dentro de la intranet. Se conecta una vez con una "contraseña de app" creada en PowerMail (Ajustes → App passwords). Tiene carpetas, búsqueda, responder, reenviar y adjuntos.
 - Números y WhatsApp [[phones]]: líneas de la empresa y quién las usa.
@@ -3395,7 +3395,8 @@ __name(chatTranscribe, "chatTranscribe");
 // ---------- Reuniones: llamadas y videollamadas (Cloudflare RealtimeKit) con acta por IA (Gemini) ----------
 var RTK_API = "https://api.cloudflare.com/client/v4";
 var RTK_ACCOUNT = "d5f357cfa26db7a7345bdfbd63e1eafc";
-var RTK_SETUP_VERSION = "1";
+// Súbela si cambia la configuración de los perfiles: al crear la próxima reunión se actualizan en Cloudflare.
+var RTK_SETUP_VERSION = "2";
 var RTK_PRESET_HOST = "pz-anfitrion";
 var RTK_PRESET_GUEST = "pz-equipo";
 var MEETING_OPEN_MS = 12 * 36e5;
@@ -3454,7 +3455,8 @@ function rtkPresetBody(name, host) {
       recorder_type: "NONE",
       show_participant_list: true,
       waiting_room_type: "SKIP",
-      transcription_enabled: false
+      // Cloudflare solo transcribe la voz de quienes entran con un perfil que lo permite; sin esto no hay acta.
+      transcription_enabled: true
     },
     ui: {
       design_tokens: {
@@ -3490,9 +3492,12 @@ async function rtkSetup(env, origin) {
     if (!appId) throw new AssistantError("No se pudo preparar el servicio de video.", 502);
     await save("app_id", appId);
   }
-  const have = new Set(((await rtkCall(env, "/" + appId + "/presets?per_page=100")).data || []).map((p) => p.name));
+  // Los perfiles que faltan se crean; los que ya existen se ponen al día (p. ej. la transcripción).
+  const have = new Map(((await rtkCall(env, "/" + appId + "/presets?per_page=100")).data || []).map((p) => [p.name, p.id]));
   for (const [name, host] of [[RTK_PRESET_HOST, true], [RTK_PRESET_GUEST, false]]) {
-    if (!have.has(name)) await rtkCall(env, "/" + appId + "/presets", { method: "POST", body: JSON.stringify(rtkPresetBody(name, host)) });
+    const body = JSON.stringify(rtkPresetBody(name, host));
+    if (have.has(name)) await rtkCall(env, "/" + appId + "/presets/" + encodeURIComponent(have.get(name)), { method: "PATCH", body });
+    else await rtkCall(env, "/" + appId + "/presets", { method: "POST", body });
   }
   if (!cfg.webhook_id) {
     const hook = await rtkCall(env, "/" + appId + "/webhooks", {
@@ -3533,16 +3538,45 @@ __name(rtkVerify, "rtkVerify");
 // Guarda la transcripción de una sesión (llega por aviso o se pide al servicio): líneas con hora, persona y frase.
 async function meetingStoreTranscript(env, meetingId, sessionId, downloadUrl) {
   const res = await fetch(downloadUrl);
+  // Sin archivo: Cloudflare no transcribió nada en esa sesión (nadie habló o la voz no se transcribía).
+  if (res.status === 404) {
+    console.log(JSON.stringify({ event: "meeting_transcript_missing", meeting: meetingId, session: String(sessionId || "") }));
+    return 0;
+  }
   if (!res.ok) throw new Error("transcript download " + res.status);
   const raw = await res.text();
   const rows = safeJsonParse(raw, null);
   const lines = Array.isArray(rows)
     ? rows.map((r) => ({ t: r.startTime || r.start_time || "", name: r.peerData?.displayName || r.displayName || r.name || "", userId: r.peerData?.cpi || r.peerData?.customParticipantId || r.customParticipantId || "", text: String(r.sentence || r.text || r.transcript || "").trim() })).filter((l) => l.text)
-    : raw.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).map((text) => ({ t: "", name: "", userId: "", text }));
+    : meetingCsvLines(raw);
   await env.FILES.put("meetings/" + meetingId + "/" + String(sessionId || "sesion").replace(/[^A-Za-z0-9_-]/g, "") + ".json", JSON.stringify(lines), { httpMetadata: { contentType: "application/json" } });
   return lines.length;
 }
 __name(meetingStoreTranscript, "meetingStoreTranscript");
+// Transcripción en CSV (el formato por omisión de Cloudflare): inicio en ms, peer, usuario, participante, nombre, texto.
+function meetingCsvLines(raw) {
+  const rows = [];
+  let row = [], cell = "", quoted = false;
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw[i];
+    if (quoted) {
+      if (c === '"' && raw[i + 1] === '"') { cell += '"'; i++; }
+      else if (c === '"') quoted = false;
+      else cell += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ",") { row.push(cell); cell = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && raw[i + 1] === "\n") i++;
+      row.push(cell); rows.push(row); row = []; cell = "";
+    } else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows
+    .filter((r) => r.length >= 6 && /^\d+(\.\d+)?$/.test(String(r[0]).trim()))
+    .map((r) => ({ t: Number(r[0]), name: String(r[4] || "").trim(), userId: String(r[3] || "").trim(), text: r.slice(5).join(",").trim() }))
+    .filter((l) => l.text);
+}
+__name(meetingCsvLines, "meetingCsvLines");
 async function meetingTranscript(env, meetingId) {
   const list = await env.FILES.list({ prefix: "meetings/" + meetingId + "/" });
   const all = [];
@@ -3564,7 +3598,7 @@ async function meetingFetchTranscripts(env, m) {
   for (const s of sessions) {
     if (s.status && s.status !== "ENDED") continue;
     try {
-      const t = await rtkCall(env, "/" + appId + "/sessions/" + encodeURIComponent(s.id) + "/transcript");
+      const t = await rtkCall(env, "/" + appId + "/sessions/" + encodeURIComponent(s.id) + "/transcript?format=JSON");
       if (t.data?.transcript_download_url) n += await meetingStoreTranscript(env, m.id, s.id, t.data.transcript_download_url);
     } catch (err) {
       if (err?.rtkStatus !== 404) throw err;
@@ -5020,7 +5054,11 @@ var worker_default = {
             await meetingFetchTranscripts(env, m);
             lines = await meetingTranscript(env, m.id);
           }
-          if (!lines.length) return json({ ok: false, error: "Todav\xEDa no hay transcripci\xF3n. Suele tardar unos minutos despu\xE9s de terminar." }, 409, cors);
+          if (!lines.length) {
+            // Pasada media hora sin transcripción, ya no va a llegar.
+            const late = m.ended_at && Date.parse(m.ended_at) < Date.now() - 30 * 6e4;
+            return json({ ok: false, error: late ? "Cloudflare no transcribi\xF3 voz en esta reuni\xF3n, as\xED que no hay acta. Revisa que el micr\xF3fono estuviera activo." : "Todav\xEDa no hay transcripci\xF3n. Suele tardar unos minutos despu\xE9s de terminar." }, 409, cors);
+          }
           const acta = await meetingActa(env, m.id);
           return json({ ok: true, acta }, 200, cors);
         }
@@ -5112,6 +5150,8 @@ var worker_default = {
           access: level,
           members: r.visibility === "private" ? members || [] : null,
           canManage: !r.direct_key && (r.created_by === authUser.id || oversight),
+          // El icono: en un grupo, quien lo creó o Dirección; en un chat directo, cualquiera de los dos.
+          canIcon: r.direct_key ? level === "member" : r.created_by === authUser.id || oversight,
           direct: Boolean(r.direct_key)
         });
 
@@ -5418,8 +5458,9 @@ var worker_default = {
 
           // Foto como icono de la conversación (como la foto de un grupo de WhatsApp).
           if (sub === "/icon" && (request.method === "POST" || request.method === "DELETE")) {
-            if (room.direct_key) return json({ ok: false, error: "Un chat directo usa la foto de la otra persona." }, 400, cors);
-            if (!(room.created_by === authUser.id || oversight)) return json({ ok: false, error: "Solo quien la cre\xF3 o Direcci\xF3n pueden cambiar el icono." }, 403, cors);
+            if (room.direct_key ? level !== "member" : !(room.created_by === authUser.id || oversight)) {
+              return json({ ok: false, error: room.direct_key ? "Solo los dos del chat pueden cambiar el icono." : "Solo quien la cre\xF3 o Direcci\xF3n pueden cambiar el icono." }, 403, cors);
+            }
             const who = authUser.name || "Alguien";
             let next = null;
             if (request.method === "POST") {
@@ -5466,8 +5507,8 @@ var worker_default = {
               await env.DB.prepare("INSERT INTO chat_members (room_id, user_id, is_member, marked_unread, joined_at) VALUES (?, ?, 0, ?, ?) ON CONFLICT(room_id, user_id) DO UPDATE SET marked_unread = excluded.marked_unread").bind(room.id, authUser.id, body.markedUnread ? 1 : 0, nowIso).run();
               if (Object.keys(body).length === 1) return json({ ok: true }, 200, cors);
             }
-            if (room.direct_key && (body.title !== void 0 || body.topic !== void 0 || body.icon !== void 0 || body.addMembers || body.removeMember || body.archived !== void 0)) {
-              return json({ ok: false, error: "En un chat directo solo puedes silenciar los avisos." }, 400, cors);
+            if (room.direct_key && (body.title !== void 0 || body.topic !== void 0 || body.addMembers || body.removeMember || body.archived !== void 0)) {
+              return json({ ok: false, error: "En un chat directo solo puedes silenciar los avisos o cambiar el icono." }, 400, cors);
             }
             const canManage = room.created_by === authUser.id || oversight;
             const stmts = [];
@@ -5487,7 +5528,7 @@ var worker_default = {
             // Icono con emoji (vacío lo quita). La foto se sube por /icon.
             let oldIconKey = null;
             if (typeof body.icon === "string") {
-              if (!canManage) return json({ ok: false, error: "Solo quien la cre\xF3 o Direcci\xF3n pueden cambiar el icono." }, 403, cors);
+              if (room.direct_key ? level !== "member" : !canManage) return json({ ok: false, error: room.direct_key ? "Solo los dos del chat pueden cambiar el icono." : "Solo quien la cre\xF3 o Direcci\xF3n pueden cambiar el icono." }, 403, cors);
               const icon = body.icon.trim();
               if (icon && !chatEmojiOk(icon)) return json({ ok: false, error: "El icono debe ser un emoji." }, 400, cors);
               if ((icon || null) !== (room.icon || null)) {
