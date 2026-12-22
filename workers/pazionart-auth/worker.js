@@ -525,12 +525,29 @@ async function listTeamDirectory(env) {
   ).bind(SUPERADMIN_EMAIL).all();
   // Cargo de la ficha laboral y vacaciones aprobadas que cubren hoy: el emoji del cargo y el 🚫 «no contactar» junto a la foto.
   const work = /* @__PURE__ */ new Map();
+  // Turnos publicados: el aura de la foto es verde azulado dentro del turno y rosa/roja fuera de él.
+  // Sin turnos publicados en ±7 días no se sabe su horario y no lleva aura (workWindows null).
+  const windows = /* @__PURE__ */ new Map();
   try {
     const today = todayBogotaIso();
     const rows = await env.DB.prepare(
-      "SELECT e.user_id, e.job_title, e.area, (SELECT MAX(COALESCE(n.date_to, n.date_from)) FROM payroll_novelties n WHERE n.employee_id = e.id AND n.type = 'vacaciones' AND n.status = 'aprobada' AND n.date_from <= ? AND COALESCE(n.date_to, n.date_from) >= ?) AS away_until FROM employee_records e WHERE e.user_id IS NOT NULL AND e.status = 'activo'"
+      "SELECT e.id, e.user_id, e.job_title, e.area, (SELECT MAX(COALESCE(n.date_to, n.date_from)) FROM payroll_novelties n WHERE n.employee_id = e.id AND n.type = 'vacaciones' AND n.status = 'aprobada' AND n.date_from <= ? AND COALESCE(n.date_to, n.date_from) >= ?) AS away_until FROM employee_records e WHERE e.user_id IS NOT NULL AND e.status = 'activo'"
     ).bind(today, today).all();
     for (const r of rows.results || []) work.set(r.user_id, r);
+    const byEmp = new Map((rows.results || []).map((r) => [r.id, r.user_id]));
+    const shifts = await env.DB.prepare("SELECT employee_id, shift_date, start_time, end_time FROM staff_shifts WHERE shift_date BETWEEN ? AND ?").bind(addDaysIso(today, -7), addDaysIso(today, 7)).all();
+    const now = Date.now();
+    for (const s of shifts.results || []) {
+      const uid = byEmp.get(s.employee_id);
+      if (!uid) continue;
+      if (!windows.has(uid)) windows.set(uid, []);
+      const start = Date.parse(s.shift_date + "T" + s.start_time + ":00-05:00");
+      let end = Date.parse(s.shift_date + "T" + s.end_time + ":00-05:00");
+      if (!(start > 0) || !(end > 0)) continue;
+      if (end <= start) end += 864e5;
+      // Solo los turnos que aún no terminan y empiezan en los próximos 4 días.
+      if (end >= now - 36e5 && start <= now + 4 * 864e5) windows.get(uid).push([start, end]);
+    }
   } catch {
   }
   return (res.results || []).map((u) => {
@@ -544,7 +561,8 @@ async function listTeamDirectory(env) {
       jobTitle: u.job_title || "",
       phone: u.phone || "",
       workTitle: w ? [w.job_title, w.area].filter(Boolean).join(" \xB7 ") : "",
-      awayUntil: w?.away_until || null
+      awayUntil: w?.away_until || null,
+      workWindows: windows.has(u.id) ? windows.get(u.id).sort((a, b) => a[0] - b[0]) : null
     };
   });
 }

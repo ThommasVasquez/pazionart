@@ -38,7 +38,7 @@ import {
   Video,
 } from "lucide-react";
 import { joinMeeting, meetingsApi, type MeetingKind } from "@/lib/meetings";
-import { UserAvatar, awayLabel, usePersonBadge } from "../ProfileModal";
+import { UserAvatar, awayLabel, offShiftLabel, usePersonBadge } from "../ProfileModal";
 import {
   chatApi,
   chatFormat,
@@ -946,7 +946,9 @@ export default function ChatThread({
   const direct = Boolean(info.direct);
   const peer = direct ? byId.get(chatPeerId(info, meId) || "") : undefined;
   // Chat directo con alguien de vacaciones: el encabezado avisa que no se le contacte.
-  const peerAway = usePersonBadge(peer?.id)?.awayUntil || null;
+  const peerBadge = usePersonBadge(peer?.id);
+  const peerAway = peerBadge?.awayUntil || null;
+  const peerOff = !peerAway && peerBadge?.status === "off" ? offShiftLabel(peerBadge.nextStart) : null;
   const roomTitle = chatRoomTitle(info, meId, (id) => byId.get(id)?.name);
   const subtitle = hidden
     ? direct
@@ -1058,8 +1060,8 @@ export default function ChatThread({
             {info.parentTitle && <span className={`font-normal ${t.muted}`}>{info.parentTitle} › </span>}
             {roomTitle}
           </p>
-          <p className={`text-[11px] truncate ${hidden || typingNow ? t.accent : peerAway && !hidden ? "text-red-400 font-semibold" : t.muted}`} aria-live="polite">
-            {typingNow || (peerAway && !hidden ? `🚫 ${awayLabel(peerAway)}` : subtitle)}
+          <p className={`text-[11px] truncate ${hidden || typingNow ? t.accent : peerAway && !hidden ? "text-red-400 font-semibold" : peerOff && !hidden ? "text-rose-400" : t.muted}`} aria-live="polite">
+            {typingNow || (peerAway && !hidden ? `🚫 ${awayLabel(peerAway)}` : peerOff && !hidden ? `🌙 ${peerOff}` : subtitle)}
           </p>
         </button>
         {info.muted && <BellOff className={`w-4 h-4 ${t.muted}`} aria-label="Silenciada" />}
@@ -1665,7 +1667,7 @@ function MessageRow({
           <CornerUpLeft className="w-4 h-4" />
         </span>
       )}
-      {!mine && !direct && (showName ? <UserAvatar name={person?.name || "?"} url={person?.avatarUrl} userId={person?.id} className="w-7 h-7 text-[11px] mb-0.5" /> : <span className="w-7 shrink-0" />)}
+      {!mine && !direct && (showName ? <UserAvatar name={person?.name || "?"} url={person?.avatarUrl} userId={person?.id} aura={false} className="w-7 h-7 text-[11px] mb-0.5" /> : <span className="w-7 shrink-0" />)}
       {mine && !coarse && !m.tempId && !m.deleted && (
         <HoverActions onReply={canReply ? onReply : undefined} onAction={onAction} t={t} />
       )}

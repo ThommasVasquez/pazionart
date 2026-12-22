@@ -647,3 +647,61 @@ html[data-menu-open] .floating-ui {
 @media (prefers-reduced-motion: reduce) {
   .apaziona-pop { animation: none; }
 }
+
+/* Aura de la foto de perfil (la misma de ConjuntOS): halo cónico que gira y un resplandor que respira. */
+.pz-aura {
+  position: absolute;
+  inset: -3px;
+  border-radius: 9999px;
+  pointer-events: none;
+}
+.pz-aura::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 9999px;
+  background: conic-gradient(from 0deg, transparent, #38bdf8, #2dd4bf, transparent);
+  animation: pz-aura-rotate 3s linear infinite;
+  opacity: 0.6;
+  filter: blur(8px);
+}
+.pz-aura::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: #2dd4bf;
+  opacity: 0.4;
+  animation: pz-aura-breathe 2s ease-in-out infinite;
+  filter: blur(4px);
+}
+@keyframes pz-aura-rotate {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes pz-aura-breathe {
+  0%, 100% { opacity: 0.2; transform: scale(1); }
+  50% { opacity: 0.5; transform: scale(1.08); }
+}
+/* Modo claro: más opaco para que se vea. */
+html.light-theme .pz-aura::before {
+  opacity: 0.9;
+  filter: blur(6px);
+}
+html.light-theme .pz-aura::after {
+  opacity: 0.5;
+  filter: blur(3px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .pz-aura::before,
+  .pz-aura::after {
+    animation: none;
+  }
+}
+/* Fuera de horario laboral: el mismo aura en rosa y rojo. */
+.pz-aura-off::before {
+  background: conic-gradient(from 0deg, transparent, #f472b6, #ef4444, transparent);
+}
+.pz-aura-off::after {
+  background: #fb7185;
+}
