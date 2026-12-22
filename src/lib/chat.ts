@@ -214,13 +214,19 @@ export function chatMentionRegex(names: string[]): RegExp | null {
   return list.length ? new RegExp(`@(${list.map(escapeRe).join("|")})`, "g") : null;
 }
 
-/** A quiénes nombra el texto (de las personas que reciben la sala). */
-export function chatMentionIds(text: string, people: ChatPerson[]): string[] {
+/** «@todos»: menciona a todos los que reciben la sala (no existe en chats directos). */
+export const CHAT_MENTION_ALL = "all";
+export const CHAT_MENTION_ALL_NAME = "todos";
+const MENTION_ALL_RE = /(^|[^\w@.])@todos\b/i;
+
+/** A quiénes nombra el texto (de las personas que reciben la sala; "all" si dice «@todos»). */
+export function chatMentionIds(text: string, people: ChatPerson[], allowAll = false): string[] {
   if (!text.includes("@")) return [];
+  const all = allowAll && MENTION_ALL_RE.test(text) ? [CHAT_MENTION_ALL] : [];
   const re = chatMentionRegex(people.map((p) => p.name));
-  if (!re) return [];
+  if (!re) return all;
   const found = new Set(Array.from(text.matchAll(re), (m) => m[1]));
-  return people.filter((p) => found.has(p.name)).map((p) => p.id);
+  return [...all, ...people.filter((p) => found.has(p.name)).map((p) => p.id)];
 }
 
 

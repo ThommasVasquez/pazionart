@@ -33,6 +33,7 @@ import {
   Trash2,
   X,
   BellOff,
+  Users,
   Phone,
   Video,
 } from "lucide-react";
@@ -44,6 +45,8 @@ import {
   chatDay,
   chatDayKey,
   chatFileUrl,
+  CHAT_MENTION_ALL,
+  CHAT_MENTION_ALL_NAME,
   chatMentionIds,
   chatMentionRegex,
   chatPeerId,
@@ -127,7 +130,7 @@ function Linkified({ text, mentions }: { text: string; mentions?: MentionStyle }
       const at = mm.index ?? 0;
       if (at > last) out.push(p.slice(last, at));
       out.push(
-        <span key={`${key}-${at}`} className={`${mentions.cls} ${idOf.get(mm[1]) === mentions.meId ? mentions.meCls : ""}`}>
+        <span key={`${key}-${at}`} className={`${mentions.cls} ${[mentions.meId, CHAT_MENTION_ALL].includes(idOf.get(mm[1]) || "") ? mentions.meCls : ""}`}>
           {mm[0]}
         </span>
       );
@@ -321,16 +324,20 @@ export default function ChatThread({
   // «@» en el cuadro de texto: lista de personas para mencionar.
   const [mq, setMq] = useState<{ start: number; end: number; query: string } | null>(null);
   const [mIdx, setMIdx] = useState(0);
+  // «@todos» solo en conversaciones y ramas con más de una persona más.
+  const canMentionAll = !info.direct && audience.length > 1;
   const mentionCandidates = useMemo(() => {
     if (!mq) return [];
     const fold = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
     const q = fold(mq.query);
     const starts = (p: ChatPerson) => fold(p.name).split(/\s+/).some((w) => w.startsWith(q));
-    return audience
+    const people = audience
       .filter((p) => !q || starts(p) || fold(p.name).includes(q))
       .sort((a, b) => Number(starts(b)) - Number(starts(a)) || a.name.localeCompare(b.name, "es"))
       .slice(0, 6);
-  }, [mq, audience]);
+    const all: ChatPerson = { id: CHAT_MENTION_ALL, name: CHAT_MENTION_ALL_NAME, avatarUrl: null, jobTitle: `Avisa a las ${audience.length} personas de este chat` };
+    return canMentionAll && CHAT_MENTION_ALL_NAME.startsWith(q) ? [all, ...people] : people;
+  }, [mq, audience, canMentionAll]);
   const [viewer, setViewer] = useState<ChatMessage | null>(null);
   const [annotate, setAnnotate] = useState<{ m: ChatMessage; src: string } | null>(null);
   const [infoMsg, setInfoMsg] = useState<ChatMessage | null>(null);
@@ -378,6 +385,7 @@ export default function ChatThread({
   const findMsg = useCallback((id: number | null) => (id ? msgById.get(id) || extra.get(id) : undefined), [msgById, extra]);
   const mentionNamesOf = (m: ChatMessage): MentionName[] =>
     (m.mentions || []).flatMap((id) => {
+      if (id === CHAT_MENTION_ALL) return [{ id, name: CHAT_MENTION_ALL_NAME }, { id, name: "Todos" }, { id, name: "TODOS" }];
       const p = byId.get(id);
       return p ? [{ id, name: p.name }] : [];
     });
@@ -626,7 +634,7 @@ export default function ChatThread({
   };
 
   const sendText = async (body: string, reply: number | null, tempId?: string) => {
-    const mentions = chatMentionIds(body, audience);
+    const mentions = chatMentionIds(body, audience, canMentionAll);
     const id = tempId || addTemp({ kind: "text", text: body, replyTo: reply, mentions });
     try {
       settle(id, await chatApi.sendText(room.id, body, reply, mentions));
@@ -638,7 +646,7 @@ export default function ChatThread({
   const retryBlobs = useRef(new Map<string, { blob: Blob; name: string; opts: BlobOpts }>());
   const sendBlob = async (blob: Blob, name: string, opts: BlobOpts, tempId?: string) => {
     const localUrl = tempId ? undefined : URL.createObjectURL(blob);
-    const mentions = opts.caption ? chatMentionIds(opts.caption, audience) : [];
+    const mentions = opts.caption ? chatMentionIds(opts.caption, audience, canMentionAll) : [];
     const id =
       tempId ||
       addTemp({
@@ -798,7 +806,7 @@ export default function ChatThread({
   };
 
   const saveEdit = async (m: ChatMessage, body: string) => {
-    const mentions = chatMentionIds(body, audience);
+    const mentions = chatMentionIds(body, audience, canMentionAll);
     patchMsg(m.id, { text: body, mentions, editedAt: new Date().toISOString() });
     try {
       const r = await chatApi.edit(m.id, body, mentions);
@@ -1212,9 +1220,15 @@ export default function ChatThread({
                     onClick={() => pickMention(p)}
                     className={`w-full flex items-center gap-3 px-2 py-1.5 rounded-xl text-left cursor-pointer ${i === mIdx ? t.active : t.hover}`}
                   >
-                    <UserAvatar name={p.name} url={p.avatarUrl} className="w-7 h-7 text-[11px]" />
+                    {p.id === CHAT_MENTION_ALL ? (
+                      <span className={`w-7 h-7 shrink-0 rounded-full flex items-center justify-center ${t.active}`}>
+                        <Users className="w-4 h-4" aria-hidden />
+                      </span>
+                    ) : (
+                      <UserAvatar name={p.name} url={p.avatarUrl} className="w-7 h-7 text-[11px]" />
+                    )}
                     <span className="flex-1 min-w-0">
-                      <span className="block text-sm truncate">{p.name}</span>
+                      <span className="block text-sm truncate">{p.id === CHAT_MENTION_ALL ? "@todos" : p.name}</span>
                       {p.jobTitle && <span className={`block text-[11px] truncate ${t.muted}`}>{p.jobTitle}</span>}
                     </span>
                   </button>

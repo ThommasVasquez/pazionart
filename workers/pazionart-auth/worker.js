@@ -1821,7 +1821,7 @@ var ASSISTANT_SECTIONS = {
 var ASSISTANT_MANUAL = `GUÍA DE LA INTRANET DE PAZIONART (para responder "cómo hago…")
 - Resumen [[overview]]: tablero del día con pendientes, llegadas y avisos.
 - Anuncios [[announcements]]: publicaciones del equipo con comentarios, reacciones, encuestas, menciones con @ y fecha límite. Dirección puede programar y fijar.
-- Chat [[messages]]: chat interno (antes se llamaba «Mensajes»). Conversaciones públicas (las ve todo el equipo) o privadas (solo sus integrantes); dentro de una conversación se abren ramas, públicas o privadas, para cada departamento o tema. Cualquiera abre una conversación con «Nueva». Se adjuntan documentos, fotos y notas de voz (se pueden pasar a texto con «Pasar a texto»). Una foto se responde con un dibujo o anotación encima («Responder con dibujo»), sin descargarla. Las palomitas muestran entregado (grises) y leído (de color); en una nota de voz, leída es escuchada o pasada a texto. «Info» en tu mensaje dice quién lo recibió y lo leyó y a qué hora. Se puede silenciar una conversación. El texto entre asteriscos (*así*) sale en negrita. También: _cursiva_, ~tachado~ y tres acentos graves alrededor para monoespaciado. Con «Nueva» se abre un chat directo con una persona o una conversación de grupo. Manteniendo presionado un mensaje (o clic derecho) se reacciona con un emoji o con «Me apaziona» (la reacción de Pazionart, con su isotipo), se responde, se edita (15 minutos), se reenvía o se elimina para todos o solo para ti. Al escribir «@» se elige a quién mencionar: le llega aviso aunque tenga la sala silenciada y la sala se marca con «@». La primera vez se leen y aceptan las «Normas de uso» (también en el enlace al pie de la lista). A una conversación o rama se le pone icono, un emoji o una foto, en sus detalles (tocando su nombre arriba) o al crearla; lo cambian quien la creó o Dirección. Un chat directo también puede tener icono (lo pone cualquiera de los dos y lo ven ambos); sin icono muestra la foto de la otra persona.
+- Chat [[messages]]: chat interno (antes se llamaba «Mensajes»). Conversaciones públicas (las ve todo el equipo) o privadas (solo sus integrantes); dentro de una conversación se abren ramas, públicas o privadas, para cada departamento o tema. Cualquiera abre una conversación con «Nueva». Se adjuntan documentos, fotos y notas de voz (se pueden pasar a texto con «Pasar a texto»). Una foto se responde con un dibujo o anotación encima («Responder con dibujo»), sin descargarla. Las palomitas muestran entregado (grises) y leído (de color); en una nota de voz, leída es escuchada o pasada a texto. «Info» en tu mensaje dice quién lo recibió y lo leyó y a qué hora. Se puede silenciar una conversación. El texto entre asteriscos (*así*) sale en negrita. También: _cursiva_, ~tachado~ y tres acentos graves alrededor para monoespaciado. Con «Nueva» se abre un chat directo con una persona o una conversación de grupo. Manteniendo presionado un mensaje (o clic derecho) se reacciona con un emoji o con «Me apaziona» (la reacción de Pazionart, con su isotipo), se responde, se edita (15 minutos), se reenvía o se elimina para todos o solo para ti. Al escribir «@» se elige a quién mencionar: le llega aviso aunque tenga la sala silenciada y la sala se marca con «@». En conversaciones y ramas, «@todos» (primera opción de la lista) menciona a todos los que la reciben. La primera vez se leen y aceptan las «Normas de uso» (también en el enlace al pie de la lista). A una conversación o rama se le pone icono, un emoji o una foto, en sus detalles (tocando su nombre arriba) o al crearla; lo cambian quien la creó o Dirección. Un chat directo también puede tener icono (lo pone cualquiera de los dos y lo ven ambos); sin icono muestra la foto de la otra persona.
 - Reuniones (pestaña «Reuniones» dentro de Chat [[messages]]): llamadas y videollamadas del equipo dentro de la intranet, con copiloto de IA. Al terminar, la reunión se transcribe y la IA (Gemini) redacta el acta: resumen, temas, decisiones, tareas con responsable y fecha, y pendientes. El acta llega como notificación a quienes estuvieron y queda en la pestaña Reuniones del Chat, donde se puede copiar o descargar. Se abre una reunión con «Nueva reunión» en esa pestaña (para todo el equipo o para personas elegidas), o se llama desde un chat directo o privado del Chat con los botones de teléfono y cámara. Quien abre la reunión (y Dirección) puede terminarla para todos.
 - Correo [[mail]]: buzón de PowerMail dentro de la intranet. Se conecta una vez con una "contraseña de app" creada en PowerMail (Ajustes → App passwords). Tiene carpetas, búsqueda, responder, reenviar y adjuntos.
 - Números y WhatsApp [[phones]]: líneas de la empresa y quién las usa.
@@ -3202,6 +3202,7 @@ async function chatPushMessage(env, actor, room, parent, msg, apiOrigin, mention
   const key = await chatAckKey(env);
   const badge = await chatBadgeCounts(env, [...new Set((subsRes.results || []).map((s) => s.user_id))]).catch(() => /* @__PURE__ */ new Map());
   const where = room.direct_key ? "" : parent ? parent.title + " \u203A " + room.title : room.title;
+  const toAll = (safeJsonParse(msg.mentions, []) || []).includes(CHAT_MENTION_ALL);
   const jobs = [];
   for (const s of subsRes.results || []) {
     const named = mentioned.has(s.user_id);
@@ -3210,7 +3211,7 @@ async function chatPushMessage(env, actor, room, parent, msg, apiOrigin, mention
     const payload = {
       id: "chat-" + room.id,
       kind: "chat",
-      title: (actor.name || "Pazionart") + (named ? " te mencion\xF3" : "") + (where ? " \xB7 " + where : ""),
+      title: (actor.name || "Pazionart") + (named ? toAll ? " mencion\xF3 a todos" : " te mencion\xF3" : "") + (where ? " \xB7 " + where : ""),
       body: chatPreview(msg).slice(0, 180),
       section: "messages",
       room: room.id,
@@ -3284,16 +3285,26 @@ async function chatBadgeCounts(env, userIds) {
 }
 __name(chatBadgeCounts, "chatBadgeCounts");
 // Menciones válidas: personas que reciben la sala (no quien escribe) y cuyo «@Nombre» está en el texto.
+// «@todos» (en conversaciones y ramas, no en chats directos) se guarda como "all".
 async function chatValidMentions(env, room, parent, authorId, text, wanted) {
   const ids = [...new Set((Array.isArray(wanted) ? wanted : []).map(String))].filter((id) => id !== authorId).slice(0, 50);
   if (!ids.length || !String(text).includes("@")) return [];
+  const all = ids.includes(CHAT_MENTION_ALL) && !room.direct_key && CHAT_MENTION_ALL_RE.test(String(text)) ? [CHAT_MENTION_ALL] : [];
   const aud = new Set(await chatAudience(env, room, parent));
   const ok = ids.filter((id) => aud.has(id));
-  if (!ok.length) return [];
+  if (!ok.length) return all;
   const named = (await env.DB.prepare("SELECT id, name FROM users WHERE id IN (" + ok.map(() => "?").join(",") + ")").bind(...ok).all()).results || [];
-  return named.filter((u) => u.name && String(text).includes("@" + u.name)).map((u) => u.id);
+  return [...all, ...named.filter((u) => u.name && String(text).includes("@" + u.name)).map((u) => u.id)];
 }
 __name(chatValidMentions, "chatValidMentions");
+var CHAT_MENTION_ALL = "all";
+var CHAT_MENTION_ALL_RE = /(^|[^\w@.])@todos\b/i;
+// A quiénes les llega la mención: con «@todos», a todos los que reciben la sala (menos quien escribe).
+async function chatMentionTargets(env, room, parent, authorId, mentions) {
+  if (!mentions.includes(CHAT_MENTION_ALL)) return mentions;
+  return [...new Set([...(await chatAudience(env, room, parent)), ...mentions])].filter((id) => id !== authorId && id !== CHAT_MENTION_ALL);
+}
+__name(chatMentionTargets, "chatMentionTargets");
 // Consultas con listas largas de mensajes, en tandas (D1 acepta hasta 100 valores por consulta).
 async function chatByIds(env, sql, ids, ...lead) {
   const out = [];
@@ -5438,8 +5449,9 @@ var worker_default = {
             const res = await env.DB.batch(chatInsertStmts(env, room.id, authUser.id, { kind, text, replyTo, fileKey, fileName, fileMime, fileSize, width, height, durationMs, mentions }, nowIso));
             const msg = res[1]?.results?.[0];
             if (!msg) return json({ ok: false, error: "No se pudo enviar." }, 500, cors);
-            if (mentions.length) await env.DB.batch(mentions.map((id) => env.DB.prepare("INSERT OR IGNORE INTO chat_mentions (message_id, room_id, seq, user_id) VALUES (?, ?, ?, ?)").bind(msg.id, room.id, msg.seq, id)));
-            later(chatPushMessage(env, authUser, room, parent, msg, url.origin, new Set(mentions)));
+            const targets = await chatMentionTargets(env, room, parent, authUser.id, mentions);
+            if (targets.length) await env.DB.batch(targets.map((id) => env.DB.prepare("INSERT OR IGNORE INTO chat_mentions (message_id, room_id, seq, user_id) VALUES (?, ?, ?, ?)").bind(msg.id, room.id, msg.seq, id)));
+            later(chatPushMessage(env, authUser, room, parent, msg, url.origin, new Set(targets)));
             const receipts = await receiptsFor(room, parent, [msg]);
             return json({ ok: true, message: chatMsgOut(msg, false), receipt: receipts[msg.id] || null }, 201, cors);
           }
@@ -5673,10 +5685,11 @@ var worker_default = {
             const text = String(body?.text || "").replace(/\r\n/g, "\n").trim().slice(0, 4e3);
             if (!text && msg.kind === "text") return json({ ok: false, error: "Escribe el mensaje." }, 400, cors);
             const mentions = await chatValidMentions(env, rc.room, rc.parent, authUser.id, text, body?.mentions);
+            const targets = await chatMentionTargets(env, rc.room, rc.parent, authUser.id, mentions);
             await env.DB.batch([
               env.DB.prepare("UPDATE chat_messages SET text = ?, mentions = ?, edited_at = ?, changed_at = ? WHERE id = ?").bind(text, mentions.length ? JSON.stringify(mentions) : null, nowIso, nowIso, msg.id),
               env.DB.prepare("DELETE FROM chat_mentions WHERE message_id = ?").bind(msg.id),
-              ...mentions.map((id) => env.DB.prepare("INSERT OR IGNORE INTO chat_mentions (message_id, room_id, seq, user_id) VALUES (?, ?, ?, ?)").bind(msg.id, msg.room_id, msg.seq, id))
+              ...targets.map((id) => env.DB.prepare("INSERT OR IGNORE INTO chat_mentions (message_id, room_id, seq, user_id) VALUES (?, ?, ?, ?)").bind(msg.id, msg.room_id, msg.seq, id))
             ]);
             const row = await env.DB.prepare("SELECT * FROM chat_messages WHERE id = ?").bind(msg.id).first();
             return json({ ok: true, message: { ...chatMsgOut(row, false), reactions: (await chatReactionsFor(env, [msg.id])).get(msg.id) || [] } }, 200, cors);
