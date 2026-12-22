@@ -18,18 +18,18 @@ function daysUntil(fromIso: string, toIso: string) {
   return Math.round((Date.parse(toIso) - Date.parse(fromIso)) / 86400000);
 }
 
-function useBenefits(tick: number) {
+function useBenefits(tick: number, mine = false) {
   const [data, setData] = useState<BenefitsData | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
-    intranetFetch<BenefitsData>("/api/payroll/benefits")
+    intranetFetch<BenefitsData>(mine ? "/api/payroll/benefits?mine=1" : "/api/payroll/benefits")
       .then((d) => active && setData(d))
       .catch((e: Error) => active && setError(e.message));
     return () => {
       active = false;
     };
-  }, [tick]);
+  }, [tick, mine]);
   return { data, error };
 }
 
@@ -265,7 +265,7 @@ export function BenefitsTab({ tone }: { tone: Tone }) {
 
 /** Resumen para el empleado en «Mi ficha laboral». */
 export function MyBenefitsCard({ tone }: { tone: Tone }) {
-  const { data } = useBenefits(0);
+  const { data } = useBenefits(0, true);
   const e = data?.employees[0];
   if (!e) return null;
   return (

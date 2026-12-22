@@ -109,7 +109,7 @@ export function NoveltyForm({
     setSaving(true);
     setError(null);
     try {
-      await intranetFetch("/api/payroll/novelties", {
+      await intranetFetch(selfService ? "/api/payroll/novelties?mine=1" : "/api/payroll/novelties", {
         method: "POST",
         body: JSON.stringify({
           employeeId: selfService ? undefined : employeeId,
@@ -724,8 +724,8 @@ export function MyPayrollPanel({ tone, contractType }: { tone: Tone; contractTyp
   useEffect(() => {
     let active = true;
     Promise.all([
-      intranetFetch<{ novelties: PayrollNovelty[] }>("/api/payroll/novelties"),
-      intranetFetch<{ periods: Array<{ id: string; net: number }> }>("/api/payroll/periods"),
+      intranetFetch<{ novelties: PayrollNovelty[] }>("/api/payroll/novelties?mine=1"),
+      intranetFetch<{ periods: Array<{ id: string; net: number }> }>("/api/payroll/periods?mine=1"),
     ])
       .then(([a, b]) => {
         if (!active) return;
@@ -745,7 +745,7 @@ export function MyPayrollPanel({ tone, contractType }: { tone: Tone; contractTyp
   }, []);
 
   const openSlip = async (id: string) => {
-    const d = await intranetFetch<PayrollPeriodData>(`/api/payroll/periods/${id}`);
+    const d = await intranetFetch<PayrollPeriodData>(`/api/payroll/periods/${id}?mine=1`);
     if (d.results[0]) setSlip({ data: d, result: d.results[0] });
   };
 
