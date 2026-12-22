@@ -45,8 +45,9 @@ export function awayLabel(until: string): string {
   return `De vacaciones hasta el ${awayDateLabel(until)}: no contactar`;
 }
 
-/** «Fuera de horario laboral · entra mañana 8:00 a. m.» */
-export function offShiftLabel(nextStart: number | null): string {
+/** «Fuera de horario laboral · entra mañana 8:00 a. m.»; puesto a mano: «Fuera de horario: no contactar». */
+export function offShiftLabel(nextStart: number | null, manual = false): string {
+  if (manual) return "Fuera de horario: no contactar";
   return nextStart ? `Fuera de horario laboral · entra ${nextShiftLabel(nextStart, Date.now())}` : "Fuera de horario laboral";
 }
 
@@ -67,10 +68,12 @@ export function UserAvatar({
 }) {
   const badge = usePersonBadge(userId);
   const away = badge?.awayUntil || null;
-  const show = Boolean(badge && (badge.emoji || away));
+  // 🚫 sobre el emoji: de vacaciones o «fuera de horario» puesto a mano.
+  const blocked = Boolean(away || badge?.manualOff);
+  const show = Boolean(badge && (badge.emoji || blocked));
   const status = aura ? badge?.status || null : null;
   const label = badge
-    ? [badge.title, away ? awayLabel(away) : badge.status === "off" ? offShiftLabel(badge.nextStart) : badge.status === "on" ? "En horario laboral" : ""].filter(Boolean).join(" · ")
+    ? [badge.title, away ? awayLabel(away) : badge.status === "off" ? offShiftLabel(badge.nextStart, badge.manualOff) : badge.status === "on" ? "En horario laboral" : ""].filter(Boolean).join(" · ")
     : "";
   return (
     <span className={`relative inline-flex shrink-0 @container ${className}`}>
@@ -78,7 +81,7 @@ export function UserAvatar({
       <span className="absolute inset-0 inline-flex items-center justify-center rounded-full overflow-hidden bg-[#8D996E]/20 text-[#8D996E] font-semibold">
         {url ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={url} alt={name} className={`absolute inset-0 w-full h-full object-cover ${away ? "grayscale-[60%]" : ""}`} />
+          <img src={url} alt={name} className={`absolute inset-0 w-full h-full object-cover ${blocked ? "grayscale-[60%]" : ""}`} />
         ) : (
           Array.from(name.trim())[0]?.toUpperCase() || "?"
         )}
@@ -91,8 +94,8 @@ export function UserAvatar({
           className="absolute -right-[12%] -bottom-[12%] inline-flex items-center justify-center leading-none select-none [filter:drop-shadow(0_1px_1.5px_rgba(0,0,0,0.5))]"
           style={{ fontSize: "44cqw" }}
         >
-          {badge?.emoji && <span className={away ? "opacity-75" : ""}>{badge.emoji}</span>}
-          {away && <span className={badge?.emoji ? "absolute inset-0 flex items-center justify-center scale-[1.3]" : ""}>🚫</span>}
+          {badge?.emoji && <span className={blocked ? "opacity-75" : ""}>{badge.emoji}</span>}
+          {blocked && <span className={badge?.emoji ? "absolute inset-0 flex items-center justify-center scale-[1.3]" : ""}>🚫</span>}
         </span>
       )}
     </span>

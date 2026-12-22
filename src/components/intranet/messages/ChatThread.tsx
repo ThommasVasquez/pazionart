@@ -948,7 +948,7 @@ export default function ChatThread({
   // Chat directo con alguien de vacaciones: el encabezado avisa que no se le contacte.
   const peerBadge = usePersonBadge(peer?.id);
   const peerAway = peerBadge?.awayUntil || null;
-  const peerOff = !peerAway && peerBadge?.status === "off" ? offShiftLabel(peerBadge.nextStart) : null;
+  const peerOff = !peerAway && peerBadge?.status === "off" ? offShiftLabel(peerBadge.nextStart, peerBadge.manualOff) : null;
   const roomTitle = chatRoomTitle(info, meId, (id) => byId.get(id)?.name);
   const subtitle = hidden
     ? direct
@@ -1061,7 +1061,7 @@ export default function ChatThread({
             {roomTitle}
           </p>
           <p className={`text-[11px] truncate ${hidden || typingNow ? t.accent : peerAway && !hidden ? "text-red-400 font-semibold" : peerOff && !hidden ? "text-rose-400" : t.muted}`} aria-live="polite">
-            {typingNow || (peerAway && !hidden ? `🚫 ${awayLabel(peerAway)}` : peerOff && !hidden ? `🌙 ${peerOff}` : subtitle)}
+            {typingNow || (peerAway && !hidden ? `🚫 ${awayLabel(peerAway)}` : peerOff && !hidden ? `${peerBadge?.manualOff ? "🚫" : "🌙"} ${peerOff}` : subtitle)}
           </p>
         </button>
         {info.muted && <BellOff className={`w-4 h-4 ${t.muted}`} aria-label="Silenciada" />}
