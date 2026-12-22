@@ -77,19 +77,21 @@ export function NoveltyForm({
   tone,
   employees,
   selfService,
+  initialType,
   onSaved,
   onClose,
 }: {
   tone: Tone;
   employees?: EmployeeRecord[];
   selfService?: boolean;
+  initialType?: string;
   onSaved: () => void;
   onClose: () => void;
 }) {
   const catalog = useCatalog();
   const [today] = useState(getTodayBogota);
   const [employeeId, setEmployeeId] = useState("");
-  const [type, setType] = useState("extra_diurna");
+  const [type, setType] = useState(initialType || "extra_diurna");
   const [dateFrom, setDateFrom] = useState(today);
   const [dateTo, setDateTo] = useState("");
   const [quantity, setQuantity] = useState("");
@@ -709,6 +711,9 @@ export function SettingsTab({ tone }: { tone: Tone }) {
 /* Vista del empleado: reportar, mis novedades, mis desprendibles      */
 /* ------------------------------------------------------------------ */
 
+/** Aviso para que «Mis novedades» se recargue cuando se pide algo desde otra tarjeta. */
+export const PAYROLL_CHANGED_EVENT = "pz-payroll-changed";
+
 export function MyPayrollPanel({ tone, contractType }: { tone: Tone; contractType: EmployeeRecord["contractType"] }) {
   const [novelties, setNovelties] = useState<PayrollNovelty[] | null>(null);
   const [periods, setPeriods] = useState<Array<{ id: string; net: number }>>([]);
@@ -732,6 +737,12 @@ export function MyPayrollPanel({ tone, contractType }: { tone: Tone; contractTyp
       active = false;
     };
   }, [tick]);
+
+  useEffect(() => {
+    const reload = () => setTick((t) => t + 1);
+    window.addEventListener(PAYROLL_CHANGED_EVENT, reload);
+    return () => window.removeEventListener(PAYROLL_CHANGED_EVENT, reload);
+  }, []);
 
   const openSlip = async (id: string) => {
     const d = await intranetFetch<PayrollPeriodData>(`/api/payroll/periods/${id}`);

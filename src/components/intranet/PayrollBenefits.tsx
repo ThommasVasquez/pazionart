@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { CalendarClock, CheckCircle2, Loader2, Palmtree, Shirt, Undo2 } from "lucide-react";
+import { CalendarClock, CheckCircle2, Loader2, Shirt, Undo2 } from "lucide-react";
 import { formatCop, intranetFetch, type BenefitPayment, type BenefitsData, type EmployeeBenefits } from "@/lib/intranet";
 import type { Tone } from "./PayrollPeriods";
 
@@ -271,13 +271,7 @@ export function MyBenefitsCard({ tone }: { tone: Tone }) {
   return (
     <div className="space-y-2">
       <p className="text-sm font-semibold">Mis prestaciones a hoy</p>
-      <div className="grid gap-3 sm:grid-cols-3">
-        <div className={`rounded-2xl border p-4 ${tone.surface}`}>
-          <p className={`text-[11px] uppercase tracking-wider ${tone.muted}`}>Vacaciones disponibles</p>
-          <p className="text-lg font-semibold mt-1 inline-flex items-center gap-2">
-            <Palmtree className="w-4 h-4 text-[#8D996E]" /> {e.vacaciones.pending.toLocaleString("es-CO")} días
-          </p>
-        </div>
+      <div className="grid gap-3 sm:grid-cols-2">
         <div className={`rounded-2xl border p-4 ${tone.surface}`}>
           <p className={`text-[11px] uppercase tracking-wider ${tone.muted}`}>Prima {semesterLabel(e.prima.period)}</p>
           <p className="text-lg font-semibold mt-1 tabular-nums">{formatCop(e.prima.paid ? e.prima.paid.amount_cop : e.prima.accrued)}</p>

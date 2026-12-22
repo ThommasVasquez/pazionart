@@ -1464,6 +1464,32 @@ export function greetingName(name: string): string {
   return [parts[0], ...emojis].join(" ");
 }
 
+/** Días laborados y vacaciones de la persona (GET /api/payroll/me/summary). */
+export interface MyWorkSummary {
+  today: string;
+  startDate: string;
+  contractType: "indefinido" | "fijo" | "prestacion";
+  exitDate: string | null;
+  service: { calendarDays: number; years: number; months: number; days: number };
+  days360: number;
+  unpaidDays: number;
+  shifts: Record<"month" | "year" | "total", { days: number; hours: number }>;
+  vacations: null | {
+    earned: number;
+    taken: number;
+    requested: number;
+    pending: number;
+    yearsCompleted: number;
+    completeDays: number;
+    hasRight: boolean;
+    rightFrom: string;
+    nextYearAt: string;
+    progress: number;
+    overAccumulated: boolean;
+    history: Array<{ id: string; from: string; to: string | null; days: number; status: "pendiente" | "aprobada" | "rechazada" }>;
+  };
+}
+
 export function formatCop(amount: number | null | undefined): string {
   if (!amount) return "—";
   return new Intl.NumberFormat("es-CO", {
