@@ -24,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { getApiBase, getStoredToken, intranetFetch } from "@/lib/intranet";
+import { MAIL_DRAFT_KEY } from "@/lib/chatActions";
 
 interface Address {
   name?: string;
@@ -350,6 +351,12 @@ export default function MailSection({ isLight }: { isLight: boolean }) {
       const data = await intranetFetch<Overview>("/api/mail");
       setOverview(data);
       setError(null);
+      // «Correo» desde la tarjeta de @todos: con el buzón listo, se abre el correo con los destinatarios.
+      const pendingTo = data.linked ? window.sessionStorage.getItem(MAIL_DRAFT_KEY) : null;
+      if (pendingTo) {
+        window.sessionStorage.removeItem(MAIL_DRAFT_KEY);
+        setCompose({ to: pendingTo, cc: "", subject: "", text: "", inReplyTo: [], references: [], files: [] });
+      }
       if (data.linked) setBox((b) => b || data.mailboxes?.find((m) => m.role === "inbox")?.id || data.mailboxes?.[0]?.id || "");
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo abrir el correo.");
@@ -360,6 +367,11 @@ export default function MailSection({ isLight }: { isLight: boolean }) {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- carga inicial desde la API
     void loadOverview();
   }, [loadOverview, tick]);
+  useEffect(() => {
+    const onCompose = () => void loadOverview();
+    window.addEventListener("pz-mail-compose", onCompose);
+    return () => window.removeEventListener("pz-mail-compose", onCompose);
+  }, [loadOverview]);
 
   const listPath = useCallback(
     (position: number) => {

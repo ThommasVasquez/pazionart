@@ -333,6 +333,12 @@ export default function AnnouncementsSection({
 
   // Composer state (Sandra & Sergio, o autor al editar)
   const [showComposer, setShowComposer] = useState(initialOpenComposer);
+  // «Anuncio» desde la tarjeta de @todos con esta sección ya abierta.
+  useEffect(() => {
+    const onCompose = () => setShowComposer(true);
+    window.addEventListener("pz-ann-compose", onCompose);
+    return () => window.removeEventListener("pz-ann-compose", onCompose);
+  }, []);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");

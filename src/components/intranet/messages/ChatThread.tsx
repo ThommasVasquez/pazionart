@@ -319,7 +319,14 @@ export default function ChatThread({
     (id, node, key) => {
       if (id === CHAT_MENTION_ALL) {
         return (
-          <MentionHoverCard key={key} member="all" isLight={isLight} allTitle="Todos en este chat" allSubtitle={`Avisa a las ${audience.length} personas que lo reciben`}>
+          <MentionHoverCard
+            key={key}
+            member="all"
+            isLight={isLight}
+            allTitle="Todos en este chat"
+            allSubtitle={`Avisa a las ${audience.length} personas que lo reciben`}
+            allEmails={audience.map((p) => teamById.get(p.id)?.email || "")}
+          >
             {node}
           </MentionHoverCard>
         );
@@ -334,7 +341,7 @@ export default function ChatThread({
         node
       );
     },
-    [byId, teamById, isLight, audience.length]
+    [byId, teamById, isLight, audience]
   );
   const [info, setInfo] = useState<ChatRoom>(room);
   const [msgs, setMsgs] = useState<ChatMessage[]>([]);
