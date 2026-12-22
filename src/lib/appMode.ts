@@ -2,7 +2,9 @@
 
 import { useSyncExternalStore } from "react";
 
-const QUERIES = ["(display-mode: standalone)", "(display-mode: fullscreen)", "(display-mode: minimal-ui)"];
+// Misma regla que public/app-guard.js: la app instalada abre en «standalone» (así lo pide el manifiesto).
+// «fullscreen» no cuenta: es también un navegador en pantalla completa, y ahí debe verse el enlace al sitio web.
+const QUERIES = ["(display-mode: standalone)"];
 
 function readInstalled(): boolean {
   if (typeof window === "undefined") return false;
