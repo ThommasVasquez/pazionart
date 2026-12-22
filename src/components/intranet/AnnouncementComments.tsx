@@ -138,7 +138,7 @@ function CommentComposer({
                   onMouseEnter={() => setActive(i)}
                   className={`w-full flex items-center gap-2.5 px-3 py-1.5 text-left cursor-pointer ${i === active ? "bg-[#8D996E]/15" : ""}`}
                 >
-                  <UserAvatar name={m.name} url={m.avatarUrl} className="w-7 h-7 text-[11px]" />
+                  <UserAvatar name={m.name} url={m.avatarUrl} userId={m.id} className="w-7 h-7 text-[11px]" />
                   <span className="min-w-0">
                     <span className="block text-[13px] font-semibold truncate">{m.name}</span>
                     {m.jobTitle && <span className="block text-[11px] opacity-70 truncate">{m.jobTitle}</span>}
@@ -270,7 +270,7 @@ export function AnnouncementComments({
     const isReply = Boolean(c.parentId);
     return (
       <div key={c.id} className="flex gap-2.5">
-        <UserAvatar name={c.userName} url={c.avatarUrl} className={isReply ? "w-6 h-6 text-[10px]" : "w-8 h-8 text-xs"} />
+        <UserAvatar name={c.userName} url={c.avatarUrl} userId={c.userId} className={isReply ? "w-6 h-6 text-[10px]" : "w-8 h-8 text-xs"} />
         <div className="min-w-0 flex-1">
           <div className={`inline-block max-w-full rounded-2xl rounded-tl-sm px-3 py-2 ${bubble}`}>
             <p className="text-xs font-semibold">{c.userName}</p>

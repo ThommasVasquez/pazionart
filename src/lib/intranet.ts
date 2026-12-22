@@ -235,6 +235,10 @@ export interface TeamMember {
   avatarUrl?: string | null;
   jobTitle?: string;
   phone?: string;
+  /** Cargo y área de la ficha laboral, si tiene. */
+  workTitle?: string;
+  /** Último día de las vacaciones aprobadas que cubren hoy. */
+  awayUntil?: string | null;
 }
 
 export interface AdminChannelRow {

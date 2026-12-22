@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Camera, Loader2, Trash2, X } from "lucide-react";
 import { getApiBase, getStoredToken, intranetFetch, type PazionartUser } from "@/lib/intranet";
+import { awayDateLabel } from "@/lib/roleEmoji";
 import { PushSettings } from "./AppInstallCard";
 
 /** Recorta la foto al centro en cuadrado y la reduce a 512 px (JPEG) para que pese poco. */
@@ -23,14 +24,59 @@ export async function squareJpeg(file: File, size = 512): Promise<Blob> {
   );
 }
 
-export function UserAvatar({ name, url, className = "w-10 h-10 text-sm" }: { name: string; url?: string | null; className?: string }) {
+/** Insignia de cada persona junto a su foto: emoji del cargo y, si está de vacaciones, hasta cuándo. */
+export interface PersonBadge {
+  emoji: string | null;
+  title: string;
+  awayUntil: string | null;
+}
+export const PersonBadgeContext = createContext<ReadonlyMap<string, PersonBadge>>(new Map());
+
+export function usePersonBadge(userId?: string | null): PersonBadge | undefined {
+  return useContext(PersonBadgeContext).get(userId || "");
+}
+
+export function awayLabel(until: string): string {
+  return `De vacaciones hasta el ${awayDateLabel(until)}: no contactar`;
+}
+
+export function UserAvatar({
+  name,
+  url,
+  className = "w-10 h-10 text-sm",
+  userId,
+}: {
+  name: string;
+  url?: string | null;
+  className?: string;
+  /** Con el id se muestra la insignia del cargo (y el 🚫 de vacaciones) abajo a la derecha. */
+  userId?: string | null;
+}) {
+  const badge = usePersonBadge(userId);
+  const away = badge?.awayUntil || null;
+  const show = Boolean(badge && (badge.emoji || away));
+  const label = badge ? [badge.title, away ? awayLabel(away) : ""].filter(Boolean).join(" · ") : "";
   return (
-    <span className={`relative inline-flex shrink-0 items-center justify-center rounded-full overflow-hidden bg-[#8D996E]/20 text-[#8D996E] font-semibold ${className}`}>
-      {url ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={url} alt={name} className="absolute inset-0 w-full h-full object-cover" />
-      ) : (
-        Array.from(name.trim())[0]?.toUpperCase() || "?"
+    <span className={`relative inline-flex shrink-0 @container ${className}`}>
+      <span className="absolute inset-0 inline-flex items-center justify-center rounded-full overflow-hidden bg-[#8D996E]/20 text-[#8D996E] font-semibold">
+        {url ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={url} alt={name} className={`absolute inset-0 w-full h-full object-cover ${away ? "grayscale-[60%]" : ""}`} />
+        ) : (
+          Array.from(name.trim())[0]?.toUpperCase() || "?"
+        )}
+      </span>
+      {show && (
+        <span
+          role="img"
+          aria-label={label}
+          title={label}
+          className="absolute -right-[12%] -bottom-[12%] inline-flex items-center justify-center leading-none select-none [filter:drop-shadow(0_1px_1.5px_rgba(0,0,0,0.5))]"
+          style={{ fontSize: "44cqw" }}
+        >
+          {badge?.emoji && <span className={away ? "opacity-75" : ""}>{badge.emoji}</span>}
+          {away && <span className={badge?.emoji ? "absolute inset-0 flex items-center justify-center scale-[1.3]" : ""}>🚫</span>}
+        </span>
       )}
     </span>
   );
@@ -152,7 +198,7 @@ export default function ProfileModal({
               className="relative group rounded-full cursor-pointer"
               aria-label="Cambiar foto"
             >
-              <UserAvatar name={name || user.name} url={avatarUrl} className="w-20 h-20 text-2xl" />
+              <UserAvatar name={name || user.name} url={avatarUrl} userId={user.id} className="w-20 h-20 text-2xl" />
               <span className="absolute inset-0 rounded-full bg-black/45 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
                 <Camera className="w-5 h-5 text-white" />
               </span>

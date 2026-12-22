@@ -347,7 +347,7 @@ function NewMeetingDialog({
               return (
                 <li key={p.id}>
                   <button type="button" onClick={() => toggle(p.id)} aria-pressed={on} className={`w-full flex items-center gap-3 px-2 py-1.5 rounded-xl text-left cursor-pointer ${on ? t.active : t.hover}`}>
-                    <UserAvatar name={p.name} url={p.avatarUrl} className="w-8 h-8 text-xs" />
+                    <UserAvatar name={p.name} url={p.avatarUrl} userId={p.id} className="w-8 h-8 text-xs" />
                     <span className="flex-1 min-w-0">
                       <span className="block text-sm truncate">{p.name}</span>
                       {p.jobTitle && <span className={`block text-[11px] truncate ${t.muted}`}>{p.jobTitle}</span>}
@@ -469,7 +469,7 @@ function MeetingDetailView({
                   .filter((p) => p.joinedAt)
                   .map((p) => (
                     <span key={p.userId} className={`inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full text-xs ${t.sub}`}>
-                      <UserAvatar name={byId.get(p.userId)?.name || "?"} url={byId.get(p.userId)?.avatarUrl} className="w-6 h-6 text-[10px]" />
+                      <UserAvatar name={byId.get(p.userId)?.name || "?"} url={byId.get(p.userId)?.avatarUrl} userId={p.userId} className="w-6 h-6 text-[10px]" />
                       {nameOf(p.userId)}
                     </span>
                   ))}
