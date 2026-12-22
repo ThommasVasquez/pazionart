@@ -230,7 +230,7 @@ export function MentionHoverCard({
                     {personAway ? (
                       <span className="block text-xs font-semibold text-red-400">🚫 {awayLabel(personAway)}</span>
                     ) : personBadge?.status === "off" ? (
-                      <span className="block text-xs text-rose-400">🌙 {offShiftLabel(personBadge.nextStart)}</span>
+                      <span className="block text-xs text-rose-400">{personBadge.manualOff ? "🚫" : "🌙"} {offShiftLabel(personBadge.nextStart, personBadge.manualOff)}</span>
                     ) : personBadge?.status === "on" ? (
                       <span className="block text-xs text-teal-400">En horario laboral</span>
                     ) : null}
