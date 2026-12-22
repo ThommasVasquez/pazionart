@@ -227,8 +227,22 @@ export default function IntranetShell() {
 
   // «Mensaje» en la tarjeta de una mención (desde cualquier sección): ir al Chat y abrir ese chat directo.
   useEffect(() => {
+    // «Anuncio» y «Correo» en la tarjeta de @todos: abrir el formulario de anuncio o un correo para todos.
     const onGo = (e: Event) => {
       const d = (e as CustomEvent<{ section?: string; room?: string }>).detail;
+      if (d?.section === "announcements") {
+        setOpenAnnComposer(true);
+        setActiveSection("announcements");
+        setMobileNavOpen(false);
+        window.dispatchEvent(new Event("pz-ann-compose"));
+        return;
+      }
+      if (d?.section === "mail") {
+        setActiveSection("mail");
+        setMobileNavOpen(false);
+        window.dispatchEvent(new Event("pz-mail-compose"));
+        return;
+      }
       if (d?.section !== "messages") return;
       setActiveSection("messages");
       setMobileNavOpen(false);
@@ -960,7 +974,9 @@ export default function IntranetShell() {
   }
 
   return (
-    <MentionMeContext.Provider value={user.id}>
+    <MentionMeContext.Provider
+      value={{ id: user.id, canAnnounce: Boolean(user.canManageOperations), teamEmails: team.filter((m) => m.id !== user.id).map((m) => m.email) }}
+    >
     <div className={`min-h-screen flex ${canvasBg}`} style={{ "--sbw": `${sidebarWidth}px` } as React.CSSProperties}>
       {/* Sidebar escritorio */}
       <aside

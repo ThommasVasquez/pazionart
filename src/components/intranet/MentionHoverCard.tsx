@@ -2,10 +2,11 @@
 
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Loader2, Mail, MessageCircle, MessageSquare, Phone, Users } from "lucide-react";
-import { callPerson, openDirectChat } from "@/lib/chatActions";
+import { Loader2, Mail, Megaphone, MessageCircle, MessageSquare, Phone } from "lucide-react";
+import { callPerson, composeAnnouncement, composeMailTo, openDirectChat } from "@/lib/chatActions";
 import { ROLE_LABELS, type TeamMember } from "@/lib/intranet";
 import { UserAvatar } from "./ProfileModal";
+import { PazionartHeart } from "./ApazionaButton";
 
 /** Busca a quién se refiere «@Nombre» (primer nombre, sin importar tildes ni mayúsculas). */
 export function resolveMention(token: string, team: TeamMember[]): TeamMember | "all" | null {
@@ -22,8 +23,9 @@ function whatsappLink(phone: string) {
   return digits.length >= 8 ? `https://wa.me/${digits}` : null;
 }
 
-/** Quién está usando la intranet: la tarjeta no ofrece escribirse ni llamarse a uno mismo. */
-export const MentionMeContext = createContext<string | null>(null);
+/** Quién está usando la intranet: la tarjeta no ofrece escribirse ni llamarse a uno mismo, y «Anuncio» solo sale a quien puede publicar. */
+export type MentionViewer = { id: string; canAnnounce: boolean; teamEmails: string[] };
+export const MentionMeContext = createContext<MentionViewer | null>(null);
 
 const CARD_W = 256;
 
@@ -34,6 +36,7 @@ export function MentionHoverCard({
   isLight,
   allTitle = "Todo el equipo",
   allSubtitle,
+  allEmails,
   children,
 }: {
   member: TeamMember | "all";
@@ -42,9 +45,12 @@ export function MentionHoverCard({
   /** Textos de «@todos» (en el chat son las personas de esa conversación). */
   allTitle?: string;
   allSubtitle?: string;
+  /** Correos de «todos» (sin quien mira); si falta, todo el equipo. */
+  allEmails?: string[];
   children: React.ReactNode;
 }) {
-  const meId = useContext(MentionMeContext);
+  const viewer = useContext(MentionMeContext);
+  const meId = viewer?.id;
   const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number } | null>(null);
   const [busy, setBusy] = useState<"msg" | "call" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -55,6 +61,9 @@ export function MentionHoverCard({
   const open = pos !== null;
   const person = member === "all" ? null : member;
   const canAct = Boolean(person && meId && person.id !== meId);
+  const emailsAll = (allEmails || viewer?.teamEmails || []).filter(Boolean);
+  const canAnnounce = member === "all" && Boolean(viewer?.canAnnounce);
+  const canMailAll = member === "all" && emailsAll.length > 0;
 
   const keep = useCallback(() => {
     if (closeTimer.current) clearTimeout(closeTimer.current);
@@ -70,7 +79,7 @@ export function MentionHoverCard({
     if (!open) openedAt.current = stamp;
     const rect = ref.current?.getBoundingClientRect();
     if (!rect) return;
-    const tall = canAct ? 300 : 230;
+    const tall = canAct || canAnnounce || canMailAll ? 300 : 230;
     const left = Math.max(8, Math.min(rect.left + CARD_W > window.innerWidth - 8 ? rect.right - CARD_W : rect.left, window.innerWidth - CARD_W - 8));
     setPos(window.innerHeight - rect.bottom > tall || rect.top < tall ? { left, top: rect.bottom + 6 } : { left, bottom: window.innerHeight - rect.top + 6 });
   };
@@ -177,17 +186,38 @@ export function MentionHoverCard({
             className={`z-[200] block rounded-2xl border shadow-2xl p-4 text-left whitespace-normal font-normal text-sm ${card}`}
           >
             {member === "all" || !person ? (
-              <span className="flex items-center gap-3">
-                <span className="w-11 h-11 shrink-0 rounded-full bg-[#A45D41]/15 text-[#A45D41] inline-flex items-center justify-center">
-                  <Users className="w-5 h-5" />
-                </span>
-                <span>
-                  <span className="block text-sm font-semibold">{allTitle}</span>
-                  <span className={`block text-xs ${muted}`}>
-                    {allSubtitle || (teamCount ? `${teamCount} personas activas` : "Todas las personas activas")}
+              <>
+                <span className="flex items-center gap-3">
+                  <span className={`w-12 h-12 shrink-0 rounded-full inline-flex items-center justify-center ${isLight ? "bg-[#F5F2ED]" : "bg-[#F5F2ED]/95"}`} title="Pazionart®">
+                    <PazionartHeart className="w-8 h-8" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold">{allTitle}</span>
+                    <span className={`block text-xs ${muted}`}>
+                      {allSubtitle || (teamCount ? `${teamCount} personas activas` : "Todas las personas activas")}
+                    </span>
                   </span>
                 </span>
-              </span>
+                {(canAnnounce || canMailAll) && (
+                  <span className={`mt-3 pt-3 border-t flex gap-2 ${line}`}>
+                    {canAnnounce && (
+                      <button type="button" className={btn} onClick={() => { composeAnnouncement(); close(); }}>
+                        <Megaphone className="w-3.5 h-3.5" /> Anuncio
+                      </button>
+                    )}
+                    {canMailAll && (
+                      <button
+                        type="button"
+                        className={btn}
+                        title={`Correo a ${emailsAll.length} ${emailsAll.length === 1 ? "persona" : "personas"}`}
+                        onClick={() => { composeMailTo(emailsAll); close(); }}
+                      >
+                        <Mail className="w-3.5 h-3.5" /> Correo
+                      </button>
+                    )}
+                  </span>
+                )}
+              </>
             ) : (
               <>
                 <span className="flex items-center gap-3">

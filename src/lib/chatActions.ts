@@ -17,3 +17,17 @@ export async function callPerson(userId: string, kind: MeetingKind = "audio") {
   const m = await meetingsApi.create({ kind, roomId: r.id });
   joinMeeting(m.id);
 }
+
+/** Abre el formulario de anuncio para todo el equipo (en Anuncios). */
+export function composeAnnouncement() {
+  window.dispatchEvent(new CustomEvent("pz-go", { detail: { section: "announcements" } }));
+}
+
+/** Destinatarios que esperan en Correo hasta que el buzón esté listo. */
+export const MAIL_DRAFT_KEY = "pz_mail_draft";
+
+/** Abre Correo con un correo nuevo dirigido a todas estas direcciones. */
+export function composeMailTo(emails: string[]) {
+  window.sessionStorage.setItem(MAIL_DRAFT_KEY, emails.join(", "));
+  window.dispatchEvent(new CustomEvent("pz-go", { detail: { section: "mail" } }));
+}
