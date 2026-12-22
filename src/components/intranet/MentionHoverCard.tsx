@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
-import { Mail, MessageCircle, Users } from "lucide-react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { Loader2, Mail, MessageCircle, MessageSquare, Phone, Users } from "lucide-react";
+import { callPerson, openDirectChat } from "@/lib/chatActions";
 import { ROLE_LABELS, type TeamMember } from "@/lib/intranet";
 import { UserAvatar } from "./ProfileModal";
 
@@ -20,142 +22,218 @@ function whatsappLink(phone: string) {
   return digits.length >= 8 ? `https://wa.me/${digits}` : null;
 }
 
-/** Envuelve una mención; al pasar el cursor (o tocarla) muestra el resumen de la cuenta. */
+/** Quién está usando la intranet: la tarjeta no ofrece escribirse ni llamarse a uno mismo. */
+export const MentionMeContext = createContext<string | null>(null);
+
+const CARD_W = 256;
+
+/** Envuelve una mención; al pasar el cursor (o tocarla) muestra el resumen de la cuenta, con mensaje directo y llamada. */
 export function MentionHoverCard({
   member,
   teamCount,
   isLight,
+  allTitle = "Todo el equipo",
+  allSubtitle,
   children,
 }: {
   member: TeamMember | "all";
   teamCount?: number;
   isLight: boolean;
+  /** Textos de «@todos» (en el chat son las personas de esa conversación). */
+  allTitle?: string;
+  allSubtitle?: string;
   children: React.ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
-  const [below, setBelow] = useState(true);
-  const [alignRight, setAlignRight] = useState(false);
+  const meId = useContext(MentionMeContext);
+  const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number } | null>(null);
+  const [busy, setBusy] = useState<"msg" | "call" | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const ref = useRef<HTMLSpanElement>(null);
+  const cardRef = useRef<HTMLSpanElement>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cardId = useId();
+  const open = pos !== null;
+  const person = member === "all" ? null : member;
+  const canAct = Boolean(person && meId && person.id !== meId);
 
-  const show = () => {
+  const keep = useCallback(() => {
     if (closeTimer.current) clearTimeout(closeTimer.current);
-    const rect = ref.current?.getBoundingClientRect();
-    if (rect) {
-      setBelow(window.innerHeight - rect.bottom > 230);
-      setAlignRight(rect.left + 272 > window.innerWidth);
-    }
-    setOpen(true);
+  }, []);
+  // Al tocar en el celular llegan seguidos «hover», foco y clic: el clic no debe cerrar lo que se acaba de abrir.
+  const openedAt = useRef(0);
+  const toggle = (stamp: number) => {
+    if (open && stamp - openedAt.current > 450) close();
+    else show(stamp);
   };
+  const show = (stamp = 0) => {
+    keep();
+    if (!open) openedAt.current = stamp;
+    const rect = ref.current?.getBoundingClientRect();
+    if (!rect) return;
+    const tall = canAct ? 300 : 230;
+    const left = Math.max(8, Math.min(rect.left + CARD_W > window.innerWidth - 8 ? rect.right - CARD_W : rect.left, window.innerWidth - CARD_W - 8));
+    setPos(window.innerHeight - rect.bottom > tall || rect.top < tall ? { left, top: rect.bottom + 6 } : { left, bottom: window.innerHeight - rect.top + 6 });
+  };
+  const close = useCallback(() => {
+    keep();
+    setPos(null);
+    setError(null);
+  }, [keep]);
   const hideSoon = () => {
-    if (closeTimer.current) clearTimeout(closeTimer.current);
-    closeTimer.current = setTimeout(() => setOpen(false), 150);
+    keep();
+    closeTimer.current = setTimeout(close, 180);
   };
 
   useEffect(() => {
     if (!open) return;
     const onDown = (e: PointerEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      const t = e.target as Node;
+      if (!ref.current?.contains(t) && !cardRef.current?.contains(t)) close();
     };
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    // La tarjeta flota sobre la página: si algo se desplaza, se cierra para no quedar fuera de lugar.
+    const onScroll = (e: Event) => {
+      if (!cardRef.current?.contains(e.target as Node)) close();
+    };
     document.addEventListener("pointerdown", onDown);
     document.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", close);
     return () => {
       document.removeEventListener("pointerdown", onDown);
       document.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", close);
     };
-  }, [open]);
+  }, [open, close]);
 
-  useEffect(() => () => {
-    if (closeTimer.current) clearTimeout(closeTimer.current);
-  }, []);
+  useEffect(() => () => keep(), [keep]);
+
+  const act = async (kind: "msg" | "call") => {
+    if (!person || busy) return;
+    setBusy(kind);
+    setError(null);
+    try {
+      if (kind === "msg") await openDirectChat(person.id);
+      else await callPerson(person.id, "audio");
+      close();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : kind === "msg" ? "No se pudo abrir el chat." : "No se pudo iniciar la llamada.");
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const card = isLight ? "bg-white text-[#1A2219] border-[#1A2219]/10" : "bg-[#1B251A] text-[#F5F2ED] border-[#8D996E]/25";
   const muted = isLight ? "text-[#5A6258]" : "text-[#B8B3A8]";
-  const wa = member !== "all" && member.phone ? whatsappLink(member.phone) : null;
+  const line = isLight ? "border-[#1A2219]/8" : "border-[#8D996E]/15";
+  const btn = `flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-semibold cursor-pointer disabled:opacity-60 transition-colors ${
+    isLight ? "bg-[#8D996E]/12 text-[#3F4A35] hover:bg-[#8D996E]/22" : "bg-[#8D996E]/15 text-[#E4E8D8] hover:bg-[#8D996E]/25"
+  }`;
+  const wa = person?.phone ? whatsappLink(person.phone) : null;
+  const stop = (e: React.SyntheticEvent) => e.stopPropagation();
 
   return (
-    <span
-      ref={ref}
-      className="relative inline-block"
-      onMouseEnter={show}
-      onMouseLeave={hideSoon}
-      onFocus={show}
-      onBlur={hideSoon}
-    >
+    <span ref={ref} className="relative inline-block" onMouseEnter={(e) => show(e.timeStamp)} onMouseLeave={hideSoon} onFocus={(e) => show(e.timeStamp)} onBlur={hideSoon}>
       <span
         role="button"
         tabIndex={0}
-        aria-describedby={open ? cardId : undefined}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={open ? cardId : undefined}
         onClick={(e) => {
           e.stopPropagation();
-          if (open) setOpen(false);
-          else show();
+          toggle(e.timeStamp);
         }}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            if (open) setOpen(false);
-            else show();
+            openedAt.current = -1e9;
+            toggle(e.timeStamp);
           }
         }}
         className="cursor-pointer"
       >
         {children}
       </span>
-      {open && (
-        <span
-          id={cardId}
-          role="tooltip"
-          onClick={(e) => e.stopPropagation()}
-          className={`absolute ${alignRight ? "right-0" : "left-0"} z-50 w-64 rounded-2xl border shadow-2xl p-4 text-left whitespace-normal font-normal ${card} ${
-            below ? "top-full mt-1.5" : "bottom-full mb-1.5"
-          }`}
-        >
-          {member === "all" ? (
-            <span className="flex items-center gap-3">
-              <span className="w-11 h-11 rounded-full bg-[#A45D41]/15 text-[#A45D41] inline-flex items-center justify-center">
-                <Users className="w-5 h-5" />
-              </span>
-              <span>
-                <span className="block text-sm font-semibold">Todo el equipo</span>
-                <span className={`block text-xs ${muted}`}>
-                  {teamCount ? `${teamCount} personas activas` : "Todas las personas activas"}
-                </span>
-              </span>
-            </span>
-          ) : (
-            <>
+      {open &&
+        createPortal(
+          // Fuera de la lista (para que no la recorte el desplazamiento); los eventos no llegan al mensaje de abajo.
+          <span
+            ref={cardRef}
+            id={cardId}
+            role="dialog"
+            aria-label={person ? person.name : allTitle}
+            onMouseEnter={keep}
+            onMouseLeave={hideSoon}
+            onClick={stop}
+            onPointerDown={stop}
+            onContextMenu={stop}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === "Escape") close();
+            }}
+            style={{ position: "fixed", left: pos.left, top: pos.top, bottom: pos.bottom, width: CARD_W }}
+            className={`z-[200] block rounded-2xl border shadow-2xl p-4 text-left whitespace-normal font-normal text-sm ${card}`}
+          >
+            {member === "all" || !person ? (
               <span className="flex items-center gap-3">
-                <UserAvatar name={member.name} url={member.avatarUrl} className="w-12 h-12 text-base" />
-                <span className="min-w-0">
-                  <span className="block text-sm font-semibold leading-snug break-words">{member.name}</span>
-                  {member.jobTitle && <span className={`block text-xs ${muted}`}>{member.jobTitle}</span>}
-                  <span className="mt-1 inline-block text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded bg-[#8D996E]/15 text-[#8D996E]">
-                    {ROLE_LABELS[member.role] || member.role}
+                <span className="w-11 h-11 shrink-0 rounded-full bg-[#A45D41]/15 text-[#A45D41] inline-flex items-center justify-center">
+                  <Users className="w-5 h-5" />
+                </span>
+                <span>
+                  <span className="block text-sm font-semibold">{allTitle}</span>
+                  <span className={`block text-xs ${muted}`}>
+                    {allSubtitle || (teamCount ? `${teamCount} personas activas` : "Todas las personas activas")}
                   </span>
                 </span>
               </span>
-              <span className={`mt-3 pt-3 border-t flex flex-col gap-1.5 text-xs ${isLight ? "border-[#1A2219]/8" : "border-[#8D996E]/15"}`}>
-                <a href={`mailto:${member.email}`} className={`inline-flex items-center gap-2 hover:text-[#8D996E] truncate ${muted}`}>
-                  <Mail className="w-3.5 h-3.5 shrink-0" /> <span className="truncate">{member.email}</span>
-                </a>
-                {wa && (
-                  <a
-                    href={wa}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={`inline-flex items-center gap-2 hover:text-[#8D996E] ${muted}`}
-                  >
-                    <MessageCircle className="w-3.5 h-3.5 shrink-0" /> WhatsApp · {member.phone}
-                  </a>
+            ) : (
+              <>
+                <span className="flex items-center gap-3">
+                  <UserAvatar name={person.name} url={person.avatarUrl} className="w-12 h-12 text-base" />
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold leading-snug break-words">{person.name}</span>
+                    {person.jobTitle && <span className={`block text-xs ${muted}`}>{person.jobTitle}</span>}
+                    {person.role && (
+                      <span className="mt-1 inline-block text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded bg-[#8D996E]/15 text-[#8D996E]">
+                        {ROLE_LABELS[person.role] || person.role}
+                      </span>
+                    )}
+                  </span>
+                </span>
+                {(person.email || wa) && (
+                  <span className={`mt-3 pt-3 border-t flex flex-col gap-1.5 text-xs ${line}`}>
+                    {person.email && (
+                      <a href={`mailto:${person.email}`} className={`inline-flex items-center gap-2 hover:text-[#8D996E] truncate ${muted}`}>
+                        <Mail className="w-3.5 h-3.5 shrink-0" /> <span className="truncate">{person.email}</span>
+                      </a>
+                    )}
+                    {wa && (
+                      <a href={wa} target="_blank" rel="noopener noreferrer" className={`inline-flex items-center gap-2 hover:text-[#8D996E] ${muted}`}>
+                        <MessageCircle className="w-3.5 h-3.5 shrink-0" /> WhatsApp · {person.phone}
+                      </a>
+                    )}
+                  </span>
                 )}
-              </span>
-            </>
-          )}
-        </span>
-      )}
+                {canAct && (
+                  <span className={`mt-3 pt-3 border-t flex gap-2 ${line}`}>
+                    <button type="button" className={btn} disabled={Boolean(busy)} onClick={() => void act("msg")}>
+                      {busy === "msg" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MessageSquare className="w-3.5 h-3.5" />}
+                      Mensaje
+                    </button>
+                    <button type="button" className={btn} disabled={Boolean(busy)} onClick={() => void act("call")}>
+                      {busy === "call" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Phone className="w-3.5 h-3.5" />}
+                      Llamar
+                    </button>
+                  </span>
+                )}
+                {error && <span className="mt-2 block text-[11px] text-red-400">{error}</span>}
+              </>
+            )}
+          </span>,
+          document.body
+        )}
     </span>
   );
 }

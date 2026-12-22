@@ -73,12 +73,16 @@ import { VoicePlayer, playVoice, useVoiceRecorder } from "./VoiceNote";
 import { chatTheme, nameColor } from "./theme";
 import { APAZIONA, MORE_REACTIONS, QUICK_REACTIONS, ReactionGlyph, reactionLabel } from "./reactions";
 import { RoomAvatar } from "./RoomAvatar";
+import { MentionHoverCard } from "../MentionHoverCard";
+import type { TeamMember } from "@/lib/intranet";
 
 const IMAGE_TYPES = /^image\/(jpeg|png|webp|gif|heic|heif)$/i;
 
 type MentionName = { id: string; name: string };
 /** Cómo se ve «@Nombre» en la burbuja; si me nombran a mí, además resaltado. */
-type MentionStyle = { names: MentionName[]; meId: string; cls: string; meCls: string };
+type MentionStyle = { names: MentionName[]; meId: string; cls: string; meCls: string; wrap?: MentionWrap };
+/** Envuelve una mención con la tarjeta de la persona (o de «@todos»). */
+type MentionWrap = (id: string, node: ReactNode, key: string) => ReactNode;
 
 type BlobOpts = { caption?: string; reply?: number | null; kind: "image" | "file" | "voice"; width?: number; height?: number; durationMs?: number };
 
@@ -129,11 +133,13 @@ function Linkified({ text, mentions }: { text: string; mentions?: MentionStyle }
     for (const mm of p.matchAll(re)) {
       const at = mm.index ?? 0;
       if (at > last) out.push(p.slice(last, at));
-      out.push(
-        <span key={`${key}-${at}`} className={`${mentions.cls} ${[mentions.meId, CHAT_MENTION_ALL].includes(idOf.get(mm[1]) || "") ? mentions.meCls : ""}`}>
+      const id = idOf.get(mm[1]) || "";
+      const node = (
+        <span key={`${key}-${at}`} className={`${mentions.cls} ${[mentions.meId, CHAT_MENTION_ALL].includes(id) ? mentions.meCls : ""}`}>
           {mm[0]}
         </span>
       );
+      out.push(mentions.wrap && id ? mentions.wrap(id, node, `${key}-${at}`) : node);
       last = at + mm[0].length;
     }
     if (last < p.length) out.push(p.slice(last));
@@ -282,6 +288,7 @@ export default function ChatThread({
   rooms,
   people,
   audience,
+  team,
   meId,
   oversight,
   isLight,
@@ -295,6 +302,8 @@ export default function ChatThread({
   people: ChatPerson[];
   /** Quienes reciben esta sala (sin mí): a ellos se puede mencionar. */
   audience: ChatPerson[];
+  /** Equipo con correo, cargo y teléfono (tarjeta de una mención). */
+  team: TeamMember[];
   meId: string;
   oversight: boolean;
   isLight: boolean;
@@ -304,6 +313,29 @@ export default function ChatThread({
 }) {
   const t = chatTheme(isLight);
   const byId = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
+  // Al pasar el cursor (o tocar) una mención: tarjeta con la persona, mensaje directo y llamada.
+  const teamById = useMemo(() => new Map(team.map((p) => [p.id, p])), [team]);
+  const mentionWrap = useCallback<MentionWrap>(
+    (id, node, key) => {
+      if (id === CHAT_MENTION_ALL) {
+        return (
+          <MentionHoverCard key={key} member="all" isLight={isLight} allTitle="Todos en este chat" allSubtitle={`Avisa a las ${audience.length} personas que lo reciben`}>
+            {node}
+          </MentionHoverCard>
+        );
+      }
+      const p = byId.get(id);
+      const member: TeamMember | undefined = teamById.get(id) || (p ? { id, name: p.name, avatarUrl: p.avatarUrl, jobTitle: p.jobTitle, email: "", role: "" } : undefined);
+      return member ? (
+        <MentionHoverCard key={key} member={member} isLight={isLight}>
+          {node}
+        </MentionHoverCard>
+      ) : (
+        node
+      );
+    },
+    [byId, teamById, isLight, audience.length]
+  );
   const [info, setInfo] = useState<ChatRoom>(room);
   const [msgs, setMsgs] = useState<ChatMessage[]>([]);
   const [extra, setExtra] = useState<Map<number, ChatMessage>>(new Map());
@@ -967,6 +999,7 @@ export default function ChatThread({
         person={person}
         reply={m.replyTo ? { m: reply, name: reply ? name(reply.userId) : "" } : null}
         mentionNames={mentionNamesOf(m)}
+        mentionWrap={mentionWrap}
         meId={meId}
         direct={direct}
         onReactions={() => setReactionsOf(m)}
@@ -1537,6 +1570,7 @@ function MessageRow({
   person,
   reply,
   mentionNames,
+  mentionWrap,
   meId,
   direct,
   onReactions,
@@ -1560,6 +1594,7 @@ function MessageRow({
   person: ChatPerson | undefined;
   reply: { m: ChatMessage | undefined; name: string } | null;
   mentionNames: MentionName[];
+  mentionWrap: MentionWrap;
   meId: string;
   direct: boolean;
   onReactions: () => void;
@@ -1603,6 +1638,7 @@ function MessageRow({
     meId,
     cls: mine ? "font-semibold text-[#FFE3CF]" : `font-semibold ${t.accent}`,
     meCls: `rounded px-0.5 ${mine ? "bg-white/15" : isLight ? "bg-[#A45D41]/12" : "bg-[#D48B6A]/18"}`,
+    wrap: m.tempId ? undefined : mentionWrap,
   };
 
   return (

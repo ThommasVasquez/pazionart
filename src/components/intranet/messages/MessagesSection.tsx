@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Bell, BellOff, ChevronDown, EyeOff, GitBranch, Globe2, Loader2, Lock, MailOpen, MessageSquareDot, MessagesSquare, Pin, PinOff, Plus, Search, ShieldCheck, Video } from "lucide-react";
-import type { PazionartUser } from "@/lib/intranet";
+import type { PazionartUser, TeamMember } from "@/lib/intranet";
 import { chatApi, chatListTime, chatPeerId, chatRoomTitle, chatTypingText, type ChatRoom, type ChatRoomsResponse } from "@/lib/chat";
 import { UserAvatar } from "../ProfileModal";
 import ChatThread from "./ChatThread";
@@ -19,10 +19,13 @@ type MsgTab = "chats" | "meetings";
 
 export default function MessagesSection({
   user,
+  team,
   isLight,
   onUnread,
 }: {
   user: PazionartUser;
+  /** Equipo con correo, cargo y teléfono (para la tarjeta de una mención). */
+  team: TeamMember[];
   isLight: boolean;
   onUnread?: (n: number) => void;
 }) {
@@ -441,6 +444,7 @@ export default function MessagesSection({
             rooms={rooms}
             people={people}
             audience={audience}
+            team={team}
             meId={user.id}
             oversight={data.me.oversight}
             isLight={isLight}
