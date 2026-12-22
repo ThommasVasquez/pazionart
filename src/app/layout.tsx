@@ -111,7 +111,7 @@ export default function RootLayout({
         </PreferencesProvider>
         {/* La app instalada solo abre la intranet (y su inicio de sesión). */}
         {/* ?v= cambia la URL: el navegador guarda este archivo hasta 4 h. Súbelo al editarlo. */}
-        <Script src="/app-guard.js?v=2" strategy="beforeInteractive" />
+        <Script src="/app-guard.js?v=3" strategy="beforeInteractive" />
         {/* Invitación «Cena bajo las estrellas» (4ª edición). Deja de mostrarse sola el 12/12/2026. */}
         <Script
           src="/cena-modal/cena-modal.js"
