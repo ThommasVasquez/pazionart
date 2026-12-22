@@ -291,7 +291,16 @@ export function RoomSettingsDialog({
   const [error, setError] = useState<string | null>(null);
   const hidden = room.access === "hidden";
   const members = (room.members || []).map((id) => byId.get(id)).filter((p): p is ChatPerson => Boolean(p));
-  const roomFallback = room.parentId ? <GitBranch className="w-6 h-6" /> : room.visibility === "private" ? <Lock className="w-6 h-6" /> : <Globe2 className="w-6 h-6" />;
+  const peer = room.direct ? byId.get((room.members || []).find((id) => id !== meId) || "") : undefined;
+  const roomFallback = peer ? (
+    <UserAvatar name={peer.name} url={peer.avatarUrl} className="w-16 h-16 text-xl" />
+  ) : room.parentId ? (
+    <GitBranch className="w-6 h-6" />
+  ) : room.visibility === "private" ? (
+    <Lock className="w-6 h-6" />
+  ) : (
+    <Globe2 className="w-6 h-6" />
+  );
 
   const runIcon = async (job: () => Promise<unknown>) => {
     setBusy(true);
@@ -326,20 +335,20 @@ export function RoomSettingsDialog({
     <ChatModal title="Detalles de la conversación" isLight={isLight} onClose={onClose} wide>
       <div className="space-y-5">
         <div className="space-y-3">
-          {!room.direct &&
-            (room.canManage && !hidden ? (
+          {room.canIcon && !hidden ? (
               <RoomIconEditor
                 icon={room.icon}
                 fallback={roomFallback}
                 isLight={isLight}
                 busy={busy}
+                round={room.direct}
                 onEmoji={(e) => void run({ icon: e })}
                 onPhoto={(file) => void runIcon(async () => chatApi.setRoomIcon(room.id, await roomIconForm(file)))}
                 onRemove={() => void (roomIconIsPhoto(room.icon) ? runIcon(() => chatApi.removeRoomIcon(room.id)) : run({ icon: "" }))}
               />
             ) : (
-              room.icon && <RoomAvatar icon={room.icon} fallback={roomFallback} className={`w-16 h-16 rounded-2xl ${t.sub} ${t.accent}`} emojiClass="text-4xl" label={room.title} />
-            ))}
+              room.icon && <RoomAvatar icon={room.icon} fallback={roomFallback} className={`w-16 h-16 ${room.direct ? "rounded-full" : "rounded-2xl"} ${t.sub} ${t.accent}`} emojiClass="text-4xl" label={room.title} />
+            )}
           {room.canManage ? (
             <>
               <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={80} aria-label="Nombre" className={`w-full px-3 py-2.5 rounded-xl border text-sm font-semibold outline-none ${t.input}`} />
@@ -703,13 +712,13 @@ export function ForwardDialog({
           return (
             <li key={r.id}>
               <button type="button" onClick={() => toggle(r.id)} aria-pressed={on} className={`w-full flex items-center gap-3 px-2 py-1.5 rounded-xl text-left cursor-pointer ${on ? t.active : t.hover}`}>
-                {peer ? (
+                {peer && !r.icon ? (
                   <UserAvatar name={peer.name} url={peer.avatarUrl} className="w-8 h-8 text-xs" />
                 ) : (
                   <RoomAvatar
                     icon={r.icon}
                     fallback={r.parentId ? <GitBranch className="w-3.5 h-3.5" /> : r.visibility === "private" ? <Lock className="w-3.5 h-3.5" /> : <Globe2 className="w-3.5 h-3.5" />}
-                    className={`w-8 h-8 rounded-xl ${t.sub} ${t.accent}`}
+                    className={`w-8 h-8 ${r.direct ? "rounded-full" : "rounded-xl"} ${t.sub} ${t.accent}`}
                     emojiClass="text-base"
                   />
                 )}

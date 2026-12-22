@@ -235,13 +235,13 @@ export default function MessagesSection({
         aria-current={isActive ? "true" : undefined}
         className={`w-full flex items-center gap-3 text-left rounded-xl cursor-pointer pointer-coarse:select-none [-webkit-touch-callout:none] ${branch ? "pl-7 pr-2 py-2" : "px-2 py-2.5"} ${isActive ? t.active : t.hover}`}
       >
-        {peer ? (
+        {peer && !r.icon ? (
           <UserAvatar name={peer.name} url={peer.avatarUrl} className="w-10 h-10 text-sm shrink-0" />
         ) : (
           <RoomAvatar
             icon={r.access === "hidden" ? null : r.icon}
             fallback={<Icon className={branch ? "w-3.5 h-3.5" : "w-4 h-4"} />}
-            className={`shrink-0 rounded-xl ${branch ? "w-7 h-7" : "w-10 h-10"} ${t.sub} ${r.access === "hidden" ? t.muted : t.accent}`}
+            className={`shrink-0 ${r.direct ? "rounded-full" : "rounded-xl"} ${branch ? "w-7 h-7" : "w-10 h-10"} ${t.sub} ${r.access === "hidden" ? t.muted : t.accent}`}
             emojiClass={branch ? "text-sm" : "text-xl"}
           />
         )}

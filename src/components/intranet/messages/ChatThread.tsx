@@ -992,13 +992,13 @@ export default function ChatThread({
         <button type="button" onClick={onBack} className={`md:hidden p-2 -ml-1 rounded-lg cursor-pointer ${t.hover}`} aria-label="Volver a las conversaciones">
           <ArrowLeft className="w-5 h-5" />
         </button>
-        {direct && !hidden ? (
+        {direct && !hidden && !info.icon ? (
           <UserAvatar name={peer?.name || "?"} url={peer?.avatarUrl} className="w-9 h-9 text-xs shrink-0" />
         ) : (
           <RoomAvatar
             icon={hidden ? null : info.icon}
             fallback={hidden ? <EyeOff className="w-4 h-4" /> : <RoomIcon className="w-4 h-4" />}
-            className={`w-9 h-9 shrink-0 rounded-xl ${t.sub} ${hidden ? t.muted : t.accent}`}
+            className={`w-9 h-9 shrink-0 ${direct ? "rounded-full" : "rounded-xl"} ${t.sub} ${hidden ? t.muted : t.accent}`}
             emojiClass="text-lg"
             label={roomTitle}
           />
