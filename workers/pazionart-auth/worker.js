@@ -5024,6 +5024,8 @@ var worker_default = {
           const mine = people.find((p) => p.user_id === authUser.id);
           let token = null, pid = mine?.rtk_participant_id || null;
           if (pid) {
+            // Una sola conexión por persona: si ya estaba dentro (otra pestaña, otro equipo o una conexión que quedó colgada), se cierra antes de entrar de nuevo.
+            if (m.status === "live") await rtkCall(env, "/" + cfg.app_id + "/meetings/" + m.rtk_meeting_id + "/active-session/kick", { method: "POST", body: JSON.stringify({ participant_ids: [pid] }) }).catch(() => null);
             try {
               token = (await rtkCall(env, "/" + cfg.app_id + "/meetings/" + m.rtk_meeting_id + "/participants/" + pid + "/token", { method: "POST", body: "{}" })).data?.token || null;
             } catch {
