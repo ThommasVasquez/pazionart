@@ -34,6 +34,7 @@ import {
   X,
   MonitorPlay,
   Wallet,
+  IdCard,
   Receipt,
   ChartColumn,
   Banknote,
@@ -64,7 +65,7 @@ import {
 } from "@/lib/intranet";
 import { canManageSignage } from "@/lib/signage";
 import OverviewSection, { type IntranetSectionId } from "./OverviewSection";
-import PayrollSection from "./PayrollSection";
+import PayrollSection, { MyPayrollRecord } from "./PayrollSection";
 import PayablesSection from "./PayablesSection";
 import ReportsSection from "./ReportsSection";
 import CashSection from "./CashSection";
@@ -132,7 +133,7 @@ const NAV_GROUPS: Array<{ id: string; label: string; items: IntranetSectionId[] 
   { id: "operacion", label: "Operación", items: ["operations", "shifts", "reservations", "turnovers", "maintenance"] },
   { id: "restaurante", label: "Restaurante y tienda", items: ["restaurant", "shop", "cash"] },
   { id: "recursos", label: "Recursos y comunidad", items: ["library", "cena"] },
-  { id: "admin", label: "Administración", items: ["reports", "payroll", "payables", "compliance", "audit", "users"] },
+  { id: "admin", label: "Administración", items: ["reports", "payroll", "myrecord", "payables", "compliance", "audit", "users"] },
 ];
 
 export default function IntranetShell() {
@@ -217,6 +218,20 @@ export default function IntranetShell() {
 
   // App instalable: service worker y re-suscripción del push de este dispositivo.
   const userId = user?.id;
+
+  // Quien administra nómina y además tiene ficha propia ve «Mi ficha laboral» aparte de «Nómina».
+  const canManagePayroll = Boolean(user?.canManagePayroll);
+  const [hasOwnRecord, setHasOwnRecord] = useState(false);
+  useEffect(() => {
+    if (!userId || !canManagePayroll) return;
+    let active = true;
+    intranetFetch<{ employee: unknown }>("/api/payroll/me")
+      .then((d) => active && setHasOwnRecord(Boolean(d.employee)))
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [userId, canManagePayroll]);
   useEffect(() => {
     if (!userId) return;
     void registerIntranetServiceWorker().then(() => resyncPush());
@@ -736,6 +751,9 @@ export default function IntranetShell() {
       label: user.canManagePayroll ? "Nómina" : "Mi ficha laboral",
       icon: Wallet,
     },
+    ...(user.canManagePayroll && hasOwnRecord
+      ? [{ id: "myrecord" as const, label: "Mi ficha laboral", icon: IdCard }]
+      : []),
     ...(user.canViewReports
       ? [{ id: "reports" as const, label: "Reportes", icon: ChartColumn }]
       : []),
@@ -1150,6 +1168,7 @@ export default function IntranetShell() {
           {activeSection === "payroll" && (
             <PayrollSection user={user} team={team} isLight={isLight} />
           )}
+          {activeSection === "myrecord" && <MyPayrollRecord isLight={isLight} />}
 
           {activeSection === "reservations" && (
             <ReservationsSection user={user} isLight={isLight} />

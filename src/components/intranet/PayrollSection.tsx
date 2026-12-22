@@ -33,7 +33,6 @@ const TABS = [
   { id: "prestaciones", label: "Prestaciones" },
   { id: "propinas", label: "Propinas" },
   { id: "parametros", label: "Parámetros" },
-  { id: "mia", label: "Mi ficha" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
@@ -100,17 +99,24 @@ export default function PayrollSection({ user, team, isLight }: PayrollSectionPr
   const muted = isLight ? "text-[#1A2219]/60" : "text-[#F5F2ED]/55";
 
   if (!user.canManagePayroll) return <MyEmployeeRecord surface={surface} muted={muted} isLight={isLight} />;
-  return <PayrollManager userId={user.id} team={team} isLight={isLight} surface={surface} muted={muted} />;
+  return <PayrollManager team={team} isLight={isLight} surface={surface} muted={muted} />;
+}
+
+/** «Mi ficha laboral» aparte, para quien administra nómina y además tiene ficha propia. */
+export function MyPayrollRecord({ isLight }: { isLight: boolean }) {
+  const surface = isLight
+    ? "bg-white border-[#1A2219]/10 text-[#1A2219]"
+    : "bg-[#1B251A] border-[#8D996E]/15 text-[#F5F2ED]";
+  const muted = isLight ? "text-[#1A2219]/60" : "text-[#F5F2ED]/55";
+  return <MyEmployeeRecord surface={surface} muted={muted} isLight={isLight} />;
 }
 
 function PayrollManager({
-  userId,
   team,
   isLight,
   surface,
   muted,
 }: {
-  userId: string;
   team: TeamMember[];
   isLight: boolean;
   surface: string;
@@ -157,9 +163,6 @@ function PayrollManager({
     (e) => e.contractType === "fijo" && e.endDate && daysBetween(today, e.endDate) <= 45
   );
   const incomplete = active.filter((e) => missingFields(e).length > 0);
-  // Quien administra nómina y además tiene ficha propia ve también la suya (días, vacaciones, desprendibles).
-  const hasOwnRecord = (employees || []).some((e) => e.userId === userId);
-  const tabs = TABS.filter((t) => t.id !== "mia" || hasOwnRecord);
 
   return (
     <div className="space-y-6">
@@ -180,7 +183,7 @@ function PayrollManager({
       </div>
 
       <div className="flex gap-1 overflow-x-auto border-b border-[#8D996E]/20">
-        {tabs.map((t) => (
+        {TABS.map((t) => (
           <button
             key={t.id}
             type="button"
@@ -199,7 +202,6 @@ function PayrollManager({
       {tab === "prestaciones" && <BenefitsTab tone={tone} />}
       {tab === "propinas" && <TipsTab tone={tone} />}
       {tab === "parametros" && <SettingsTab tone={tone} />}
-      {tab === "mia" && <MyEmployeeRecord surface={surface} muted={muted} isLight={isLight} embedded />}
 
       {tab === "fichas" && (<>
 
@@ -514,7 +516,7 @@ function EmployeeForm({
   );
 }
 
-function MyEmployeeRecord({ surface, muted, isLight, embedded = false }: { surface: string; muted: string; isLight: boolean; embedded?: boolean }) {
+function MyEmployeeRecord({ surface, muted, isLight }: { surface: string; muted: string; isLight: boolean }) {
   const [state, setState] = useState<{ loading: boolean; employee: EmployeeRecord | null; error?: string }>({ loading: true, employee: null });
 
   useEffect(() => {
@@ -550,12 +552,10 @@ function MyEmployeeRecord({ surface, muted, isLight, embedded = false }: { surfa
 
   return (
     <div className="space-y-6">
-      {!embedded && (
-        <div>
-          <h1 className="text-3xl sm:text-4xl">Mi ficha laboral</h1>
-          <p className={`text-sm mt-1 ${muted}`}>Tus datos de contrato y pago. Si algo está mal, avísale a Dirección.</p>
-        </div>
-      )}
+      <div>
+        <h1 className="text-3xl sm:text-4xl">Mi ficha laboral</h1>
+        <p className={`text-sm mt-1 ${muted}`}>Tus datos de contrato y pago. Si algo está mal, avísale a Dirección.</p>
+      </div>
       {state.loading ? (
         <div className={`flex items-center gap-2 text-sm ${muted}`}>
           <Loader2 className="w-4 h-4 animate-spin" /> Cargando…
