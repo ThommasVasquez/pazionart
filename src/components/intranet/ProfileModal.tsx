@@ -32,6 +32,8 @@ export interface PersonBadge {
   /** Aura: «on» en su turno (verde azulado), «off» fuera de horario (rosa y rojo), null sin turnos publicados. */
   status: "on" | "off" | null;
   nextStart: number | null;
+  mode: "turnos" | "siempre";
+  manualOff: boolean;
 }
 export const PersonBadgeContext = createContext<ReadonlyMap<string, PersonBadge>>(new Map());
 
@@ -97,16 +99,104 @@ export function UserAvatar({
   );
 }
 
+/** Disponibilidad en el perfil: según turnos o 24/7, y «fuera de horario» a mano. Se guarda al tocar. */
+function AvailabilitySettings({ userId, isLight, onChanged }: { userId: string; isLight: boolean; onChanged?: () => void }) {
+  const badge = usePersonBadge(userId);
+  const [mode, setMode] = useState<"turnos" | "siempre">(badge?.mode || "turnos");
+  const [off, setOff] = useState(Boolean(badge?.manualOff));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const muted = isLight ? "text-[#1A2219]/60" : "text-[#F5F2ED]/55";
+  const box = isLight ? "border-[#1A2219]/10 bg-[#1A2219]/[0.03]" : "border-[#8D996E]/15 bg-[#0F150E]/60";
+
+  const save = async (next: { mode: "turnos" | "siempre"; off: boolean }) => {
+    const prev = { mode, off };
+    setMode(next.mode);
+    setOff(next.off);
+    setBusy(true);
+    setError(null);
+    try {
+      await intranetFetch("/api/me/profile", { method: "PATCH", body: JSON.stringify({ availability: next }) });
+      onChanged?.();
+    } catch (e) {
+      setMode(prev.mode);
+      setOff(prev.off);
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const now = off ? "Fuera de horario" : mode === "siempre" ? "De turno 24/7" : badge?.status === "on" ? "En horario (según tus turnos)" : badge?.status === "off" ? "Fuera de horario (según tus turnos)" : "Sin turnos publicados: sin aura";
+  const nowColor = off || (mode === "turnos" && badge?.status === "off") ? "text-rose-400" : mode === "siempre" || badge?.status === "on" ? "text-teal-400" : muted;
+
+  return (
+    <div className={`rounded-xl border p-3 space-y-3 ${box}`}>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-sm font-semibold font-sans">Disponibilidad</p>
+          <p className={`text-[11px] ${nowColor}`}>Ahora: {now}</p>
+        </div>
+        {busy && <Loader2 className={`w-4 h-4 animate-spin ${muted}`} />}
+      </div>
+
+      <label className="flex items-center justify-between gap-3 cursor-pointer">
+        <span>
+          <span className="block text-sm">Fuera de horario</span>
+          <span className={`block text-[11px] ${muted}`}>Tu aura se pone rosa y roja hasta que lo apagues.</span>
+        </span>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={off}
+          aria-label="Fuera de horario"
+          disabled={busy}
+          onClick={() => void save({ mode, off: !off })}
+          className={`relative shrink-0 w-11 h-6 rounded-full transition-colors cursor-pointer disabled:opacity-60 ${off ? "bg-rose-500" : isLight ? "bg-[#1A2219]/20" : "bg-[#F5F2ED]/20"}`}
+        >
+          <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${off ? "translate-x-5" : ""}`} />
+        </button>
+      </label>
+
+      <div>
+        <span className={`block text-[11px] mb-1.5 ${muted}`}>Mi horario</span>
+        <div className="grid grid-cols-2 gap-1.5">
+          {([
+            ["turnos", "Según mis turnos"],
+            ["siempre", "De turno 24/7"],
+          ] as const).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={mode === id}
+              disabled={busy}
+              onClick={() => mode !== id && void save({ mode: id, off })}
+              className={`px-3 py-2 rounded-lg border text-xs font-semibold cursor-pointer disabled:opacity-60 ${
+                mode === id ? "border-[#8D996E] bg-[#8D996E]/20" : isLight ? "border-[#1A2219]/15" : "border-[#8D996E]/20"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {error && <p className="text-xs text-red-400">{error}</p>}
+    </div>
+  );
+}
+
 export default function ProfileModal({
   user,
   isLight,
   onClose,
   onSaved,
+  onAvailabilityChanged,
 }: {
   user: PazionartUser;
   isLight: boolean;
   onClose: () => void;
   onSaved: (user: PazionartUser) => void;
+  onAvailabilityChanged?: () => void;
 }) {
   const [name, setName] = useState(user.name);
   const [jobTitle, setJobTitle] = useState(user.jobTitle || "");
@@ -272,6 +362,8 @@ export default function ProfileModal({
           <p className={`text-[11px] ${muted}`}>
             Correo: {user.email} · El correo y los permisos los cambia Dirección.
           </p>
+
+          <AvailabilitySettings userId={user.id} isLight={isLight} onChanged={onAvailabilityChanged} />
 
           <PushSettings user={user} isLight={isLight} onSaved={onSaved} />
 

@@ -241,6 +241,8 @@ export interface TeamMember {
   awayUntil?: string | null;
   /** Turnos publicados cercanos [inicio, fin] en ms; null si no tiene turnos publicados (horario desconocido). */
   workWindows?: Array<[number, number]> | null;
+  /** «turnos» sigue los turnos publicados, «siempre» = 24/7; «off» = fuera de horario puesto a mano. */
+  availability?: { mode: "turnos" | "siempre"; off: boolean };
 }
 
 export interface AdminChannelRow {

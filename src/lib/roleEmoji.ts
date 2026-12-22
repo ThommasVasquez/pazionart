@@ -45,13 +45,18 @@ export function roleEmoji(...titles: Array<string | null | undefined>): string |
   return null;
 }
 
-/** Estado laboral ahora: «on» dentro de un turno publicado, «off» fuera (o de vacaciones), null si no hay turnos publicados. */
+/**
+ * Estado laboral ahora: «on» en turno (o de turno 24/7), «off» fuera de horario (vacaciones, puesto a mano
+ * o sin turno en este momento), null si sigue turnos y no tiene turnos publicados.
+ */
 export function workStatus(
   windows: Array<[number, number]> | null | undefined,
   awayUntil: string | null | undefined,
-  now: number
+  now: number,
+  availability?: { mode: "turnos" | "siempre"; off: boolean }
 ): { status: "on" | "off" | null; nextStart: number | null } {
-  if (awayUntil) return { status: "off", nextStart: null };
+  if (awayUntil || availability?.off) return { status: "off", nextStart: null };
+  if (availability?.mode === "siempre") return { status: "on", nextStart: null };
   if (!windows) return { status: null, nextStart: null };
   if (windows.some(([a, b]) => now >= a && now < b)) return { status: "on", nextStart: null };
   const next = windows.find(([a]) => a > now);
