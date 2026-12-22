@@ -7379,7 +7379,8 @@ var worker_default = {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
-        const top = Boolean(authUser.canManagePayroll);
+        // ?mine=1: quien administra nómina pide solo lo suyo, como cualquier empleado (su pestaña «Mi ficha»).
+        const top = Boolean(authUser.canManagePayroll) && url.searchParams.get("mine") !== "1";
         const nowIso = new Date().toISOString();
         const myEmp = await env.DB.prepare("SELECT id, full_name FROM employee_records WHERE user_id = ? LIMIT 1").bind(authUser.id).first();
         const directorIds = async () => (await env.DB.prepare("SELECT id, email, role FROM users WHERE disabled = 0").all()).results.filter((u) => isTopAccount(u)).map((u) => u.id);
