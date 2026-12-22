@@ -23,6 +23,7 @@ import {
 } from "@/lib/intranet";
 import { MyPayrollPanel, NoveltiesTab, PeriodTab, SettingsTab, type Tone } from "./PayrollPeriods";
 import { BenefitsTab, MyBenefitsCard } from "./PayrollBenefits";
+import { MyWorkCard } from "./MyWorkCard";
 import { TipsTab } from "./PayrollTips";
 
 const TABS = [
@@ -520,6 +521,12 @@ function MyEmployeeRecord({ surface, muted, isLight }: { surface: string; muted:
   }, []);
 
   const e = state.employee;
+  const tone = {
+    isLight,
+    surface,
+    muted,
+    field: isLight ? "bg-white border-[#1A2219]/15 text-[#1A2219]" : "bg-[#0F150E] border-[#8D996E]/20 text-[#F5F2ED]",
+  };
   const rows: Array<[string, string]> = e
     ? [
         ["Vinculación", CONTRACT_TYPE_LABELS[e.contractType]],
@@ -560,22 +567,9 @@ function MyEmployeeRecord({ surface, muted, isLight }: { surface: string; muted:
           ))}
         </div>
       )}
-      {e && e.contractType !== "prestacion" && (
-        <MyBenefitsCard
-          tone={{ isLight, surface, muted, field: "" }}
-        />
-      )}
-      {e && (
-        <MyPayrollPanel
-          contractType={e.contractType}
-          tone={{
-            isLight,
-            surface,
-            muted,
-            field: isLight ? "bg-white border-[#1A2219]/15 text-[#1A2219]" : "bg-[#0F150E] border-[#8D996E]/20 text-[#F5F2ED]",
-          }}
-        />
-      )}
+      {e && <MyWorkCard tone={tone} />}
+      {e && e.contractType !== "prestacion" && <MyBenefitsCard tone={tone} />}
+      {e && <MyPayrollPanel contractType={e.contractType} tone={tone} />}
     </div>
   );
 }

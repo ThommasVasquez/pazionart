@@ -1047,6 +1047,78 @@ function days360(fromIso, toIso) {
   return Math.max(0, (y2 - y1) * 360 + (m2 - m1) * 30 + (d2 - d1) + 1);
 }
 __name(days360, "days360");
+// Días laborados y vacaciones de una persona según el Código Sustantivo del Trabajo (arts. 186 a 190).
+function addYearsIso(iso, years, extraDays = 0) {
+  const d = new Date(Date.UTC(Number(iso.slice(0, 4)) + years, Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)) + extraDays));
+  return d.toISOString().slice(0, 10);
+}
+__name(addYearsIso, "addYearsIso");
+function serviceBreakdown(fromIso, toIso) {
+  if (!fromIso || !toIso || toIso < fromIso) return { years: 0, months: 0, days: 0 };
+  const end = new Date(Date.parse(toIso + "T00:00:00Z") + 864e5);
+  let years = end.getUTCFullYear() - Number(fromIso.slice(0, 4)), months = end.getUTCMonth() + 1 - Number(fromIso.slice(5, 7)), days = end.getUTCDate() - Number(fromIso.slice(8, 10));
+  if (days < 0) {
+    months--;
+    days += new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), 0)).getUTCDate();
+  }
+  if (months < 0) {
+    years--;
+    months += 12;
+  }
+  return { years, months, days };
+}
+__name(serviceBreakdown, "serviceBreakdown");
+async function myWorkSummary(env, emp, today) {
+  const exit = emp.status === "retirado" && emp.exit_date ? emp.exit_date : null;
+  const until = exit && exit < today ? exit : today;
+  const novs = (await env.DB.prepare("SELECT id, type, date_from, date_to, quantity, status FROM payroll_novelties WHERE employee_id = ? AND type IN ('licencia_no_remunerada', 'ausencia', 'vacaciones') ORDER BY date_from DESC").bind(emp.id).all()).results || [];
+  const approved = novs.filter((n) => n.status === "aprobada");
+  // Licencias no remuneradas y ausencias no cuentan como tiempo de servicio (igual que en prestaciones).
+  const unpaidDays = approved.filter((n) => n.type !== "vacaciones" && n.date_from >= emp.start_date && n.date_from <= until).reduce((a, n) => a + (Number(n.quantity) || 0), 0);
+  const worked360 = Math.max(0, days360(emp.start_date, until) - unpaidDays);
+  const calendarDays = emp.start_date <= until ? Math.round((Date.parse(until) - Date.parse(emp.start_date)) / 864e5) + 1 : 0;
+  // Turnos programados ya ocurridos (todavía no hay registro de asistencia).
+  const shifts = (await env.DB.prepare("SELECT shift_date, start_time, end_time, break_minutes FROM staff_shifts WHERE employee_id = ? AND shift_date >= ? AND shift_date <= ?").bind(emp.id, emp.start_date, until).all()).results || [];
+  const mins = (t) => Number(String(t).slice(0, 2)) * 60 + Number(String(t).slice(3, 5));
+  const tally = (pred) => {
+    const rows = shifts.filter((x) => pred(x.shift_date));
+    const hours = rows.reduce((a, x) => {
+      let m = mins(x.end_time) - mins(x.start_time);
+      if (m <= 0) m += 1440;
+      return a + Math.max(0, m - (Number(x.break_minutes) || 0)) / 60;
+    }, 0);
+    return { days: new Set(rows.map((x) => x.shift_date)).size, hours: Math.round(hours * 10) / 10 };
+  };
+  const out = {
+    today, startDate: emp.start_date, contractType: emp.contract_type, exitDate: exit,
+    service: { calendarDays, ...serviceBreakdown(emp.start_date, until) },
+    days360: worked360, unpaidDays,
+    shifts: { month: tally((d) => d.startsWith(today.slice(0, 7))), year: tally((d) => d.startsWith(today.slice(0, 4))), total: tally(() => true) },
+    vacations: null
+  };
+  if (emp.contract_type === "prestacion") return out;
+  const vac = novs.filter((n) => n.type === "vacaciones");
+  const sum = (rows) => Math.round(rows.reduce((a, n) => a + (Number(n.quantity) || 0), 0) * 100) / 100;
+  const earned = Math.round(worked360 * 15 / 360 * 100) / 100;
+  const taken = sum(vac.filter((n) => n.status === "aprobada"));
+  const yearsDone = Math.floor(worked360 / 360);
+  // Cada año de servicio completo da 15 días hábiles; los días sin pago corren la fecha.
+  const rightFrom = addYearsIso(emp.start_date, 1, unpaidDays);
+  const nextYearAt = addYearsIso(emp.start_date, yearsDone + 1, unpaidDays);
+  out.vacations = {
+    earned, taken, requested: sum(vac.filter((n) => n.status === "pendiente")),
+    pending: Math.round((earned - taken) * 100) / 100,
+    yearsCompleted: yearsDone,
+    completeDays: Math.max(0, yearsDone * 15 - taken),
+    hasRight: yearsDone >= 1,
+    rightFrom, nextYearAt,
+    progress: Math.round(worked360 % 360 / 360 * 1e3) / 1e3,
+    overAccumulated: earned - taken > 30,
+    history: vac.slice(0, 20).map((n) => ({ id: n.id, from: n.date_from, to: n.date_to || null, days: Number(n.quantity) || 0, status: n.status }))
+  };
+  return out;
+}
+__name(myWorkSummary, "myWorkSummary");
 var VARIABLE_PAY_LABELS = null;
 function variablePayLabels() {
   if (!VARIABLE_PAY_LABELS) VARIABLE_PAY_LABELS = new Set(Object.values(NOVELTY_TYPES).filter((t) => t.unit === "h" || (t.unit === "$" && t.salarial)).map((t) => t.label));
@@ -7523,7 +7595,7 @@ var worker_default = {
       }
     }
     // ---- Nómina, fase 1: fichas laborales ----
-    if (url.pathname === "/api/payroll/employees" || url.pathname === "/api/payroll/me" || /^\/api\/payroll\/employees\/[A-Za-z0-9_-]+$/.test(url.pathname)) {
+    if (url.pathname === "/api/payroll/employees" || url.pathname === "/api/payroll/me" || url.pathname === "/api/payroll/me/summary" || /^\/api\/payroll\/employees\/[A-Za-z0-9_-]+$/.test(url.pathname)) {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
@@ -7533,6 +7605,11 @@ var worker_default = {
           const emp = row ? formatEmployee(row) : null;
           if (emp) delete emp.notes;
           return json({ ok: true, employee: emp }, 200, cors);
+        }
+        if (request.method === "GET" && url.pathname === "/api/payroll/me/summary") {
+          const row = await env.DB.prepare("SELECT * FROM employee_records WHERE user_id = ? LIMIT 1").bind(authUser.id).first();
+          if (!row) return json({ ok: true, summary: null }, 200, cors);
+          return json({ ok: true, summary: await myWorkSummary(env, row, todayBogotaIso()) }, 200, cors);
         }
         if (!authUser.canManagePayroll) return json({ ok: false, error: "Solo Sandra o Sergio pueden ver la n\xF3mina." }, 403, cors);
         if (request.method === "GET" && url.pathname === "/api/payroll/employees") {
