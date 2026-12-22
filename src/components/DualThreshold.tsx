@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, type MouseEvent } from "react";
 import Image from "next/image";
 import { ArrowRight, Compass, UtensilsCrossed, ChevronDown, Sparkles } from "lucide-react";
 import gsap from "gsap";
 import LogoTexto from "./LogoTexto";
 
 import { usePreferences } from "@/context/PreferencesContext";
+import { isPlainClick } from "@/lib/spaLink";
 
 interface DualThresholdProps {
   isOpen: boolean;
@@ -39,6 +40,12 @@ export default function DualThreshold({
 
     // Delegar la transición única al estado principal sin anidar View Transitions ni ocultar la UI
     onSelectWorld(world, true);
+  };
+
+  // El CTA es un <a href> real (rastreable). El clic normal sube al panel, que lanza la transición.
+  const ctaClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (isPlainClick(e)) e.preventDefault();
+    else e.stopPropagation();
   };
 
   // Animación de entrada del medallón central manteniendo el telón de fondo 100% opaco
@@ -107,10 +114,14 @@ export default function DualThreshold({
             {t.threshold.chaletsDesc}
           </p>
 
-          <div className="inline-flex items-center gap-2 sm:gap-2.5 md:gap-3 px-4 py-2 sm:px-6 sm:py-2.5 md:px-7 md:py-3 rounded-full text-[11px] sm:text-xs md:text-sm font-semibold tracking-[0.16em] md:tracking-[0.18em] uppercase bg-[#8D996E] hover:bg-[#a2af7e] text-[#151D14] transition-all duration-300 shadow-xl group-hover:shadow-[0_0_25px_rgba(141,153,110,0.4)]">
+          <a
+            href="/chalets"
+            onClick={ctaClick}
+            className="inline-flex items-center gap-2 sm:gap-2.5 md:gap-3 px-4 py-2 sm:px-6 sm:py-2.5 md:px-7 md:py-3 rounded-full text-[11px] sm:text-xs md:text-sm font-semibold tracking-[0.16em] md:tracking-[0.18em] uppercase bg-[#8D996E] hover:bg-[#a2af7e] text-[#151D14] transition-all duration-300 shadow-xl group-hover:shadow-[0_0_25px_rgba(141,153,110,0.4)]"
+          >
             <span>{t.threshold.chaletsBtn}</span>
             <ArrowRight className="w-3.5 h-3.5 transition-transform duration-300 group-hover:translate-x-1" />
-          </div>
+          </a>
         </div>
 
         {/* Resplandor lateral en hover */}
@@ -167,10 +178,14 @@ export default function DualThreshold({
           </p>
 
           {/* Botón CTA alineado a la derecha */}
-          <div className="inline-flex items-center gap-2 sm:gap-2.5 md:gap-3 px-4 py-2 sm:px-6 sm:py-2.5 md:px-7 md:py-3 rounded-full text-[11px] sm:text-xs md:text-sm font-semibold tracking-[0.16em] md:tracking-[0.18em] uppercase bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] transition-all duration-300 shadow-xl group-hover:shadow-[0_0_25px_rgba(164,93,65,0.4)] ml-auto cursor-pointer">
+          <a
+            href="/restaurante"
+            onClick={ctaClick}
+            className="inline-flex items-center gap-2 sm:gap-2.5 md:gap-3 px-4 py-2 sm:px-6 sm:py-2.5 md:px-7 md:py-3 rounded-full text-[11px] sm:text-xs md:text-sm font-semibold tracking-[0.16em] md:tracking-[0.18em] uppercase bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] transition-all duration-300 shadow-xl group-hover:shadow-[0_0_25px_rgba(164,93,65,0.4)] ml-auto cursor-pointer"
+          >
             <span>{t.threshold.restaurantBtn}</span>
             <ArrowRight className="w-3.5 h-3.5 transition-transform duration-300 group-hover:translate-x-1" />
-          </div>
+          </a>
         </div>
 
         {/* Resplandor lateral en hover */}

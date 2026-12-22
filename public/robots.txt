@@ -1,20 +1,10 @@
 # robots.txt — Pazionart (https://pazionart.com)
-# Optimizado para SEO tradicional (Google, Bing) y GEO / Motores de IA (ChatGPT, Claude, Perplexity, Gemini)
+# Abierto a buscadores (Google, Bing) y a motores de IA (ChatGPT, Claude, Perplexity, Gemini).
+# Las páginas privadas (intranet, huésped, reserva confirmada, logo…) se excluyen con «noindex»
+# en la propia página: no se bloquean aquí, porque un bot bloqueado nunca llega a leer ese «noindex».
 
 User-agent: *
 Allow: /
-Disallow: /reserva-confirmada
-Disallow: /logo
-
-User-agent: Googlebot
-Allow: /
-Disallow: /reserva-confirmada
-Disallow: /logo
-
-User-agent: Bingbot
-Allow: /
-Disallow: /reserva-confirmada
-Disallow: /logo
 
 User-agent: GPTBot
 Allow: /
@@ -28,10 +18,16 @@ Allow: /
 User-agent: ClaudeBot
 Allow: /
 
-User-agent: anthropic-ai
+User-agent: Claude-SearchBot
+Allow: /
+
+User-agent: Claude-User
 Allow: /
 
 User-agent: PerplexityBot
+Allow: /
+
+User-agent: Perplexity-User
 Allow: /
 
 User-agent: Google-Extended

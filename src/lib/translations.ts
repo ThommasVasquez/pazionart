@@ -1,3 +1,5 @@
+import { chaletPrice, formatCop, formatUsdStyle } from "@/lib/seo";
+
 export type Language = "es" | "en";
 export type Theme = "dark" | "light";
 
@@ -22,6 +24,7 @@ export const translations = {
       bookChalet: "Reservar Refugio / Chalet",
       bookTable: "Reservar Mesa en el Restaurante",
       navIndex: "Índice de Navegación",
+      homeName: "Inicio",
       chaletsName: "Chalets",
       restaurantName: "Restaurante",
       sanctuaryName: "Santuario",
@@ -224,9 +227,9 @@ export const translations = {
       restOptIntimate: "Mesa Íntima en el Restaurante",
       restOptTerrace: "Mesa Terraza Panorámica (Pérgola)",
       restOptTasting: "Menú Degustación Completo (4 Tiempos)",
-      chaletOptSusurros: "Chalet Susurros ($280.000 / noche · Jacuzzi Privado)",
-      chaletOptAroma: "Chalet Aroma ($200.000 / noche · A-Frame Alpino)",
-      chaletOptBruma: "Chalet Bruma ($220.000 / noche · Cabaña Familiar)",
+      chaletOptSusurros: `Chalet Susurros (${formatCop(chaletPrice("Chalet Susurros"))} / noche · Jacuzzi Privado)`,
+      chaletOptAroma: `Chalet Aroma (${formatCop(chaletPrice("Chalet Aroma"))} / noche · A-Frame Alpino)`,
+      chaletOptBruma: `Chalet Bruma (${formatCop(chaletPrice("Chalet Bruma"))} / noche · Cabaña Familiar)`,
       wompiModeTitle: "Modalidad de Reserva Wompi",
       instantGuarantee: "Garantía Inmediata",
       deposit50: "Anticipo 50%",
@@ -308,6 +311,7 @@ export const translations = {
       bookChalet: "Book Cabin / Chalet",
       bookTable: "Reserve Table at Restaurant",
       navIndex: "Navigation Index",
+      homeName: "Home",
       chaletsName: "Chalets",
       restaurantName: "Restaurant",
       sanctuaryName: "Sanctuary",
@@ -510,9 +514,9 @@ export const translations = {
       restOptIntimate: "Intimate Table at the Restaurant",
       restOptTerrace: "Panoramic Terrace Table (Pergola)",
       restOptTasting: "Full Tasting Menu (4 Courses)",
-      chaletOptSusurros: "Chalet Susurros ($280,000 COP / night · Private Jacuzzi)",
-      chaletOptAroma: "Chalet Aroma ($200,000 COP / night · Alpine A-Frame)",
-      chaletOptBruma: "Chalet Bruma ($220,000 COP / night · Family Cabin)",
+      chaletOptSusurros: `Chalet Susurros (${formatUsdStyle(chaletPrice("Chalet Susurros"))} COP / night · Private Jacuzzi)`,
+      chaletOptAroma: `Chalet Aroma (${formatUsdStyle(chaletPrice("Chalet Aroma"))} COP / night · Alpine A-Frame)`,
+      chaletOptBruma: `Chalet Bruma (${formatUsdStyle(chaletPrice("Chalet Bruma"))} COP / night · Family Cabin)`,
       wompiModeTitle: "Wompi Booking Option",
       instantGuarantee: "Instant Guarantee",
       deposit50: "50% Deposit",

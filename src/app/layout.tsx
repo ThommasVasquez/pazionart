@@ -6,6 +6,7 @@ import "./globals.css";
 import { PreferencesProvider } from "@/context/PreferencesContext";
 import CookieConsent from "@/components/CookieConsent";
 import { PAGES, SITE_URL, KEYWORDS } from "@/lib/seo";
+import { SPLASH_SEEN_KEY, SPLASH_SKIP_ATTR } from "@/lib/splash";
 
 const betterDay = localFont({
   src: "./fonts/BetterDay.otf",
@@ -60,10 +61,10 @@ export const metadata: Metadata = {
     ],
     apple: "/brand/apple-touch-icon.png",
   },
+  // Valores por defecto. Sin og:url: cada página indexable declara la suya (si no, todas decían ser la portada).
   openGraph: {
     title: PAGES.home.ogTitle,
     description: PAGES.home.description,
-    url: SITE_URL,
     siteName: "Pazionart",
     images: [
       {
@@ -91,6 +92,8 @@ export const metadata: Metadata = {
   },
 };
 
+const SPLASH_SKIP_SCRIPT = `try{if(sessionStorage.getItem("${SPLASH_SEEN_KEY}")||matchMedia("(prefers-reduced-motion: reduce)").matches)document.documentElement.setAttribute("${SPLASH_SKIP_ATTR}","")}catch(e){}`;
+
 export const viewport: Viewport = {
   themeColor: "#212B20",
   width: "device-width",
@@ -105,6 +108,8 @@ export default function RootLayout({
   return (
     <html lang="es-CO" className={`${montserrat.variable} ${betterDay.variable} antialiased`}>
       <body className="font-sans selection:bg-[#A45D41] selection:text-[#F5F2ED] transition-colors duration-500">
+        {/* Antes del primer pintado: sin entrada animada si ya se vio en esta sesión o con «reducir movimiento». */}
+        <script dangerouslySetInnerHTML={{ __html: SPLASH_SKIP_SCRIPT }} />
         <PreferencesProvider>
           {children}
           <CookieConsent />

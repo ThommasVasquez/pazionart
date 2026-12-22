@@ -57,6 +57,29 @@ export const CHALETS = [
   },
 ] as const;
 
+/** Precio en pesos con puntos de miles: 200000 → "$200.000". */
+export function formatCop(value: number): string {
+  return `$${value.toLocaleString("es-CO")}`;
+}
+
+/** Para textos en inglés: 200000 → "$200,000". */
+export function formatUsdStyle(value: number): string {
+  return `$${value.toLocaleString("en-US")}`;
+}
+
+export type ChaletName = (typeof CHALETS)[number]["name"];
+
+/** Tarifa por noche de un chalet (fuente única: CHALETS). */
+export function chaletPrice(name: ChaletName): number {
+  const chalet = CHALETS.find((c) => c.name === name);
+  if (!chalet) throw new Error(`Chalet desconocido: ${name}`);
+  return chalet.price;
+}
+
+const chaletPrices = CHALETS.map((c) => c.price);
+export const CHALET_MIN_PRICE = Math.min(...chaletPrices);
+export const CHALET_PRICE_RANGE = `${formatCop(CHALET_MIN_PRICE)} - ${formatCop(Math.max(...chaletPrices))} COP por noche`;
+
 export const KEYWORDS = [
   "Pazionart",
   "chalets en Santa Elena",
@@ -96,7 +119,7 @@ export const FAQ: Record<"es" | "en", FaqItem[]> = {
     {
       world: "chalets",
       q: "¿Qué chalets tienen y cuánto cuesta la noche?",
-      a: "Tenemos tres chalets: Chalet Susurros ($280.000 COP por noche, para 2 huéspedes, con jacuzzi privado), Chalet Aroma ($200.000 COP por noche, A-Frame alpino para 4 a 6 huéspedes) y Chalet Bruma ($220.000 COP por noche, cabaña familiar para 4 a 6 huéspedes).",
+      a: `Tenemos tres chalets: Chalet Susurros (${formatCop(chaletPrice("Chalet Susurros"))} COP por noche, para 2 huéspedes, con jacuzzi privado), Chalet Aroma (${formatCop(chaletPrice("Chalet Aroma"))} COP por noche, A-Frame alpino para 4 a 6 huéspedes) y Chalet Bruma (${formatCop(chaletPrice("Chalet Bruma"))} COP por noche, cabaña familiar para 4 a 6 huéspedes).`,
     },
     {
       world: "chalets",
@@ -138,7 +161,7 @@ export const FAQ: Record<"es" | "en", FaqItem[]> = {
     {
       world: "chalets",
       q: "Which chalets do you offer and how much is a night?",
-      a: "We have three chalets: Chalet Susurros ($280,000 COP per night, for 2 guests, with private jacuzzi), Chalet Aroma ($200,000 COP per night, alpine A-frame for 4 to 6 guests) and Chalet Bruma ($200,000 COP per night, family cabin for 4 to 6 guests).",
+      a: `We have three chalets: Chalet Susurros (${formatUsdStyle(chaletPrice("Chalet Susurros"))} COP per night, for 2 guests, with private jacuzzi), Chalet Aroma (${formatUsdStyle(chaletPrice("Chalet Aroma"))} COP per night, alpine A-frame for 4 to 6 guests) and Chalet Bruma (${formatUsdStyle(chaletPrice("Chalet Bruma"))} COP per night, family cabin for 4 to 6 guests).`,
     },
     {
       world: "chalets",
@@ -230,14 +253,16 @@ function website() {
     name: SITE_NAME,
     description:
       "Chalets boutique con jacuzzi y restaurante campestre a la leña en Santa Elena, a 45 minutos de Medellín.",
-    inLanguage: ["es-CO", "en"],
+    // Solo español mientras no exista una versión /en publicada.
+    inLanguage: "es-CO",
     publisher: { "@id": ORG_ID },
   };
 }
 
 function lodging() {
   return {
-    "@type": ["LodgingBusiness", "BedAndBreakfast"],
+    // BedAndBreakfast implica desayuno incluido; la web no lo ofrece, así que solo LodgingBusiness.
+    "@type": "LodgingBusiness",
     "@id": LODGING_ID,
     name: "Pazionart Chalets",
     description:
@@ -249,7 +274,7 @@ function lodging() {
     email: BUSINESS.email,
     address,
     areaServed,
-    priceRange: "$200.000 - $280.000 COP por noche",
+    priceRange: CHALET_PRICE_RANGE,
     currenciesAccepted: "COP",
     paymentAccepted: BUSINESS.paymentMethods,
     availableLanguage: ["Spanish", "English"],
@@ -310,11 +335,15 @@ function restaurant() {
   };
 }
 
-function faqPage(lang: "es" | "en" = "es") {
+/** FAQ del mundo de la página (+ las generales); en la portada, todas. */
+function faqPage(page: PageKey, lang: "es" | "en" = "es") {
+  const world = page === "home" ? null : page;
   return {
     "@type": "FAQPage",
     inLanguage: lang === "es" ? "es-CO" : "en",
-    mainEntity: FAQ[lang].map((item) => ({
+    mainEntity: FAQ[lang]
+      .filter((item) => !world || item.world === world || item.world === "both")
+      .map((item) => ({
       "@type": "Question",
       name: item.q,
       acceptedAnswer: { "@type": "Answer", text: item.a },
@@ -332,7 +361,7 @@ function breadcrumb(name: string, path: string) {
   };
 }
 
-function webPage(path: string, name: string, description: string, about: string[]) {
+function webPage(path: string, name: string, description: string, about: string[], ogImage: string) {
   return {
     "@type": "WebPage",
     "@id": `${SITE_URL}${path}#webpage`,
@@ -342,7 +371,7 @@ function webPage(path: string, name: string, description: string, about: string[
     inLanguage: "es-CO",
     isPartOf: { "@id": WEBSITE_ID },
     about: about.map((id) => ({ "@id": id })),
-    primaryImageOfPage: `${SITE_URL}${path === "/" ? "" : path}/opengraph-image.png`,
+    primaryImageOfPage: `${SITE_URL}${ogImage}`,
   };
 }
 
@@ -350,7 +379,7 @@ export type PageKey = "home" | "chalets" | "restaurante";
 
 export const PAGES: Record<
   PageKey,
-  { path: string; title: string; description: string; headline: string; ogTitle: string }
+  { path: string; title: string; description: string; headline: string; ogTitle: string; ogImage: string }
 > = {
   home: {
     path: "/",
@@ -359,14 +388,16 @@ export const PAGES: Record<
     description:
       "Chalets boutique con jacuzzi y restaurante campestre a la leña en Santa Elena, a 45 min de Medellín. Naturaleza, arte y pausa consciente. Reserva en línea.",
     headline: "Pazionart · Chalets y Restaurante en Santa Elena, Medellín",
+    ogImage: "/og/og-home.jpg",
   },
   chalets: {
     path: "/chalets",
     title: "Chalets con Jacuzzi en Santa Elena, Medellín | Pazionart",
     ogTitle: "Chalets con Jacuzzi en Santa Elena · Pazionart",
     description:
-      "Chalets y cabañas en el bosque de Santa Elena, a 45 min de Medellín: Susurros con jacuzzi privado, Aroma A-Frame y Bruma familiar. Desde $200.000 COP la noche.",
+      `Chalets y cabañas en el bosque de Santa Elena, a 45 min de Medellín: Susurros con jacuzzi privado, Aroma A-Frame y Bruma familiar. Desde ${formatCop(CHALET_MIN_PRICE)} COP la noche.`,
     headline: "Chalets y cabañas con jacuzzi en Santa Elena, Medellín · Pazionart",
+    ogImage: "/og/og-chalets.jpg",
   },
   restaurante: {
     path: "/restaurante",
@@ -375,6 +406,7 @@ export const PAGES: Record<
     description:
       "Cocina colombiana a la leña en vajilla de barro, música en vivo y eventos empresariales en Santa Elena, a 45 min de Medellín. Reserva tu mesa por WhatsApp.",
     headline: "Restaurante campestre a la leña en Santa Elena, Medellín · Pazionart",
+    ogImage: "/og/og-restaurante.jpg",
   },
 };
 
@@ -383,13 +415,13 @@ export function buildJsonLd(page: PageKey) {
   const graph: Record<string, unknown>[] = [organization(), website()];
 
   if (page === "home") {
-    graph.push(lodging(), restaurant(), webPage(p.path, p.title, p.description, [LODGING_ID, RESTAURANT_ID]));
+    graph.push(lodging(), restaurant(), webPage(p.path, p.title, p.description, [LODGING_ID, RESTAURANT_ID], p.ogImage));
   } else if (page === "chalets") {
-    graph.push(lodging(), webPage(p.path, p.title, p.description, [LODGING_ID]), breadcrumb("Chalets", p.path));
+    graph.push(lodging(), webPage(p.path, p.title, p.description, [LODGING_ID], p.ogImage), breadcrumb("Chalets", p.path));
   } else {
-    graph.push(restaurant(), webPage(p.path, p.title, p.description, [RESTAURANT_ID]), breadcrumb("Restaurante", p.path));
+    graph.push(restaurant(), webPage(p.path, p.title, p.description, [RESTAURANT_ID], p.ogImage), breadcrumb("Restaurante", p.path));
   }
-  graph.push(faqPage("es"));
+  graph.push(faqPage(page, "es"));
 
   return { "@context": "https://schema.org", "@graph": graph };
 }

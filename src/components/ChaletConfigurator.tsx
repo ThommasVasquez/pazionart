@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { startSafeViewTransition } from "@/lib/viewTransition";
 import { usePreferences } from "@/context/PreferencesContext";
+import { chaletPrice, formatCop } from "@/lib/seo";
 
 interface GalleryPhoto {
   id: string;
@@ -109,7 +110,7 @@ export default function ChaletConfigurator({
         id: "chalet-susurros",
         slug: "susurros",
         name: "Chalet Susurros",
-        basePrice: "$280.000 COP",
+        basePrice: `${formatCop(chaletPrice("Chalet Susurros"))} COP`,
         capacity: isEn ? "2 Guests · 1 Double Bed" : "2 Huéspedes · 1 Cama Doble",
         thumbnail: "/images/gallery/susurros-jacuzzi.jpg",
         photos: [
@@ -184,7 +185,7 @@ export default function ChaletConfigurator({
         id: "chalet-aroma",
         slug: "aroma",
         name: "Chalet Aroma",
-        basePrice: "$200.000 COP",
+        basePrice: `${formatCop(chaletPrice("Chalet Aroma"))} COP`,
         capacity: isEn ? "4 to 6 Guests · 2 Double Beds" : "4 a 6 Huéspedes · 2 Camas Dobles",
         thumbnail: "/images/gallery/aroma-planta-baja.jpg",
         photos: [
@@ -268,7 +269,7 @@ export default function ChaletConfigurator({
         id: "chalet-bruma",
         slug: "bruma",
         name: "Chalet Bruma",
-        basePrice: "$220.000 COP",
+        basePrice: `${formatCop(chaletPrice("Chalet Bruma"))} COP`,
         capacity: isEn ? "4 to 6 Guests · 2 Double Beds" : "4 a 6 Huéspedes · 2 Camas Dobles",
         thumbnail: "/images/chalets/bruma-poltronas-madera.jpg",
         photos: [
