@@ -10,6 +10,14 @@ export const metadata: Metadata = {
   description:
     "Qué cookies y almacenamiento local usa pazionart.com, para qué sirven y cómo cambiar tu elección.",
   alternates: { canonical: `${SITE_URL}${COOKIE_POLICY_PATH}` },
+  openGraph: {
+    title: "Política de Cookies · Pazionart",
+    url: `${SITE_URL}${COOKIE_POLICY_PATH}`,
+    siteName: "Pazionart",
+    locale: "es_CO",
+    type: "website",
+    images: [{ url: "/og/og-home.jpg", width: 1200, height: 630, alt: "Pazionart" }],
+  },
   robots: { index: true, follow: true },
 };
 

@@ -37,6 +37,7 @@ import BookingModal from "@/components/BookingModal";
 import ChaletConfigurator from "@/components/ChaletConfigurator";
 import ValuesAccordion from "@/components/ValuesAccordion";
 import SplashMask from "@/components/SplashMask";
+import { SPLASH_SEEN_KEY, SPLASH_SKIP_ATTR } from "@/lib/splash";
 import LogoPazionart from "@/components/LogoPazionart";
 import DualThreshold from "@/components/DualThreshold";
 import RestaurantSection from "@/components/RestaurantSection";
@@ -49,6 +50,8 @@ import { CookiePreferencesButton } from "@/components/CookieConsent";
 import { COOKIE_POLICY_PATH, PRIVACY_POLICY_PATH } from "@/lib/legal";
 import CenaEstrellasSection from "@/components/CenaEstrellasSection";
 import { startSafeViewTransition } from "@/lib/viewTransition";
+import { isPlainClick } from "@/lib/spaLink";
+import { BUSINESS } from "@/lib/seo";
 import { usePreferences } from "@/context/PreferencesContext";
 
 if (typeof window !== "undefined") {
@@ -377,6 +380,11 @@ export default function HomeView({
 
   const handleCloseSplash = () => {
     setShowSplash(false);
+    // La entrada se ve una vez por sesión: el script inicial del layout la oculta en las siguientes cargas.
+    document.documentElement.setAttribute(SPLASH_SKIP_ATTR, "");
+    try {
+      sessionStorage.setItem(SPLASH_SEEN_KEY, "1");
+    } catch {}
   };
 
   const handleWorldSelection = (
@@ -423,7 +431,7 @@ export default function HomeView({
 
   return (
     <SmoothScroll>
-      {showSplash && <SplashMask onClose={handleCloseSplash} />}
+      {showSplash && <SplashMask skippable hold={0.6} onClose={handleCloseSplash} />}
       <DualThreshold
         isOpen={showThreshold}
         isSplashActive={showSplash}
@@ -1251,6 +1259,48 @@ export default function HomeView({
                   {isRestaurante ? t.contacto.footerTagRest : t.contacto.footerTagChalets}
                 </div>
               </div>
+
+              {/* Enlaces rastreables entre las páginas principales (SEO): clic normal = cambio de mundo sin recargar */}
+              <nav
+                aria-label="Pazionart"
+                className="w-full flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs sm:text-sm font-light tracking-wide"
+              >
+                <Link
+                  href="/"
+                  onClick={(e) => {
+                    // El cambio de mundo usa replaceState (fuera del router): volver al umbral aquí mismo.
+                    if (!isPlainClick(e)) return;
+                    e.preventDefault();
+                    try {
+                      window.history.replaceState(null, "", "/");
+                    } catch {}
+                    window.scrollTo({ top: 0 });
+                    handleOpenThreshold();
+                  }}
+                  className="underline-offset-2 hover:underline"
+                >
+                  {t.nav.homeName}
+                </Link>
+                {(["chalets", "restaurante"] as const).map((world) => (
+                  <a
+                    key={world}
+                    href={`/${world}`}
+                    aria-current={!showThreshold && activeWorld === world ? "page" : undefined}
+                    onClick={(e) => {
+                      if (!isPlainClick(e)) return;
+                      e.preventDefault();
+                      handleWorldSelection(world);
+                      window.scrollTo({ top: 0 });
+                    }}
+                    className="underline-offset-2 hover:underline"
+                  >
+                    {world === "chalets" ? t.nav.chaletsName : t.nav.restaurantName}
+                  </a>
+                ))}
+                <a href={BUSINESS.whatsapp} target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:underline">
+                  WhatsApp {BUSINESS.phoneDisplay}
+                </a>
+              </nav>
 
               {/* Enlaces legales (Ley 1581 de 2012) */}
               <nav

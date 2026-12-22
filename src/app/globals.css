@@ -29,6 +29,12 @@
   box-sizing: border-box;
 }
 
+/* Entrada animada del sitio público: oculta desde el primer pintado si ya se vio en esta sesión
+   o si el sistema pide reducir movimiento (el atributo lo pone el script inicial de app/layout.tsx). */
+html[data-pz-nosplash] .pz-splash-skippable {
+  display: none !important;
+}
+
 html {
   background-color: var(--noche);
   color: var(--luz);

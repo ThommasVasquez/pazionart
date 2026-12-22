@@ -5,6 +5,7 @@ import gsap from "gsap";
 import LogoTexto from "./LogoTexto";
 import { Bean, Berry, Blossom, Feline, Leaf, Mandala } from "./splashArt";
 import { usePreferences } from "@/context/PreferencesContext";
+import { SPLASH_SKIP_ATTR } from "@/lib/splash";
 
 export type SplashTheme = "bosque" | "floral" | "fogon";
 
@@ -12,9 +13,13 @@ const THEMES: SplashTheme[] = ["bosque", "floral", "fogon"];
 
 interface SplashMaskProps {
   onClose?: () => void;
+  /** Sitio público: se oculta desde el primer pintado si <html> trae SPLASH_SKIP_ATTR (ver globals.css). */
+  skippable?: boolean;
+  /** Segundos de contemplación al final, antes de disolverse. */
+  hold?: number;
 }
 
-export default function SplashMask({ onClose }: SplashMaskProps) {
+export default function SplashMask({ onClose, skippable = false, hold = 1.85 }: SplashMaskProps) {
   const { t } = usePreferences();
   // Selección aleatoria entre las 3 variantes en cada recarga/visita
   const [currentTheme, setCurrentTheme] = useState<SplashTheme | null>(null);
@@ -32,6 +37,11 @@ export default function SplashMask({ onClose }: SplashMaskProps) {
 
   // Selección estrictamente secuencial (1 -> 2 -> 3 -> 1...) en cada recarga sin repetirse
   useEffect(() => {
+    // Ya vista en esta sesión o «reducir movimiento»: el CSS la oculta desde el primer pintado y el padre la desmonta.
+    if (skippable && document.documentElement.hasAttribute(SPLASH_SKIP_ATTR)) {
+      onCloseRef.current?.();
+      return;
+    }
     const STORAGE_KEY = "pazionart_splash_seq_index";
     let nextIndex = 0;
     try {
@@ -46,7 +56,7 @@ export default function SplashMask({ onClose }: SplashMaskProps) {
       nextIndex = 0;
     }
     setCurrentTheme(THEMES[nextIndex]);
-  }, []);
+  }, [skippable]);
 
   // Ejecución de la coreografía para la variante seleccionada
   useEffect(() => {
@@ -141,12 +151,12 @@ export default function SplashMask({ onClose }: SplashMaskProps) {
         "-=0.45"
       )
       // 6. Contemplación tras terminar la escritura caligráfica antes de disolver hacia la web
-      .to({}, { duration: 1.85 });
+      .to({}, { duration: hold });
 
     return () => {
       tl.kill();
     };
-  }, [currentTheme]);
+  }, [currentTheme, hold]);
 
   if (isDone) return null;
 
@@ -155,7 +165,7 @@ export default function SplashMask({ onClose }: SplashMaskProps) {
   return (
     <div
       ref={splashRef}
-      className={`fixed inset-0 z-[1000] flex items-center justify-center overflow-hidden select-none pointer-events-none ${
+      className={`${skippable ? "pz-splash-skippable " : ""}fixed inset-0 z-[1000] flex items-center justify-center overflow-hidden select-none pointer-events-none ${
         activeTheme === "bosque"
           ? "bg-[#151D14]"
           : activeTheme === "floral"

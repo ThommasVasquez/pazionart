@@ -1,3 +1,5 @@
+import { CHALETS } from "@/lib/seo";
+
 export const WOMPI_PUBLIC_KEY =
   process.env.NEXT_PUBLIC_WOMPI_PUBLIC_KEY || "pub_prod_OlzWfBzxVSTdh3pF5wySLPLmJK3D8RUp";
 
@@ -5,22 +7,12 @@ export const WOMPI_PUBLIC_KEY =
 export const WOMPI_API_URL = "https://production.wompi.co/v1";
 
 /**
- * Precios oficiales en COP de Pazionart
+ * Precios oficiales en COP de Pazionart: salen de CHALETS (src/lib/seo.ts), la misma fuente
+ * que usan la web, el JSON-LD y llms.txt. El abono es la mitad de la noche.
  */
-export const CHALET_PRICES: Record<string, { full: number; deposit: number }> = {
-  "Chalet Susurros": {
-    full: 280000,
-    deposit: 140000,
-  },
-  "Chalet Aroma": {
-    full: 200000,
-    deposit: 100000,
-  },
-  "Chalet Bruma": {
-    full: 220000,
-    deposit: 110000,
-  },
-};
+export const CHALET_PRICES: Record<string, { full: number; deposit: number }> = Object.fromEntries(
+  CHALETS.map((c) => [c.name, { full: c.price, deposit: Math.round(c.price / 2) }])
+);
 
 export const RESTAURANT_DEPOSIT = 50000; // Abono para reserva de mesa
 

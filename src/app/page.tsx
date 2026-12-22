@@ -9,12 +9,8 @@ export const metadata: Metadata = {
   description: page.description,
   keywords: KEYWORDS,
   alternates: {
+    // Sin hreflang mientras no exista una versión /en: apuntar todos los idiomas a la misma URL no aporta.
     canonical: SITE_URL,
-    languages: {
-      "es-CO": SITE_URL,
-      es: SITE_URL,
-      "x-default": SITE_URL,
-    },
   },
   openGraph: {
     title: page.ogTitle,

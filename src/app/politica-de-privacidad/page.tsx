@@ -9,6 +9,14 @@ export const metadata: Metadata = {
   description:
     "Cómo Pazionart recolecta, usa y protege tus datos personales conforme a la Ley 1581 de 2012 y sus decretos reglamentarios.",
   alternates: { canonical: `${SITE_URL}${PRIVACY_POLICY_PATH}` },
+  openGraph: {
+    title: "Política de Tratamiento de Datos Personales · Pazionart",
+    url: `${SITE_URL}${PRIVACY_POLICY_PATH}`,
+    siteName: "Pazionart",
+    locale: "es_CO",
+    type: "website",
+    images: [{ url: "/og/og-home.jpg", width: 1200, height: 630, alt: "Pazionart" }],
+  },
   robots: { index: true, follow: true },
 };
 

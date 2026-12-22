@@ -14,6 +14,7 @@ import AccountModal, {
 } from "@/components/AccountModal";
 import WorldCrossPromo from "@/components/WorldCrossPromo";
 import { usePreferences } from "@/context/PreferencesContext";
+import { isPlainClick } from "@/lib/spaLink";
 
 interface NavbarProps {
   onOpenBooking: () => void;
@@ -307,8 +308,14 @@ export default function Navbar({
                       : "glass-panel-dark border-[#8D996E]/30"
                   }`}
                 >
-                  <button
-                    onClick={() => onSelectWorld("chalets")}
+                  <a
+                    href="/chalets"
+                    aria-current={activeWorld === "chalets" ? "page" : undefined}
+                    onClick={(e) => {
+                      if (!isPlainClick(e)) return;
+                      e.preventDefault();
+                      onSelectWorld("chalets");
+                    }}
                     className={`min-w-9 min-h-9 md:min-w-0 md:min-h-0 px-2.5 md:px-3.5 py-1 rounded-full text-xs font-mono uppercase tracking-wider transition-all cursor-pointer flex items-center justify-center ${
                       activeWorld === "chalets"
                         ? "bg-[#8D996E] text-[#151D14] font-semibold shadow-sm"
@@ -321,9 +328,15 @@ export default function Navbar({
                   >
                     <Home className="w-3.5 h-3.5 md:hidden" />
                     <span className="hidden md:inline">{t.nav.chaletsName}</span>
-                  </button>
-                  <button
-                    onClick={() => onSelectWorld("restaurante")}
+                  </a>
+                  <a
+                    href="/restaurante"
+                    aria-current={activeWorld === "restaurante" ? "page" : undefined}
+                    onClick={(e) => {
+                      if (!isPlainClick(e)) return;
+                      e.preventDefault();
+                      onSelectWorld("restaurante");
+                    }}
                     className={`min-w-9 min-h-9 md:min-w-0 md:min-h-0 px-2.5 md:px-3.5 py-1 rounded-full text-xs font-mono uppercase tracking-wider transition-all cursor-pointer flex items-center justify-center ${
                       activeWorld === "restaurante"
                         ? "bg-[#A45D41] text-[#F5F2ED] font-semibold shadow-sm"
@@ -336,7 +349,7 @@ export default function Navbar({
                   >
                     <UtensilsCrossed className="w-3.5 h-3.5 md:hidden" />
                     <span className="hidden md:inline">{t.nav.restaurantName}</span>
-                  </button>
+                  </a>
                 </div>
 
                 {/* Globo de mensaje ("mensajito") emergiendo del selector */}
@@ -496,8 +509,12 @@ export default function Navbar({
 
           {onSelectWorld && (
             <div className="flex items-center gap-2 mt-3 pt-3 border-t border-[#8D996E]/20 w-full">
-              <button
-                onClick={() => {
+              <a
+                href="/chalets"
+                aria-current={activeWorld === "chalets" ? "page" : undefined}
+                onClick={(e) => {
+                  if (!isPlainClick(e)) return;
+                  e.preventDefault();
                   setIsMobileMenuOpen(false);
                   onSelectWorld("chalets");
                 }}
@@ -510,9 +527,13 @@ export default function Navbar({
                 }`}
               >
                 {t.nav.chaletsName}
-              </button>
-              <button
-                onClick={() => {
+              </a>
+              <a
+                href="/restaurante"
+                aria-current={activeWorld === "restaurante" ? "page" : undefined}
+                onClick={(e) => {
+                  if (!isPlainClick(e)) return;
+                  e.preventDefault();
                   setIsMobileMenuOpen(false);
                   onSelectWorld("restaurante");
                 }}
@@ -525,7 +546,7 @@ export default function Navbar({
                 }`}
               >
                 {t.nav.restaurantName}
-              </button>
+              </a>
             </div>
           )}
 
