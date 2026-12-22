@@ -236,7 +236,9 @@ export default function IntranetShell() {
             emoji: roleEmoji(m.workTitle, m.jobTitle),
             title: m.workTitle || m.jobTitle || "",
             awayUntil: m.awayUntil || null,
-            ...workStatus(m.workWindows, m.awayUntil, nowMs),
+            mode: m.availability?.mode || "turnos",
+            manualOff: Boolean(m.availability?.off),
+            ...workStatus(m.workWindows, m.awayUntil, nowMs, m.availability),
           },
         ])
       ),
@@ -1055,6 +1057,9 @@ export default function IntranetShell() {
           isLight={isLight}
           onClose={() => setShowProfile(false)}
           onSaved={(updated) => setUser(updated)}
+          onAvailabilityChanged={() => {
+            void intranetFetch<{ ok: boolean; team: TeamMember[] }>("/api/team").then((r) => setTeam(r.team || [])).catch(() => {});
+          }}
         />
       )}
 

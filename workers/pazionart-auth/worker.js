@@ -521,7 +521,7 @@ async function listAllUsersForAdmin(env) {
 __name(listAllUsersForAdmin, "listAllUsersForAdmin");
 async function listTeamDirectory(env) {
   const res = await env.DB.prepare(
-    "SELECT id, email, name, role, avatar_url, job_title, phone, disabled FROM users WHERE disabled = 0 ORDER BY CASE WHEN email = ? THEN 0 ELSE 1 END, created_at ASC"
+    "SELECT id, email, name, role, avatar_url, job_title, phone, disabled, availability_json FROM users WHERE disabled = 0 ORDER BY CASE WHEN email = ? THEN 0 ELSE 1 END, created_at ASC"
   ).bind(SUPERADMIN_EMAIL).all();
   // Cargo de la ficha laboral y vacaciones aprobadas que cubren hoy: el emoji del cargo y el 🚫 «no contactar» junto a la foto.
   const work = /* @__PURE__ */ new Map();
@@ -562,11 +562,17 @@ async function listTeamDirectory(env) {
       phone: u.phone || "",
       workTitle: w ? [w.job_title, w.area].filter(Boolean).join(" \xB7 ") : "",
       awayUntil: w?.away_until || null,
-      workWindows: windows.has(u.id) ? windows.get(u.id).sort((a, b) => a[0] - b[0]) : null
+      workWindows: windows.has(u.id) ? windows.get(u.id).sort((a, b) => a[0] - b[0]) : null,
+      availability: parseAvailability(u.availability_json)
     };
   });
 }
 __name(listTeamDirectory, "listTeamDirectory");
+function parseAvailability(raw) {
+  const a = safeJsonParse(raw, {}) || {};
+  return { mode: a.mode === "siempre" ? "siempre" : "turnos", off: a.off === true };
+}
+__name(parseAvailability, "parseAvailability");
 async function listAdminChannelMatrix(env) {
   const users = await listAllUsersForAdmin(env);
   const res = await env.DB.prepare(
@@ -8060,7 +8066,14 @@ var worker_default = {
           }
           await env.DB.prepare("UPDATE users SET notify_prefs_json = ? WHERE id = ?").bind(JSON.stringify(prefs), authUser.id).run();
         }
-        await logAudit(env, { ...authUser, name }, { action: "profile_updated", category: "auth", targetLabel: name, details: "Perfil actualizado" });
+        // Disponibilidad (aura de la foto): según turnos o 24/7, y «fuera de horario» puesto a mano.
+        let auditDetails = "Perfil actualizado";
+        if (body?.availability && typeof body.availability === "object") {
+          const availability = { mode: body.availability.mode === "siempre" ? "siempre" : "turnos", off: body.availability.off === true };
+          await env.DB.prepare("UPDATE users SET availability_json = ? WHERE id = ?").bind(JSON.stringify(availability), authUser.id).run();
+          auditDetails = "Disponibilidad: " + (availability.off ? "fuera de horario" : availability.mode === "siempre" ? "de turno 24/7" : "seg\xFAn turnos");
+        }
+        await logAudit(env, { ...authUser, name }, { action: "profile_updated", category: "auth", targetLabel: name, details: auditDetails });
         const fresh = await authenticate(request, env);
         return json({ ok: true, user: publicUser(fresh) }, 200, cors);
       } catch (err) {
