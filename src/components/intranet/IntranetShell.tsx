@@ -221,6 +221,32 @@ export default function IntranetShell() {
   const userId = user?.id;
 
   // Insignia junto a cada foto: emoji del cargo (ficha laboral o perfil) y 🚫 mientras esté de vacaciones.
+  // El estado de los demás (aura, «fuera de horario», vacaciones) se refresca solo: cada minuto con la
+  // pestaña visible y al volver a ella. Solo se reemplaza la lista si algo cambió.
+  useEffect(() => {
+    if (!userId) return;
+    let last = "";
+    const refresh = () => {
+      if (document.visibilityState !== "visible") return;
+      intranetFetch<{ ok: boolean; team: TeamMember[] }>("/api/team")
+        .then((r) => {
+          const next = JSON.stringify(r.team || []);
+          if (next === last) return;
+          last = next;
+          setTeam(r.team || []);
+        })
+        .catch(() => {});
+    };
+    const t = window.setInterval(refresh, 60_000);
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.clearInterval(t);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [userId]);
+
   // El aura depende de la hora: se recalcula cada minuto.
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
