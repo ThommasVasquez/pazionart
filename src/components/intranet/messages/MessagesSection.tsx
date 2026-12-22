@@ -9,6 +9,7 @@ import ChatThread from "./ChatThread";
 import { ChatModal, NewChatDialog, NewRoomDialog, RoomSettingsDialog } from "./ChatDialogs";
 import { ChatTermsDialog, ChatTermsGate } from "./ChatTerms";
 import { chatTheme } from "./theme";
+import { RoomAvatar } from "./RoomAvatar";
 import MeetingsSection from "../meetings/MeetingsSection";
 
 const ROOM_KEY = "pz_chat_room";
@@ -237,9 +238,12 @@ export default function MessagesSection({
         {peer ? (
           <UserAvatar name={peer.name} url={peer.avatarUrl} className="w-10 h-10 text-sm shrink-0" />
         ) : (
-          <span className={`shrink-0 rounded-xl flex items-center justify-center ${branch ? "w-7 h-7" : "w-10 h-10"} ${t.sub} ${r.access === "hidden" ? t.muted : t.accent}`}>
-            <Icon className={branch ? "w-3.5 h-3.5" : "w-4 h-4"} />
-          </span>
+          <RoomAvatar
+            icon={r.access === "hidden" ? null : r.icon}
+            fallback={<Icon className={branch ? "w-3.5 h-3.5" : "w-4 h-4"} />}
+            className={`shrink-0 rounded-xl ${branch ? "w-7 h-7" : "w-10 h-10"} ${t.sub} ${r.access === "hidden" ? t.muted : t.accent}`}
+            emojiClass={branch ? "text-sm" : "text-xl"}
+          />
         )}
         <span className="flex-1 min-w-0">
           <span className="flex items-center gap-1.5">
@@ -315,7 +319,7 @@ export default function MessagesSection({
 
   const live = data?.meetingsLive || 0;
   const tabs = (
-    <div role="tablist" aria-label="Mensajes o reuniones" className={`grid grid-cols-2 gap-1 p-1 rounded-xl ${t.sub}`}>
+    <div role="tablist" aria-label="Chats o reuniones" className={`grid grid-cols-2 gap-1 p-1 rounded-xl ${t.sub}`}>
       {(
         [
           ["chats", "Chats", MessagesSquare],
@@ -354,7 +358,7 @@ export default function MessagesSection({
         <div className={`px-4 pt-4 pb-3 border-b ${t.line} space-y-3`}>
           <div className="flex items-center gap-2">
             <MessagesSquare className={`w-5 h-5 ${t.accent}`} />
-            <p className="flex-1 text-base font-semibold" role="heading" aria-level={1}>Mensajes</p>
+            <p className="flex-1 text-base font-semibold" role="heading" aria-level={1}>Chat</p>
           </div>
           <div className="md:max-w-sm">{tabs}</div>
         </div>
@@ -370,7 +374,7 @@ export default function MessagesSection({
         <div className={`px-4 pt-4 pb-3 border-b ${t.line} space-y-3`}>
           <div className="flex items-center gap-2">
             <MessagesSquare className={`w-5 h-5 ${t.accent}`} />
-            <p className="flex-1 text-base font-semibold" role="heading" aria-level={1}>Mensajes</p>
+            <p className="flex-1 text-base font-semibold" role="heading" aria-level={1}>Chat</p>
             <button
               type="button"
               onClick={() => setDialog({ kind: "chooser" })}

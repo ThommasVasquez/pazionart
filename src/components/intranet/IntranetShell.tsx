@@ -684,7 +684,7 @@ export default function IntranetShell() {
     icon: React.ComponentType<{ className?: string }>;
   }> = [
     { id: "overview", label: "Resumen", icon: LayoutDashboard },
-    { id: "messages", label: "Mensajes", icon: MessagesSquare },
+    { id: "messages", label: "Chat", icon: MessagesSquare },
     { id: "announcements", label: "Anuncios", icon: Megaphone },
     { id: "content", label: "Biblioteca de contenido", icon: Clapperboard },
     { id: "restaurant", label: "Control restaurante", icon: UtensilsCrossed },

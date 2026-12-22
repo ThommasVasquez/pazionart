@@ -1811,7 +1811,7 @@ function formatAssistantAction(row, fileName) {
 }
 __name(formatAssistantAction, "formatAssistantAction");
 var ASSISTANT_SECTIONS = {
-  overview: "Resumen", announcements: "Anuncios", messages: "Mensajes", meetings: "Reuniones (en Mensajes)", mail: "Correo", phones: "Números y WhatsApp", content: "Biblioteca de contenido",
+  overview: "Resumen", announcements: "Anuncios", messages: "Chat", meetings: "Reuniones (en Chat)", mail: "Correo", phones: "Números y WhatsApp", content: "Biblioteca de contenido",
   platforms: "Plataformas", operations: "Operación diaria", shifts: "Turnos del equipo", reservations: "Reservas",
   turnovers: "Alistamiento chalets", maintenance: "Mantenimiento", restaurant: "Control restaurante", shop: "Tienda y ventas (POS)",
   cash: "Cierre de caja", library: "Manual corporativo", payroll: "Nómina / Mi ficha laboral", reports: "Reportes",
@@ -1821,8 +1821,8 @@ var ASSISTANT_SECTIONS = {
 var ASSISTANT_MANUAL = `GUÍA DE LA INTRANET DE PAZIONART (para responder "cómo hago…")
 - Resumen [[overview]]: tablero del día con pendientes, llegadas y avisos.
 - Anuncios [[announcements]]: publicaciones del equipo con comentarios, reacciones, encuestas, menciones con @ y fecha límite. Dirección puede programar y fijar.
-- Mensajes [[messages]]: chat interno. Conversaciones públicas (las ve todo el equipo) o privadas (solo sus integrantes); dentro de una conversación se abren ramas, públicas o privadas, para cada departamento o tema. Cualquiera abre una conversación con «Nueva». Se adjuntan documentos, fotos y notas de voz (se pueden pasar a texto con «Pasar a texto»). Una foto se responde con un dibujo o anotación encima («Responder con dibujo»), sin descargarla. Las palomitas muestran entregado (grises) y leído (de color); en una nota de voz, leída es escuchada o pasada a texto. «Info» en tu mensaje dice quién lo recibió y lo leyó y a qué hora. Se puede silenciar una conversación. El texto entre asteriscos (*así*) sale en negrita. También: _cursiva_, ~tachado~ y tres acentos graves alrededor para monoespaciado. Con «Nueva» se abre un chat directo con una persona o una conversación de grupo. Manteniendo presionado un mensaje (o clic derecho) se reacciona con un emoji, se responde, se edita (15 minutos), se reenvía o se elimina para todos o solo para ti. Al escribir «@» se elige a quién mencionar: le llega aviso aunque tenga la sala silenciada y la sala se marca con «@». La primera vez se leen y aceptan las «Normas de uso» (también en el enlace al pie de la lista).
-- Reuniones (pestaña «Reuniones» dentro de Mensajes [[messages]]): llamadas y videollamadas del equipo dentro de la intranet, con copiloto de IA. Al terminar, la reunión se transcribe y la IA (Gemini) redacta el acta: resumen, temas, decisiones, tareas con responsable y fecha, y pendientes. El acta llega como notificación a quienes estuvieron y queda en la pestaña Reuniones de Mensajes, donde se puede copiar o descargar. Se abre una reunión con «Nueva reunión» en esa pestaña (para todo el equipo o para personas elegidas), o se llama desde un chat directo o privado de Mensajes con los botones de teléfono y cámara. Quien abre la reunión (y Dirección) puede terminarla para todos.
+- Chat [[messages]]: chat interno (antes se llamaba «Mensajes»). Conversaciones públicas (las ve todo el equipo) o privadas (solo sus integrantes); dentro de una conversación se abren ramas, públicas o privadas, para cada departamento o tema. Cualquiera abre una conversación con «Nueva». Se adjuntan documentos, fotos y notas de voz (se pueden pasar a texto con «Pasar a texto»). Una foto se responde con un dibujo o anotación encima («Responder con dibujo»), sin descargarla. Las palomitas muestran entregado (grises) y leído (de color); en una nota de voz, leída es escuchada o pasada a texto. «Info» en tu mensaje dice quién lo recibió y lo leyó y a qué hora. Se puede silenciar una conversación. El texto entre asteriscos (*así*) sale en negrita. También: _cursiva_, ~tachado~ y tres acentos graves alrededor para monoespaciado. Con «Nueva» se abre un chat directo con una persona o una conversación de grupo. Manteniendo presionado un mensaje (o clic derecho) se reacciona con un emoji o con «Me apaziona» (la reacción de Pazionart, con su isotipo), se responde, se edita (15 minutos), se reenvía o se elimina para todos o solo para ti. Al escribir «@» se elige a quién mencionar: le llega aviso aunque tenga la sala silenciada y la sala se marca con «@». La primera vez se leen y aceptan las «Normas de uso» (también en el enlace al pie de la lista). A una conversación o rama se le pone icono, un emoji o una foto, en sus detalles (tocando su nombre arriba) o al crearla; lo cambian quien la creó o Dirección.
+- Reuniones (pestaña «Reuniones» dentro de Chat [[messages]]): llamadas y videollamadas del equipo dentro de la intranet, con copiloto de IA. Al terminar, la reunión se transcribe y la IA (Gemini) redacta el acta: resumen, temas, decisiones, tareas con responsable y fecha, y pendientes. El acta llega como notificación a quienes estuvieron y queda en la pestaña Reuniones del Chat, donde se puede copiar o descargar. Se abre una reunión con «Nueva reunión» en esa pestaña (para todo el equipo o para personas elegidas), o se llama desde un chat directo o privado del Chat con los botones de teléfono y cámara. Quien abre la reunión (y Dirección) puede terminarla para todos.
 - Correo [[mail]]: buzón de PowerMail dentro de la intranet. Se conecta una vez con una "contraseña de app" creada en PowerMail (Ajustes → App passwords). Tiene carpetas, búsqueda, responder, reenviar y adjuntos.
 - Números y WhatsApp [[phones]]: líneas de la empresa y quién las usa.
 - Biblioteca de contenido [[content]] y Plataformas [[platforms]]: fotos, videos y redes (Instagram, Facebook, TikTok, Booking, Airbnb) con su responsable.
@@ -3320,6 +3320,18 @@ async function chatReactionsFor(env, ids) {
 }
 __name(chatReactionsFor, "chatReactionsFor");
 // Aviso a quien escribió: «Camilo reaccionó 👍».
+// «Me apaziona»: la reacción propia de Pazionart (se dibuja con el isotipo).
+var CHAT_REACTION_APAZIONA = "apaziona";
+function chatEmojiOk(e) {
+  return typeof e === "string" && e.length <= 16 && /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(e);
+}
+__name(chatEmojiOk, "chatEmojiOk");
+// Clave en R2 de la foto del icono de una sala (solo si es una foto subida a esa sala).
+function chatRoomIconKey(room) {
+  const m = String(room?.icon || "").match(/\/api\/avatars\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_.-]+)$/);
+  return m && m[1] === room.id ? "avatars/" + m[1] + "/" + m[2] : null;
+}
+__name(chatRoomIconKey, "chatRoomIconKey");
 async function chatPushReaction(env, actor, room, parent, msg, emoji) {
   if (!env.VAPID_PRIVATE_JWK || !env.VAPID_PUBLIC_KEY) return 0;
   const uid = msg.user_id;
@@ -3333,7 +3345,7 @@ async function chatPushReaction(env, actor, room, parent, msg, emoji) {
   const payload = {
     id: "chat-" + room.id,
     kind: "chat",
-    title: (actor.name || "Alguien") + " reaccion\xF3 " + emoji + (where ? " \xB7 " + where : ""),
+    title: (actor.name || "Alguien") + " reaccion\xF3 " + (emoji === CHAT_REACTION_APAZIONA ? "\xABMe apaziona\xBB" : emoji) + (where ? " \xB7 " + where : ""),
     body: "A tu mensaje: \xAB" + chatPreview(msg).slice(0, 140) + "\xBB",
     section: "messages",
     room: room.id,
@@ -5054,7 +5066,7 @@ var worker_default = {
           if (env.__ctx?.waitUntil) env.__ctx.waitUntil(p);
         };
         const termsOk = async () => Boolean(await env.DB.prepare("SELECT 1 FROM chat_terms WHERE user_id = ? AND version = ?").bind(authUser.id, CHAT_TERMS_VERSION).first());
-        const termsError = () => json({ ok: false, code: "terms", error: "Acepta las normas de uso de Mensajes para escribir." }, 403, cors);
+        const termsError = () => json({ ok: false, code: "terms", error: "Acepta las normas de uso del Chat para escribir." }, 403, cors);
         // Estado de mis mensajes: enviado, entregado a todos o leído por todos (en voz: escuchado o pasado a texto).
         const receiptsFor = async (room, parent, mineRows) => {
           if (!mineRows.length) return {};
@@ -5087,6 +5099,7 @@ var worker_default = {
           parentTitle: parent?.title || null,
           title: r.title,
           topic: r.topic || "",
+          icon: r.icon || null,
           visibility: r.visibility,
           createdBy: r.created_by,
           createdAt: r.created_at,
@@ -5208,6 +5221,8 @@ var worker_default = {
           const title = String(body?.title || "").replace(/\s+/g, " ").trim().slice(0, 80);
           if (!title) return json({ ok: false, error: "Ponle un nombre a la conversaci\xF3n." }, 400, cors);
           const topic = String(body?.topic || "").trim().slice(0, 300);
+          const icon = String(body?.icon || "").trim();
+          if (icon && !chatEmojiOk(icon)) return json({ ok: false, error: "El icono debe ser un emoji." }, 400, cors);
           const visibility = body?.visibility === "private" ? "private" : "public";
           let parent = null;
           if (body?.parentId) {
@@ -5230,7 +5245,7 @@ var worker_default = {
           const who = authUser.name || "Alguien";
           const sysText = parent ? who + " abri\xF3 la rama \xAB" + title + "\xBB" + (visibility === "private" ? " (privada)" : "") : who + (visibility === "private" ? " cre\xF3 esta sala privada" : " cre\xF3 esta conversaci\xF3n");
           const stmts = [
-            env.DB.prepare("INSERT INTO chat_rooms (id, parent_id, title, topic, visibility, created_by, created_at, updated_at, last_seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)").bind(id, parent?.id || null, title, topic, visibility, authUser.id, nowIso, nowIso),
+            env.DB.prepare("INSERT INTO chat_rooms (id, parent_id, title, topic, icon, visibility, created_by, created_at, updated_at, last_seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)").bind(id, parent?.id || null, title, topic, icon || null, visibility, authUser.id, nowIso, nowIso),
             env.DB.prepare("INSERT INTO chat_members (room_id, user_id, is_member, joined_at) VALUES (?, ?, ?, ?)").bind(id, authUser.id, visibility === "private" ? 1 : 0, nowIso),
             ...members.map((uid) => env.DB.prepare("INSERT INTO chat_members (room_id, user_id, is_member, joined_at) VALUES (?, ?, 1, ?)").bind(id, uid, nowIso)),
             ...chatSystemStmts(env, id, authUser.id, sysText, nowIso),
@@ -5246,7 +5261,7 @@ var worker_default = {
           return json({ ok: true, id }, 201, cors);
         }
 
-        const roomMatch = url.pathname.match(/^\/api\/chat\/rooms\/(crm_[A-Za-z0-9]{4,40})(\/messages|\/join|\/typing|\/search)?$/);
+        const roomMatch = url.pathname.match(/^\/api\/chat\/rooms\/(crm_[A-Za-z0-9]{4,40})(\/messages|\/join|\/typing|\/search|\/icon)?$/);
         if (roomMatch) {
           const rc = await chatLoadRoom(env, authUser, roomMatch[1]);
           if (!rc) return json({ ok: false, error: "No encontr\xE9 esa conversaci\xF3n." }, 404, cors);
@@ -5401,6 +5416,41 @@ var worker_default = {
             return json({ ok: true }, 200, cors);
           }
 
+          // Foto como icono de la conversación (como la foto de un grupo de WhatsApp).
+          if (sub === "/icon" && (request.method === "POST" || request.method === "DELETE")) {
+            if (room.direct_key) return json({ ok: false, error: "Un chat directo usa la foto de la otra persona." }, 400, cors);
+            if (!(room.created_by === authUser.id || oversight)) return json({ ok: false, error: "Solo quien la cre\xF3 o Direcci\xF3n pueden cambiar el icono." }, 403, cors);
+            const who = authUser.name || "Alguien";
+            let next = null;
+            if (request.method === "POST") {
+              const form = await request.formData().catch(() => null);
+              const file = form?.get("icon");
+              if (!file || typeof file === "string") return json({ ok: false, error: "Elige una foto." }, 400, cors);
+              if (file.size > 2 * 1024 * 1024) return json({ ok: false, error: "La foto supera 2 MB." }, 400, cors);
+              const bytes = new Uint8Array(await file.arrayBuffer());
+              const isJpg = bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
+              const isPng = bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71;
+              const isWebp = bytes[8] === 87 && bytes[9] === 69 && bytes[10] === 66 && bytes[11] === 80;
+              if (!isJpg && !isPng && !isWebp) return json({ ok: false, error: "La foto debe ser JPG, PNG o WebP." }, 400, cors);
+              const ext = isJpg ? "jpg" : isPng ? "png" : "webp";
+              const fileName = makeId("ri") + "." + ext;
+              await env.FILES.put("avatars/" + room.id + "/" + fileName, bytes, {
+                httpMetadata: { contentType: isJpg ? "image/jpeg" : isPng ? "image/png" : "image/webp" },
+                customMetadata: { uploadedBy: authUser.email }
+              });
+              next = url.origin + "/api/avatars/" + room.id + "/" + fileName;
+            } else if (!room.icon) {
+              return json({ ok: true, icon: null }, 200, cors);
+            }
+            const oldKey = chatRoomIconKey(room);
+            await env.DB.batch([
+              env.DB.prepare("UPDATE chat_rooms SET icon = ? WHERE id = ?").bind(next, room.id),
+              ...chatSystemStmts(env, room.id, authUser.id, who + (next ? " cambi\xF3 la foto del icono" : " quit\xF3 el icono"), nowIso)
+            ]);
+            if (oldKey) await env.FILES.delete(oldKey).catch(() => {});
+            return json({ ok: true, icon: next }, 200, cors);
+          }
+
           if (!sub && request.method === "PATCH") {
             const body = await request.json().catch(() => null) || {};
             if (typeof body.pinned === "boolean") {
@@ -5416,7 +5466,7 @@ var worker_default = {
               await env.DB.prepare("INSERT INTO chat_members (room_id, user_id, is_member, marked_unread, joined_at) VALUES (?, ?, 0, ?, ?) ON CONFLICT(room_id, user_id) DO UPDATE SET marked_unread = excluded.marked_unread").bind(room.id, authUser.id, body.markedUnread ? 1 : 0, nowIso).run();
               if (Object.keys(body).length === 1) return json({ ok: true }, 200, cors);
             }
-            if (room.direct_key && (body.title !== void 0 || body.topic !== void 0 || body.addMembers || body.removeMember || body.archived !== void 0)) {
+            if (room.direct_key && (body.title !== void 0 || body.topic !== void 0 || body.icon !== void 0 || body.addMembers || body.removeMember || body.archived !== void 0)) {
               return json({ ok: false, error: "En un chat directo solo puedes silenciar los avisos." }, 400, cors);
             }
             const canManage = room.created_by === authUser.id || oversight;
@@ -5432,6 +5482,19 @@ var worker_default = {
               if (!title) return json({ ok: false, error: "Ponle un nombre a la conversaci\xF3n." }, 400, cors);
               const topic = typeof body.topic === "string" ? body.topic.trim().slice(0, 300) : room.topic;
               stmts.push(env.DB.prepare("UPDATE chat_rooms SET title = ?, topic = ? WHERE id = ?").bind(title, topic, room.id));
+              if (title !== room.title) stmts.push(...chatSystemStmts(env, room.id, authUser.id, who + " cambi\xF3 el nombre a \xAB" + title + "\xBB", nowIso));
+            }
+            // Icono con emoji (vacío lo quita). La foto se sube por /icon.
+            let oldIconKey = null;
+            if (typeof body.icon === "string") {
+              if (!canManage) return json({ ok: false, error: "Solo quien la cre\xF3 o Direcci\xF3n pueden cambiar el icono." }, 403, cors);
+              const icon = body.icon.trim();
+              if (icon && !chatEmojiOk(icon)) return json({ ok: false, error: "El icono debe ser un emoji." }, 400, cors);
+              if ((icon || null) !== (room.icon || null)) {
+                oldIconKey = chatRoomIconKey(room);
+                stmts.push(env.DB.prepare("UPDATE chat_rooms SET icon = ? WHERE id = ?").bind(icon || null, room.id));
+                stmts.push(...chatSystemStmts(env, room.id, authUser.id, who + (icon ? " cambi\xF3 el icono a " + icon : " quit\xF3 el icono"), nowIso));
+              }
             }
             let added = [];
             if (Array.isArray(body.addMembers) && body.addMembers.length) {
@@ -5462,6 +5525,7 @@ var worker_default = {
               stmts.push(env.DB.prepare("UPDATE chat_rooms SET archived = 1, updated_at = ? WHERE id = ? OR parent_id = ?").bind(nowIso, room.id, room.id));
             }
             if (stmts.length) await env.DB.batch(stmts);
+            if (oldIconKey) await env.FILES.delete(oldIconKey).catch(() => {});
             if (added.length) {
               const fresh = await env.DB.prepare("SELECT * FROM chat_rooms WHERE id = ?").bind(room.id).first();
               later(chatPushMessage(env, authUser, fresh, parent, { kind: "system", text: who + " te agreg\xF3 a \xAB" + room.title + "\xBB", seq: fresh.last_seq }, url.origin));
@@ -5547,7 +5611,7 @@ var worker_default = {
             if (msg.kind === "system" || msg.deleted_at) return json({ ok: false, error: "Ese mensaje no admite reacciones." }, 400, cors);
             const body = await request.json().catch(() => null);
             const emoji = String(body?.emoji || "").trim();
-            if (emoji && (emoji.length > 16 || !/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(emoji))) return json({ ok: false, error: "Esa reacci\xF3n no es un emoji." }, 400, cors);
+            if (emoji && emoji !== CHAT_REACTION_APAZIONA && !chatEmojiOk(emoji)) return json({ ok: false, error: "Esa reacci\xF3n no es un emoji." }, 400, cors);
             const prev = await env.DB.prepare("SELECT emoji FROM chat_reactions WHERE message_id = ? AND user_id = ?").bind(msg.id, authUser.id).first();
             await env.DB.batch([
               emoji

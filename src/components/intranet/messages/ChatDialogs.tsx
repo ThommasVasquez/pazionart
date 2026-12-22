@@ -2,9 +2,19 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Bell, BellOff, Check, CheckCheck, Clock, Forward, GitBranch, Globe2, Headphones, FileText, Loader2, Lock, LogOut, Search, Trash2, UserPlus, Users, X } from "lucide-react";
-import { UserAvatar } from "../ProfileModal";
+import { UserAvatar, squareJpeg } from "../ProfileModal";
 import { chatApi, chatRoomTitle, chatWhen, stripChatFormat, type ChatInfoPerson, type ChatMessage, type ChatPerson, type ChatReaction, type ChatRoom } from "@/lib/chat";
 import { chatTheme } from "./theme";
+import { ReactionGlyph, reactionLabel } from "./reactions";
+import { RoomAvatar, RoomIconEditor, roomIconIsPhoto } from "./RoomAvatar";
+
+/** La foto del icono, recortada cuadrada y reducida, lista para subir. */
+async function roomIconForm(file: File): Promise<FormData> {
+  if (!file.type.startsWith("image/") && !/\.(heic|heif)$/i.test(file.name)) throw new Error("Elige una imagen (JPG, PNG o WebP).");
+  const form = new FormData();
+  form.append("icon", await squareJpeg(file, 320), "icono.jpg");
+  return form;
+}
 
 export function ChatModal({
   title,
@@ -113,6 +123,10 @@ export function NewRoomDialog({
   const [topic, setTopic] = useState("");
   const [visibility, setVisibility] = useState<"public" | "private">(parent ? "private" : "public");
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // Icono: un emoji, o una foto que se sube apenas se crea la conversación.
+  const [emoji, setEmoji] = useState("");
+  const [photo, setPhoto] = useState<{ file: File; url: string } | null>(null);
+  useEffect(() => () => { if (photo) URL.revokeObjectURL(photo.url); }, [photo]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // En una rama de una sala privada solo se puede elegir entre sus integrantes.
@@ -133,7 +147,9 @@ export function NewRoomDialog({
     }
     setSaving(true);
     try {
-      const res = await chatApi.createRoom({ title: title.trim(), topic: topic.trim(), visibility, members: [...selected], parentId: parent?.id || null });
+      const res = await chatApi.createRoom({ title: title.trim(), topic: topic.trim(), icon: photo ? undefined : emoji || undefined, visibility, members: [...selected], parentId: parent?.id || null });
+      // Si la foto falla, la conversación ya existe: se abre igual y el icono se pone luego en sus detalles.
+      if (photo) await chatApi.setRoomIcon(res.id, await roomIconForm(photo.file)).catch(() => {});
       onCreated(res.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo crear.");
@@ -174,6 +190,26 @@ export function NewRoomDialog({
       }
     >
       <div className="space-y-4">
+        <div>
+          <span className={`block mb-1.5 text-xs font-semibold ${t.muted}`}>Icono (opcional)</span>
+          <RoomIconEditor
+            icon={photo?.url || emoji || null}
+            fallback={parent ? <GitBranch className="w-6 h-6" /> : visibility === "private" ? <Lock className="w-6 h-6" /> : <Globe2 className="w-6 h-6" />}
+            isLight={isLight}
+            onEmoji={(e) => {
+              setPhoto(null);
+              setEmoji(e);
+            }}
+            onPhoto={(file) => {
+              setEmoji("");
+              setPhoto({ file, url: URL.createObjectURL(file) });
+            }}
+            onRemove={() => {
+              setPhoto(null);
+              setEmoji("");
+            }}
+          />
+        </div>
         <label className="block">
           <span className={`text-xs font-semibold ${t.muted}`}>Nombre</span>
           <input
@@ -255,6 +291,20 @@ export function RoomSettingsDialog({
   const [error, setError] = useState<string | null>(null);
   const hidden = room.access === "hidden";
   const members = (room.members || []).map((id) => byId.get(id)).filter((p): p is ChatPerson => Boolean(p));
+  const roomFallback = room.parentId ? <GitBranch className="w-6 h-6" /> : room.visibility === "private" ? <Lock className="w-6 h-6" /> : <Globe2 className="w-6 h-6" />;
+
+  const runIcon = async (job: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await job();
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo cambiar el icono.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const run = async (body: Record<string, unknown>, after?: () => void) => {
     setBusy(true);
@@ -276,6 +326,20 @@ export function RoomSettingsDialog({
     <ChatModal title="Detalles de la conversación" isLight={isLight} onClose={onClose} wide>
       <div className="space-y-5">
         <div className="space-y-3">
+          {!room.direct &&
+            (room.canManage && !hidden ? (
+              <RoomIconEditor
+                icon={room.icon}
+                fallback={roomFallback}
+                isLight={isLight}
+                busy={busy}
+                onEmoji={(e) => void run({ icon: e })}
+                onPhoto={(file) => void runIcon(async () => chatApi.setRoomIcon(room.id, await roomIconForm(file)))}
+                onRemove={() => void (roomIconIsPhoto(room.icon) ? runIcon(() => chatApi.removeRoomIcon(room.id)) : run({ icon: "" }))}
+              />
+            ) : (
+              room.icon && <RoomAvatar icon={room.icon} fallback={roomFallback} className={`w-16 h-16 rounded-2xl ${t.sub} ${t.accent}`} emojiClass="text-4xl" label={room.title} />
+            ))}
           {room.canManage ? (
             <>
               <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={80} aria-label="Nombre" className={`w-full px-3 py-2.5 rounded-xl border text-sm font-semibold outline-none ${t.input}`} />
@@ -642,9 +706,12 @@ export function ForwardDialog({
                 {peer ? (
                   <UserAvatar name={peer.name} url={peer.avatarUrl} className="w-8 h-8 text-xs" />
                 ) : (
-                  <span className={`w-8 h-8 rounded-xl flex items-center justify-center ${t.sub} ${t.accent}`}>
-                    {r.parentId ? <GitBranch className="w-3.5 h-3.5" /> : r.visibility === "private" ? <Lock className="w-3.5 h-3.5" /> : <Globe2 className="w-3.5 h-3.5" />}
-                  </span>
+                  <RoomAvatar
+                    icon={r.icon}
+                    fallback={r.parentId ? <GitBranch className="w-3.5 h-3.5" /> : r.visibility === "private" ? <Lock className="w-3.5 h-3.5" /> : <Globe2 className="w-3.5 h-3.5" />}
+                    className={`w-8 h-8 rounded-xl ${t.sub} ${t.accent}`}
+                    emojiClass="text-base"
+                  />
                 )}
                 <span className="flex-1 min-w-0 text-sm truncate">{titleOf(r)}</span>
                 <span className={`w-5 h-5 rounded-md border flex items-center justify-center ${on ? "bg-[#8D996E] border-[#8D996E] text-white" : t.line}`}>{on && <Check className="w-3.5 h-3.5" />}</span>
@@ -695,7 +762,9 @@ export function ReactionsDialog({
                   <span className="block text-sm truncate">{mine ? "Tú" : p?.name || "Alguien"}</span>
                   {mine && <span className={`block text-[11px] ${t.muted}`}>Toca para quitarla</span>}
                 </span>
-                <span className="text-xl">{emoji}</span>
+                <span className="text-xl" title={reactionLabel(emoji)}>
+                  <ReactionGlyph emoji={emoji} />
+                </span>
               </button>
             </li>
           );
