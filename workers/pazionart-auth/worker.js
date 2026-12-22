@@ -523,15 +523,30 @@ async function listTeamDirectory(env) {
   const res = await env.DB.prepare(
     "SELECT id, email, name, role, avatar_url, job_title, phone, disabled FROM users WHERE disabled = 0 ORDER BY CASE WHEN email = ? THEN 0 ELSE 1 END, created_at ASC"
   ).bind(SUPERADMIN_EMAIL).all();
-  return (res.results || []).map((u) => ({
-    id: u.id,
-    email: String(u.email || "").toLowerCase(),
-    name: u.name,
-    role: u.role,
-    avatarUrl: u.avatar_url || null,
-    jobTitle: u.job_title || "",
-    phone: u.phone || ""
-  }));
+  // Cargo de la ficha laboral y vacaciones aprobadas que cubren hoy: el emoji del cargo y el 🚫 «no contactar» junto a la foto.
+  const work = /* @__PURE__ */ new Map();
+  try {
+    const today = todayBogotaIso();
+    const rows = await env.DB.prepare(
+      "SELECT e.user_id, e.job_title, e.area, (SELECT MAX(COALESCE(n.date_to, n.date_from)) FROM payroll_novelties n WHERE n.employee_id = e.id AND n.type = 'vacaciones' AND n.status = 'aprobada' AND n.date_from <= ? AND COALESCE(n.date_to, n.date_from) >= ?) AS away_until FROM employee_records e WHERE e.user_id IS NOT NULL AND e.status = 'activo'"
+    ).bind(today, today).all();
+    for (const r of rows.results || []) work.set(r.user_id, r);
+  } catch {
+  }
+  return (res.results || []).map((u) => {
+    const w = work.get(u.id);
+    return {
+      id: u.id,
+      email: String(u.email || "").toLowerCase(),
+      name: u.name,
+      role: u.role,
+      avatarUrl: u.avatar_url || null,
+      jobTitle: u.job_title || "",
+      phone: u.phone || "",
+      workTitle: w ? [w.job_title, w.area].filter(Boolean).join(" \xB7 ") : "",
+      awayUntil: w?.away_until || null
+    };
+  });
 }
 __name(listTeamDirectory, "listTeamDirectory");
 async function listAdminChannelMatrix(env) {

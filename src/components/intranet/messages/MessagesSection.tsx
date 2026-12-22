@@ -239,7 +239,7 @@ export default function MessagesSection({
         className={`w-full flex items-center gap-3 text-left rounded-xl cursor-pointer pointer-coarse:select-none [-webkit-touch-callout:none] ${branch ? "pl-7 pr-2 py-2" : "px-2 py-2.5"} ${isActive ? t.active : t.hover}`}
       >
         {peer && !r.icon ? (
-          <UserAvatar name={peer.name} url={peer.avatarUrl} className="w-10 h-10 text-sm shrink-0" />
+          <UserAvatar name={peer.name} url={peer.avatarUrl} userId={peer.id} className="w-10 h-10 text-sm shrink-0" />
         ) : (
           <RoomAvatar
             icon={r.access === "hidden" ? null : r.icon}

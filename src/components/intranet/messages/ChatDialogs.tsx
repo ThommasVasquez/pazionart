@@ -85,7 +85,7 @@ export function PeoplePicker({
                 aria-pressed={on}
                 className={`w-full flex items-center gap-3 px-2 py-1.5 rounded-xl text-left cursor-pointer ${on ? t.active : t.hover}`}
               >
-                <UserAvatar name={p.name} url={p.avatarUrl} className="w-8 h-8 text-xs" />
+                <UserAvatar name={p.name} url={p.avatarUrl} userId={p.id} className="w-8 h-8 text-xs" />
                 <span className="flex-1 min-w-0">
                   <span className="block text-sm truncate">{p.name}</span>
                   {p.jobTitle && <span className={`block text-[11px] truncate ${t.muted}`}>{p.jobTitle}</span>}
@@ -293,7 +293,7 @@ export function RoomSettingsDialog({
   const members = (room.members || []).map((id) => byId.get(id)).filter((p): p is ChatPerson => Boolean(p));
   const peer = room.direct ? byId.get((room.members || []).find((id) => id !== meId) || "") : undefined;
   const roomFallback = peer ? (
-    <UserAvatar name={peer.name} url={peer.avatarUrl} className="w-16 h-16 text-xl" />
+    <UserAvatar name={peer.name} url={peer.avatarUrl} userId={peer.id} className="w-16 h-16 text-xl" />
   ) : room.parentId ? (
     <GitBranch className="w-6 h-6" />
   ) : room.visibility === "private" ? (
@@ -440,7 +440,7 @@ export function RoomSettingsDialog({
               <ul className="space-y-0.5">
                 {members.map((p) => (
                   <li key={p.id} className="flex items-center gap-3 px-1 py-1.5">
-                    <UserAvatar name={p.name} url={p.avatarUrl} className="w-8 h-8 text-xs" />
+                    <UserAvatar name={p.name} url={p.avatarUrl} userId={p.id} className="w-8 h-8 text-xs" />
                     <span className="flex-1 min-w-0 text-sm truncate">
                       {p.name}
                       {p.id === room.createdBy && <span className={`ml-1.5 text-[11px] ${t.muted}`}>· la creó</span>}
@@ -554,7 +554,7 @@ export function MessageInfoDialog({
                   const p = byId.get(r.userId);
                   return (
                     <li key={r.userId} className="flex items-center gap-3 py-1">
-                      <UserAvatar name={p?.name || "?"} url={p?.avatarUrl} className="w-7 h-7 text-[11px]" />
+                      <UserAvatar name={p?.name || "?"} url={p?.avatarUrl} userId={p?.id} className="w-7 h-7 text-[11px]" />
                       <span className="flex-1 min-w-0 text-sm truncate">{p?.name || "Alguien"}</span>
                       <span className={`text-[11px] ${t.muted}`}>{g.when(r)}</span>
                     </li>
@@ -628,7 +628,7 @@ export function NewChatDialog({
               onClick={() => void pick(p.id)}
               className={`w-full flex items-center gap-3 px-2 py-1.5 rounded-xl text-left cursor-pointer disabled:opacity-60 ${t.hover}`}
             >
-              <UserAvatar name={p.name} url={p.avatarUrl} className="w-9 h-9 text-xs" />
+              <UserAvatar name={p.name} url={p.avatarUrl} userId={p.id} className="w-9 h-9 text-xs" />
               <span className="flex-1 min-w-0">
                 <span className="block text-sm truncate">{p.name}</span>
                 {p.jobTitle && <span className={`block text-[11px] truncate ${t.muted}`}>{p.jobTitle}</span>}
@@ -713,7 +713,7 @@ export function ForwardDialog({
             <li key={r.id}>
               <button type="button" onClick={() => toggle(r.id)} aria-pressed={on} className={`w-full flex items-center gap-3 px-2 py-1.5 rounded-xl text-left cursor-pointer ${on ? t.active : t.hover}`}>
                 {peer && !r.icon ? (
-                  <UserAvatar name={peer.name} url={peer.avatarUrl} className="w-8 h-8 text-xs" />
+                  <UserAvatar name={peer.name} url={peer.avatarUrl} userId={peer.id} className="w-8 h-8 text-xs" />
                 ) : (
                   <RoomAvatar
                     icon={r.icon}
@@ -766,7 +766,7 @@ export function ReactionsDialog({
                 onClick={onRemoveMine}
                 className={`w-full flex items-center gap-3 px-2 py-1.5 rounded-xl text-left ${mine ? `cursor-pointer ${t.hover}` : "cursor-default"}`}
               >
-                <UserAvatar name={p?.name || "?"} url={p?.avatarUrl} className="w-8 h-8 text-xs" />
+                <UserAvatar name={p?.name || "?"} url={p?.avatarUrl} userId={p?.id} className="w-8 h-8 text-xs" />
                 <span className="flex-1 min-w-0">
                   <span className="block text-sm truncate">{mine ? "Tú" : p?.name || "Alguien"}</span>
                   {mine && <span className={`block text-[11px] ${t.muted}`}>Toca para quitarla</span>}

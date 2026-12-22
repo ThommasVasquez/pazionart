@@ -2,7 +2,7 @@
 
 import AssistantWidget from "./AssistantWidget";
 import PullToRefresh from "./PullToRefresh";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -80,7 +80,8 @@ import RestaurantControlSection from "./RestaurantControlSection";
 import EnergySoftSignature from "@/components/EnergySoftSignature";
 import TabletModeScreen from "./restaurant/TabletModeScreen";
 import { NotificationBell, UrgentTaskModal } from "./NotificationCenter";
-import ProfileModal, { UserAvatar } from "./ProfileModal";
+import ProfileModal, { PersonBadgeContext, UserAvatar, type PersonBadge } from "./ProfileModal";
+import { roleEmoji } from "@/lib/roleEmoji";
 import { useNotifications, type NotificationItem } from "@/lib/notifications";
 import { disablePush, registerIntranetServiceWorker, resyncPush, setAppBadge } from "@/lib/push";
 import AppInstallCard from "./AppInstallCard";
@@ -218,6 +219,15 @@ export default function IntranetShell() {
 
   // App instalable: service worker y re-suscripción del push de este dispositivo.
   const userId = user?.id;
+
+  // Insignia junto a cada foto: emoji del cargo (ficha laboral o perfil) y 🚫 mientras esté de vacaciones.
+  const personBadges = useMemo(
+    () =>
+      new Map<string, PersonBadge>(
+        team.map((m) => [m.id, { emoji: roleEmoji(m.workTitle, m.jobTitle), title: m.workTitle || m.jobTitle || "", awayUntil: m.awayUntil || null }])
+      ),
+    [team]
+  );
 
   // Quien administra nómina y además tiene ficha propia ve «Mi ficha laboral» aparte de «Nómina».
   const canManagePayroll = Boolean(user?.canManagePayroll);
@@ -931,7 +941,7 @@ export default function IntranetShell() {
             isLight ? "hover:bg-[#F7F5EE]" : "hover:bg-[#222E21]"
           }`}
         >
-          <UserAvatar name={user.name} url={user.avatarUrl} />
+          <UserAvatar name={user.name} url={user.avatarUrl} userId={user.id} />
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-semibold truncate">{user.name}</span>
             <span className={`block text-[11px] truncate ${muted}`}>
@@ -995,6 +1005,7 @@ export default function IntranetShell() {
     <MentionMeContext.Provider
       value={{ id: user.id, canAnnounce: Boolean(user.canManageOperations), teamEmails: team.filter((m) => m.id !== user.id).map((m) => m.email) }}
     >
+    <PersonBadgeContext.Provider value={personBadges}>
     <div className={`min-h-screen flex ${canvasBg}`} style={{ "--sbw": `${sidebarWidth}px` } as React.CSSProperties}>
       {/* Sidebar escritorio */}
       <aside
@@ -1309,6 +1320,7 @@ export default function IntranetShell() {
       )}
       <AssistantWidget raised={activeSection === "messages"} user={user} isLight={isLight} sections={navItems.map((n) => ({ id: n.id, label: n.label }))} onNavigate={(id) => handleSelectSection(id)} />
     </div>
+    </PersonBadgeContext.Provider>
     </MentionMeContext.Provider>
   );
 }
