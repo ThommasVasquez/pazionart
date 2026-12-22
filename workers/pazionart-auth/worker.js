@@ -5034,7 +5034,8 @@ var worker_default = {
             const pic = /^https:\/\//.test(String(authUser.avatar_url || authUser.avatarUrl || "")) ? String(authUser.avatar_url || authUser.avatarUrl) : null;
             const p = await rtkCall(env, "/" + cfg.app_id + "/meetings/" + m.rtk_meeting_id + "/participants", {
               method: "POST",
-              body: JSON.stringify({ custom_participant_id: authUser.id, preset_name: host ? RTK_PRESET_HOST : RTK_PRESET_GUEST, name: authUser.name || "Equipo Pazionart", picture: pic, token: { expires_on: new Date(Date.now() + MEETING_OPEN_MS).toISOString() } })
+              // Sin foto, el campo no se envía (no como null).
+              body: JSON.stringify({ custom_participant_id: authUser.id, preset_name: host ? RTK_PRESET_HOST : RTK_PRESET_GUEST, name: authUser.name || "Equipo Pazionart", ...(pic ? { picture: pic } : {}), token: { expires_on: new Date(Date.now() + MEETING_OPEN_MS).toISOString() } })
             });
             token = p.data?.token || null;
             pid = p.data?.id || null;
