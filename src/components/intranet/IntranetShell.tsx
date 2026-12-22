@@ -46,6 +46,7 @@ import {
 } from "lucide-react";
 import MessagesSection from "./messages/MessagesSection";
 import MeetingHost from "./meetings/MeetingHost";
+import { MentionMeContext } from "./MentionHoverCard";
 import { chatApi } from "@/lib/chat";
 import LogoTexto from "@/components/LogoTexto";
 import ThemeSwitch from "@/components/ThemeSwitch";
@@ -223,6 +224,19 @@ export default function IntranetShell() {
       window.history.replaceState(null, "", "/intranet");
     }
   }, [userId]);
+
+  // «Mensaje» en la tarjeta de una mención (desde cualquier sección): ir al Chat y abrir ese chat directo.
+  useEffect(() => {
+    const onGo = (e: Event) => {
+      const d = (e as CustomEvent<{ section?: string; room?: string }>).detail;
+      if (d?.section !== "messages") return;
+      setActiveSection("messages");
+      setMobileNavOpen(false);
+      if (d.room) window.dispatchEvent(new CustomEvent("pz-chat-open", { detail: d.room }));
+    };
+    window.addEventListener("pz-go", onGo);
+    return () => window.removeEventListener("pz-go", onGo);
+  }, []);
 
   // Mensajes del service worker: llegó un push (refrescar campana) o se tocó una notificación (ir a la sección).
   const refreshNotifications = notif.refresh;
@@ -946,6 +960,7 @@ export default function IntranetShell() {
   }
 
   return (
+    <MentionMeContext.Provider value={user.id}>
     <div className={`min-h-screen flex ${canvasBg}`} style={{ "--sbw": `${sidebarWidth}px` } as React.CSSProperties}>
       {/* Sidebar escritorio */}
       <aside
@@ -1063,7 +1078,7 @@ export default function IntranetShell() {
             />
           )}
 
-          {activeSection === "messages" && <MessagesSection user={user} isLight={isLight} onUnread={setChatUnread} />}
+          {activeSection === "messages" && <MessagesSection user={user} team={team} isLight={isLight} onUnread={setChatUnread} />}
 
           {activeSection === "announcements" && (
             <AnnouncementsSection
@@ -1259,5 +1274,6 @@ export default function IntranetShell() {
       )}
       <AssistantWidget raised={activeSection === "messages"} user={user} isLight={isLight} sections={navItems.map((n) => ({ id: n.id, label: n.label }))} onNavigate={(id) => handleSelectSection(id)} />
     </div>
+    </MentionMeContext.Provider>
   );
 }
