@@ -259,7 +259,9 @@ export default function IntranetShell() {
         team.map((m) => [
           m.id,
           {
-            emoji: roleEmoji(m.workTitle, m.jobTitle),
+            emoji: m.badgeEmoji || roleEmoji(m.workTitle, m.jobTitle),
+            autoEmoji: roleEmoji(m.workTitle, m.jobTitle),
+            customEmoji: m.badgeEmoji || "",
             title: m.workTitle || m.jobTitle || "",
             awayUntil: m.awayUntil || null,
             mode: m.availability?.mode || "turnos",

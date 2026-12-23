@@ -243,6 +243,8 @@ export interface TeamMember {
   workWindows?: Array<[number, number]> | null;
   /** «turnos» sigue los turnos publicados, «siempre» = 24/7; «off» = fuera de horario puesto a mano. */
   availability?: { mode: "turnos" | "siempre"; off: boolean };
+  /** Emoji propio de la insignia; vacío = automático según el cargo. */
+  badgeEmoji?: string;
 }
 
 export interface AdminChannelRow {

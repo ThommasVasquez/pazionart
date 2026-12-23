@@ -34,6 +34,9 @@ export interface PersonBadge {
   nextStart: number | null;
   mode: "turnos" | "siempre";
   manualOff: boolean;
+  /** Emoji automático según el cargo y el elegido por la persona (vacío = automático). */
+  autoEmoji: string | null;
+  customEmoji: string;
 }
 export const PersonBadgeContext = createContext<ReadonlyMap<string, PersonBadge>>(new Map());
 
@@ -99,6 +102,71 @@ export function UserAvatar({
         </span>
       )}
     </span>
+  );
+}
+
+const BADGE_EMOJIS = ["⚡", "🔥", "🌿", "⭐", "🎨", "🎧", "☕", "🍷", "❤️", "🚀", "🌙", "🦋"];
+
+/** Emoji de la insignia junto a la foto: automático según el cargo o uno elegido. Se guarda al tocar. */
+function BadgeEmojiSettings({ userId, isLight, onChanged }: { userId: string; isLight: boolean; onChanged?: () => void }) {
+  const badge = usePersonBadge(userId);
+  const [custom, setCustom] = useState(badge?.customEmoji || "");
+  const [other, setOther] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const muted = isLight ? "text-[#1A2219]/60" : "text-[#F5F2ED]/55";
+  const idle = isLight ? "border-[#1A2219]/15" : "border-[#8D996E]/20";
+
+  const save = async (emoji: string) => {
+    const prev = custom;
+    setCustom(emoji);
+    setBusy(true);
+    setError(null);
+    try {
+      await intranetFetch("/api/me/profile", { method: "PATCH", body: JSON.stringify({ badgeEmoji: emoji }) });
+      setOther("");
+      onChanged?.();
+    } catch (e) {
+      setCustom(prev);
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const chip = (on: boolean) => `h-9 min-w-9 px-2 rounded-lg border text-base leading-none cursor-pointer disabled:opacity-60 ${on ? "border-[#8D996E] bg-[#8D996E]/20" : idle}`;
+
+  return (
+    <div>
+      <span className={`flex items-center gap-2 text-xs font-medium mb-1 ${muted}`}>
+        Emoji de mi insignia {busy && <Loader2 className="w-3 h-3 animate-spin" />}
+      </span>
+      <div className="flex flex-wrap gap-1.5">
+        <button type="button" disabled={busy} onClick={() => custom && void save("")} className={`${chip(!custom)} text-xs font-semibold`} aria-pressed={!custom}>
+          Automático {badge?.autoEmoji || ""}
+        </button>
+        {BADGE_EMOJIS.map((e) => (
+          <button key={e} type="button" disabled={busy} onClick={() => custom !== e && void save(e)} className={chip(custom === e)} aria-pressed={custom === e} aria-label={`Usar ${e}`}>
+            {e}
+          </button>
+        ))}
+        <input
+          value={other}
+          onChange={(e) => setOther(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              if (other.trim()) void save(other.trim());
+            }
+          }}
+          onBlur={() => other.trim() && other.trim() !== custom && void save(other.trim())}
+          placeholder="Otro"
+          maxLength={8}
+          aria-label="Otro emoji"
+          className={`h-9 w-16 px-2 rounded-lg border bg-transparent text-center text-base outline-none ${custom && !BADGE_EMOJIS.includes(custom) ? "border-[#8D996E] bg-[#8D996E]/20" : idle}`}
+        />
+      </div>
+      {error && <p className="text-xs text-red-400 mt-1">{error}</p>}
+    </div>
   );
 }
 
@@ -358,6 +426,7 @@ export default function ProfileModal({
             <span className={`block text-xs font-medium mb-1 ${muted}`}>Cargo</span>
             <input className={input} value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} maxLength={60} placeholder="Ej. Chef principal, Recepción, Marketing" />
           </label>
+          <BadgeEmojiSettings userId={user.id} isLight={isLight} onChanged={onAvailabilityChanged} />
           <label className="block">
             <span className={`block text-xs font-medium mb-1 ${muted}`}>Teléfono / WhatsApp</span>
             <input className={input} value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={25} inputMode="tel" autoComplete="tel" placeholder="+57 300 000 0000" />
