@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import {
+  ArrowRight,
   CalendarClock,
   CheckCircle2,
   CheckSquare,
@@ -17,7 +18,6 @@ import {
   getTodayBogota,
   intranetFetch,
   type PazionartUser,
-  type ShiftItem,
   type TaskItem,
   type TeamMember,
 } from "@/lib/intranet";
@@ -26,18 +26,17 @@ interface OperationsSectionProps {
   user: PazionartUser;
   team: TeamMember[];
   isLight: boolean;
+  /** Los turnos se arman en «Turnos del equipo»; la pestaña lleva allá. */
+  onOpenShifts?: () => void;
 }
-
-type OpsSubTab = "tasks" | "shifts";
 
 export default function OperationsSection({
   user,
   team,
   isLight,
+  onOpenShifts,
 }: OperationsSectionProps) {
-  const [subTab, setSubTab] = useState<OpsSubTab>("tasks");
   const [tasks, setTasks] = useState<TaskItem[]>([]);
-  const [shifts, setShifts] = useState<ShiftItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -50,15 +49,6 @@ export default function OperationsSection({
   const [taskPriority, setTaskPriority] = useState<TaskItem["priority"]>("media");
   const [taskAssignee, setTaskAssignee] = useState("");
   const [taskDue, setTaskDue] = useState(getTodayBogota());
-
-  // Form Turnos
-  const [showShiftForm, setShowShiftForm] = useState(false);
-  const [shiftUserId, setShiftUserId] = useState("");
-  const [shiftDate, setShiftDate] = useState(getTodayBogota());
-  const [shiftStart, setShiftStart] = useState("08:00");
-  const [shiftEnd, setShiftEnd] = useState("17:00");
-  const [shiftArea, setShiftArea] = useState("chalets");
-  const [shiftNotes, setShiftNotes] = useState("");
 
   const surface = isLight
     ? "bg-white border-[#1A2219]/10 text-[#1A2219]"
@@ -76,10 +66,8 @@ export default function OperationsSection({
       const data = await intranetFetch<{
         ok: boolean;
         tasks: TaskItem[];
-        shifts: ShiftItem[];
       }>("/api/operations");
       setTasks(data.tasks || []);
-      setShifts(data.shifts || []);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Error cargando operación diaria."
@@ -96,11 +84,9 @@ export default function OperationsSection({
         const data = await intranetFetch<{
           ok: boolean;
           tasks: TaskItem[];
-          shifts: ShiftItem[];
         }>("/api/operations");
         if (active) {
           setTasks(data.tasks || []);
-          setShifts(data.shifts || []);
         }
       } catch (err) {
         if (active) {
@@ -175,43 +161,6 @@ export default function OperationsSection({
     }
   };
 
-  const handleCreateShift = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    setError(null);
-    try {
-      await intranetFetch("/api/shifts", {
-        method: "POST",
-        body: JSON.stringify({
-          userId: shiftUserId || team[0]?.id,
-          shiftDate,
-          startTime: shiftStart,
-          endTime: shiftEnd,
-          area: shiftArea,
-          notes: shiftNotes,
-        }),
-      });
-      setShiftNotes("");
-      setShowShiftForm(false);
-      await fetchOperations();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo guardar el turno.");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleDeleteShift = async (id: string) => {
-    try {
-      await intranetFetch(`/api/shifts/${encodeURIComponent(id)}`, {
-        method: "DELETE",
-      });
-      await fetchOperations();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo eliminar el turno.");
-    }
-  };
-
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -226,29 +175,24 @@ export default function OperationsSection({
         <div
           className={`inline-flex p-1 rounded-xl border self-start ${surface}`}
         >
-          {[
-            { id: "tasks" as const, label: "Tareas", icon: CheckSquare, count: tasks.filter((t) => t.status !== "completada").length },
-            { id: "shifts" as const, label: "Turnos", icon: CalendarClock, count: shifts.length },
-          ].map((tab) => {
-            const Icon = tab.icon;
-            const active = subTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setSubTab(tab.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                  active
-                    ? "bg-[#8D996E] text-[#151D14]"
-                    : `${muted} hover:text-current`
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                <span>{tab.label}</span>
-                <span className="opacity-75 text-[11px]">({tab.count})</span>
-              </button>
-            );
-          })}
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#8D996E] text-[#151D14]">
+            <CheckSquare className="w-3.5 h-3.5" />
+            <span>Tareas</span>
+            <span className="opacity-75 text-[11px]">
+              ({tasks.filter((t) => t.status !== "completada").length})
+            </span>
+          </span>
+          {onOpenShifts && (
+            <button
+              type="button"
+              onClick={onOpenShifts}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${muted} hover:text-current`}
+            >
+              <CalendarClock className="w-3.5 h-3.5" />
+              <span>Turnos del equipo</span>
+              <ArrowRight className="w-3 h-3" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -266,7 +210,6 @@ export default function OperationsSection({
       ) : (
         <>
           {/* TAREAS */}
-          {subTab === "tasks" && (
             <div className="space-y-4">
               {user.canManageOperations && (
                 <div className="flex justify-end">
@@ -467,160 +410,6 @@ export default function OperationsSection({
                 </div>
               )}
             </div>
-          )}
-
-          {/* TURNOS */}
-          {subTab === "shifts" && (
-            <div className="space-y-4">
-              {user.canManageOperations && (
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!shiftUserId && team[0]) setShiftUserId(team[0].id);
-                      setShowShiftForm(!showShiftForm);
-                    }}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] text-xs font-semibold cursor-pointer"
-                  >
-                    <Plus className="w-4 h-4" />
-                    {showShiftForm ? "Cerrar formulario" : "Programar turno"}
-                  </button>
-                </div>
-              )}
-
-              {showShiftForm && user.canManageOperations && (
-                <form
-                  onSubmit={handleCreateShift}
-                  className={`rounded-2xl border p-5 space-y-4 ${surface}`}
-                >
-                  <p className="text-sm font-semibold">Nuevo turno del equipo</p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                    <select
-                      required
-                      value={shiftUserId}
-                      onChange={(e) => setShiftUserId(e.target.value)}
-                      className={`px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
-                    >
-                      {team.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.name}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="date"
-                      required
-                      value={shiftDate}
-                      onChange={(e) => setShiftDate(e.target.value)}
-                      className={`px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
-                    />
-                    <select
-                      value={shiftArea}
-                      onChange={(e) => setShiftArea(e.target.value)}
-                      className={`px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
-                    >
-                      {Object.entries(AREA_LABELS).map(([k, v]) => (
-                        <option key={k} value={k}>
-                          {v}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="time"
-                      value={shiftStart}
-                      onChange={(e) => setShiftStart(e.target.value)}
-                      className={`px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
-                    />
-                    <input
-                      type="time"
-                      value={shiftEnd}
-                      onChange={(e) => setShiftEnd(e.target.value)}
-                      className={`px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
-                    />
-                    <input
-                      type="text"
-                      value={shiftNotes}
-                      onChange={(e) => setShiftNotes(e.target.value)}
-                      placeholder="Nota del turno (opcional)"
-                      className={`px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
-                    />
-                  </div>
-                  <div className="flex justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setShowShiftForm(false)}
-                      className={`px-4 py-2 rounded-xl border text-xs cursor-pointer ${subSurface}`}
-                    >
-                      Cancelar
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={saving}
-                      className="px-4 py-2 rounded-xl bg-[#8D996E] text-[#151D14] text-xs font-semibold cursor-pointer disabled:opacity-50"
-                    >
-                      {saving ? "Guardando..." : "Guardar turno"}
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              {shifts.length === 0 ? (
-                <div className={`rounded-2xl border p-8 text-center text-xs ${surface} ${muted}`}>
-                  No hay turnos programados aún.
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                  {shifts.map((s) => {
-                    const isMine = s.user_id === user.id;
-                    return (
-                      <div
-                        key={s.id}
-                        className={`rounded-2xl border p-4 space-y-2 ${surface} ${
-                          isMine ? "ring-1 ring-[#8D996E]/50" : ""
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <p className="text-sm font-semibold">
-                              {s.user_name || "Integrante"}
-                              {isMine && (
-                                <span className="ml-2 text-[10px] px-2 py-0.5 rounded-full bg-[#8D996E]/20 text-[#8D996E]">
-                                  Tu turno
-                                </span>
-                              )}
-                            </p>
-                            <p className={`text-xs mt-0.5 ${muted}`}>
-                              {formatShortDate(s.shift_date)} · {s.start_time} –{" "}
-                              {s.end_time}
-                            </p>
-                          </div>
-                          {user.canManageOperations && (
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteShift(s.id)}
-                              className="p-1.5 rounded-lg text-red-400 hover:bg-red-500/12 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2 pt-1">
-                          <span className="text-[11px] px-2 py-0.5 rounded-md bg-[#A45D41]/15 text-[#A45D41] font-medium">
-                            {AREA_LABELS[s.area] || s.area}
-                          </span>
-                          {s.notes && (
-                            <span className={`text-xs truncate ${muted}`}>
-                              {s.notes}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
         </>
       )}
     </div>
