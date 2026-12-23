@@ -7,11 +7,11 @@ export const SIGNAGE_API_BASE = (
   "https://pazionart-signage.energysoftmedia.workers.dev"
 ).replace(/\/$/, "");
 
-/** Única cuenta que ve y gestiona las pantallas (el worker también lo exige). */
-export const SIGNAGE_MANAGER_EMAIL = "sergio@pazionart.com";
+/** Cuentas que ven y gestionan las pantallas (el worker también lo exige). */
+export const SIGNAGE_MANAGER_EMAILS = ["sergio@pazionart.com", "rachel@pazionart.com"];
 
 export const canManageSignage = (user: Pick<PazionartUser, "email"> | null | undefined) =>
-  String(user?.email || "").toLowerCase() === SIGNAGE_MANAGER_EMAIL;
+  SIGNAGE_MANAGER_EMAILS.includes(String(user?.email || "").toLowerCase());
 
 export const SIGNAGE_DAYS = ["D", "L", "M", "X", "J", "V", "S"] as const;
 export const SIGNAGE_MAX_UPLOAD = 100 * 1024 * 1024;

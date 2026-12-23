@@ -10,6 +10,9 @@ var ALLOWED_ORIGIN_PATTERNS = [
 var SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
 var SUPERADMIN_EMAIL = "sandra@pazionart.com";
 var EXCLUSIVE_AVATAR_EMAIL = "sergio@pazionart.com";
+// Administradoras que ven todos los módulos de la intranet (como Dirección), sin ser
+// cuentas protegidas ni recibir los avisos que van solo a Sandra y Sergio.
+var FULL_ACCESS_EMAILS = ["rachel@pazionart.com"];
 var MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 var DEFAULT_CHANNELS = [
   { slug: "instagram", name: "Instagram", category: "social", url: "https://www.instagram.com/", handle: "@pazionart", sort: 1 },
@@ -112,6 +115,7 @@ function formatUser(row, fallbackLastLoginIso = null) {
   const isAdminOrSuper = isSandra || row.role === "admin";
   const isSergio = email === EXCLUSIVE_AVATAR_EMAIL && row.role === "admin";
   const isTop = isSandra || isSergio;
+  const seesAll = isTop || row.role === "admin" && FULL_ACCESS_EMAILS.includes(email);
   return {
     id: row.id,
     email,
@@ -123,17 +127,17 @@ function formatUser(row, fallbackLastLoginIso = null) {
     phone: row.phone || "",
     notifyPrefs: safeJsonParse(row.notify_prefs_json, {}) || {},
     canChangeOwnPassword: email !== SUPERADMIN_EMAIL,
-    canManageUsers: isTop,
-    canManageTeam: isTop,
-    canManagePlatforms: isTop,
+    canManageUsers: seesAll,
+    canManageTeam: seesAll,
+    canManagePlatforms: seesAll,
     canManageOperations: isAdminOrSuper,
     canManageReservations: isAdminOrSuper,
     canManageLibrary: isAdminOrSuper,
-    canViewFullAudit: isTop,
+    canViewFullAudit: seesAll,
     canViewTeamAudit: isAdminOrSuper,
-    canManagePayroll: isTop,
-    canManagePayables: isTop,
-    canViewReports: isTop,
+    canManagePayroll: seesAll,
+    canManagePayables: seesAll,
+    canViewReports: seesAll,
     lastLoginAt: row.last_login_at || fallbackLastLoginIso || null,
     previousLoginAt: row.previous_login_at || null
   };

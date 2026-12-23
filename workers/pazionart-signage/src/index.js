@@ -8,8 +8,9 @@ const SLUG = /^[a-z0-9-]{1,40}$/;
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const MAX_UPLOAD = 100 * 1024 * 1024; // límite de cuerpo de request en Workers (plan Free/Pro)
 
-// Única cuenta de la intranet que puede gestionar las pantallas.
-const SIGNAGE_MANAGER_EMAIL = 'sergio@pazionart.com';
+// Cuentas de la intranet que pueden gestionar las pantallas (la primera firma el panel de respaldo).
+const SIGNAGE_MANAGER_EMAILS = ['sergio@pazionart.com', 'rachel@pazionart.com'];
+const SIGNAGE_MANAGER_EMAIL = SIGNAGE_MANAGER_EMAILS[0];
 
 // Orígenes de la intranet (mismos que el worker pazionart-auth).
 const ALLOWED_ORIGIN_PATTERNS = [
@@ -104,7 +105,7 @@ async function authorize(req, env) {
       WHERE s.token_hash = ? AND u.disabled = 0 LIMIT 1`
   ).bind(await sha256Hex(got)).first();
   if (!user || user.expires_at < Math.floor(Date.now() / 1000)) return null;
-  if (String(user.email).toLowerCase() !== SIGNAGE_MANAGER_EMAIL) return { forbidden: true };
+  if (!SIGNAGE_MANAGER_EMAILS.includes(String(user.email).toLowerCase())) return { forbidden: true };
   return { id: user.id, name: user.name, email: user.email };
 }
 
