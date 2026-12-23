@@ -141,7 +141,38 @@ interface ModalProps {
   onAck: (n: NotificationItem) => void;
 }
 
-/** Ventana que avisa de una tarea urgente asignada; no se cierra sin confirmarla. */
+/** Encabezado de los avisos urgentes que no son una asignación. */
+const URGENT_KIND_LABEL: Record<string, string> = {
+  maintenance: "Arreglo urgente",
+  compliance: "Vencimiento",
+  inventory: "Inventario",
+  meeting: "Reunión",
+  payables: "Cuentas por pagar",
+  reservation: "Reserva",
+};
+
+/**
+ * Textos de la ventana urgente: «Te la asignó…» solo cuando de verdad te asignaron algo
+ * (una tarea urgente o un arreglo); el resto son avisos para que estés al tanto.
+ */
+function urgentCopy(n: NotificationItem) {
+  const assigned = /^Tarea urgente:/.test(n.title) || /^Te asignaron\b/.test(n.title);
+  const who = n.actor_name;
+  if (assigned) {
+    return {
+      label: n.kind === "maintenance" ? "Arreglo asignado" : "Tarea urgente",
+      byline: who ? `Te la asignó ${who}` : "Te la asignaron",
+      cta: n.kind === "maintenance" ? "Ver arreglo" : "Ver tarea",
+    };
+  }
+  return {
+    label: URGENT_KIND_LABEL[n.kind] || "Aviso urgente",
+    byline: who ? `Aviso de ${who}` : "Aviso",
+    cta: n.kind === "maintenance" ? "Ver arreglo" : "Ver",
+  };
+}
+
+/** Ventana que avisa de algo urgente (tarea asignada o aviso); no se cierra sin confirmarla. */
 export function UrgentTaskModal({ urgent, isLight, onSee, onAck }: ModalProps) {
   const current = urgent[0];
   useEffect(() => {
@@ -155,6 +186,7 @@ export function UrgentTaskModal({ urgent, isLight, onSee, onAck }: ModalProps) {
   const card = isLight ? "bg-white text-[#1A2219]" : "bg-[#1B251A] text-[#F5F2ED]";
   const muted = isLight ? "text-[#5A6258]" : "text-[#B8B3A8]";
   const taskTitle = current.title.replace(/^Tarea urgente:\s*/, "");
+  const copy = urgentCopy(current);
 
   return (
     <div className="fixed inset-0 z-[130] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" role="alertdialog" aria-modal="true" aria-labelledby="urgent-task-title">
@@ -165,13 +197,14 @@ export function UrgentTaskModal({ urgent, isLight, onSee, onAck }: ModalProps) {
           </span>
           <div className="min-w-0">
             <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-red-400">
-              Tarea urgente{urgent.length > 1 ? ` · 1 de ${urgent.length}` : ""}
+              {copy.label}
+              {urgent.length > 1 ? ` · 1 de ${urgent.length}` : ""}
             </p>
             <p id="urgent-task-title" className="font-sans text-xl font-semibold leading-tight mt-1">
               {taskTitle}
             </p>
             <p className={`text-xs mt-1 ${muted}`}>
-              {current.actor_name ? `Te la asignó ${current.actor_name}` : "Te la asignaron"} · {timeAgo(current.created_at)}
+              {copy.byline} · {timeAgo(current.created_at)}
             </p>
           </div>
         </div>
@@ -189,7 +222,7 @@ export function UrgentTaskModal({ urgent, isLight, onSee, onAck }: ModalProps) {
             onClick={() => onSee(current)}
             className="py-3 rounded-xl bg-red-600 hover:bg-red-500 text-white text-sm font-semibold cursor-pointer"
           >
-            Ver tarea
+            {copy.cta}
           </button>
         </div>
       </div>
