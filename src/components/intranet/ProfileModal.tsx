@@ -105,6 +105,7 @@ export function UserAvatar({
   );
 }
 
+const BADGE_EMOJI_EMAIL = "sergio@pazionart.com";
 const BADGE_EMOJIS = ["⚡", "🔥", "🌿", "⭐", "🎨", "🎧", "☕", "🍷", "❤️", "🚀", "🌙", "🦋"];
 
 /** Emoji de la insignia junto a la foto: automático según el cargo o uno elegido. Se guarda al tocar. */
@@ -426,7 +427,8 @@ export default function ProfileModal({
             <span className={`block text-xs font-medium mb-1 ${muted}`}>Cargo</span>
             <input className={input} value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} maxLength={60} placeholder="Ej. Chef principal, Recepción, Marketing" />
           </label>
-          <BadgeEmojiSettings userId={user.id} isLight={isLight} onChanged={onAvailabilityChanged} />
+          {/* Por ahora solo Sergio elige el emoji de su insignia; los demás llevan el de su cargo. */}
+          {user.email.toLowerCase() === BADGE_EMOJI_EMAIL && <BadgeEmojiSettings userId={user.id} isLight={isLight} onChanged={onAvailabilityChanged} />}
           <label className="block">
             <span className={`block text-xs font-medium mb-1 ${muted}`}>Teléfono / WhatsApp</span>
             <input className={input} value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={25} inputMode="tel" autoComplete="tel" placeholder="+57 300 000 0000" />

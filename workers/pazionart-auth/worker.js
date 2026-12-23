@@ -8070,7 +8070,9 @@ var worker_default = {
         // Disponibilidad (aura de la foto): según turnos o 24/7, y «fuera de horario» puesto a mano.
         let auditDetails = "Perfil actualizado";
         // Emoji propio de la insignia (un solo emoji); vacío vuelve al automático según el cargo.
+        // Por ahora solo Sergio elige el suyo; los demás llevan el emoji de su cargo.
         if (body?.badgeEmoji !== void 0) {
+          if (String(authUser.email || "").toLowerCase() !== EXCLUSIVE_AVATAR_EMAIL) return json({ ok: false, error: "El emoji de la insignia sale de tu cargo." }, 403, cors);
           const raw = String(body.badgeEmoji || "").trim();
           const first = raw ? [...new Intl.Segmenter("es", { granularity: "grapheme" }).segment(raw)][0]?.segment || "" : "";
           if (first && !/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(first)) return json({ ok: false, error: "Elige un emoji." }, 400, cors);
