@@ -487,6 +487,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   payroll_benefit_paid: "Prestación pagada",
   cash_closed: "Caja cerrada",
   turnover_done: "Chalet alistado",
+  turnover_requested: "Alistamiento pedido",
+  turnover_cancelled: "Alistamiento cancelado",
   shifts_published: "Turnos publicados",
   budget_updated: "Presupuesto actualizado",
   tips_distributed: "Propinas repartidas",

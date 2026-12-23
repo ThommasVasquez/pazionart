@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertTriangle, Camera, Check, CheckCircle2, ChevronDown, ChevronUp, Loader2, Sparkles } from "lucide-react";
+import { AlertTriangle, Camera, Check, CheckCircle2, ChevronDown, ChevronUp, Loader2, Plus, Sparkles, X } from "lucide-react";
 import { getApiBase, getStoredToken, intranetFetch, type TeamMember } from "@/lib/intranet";
 
 interface Turnover {
@@ -19,6 +19,10 @@ interface Turnover {
   completedByName: string;
   completedAt: string | null;
   nextArrival: { date: string; guestName: string; time: string } | null;
+  /** Pedido a mano, sin reserva detrás. */
+  manual?: boolean;
+  requestedByName?: string;
+  requestNote?: string;
 }
 
 interface Data {
@@ -141,6 +145,19 @@ function Card({ t, data, team, isLight, onChange }: { t: Turnover; data: Data; t
     if (await patch({ status: "listo", notes, issues, checklist: checks })) onChange();
   };
 
+  const cancel = async () => {
+    if (!window.confirm(`¿Cancelar el alistamiento de ${t.chalet}?`)) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await intranetFetch(`/api/turnovers/${t.id}`, { method: "DELETE" });
+      onChange();
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+
   return (
     <div className={`rounded-2xl border ${isLight ? "bg-white border-[#1A2219]/10 text-[#1A2219]" : "bg-[#1B251A] border-[#8D996E]/15 text-[#F5F2ED]"} ${late ? "!border-red-500/40" : ""}`}>
       <button type="button" onClick={() => setOpen((o) => !o)} className="w-full text-left p-4 flex items-start justify-between gap-3 cursor-pointer">
@@ -156,9 +173,12 @@ function Card({ t, data, team, isLight, onChange }: { t: Turnover; data: Data; t
             )}
           </p>
           <p className={`text-xs ${muted}`}>
-            Sale {t.guestName || "huésped"} {fmt(t.checkoutDate, data.today)}
+            {t.manual
+              ? `Pedido por ${t.requestedByName || "Dirección"} · para ${fmt(t.checkoutDate, data.today)}`
+              : `Sale ${t.guestName || "huésped"} ${fmt(t.checkoutDate, data.today)}`}
             {t.assigneeName ? ` · ${t.assigneeName}` : " · sin asignar"}
           </p>
+          {t.manual && t.requestNote && <p className="text-xs">{t.requestNote}</p>}
           <p className={`text-xs ${sameDay && t.status !== "listo" ? "text-amber-500 font-semibold" : muted}`}>
             {t.nextArrival
               ? `Próxima llegada ${fmt(t.nextArrival.date, data.today)}${t.nextArrival.time ? ` a las ${t.nextArrival.time}` : ""} · ${t.nextArrival.guestName}`
@@ -247,10 +267,121 @@ function Card({ t, data, team, isLight, onChange }: { t: Turnover; data: Data; t
               </button>
             </>
           )}
+          {t.manual && data.canAssign && t.status !== "listo" && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void cancel()}
+              className="inline-flex items-center gap-1 text-xs text-red-400 cursor-pointer disabled:opacity-50"
+            >
+              <X className="w-3.5 h-3.5" /> Cancelar pedido
+            </button>
+          )}
           {error && <p className="text-xs text-red-400">{error}</p>}
         </div>
       )}
     </div>
+  );
+}
+
+/** Pedir un alistamiento en cualquier momento, haya o no reservas. */
+function RequestForm({
+  initialChalet,
+  today,
+  team,
+  isLight,
+  onClose,
+  onCreated,
+}: {
+  initialChalet: string;
+  today: string;
+  team: TeamMember[];
+  isLight: boolean;
+  onClose: () => void;
+  onCreated: () => void;
+}) {
+  const muted = isLight ? "text-[#1A2219]/60" : "text-[#F5F2ED]/55";
+  const field = `w-full rounded-lg border px-3 py-2 text-sm focus:outline-none ${
+    isLight ? "bg-white border-[#1A2219]/15 text-[#1A2219]" : "bg-[#0F150E] border-[#8D996E]/20 text-[#F5F2ED] [color-scheme:dark]"
+  }`;
+  const [chalet, setChalet] = useState(initialChalet);
+  const [date, setDate] = useState(today);
+  const [assigneeId, setAssigneeId] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const label = (text: string) => <span className={`block text-[11px] mb-1 ${muted}`}>{text}</span>;
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await intranetFetch("/api/turnovers", { method: "POST", body: JSON.stringify({ chalet, date, assigneeId: assigneeId || null, note }) });
+      onCreated();
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form
+      onSubmit={(e) => void submit(e)}
+      className={`rounded-2xl border p-5 space-y-4 ${isLight ? "bg-white border-[#1A2219]/10 text-[#1A2219]" : "bg-[#1B251A] border-[#8D996E]/15 text-[#F5F2ED]"}`}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <p className="text-sm font-semibold">Pedir alistamiento</p>
+        <button type="button" onClick={onClose} aria-label="Cerrar" className="p-1 rounded-lg hover:bg-[#8D996E]/15 cursor-pointer">
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <label className="block">
+          {label("Chalet")}
+          <select value={chalet} onChange={(e) => setChalet(e.target.value)} className={field}>
+            {CHALETS.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          {label("Para el día")}
+          <input type="date" required value={date} min={today} onChange={(e) => setDate(e.target.value)} className={field} />
+        </label>
+        <label className="block">
+          {label("Responsable")}
+          <select value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} className={field}>
+            <option value="">Sin asignar</option>
+            {team.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+                {m.jobTitle ? ` · ${m.jobTitle}` : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <label className="block">
+        {label("Motivo o instrucciones (opcional)")}
+        <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="Ej: visita de fotógrafo, revisión general" className={field} />
+      </label>
+      {error && <p className="text-xs text-red-400">{error}</p>}
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={onClose} className={`px-4 py-2 text-xs font-semibold cursor-pointer ${muted}`}>
+          Cancelar
+        </button>
+        <button
+          type="submit"
+          disabled={busy}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] text-xs font-semibold cursor-pointer disabled:opacity-50"
+        >
+          {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Pedir alistamiento
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -261,6 +392,7 @@ export default function TurnoversSection({ team, isLight }: { team: TeamMember[]
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
+  const [requestFor, setRequestFor] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -287,19 +419,63 @@ export default function TurnoversSection({ team, isLight }: { team: TeamMember[]
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl sm:text-4xl">Alistamiento de chalets</h1>
-        <p className={`text-sm mt-1 ${muted}`}>Cada salida de huésped crea la limpieza del chalet con su lista de chequeo. Se avisa a las 8 a. m. del día de salida.</p>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <h1 className="text-3xl sm:text-4xl">Alistamiento de chalets</h1>
+          <p className={`text-sm mt-1 ${muted}`}>
+            Cada salida de huésped crea la limpieza del chalet con su lista de chequeo, y también puedes pedir un alistamiento cuando lo necesites. Se avisa a las 8 a. m. del día.
+          </p>
+        </div>
+        {data?.canAssign && requestFor === null && (
+          <button
+            type="button"
+            onClick={() => setRequestFor(CHALETS[0])}
+            className="self-start sm:self-auto inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] text-xs font-semibold cursor-pointer shrink-0"
+          >
+            <Plus className="w-4 h-4" /> Pedir alistamiento
+          </button>
+        )}
       </div>
+
+      {data?.canAssign && requestFor !== null && (
+        <RequestForm
+          key={requestFor}
+          initialChalet={requestFor}
+          today={data.today}
+          team={team}
+          isLight={isLight}
+          onClose={() => setRequestFor(null)}
+          onCreated={() => {
+            setRequestFor(null);
+            if (scope !== "abiertos") {
+              setData(null);
+              setScope("abiertos");
+            } else setTick((x) => x + 1);
+          }}
+        />
+      )}
 
       {scope === "abiertos" && data && (
         <div className="grid gap-3 sm:grid-cols-3">
           {CHALETS.map((c) => {
             const s = status(c);
             return (
-              <div key={c} className={`rounded-2xl border p-4 flex items-center justify-between ${surface}`}>
+              <div key={c} className={`rounded-2xl border p-4 flex items-center justify-between gap-2 ${surface}`}>
                 <span className="text-sm font-semibold">{c}</span>
-                {s && <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${s.cls}`}>{s.label}</span>}
+                <span className="flex items-center gap-2">
+                  {s && <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${s.cls}`}>{s.label}</span>}
+                  {data.canAssign && (
+                    <button
+                      type="button"
+                      onClick={() => setRequestFor(c)}
+                      aria-label={`Pedir alistamiento de ${c}`}
+                      title="Pedir alistamiento"
+                      className={`p-1 rounded-lg hover:bg-[#8D996E]/15 cursor-pointer ${muted}`}
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  )}
+                </span>
               </div>
             );
           })}
@@ -330,7 +506,9 @@ export default function TurnoversSection({ team, isLight }: { team: TeamMember[]
         !error && <Loader2 className="w-4 h-4 animate-spin" />
       ) : data.turnovers.length === 0 ? (
         <div className={`rounded-2xl border p-8 text-center text-sm ${surface} ${muted}`}>
-          {scope === "abiertos" ? "No hay salidas de huéspedes en los próximos 14 días." : "Aún no hay alistamientos terminados."}
+          {scope === "abiertos"
+            ? `No hay alistamientos pendientes ni salidas de huéspedes en los próximos 14 días.${data.canAssign ? " Usa «Pedir alistamiento» si necesitas uno." : ""}`
+            : "Aún no hay alistamientos terminados."}
         </div>
       ) : (
         <div className="space-y-3">
