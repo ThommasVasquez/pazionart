@@ -9,6 +9,7 @@ import {
   Circle,
   Clock,
   Loader2,
+  Pencil,
   Plus,
   Trash2,
 } from "lucide-react";
@@ -43,12 +44,7 @@ export default function OperationsSection({
 
   // Form Tareas
   const [showTaskForm, setShowTaskForm] = useState(false);
-  const [taskTitle, setTaskTitle] = useState("");
-  const [taskDesc, setTaskDesc] = useState("");
-  const [taskArea, setTaskArea] = useState<TaskItem["area"]>("chalets");
-  const [taskPriority, setTaskPriority] = useState<TaskItem["priority"]>("media");
-  const [taskAssignee, setTaskAssignee] = useState("");
-  const [taskDue, setTaskDue] = useState(getTodayBogota());
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
 
   const surface = isLight
     ? "bg-white border-[#1A2219]/10 text-[#1A2219]"
@@ -105,28 +101,40 @@ export default function OperationsSection({
     };
   }, []);
 
-  const handleCreateTask = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const taskBody = (v: TaskFormValues) =>
+    JSON.stringify({
+      title: v.title,
+      description: v.description,
+      area: v.area,
+      priority: v.priority,
+      assigneeId: v.assigneeId || null,
+      dueDate: v.dueDate || null,
+    });
+
+  const handleCreateTask = async (v: TaskFormValues) => {
     setSaving(true);
     setError(null);
     try {
-      await intranetFetch("/api/tasks", {
-        method: "POST",
-        body: JSON.stringify({
-          title: taskTitle,
-          description: taskDesc,
-          area: taskArea,
-          priority: taskPriority,
-          assigneeId: taskAssignee || null,
-          dueDate: taskDue || null,
-        }),
-      });
-      setTaskTitle("");
-      setTaskDesc("");
+      await intranetFetch("/api/tasks", { method: "POST", body: taskBody(v) });
       setShowTaskForm(false);
       await fetchOperations();
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo crear la tarea.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Solo quien asignó la tarea la edita (el worker también lo exige).
+  const handleEditTask = async (id: string, v: TaskFormValues) => {
+    setSaving(true);
+    setError(null);
+    try {
+      await intranetFetch(`/api/tasks/${encodeURIComponent(id)}`, { method: "PATCH", body: taskBody(v) });
+      setEditingTaskId(null);
+      await fetchOperations();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo guardar la tarea.");
     } finally {
       setSaving(false);
     }
@@ -215,7 +223,10 @@ export default function OperationsSection({
                 <div className="flex justify-end">
                   <button
                     type="button"
-                    onClick={() => setShowTaskForm(!showTaskForm)}
+                    onClick={() => {
+                      setEditingTaskId(null);
+                      setShowTaskForm(!showTaskForm);
+                    }}
                     className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] text-xs font-semibold cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
@@ -225,90 +236,18 @@ export default function OperationsSection({
               )}
 
               {showTaskForm && user.canManageOperations && (
-                <form
+                <TaskForm
+                  heading="Crear tarea operativa"
+                  submitLabel="Guardar tarea"
+                  initial={{ title: "", description: "", area: "chalets", priority: "media", assigneeId: "", dueDate: getTodayBogota() }}
+                  team={team}
+                  saving={saving}
+                  surface={surface}
+                  subSurface={subSurface}
+                  inputCls={inputCls}
+                  onCancel={() => setShowTaskForm(false)}
                   onSubmit={handleCreateTask}
-                  className={`rounded-2xl border p-5 space-y-4 ${surface}`}
-                >
-                  <p className="text-sm font-semibold">Crear tarea operativa</p>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <input
-                      type="text"
-                      required
-                      value={taskTitle}
-                      onChange={(e) => setTaskTitle(e.target.value)}
-                      placeholder="Ej. Preparar jacuzzi Chalet Susurros"
-                      className={`px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
-                    />
-                    <select
-                      value={taskAssignee}
-                      onChange={(e) => setTaskAssignee(e.target.value)}
-                      className={`px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
-                    >
-                      <option value="">Todo el equipo (sin asignar)</option>
-                      {team.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.name} ({m.email})
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      value={taskArea}
-                      onChange={(e) =>
-                        setTaskArea(e.target.value as TaskItem["area"])
-                      }
-                      className={`px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
-                    >
-                      {Object.entries(AREA_LABELS).map(([k, v]) => (
-                        <option key={k} value={k}>
-                          Área: {v}
-                        </option>
-                      ))}
-                    </select>
-                    <div className="grid grid-cols-2 gap-2">
-                      <select
-                        value={taskPriority}
-                        onChange={(e) =>
-                          setTaskPriority(e.target.value as TaskItem["priority"])
-                        }
-                        className={`px-3 py-2.5 rounded-xl border text-xs ${inputCls}`}
-                      >
-                        <option value="urgente">Urgente (avisa con ventana)</option>
-                        <option value="alta">Prioridad alta</option>
-                        <option value="media">Prioridad media</option>
-                        <option value="baja">Prioridad baja</option>
-                      </select>
-                      <input
-                        type="date"
-                        value={taskDue}
-                        onChange={(e) => setTaskDue(e.target.value)}
-                        className={`px-3 py-2.5 rounded-xl border text-xs ${inputCls}`}
-                      />
-                    </div>
-                  </div>
-                  <textarea
-                    rows={2}
-                    value={taskDesc}
-                    onChange={(e) => setTaskDesc(e.target.value)}
-                    placeholder="Detalles o instrucciones adicionales (opcional)"
-                    className={`w-full px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
-                  />
-                  <div className="flex justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setShowTaskForm(false)}
-                      className={`px-4 py-2 rounded-xl border text-xs cursor-pointer ${subSurface}`}
-                    >
-                      Cancelar
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={saving}
-                      className="px-4 py-2 rounded-xl bg-[#8D996E] text-[#151D14] text-xs font-semibold cursor-pointer disabled:opacity-50"
-                    >
-                      {saving ? "Guardando..." : "Guardar tarea"}
-                    </button>
-                  </div>
-                </form>
+                />
               )}
 
               {tasks.length === 0 ? (
@@ -320,6 +259,31 @@ export default function OperationsSection({
                   {tasks.map((task) => {
                     const isDone = task.status === "completada";
                     const isProgress = task.status === "en_progreso";
+                    const isMine = task.created_by === user.id;
+                    if (isMine && editingTaskId === task.id) {
+                      return (
+                        <TaskForm
+                          key={task.id}
+                          heading="Editar tarea"
+                          submitLabel="Guardar cambios"
+                          initial={{
+                            title: task.title,
+                            description: task.description || "",
+                            area: task.area,
+                            priority: task.priority,
+                            assigneeId: task.assignee_id || "",
+                            dueDate: task.due_date || "",
+                          }}
+                          team={team}
+                          saving={saving}
+                          surface={surface}
+                          subSurface={subSurface}
+                          inputCls={inputCls}
+                          onCancel={() => setEditingTaskId(null)}
+                          onSubmit={(v) => handleEditTask(task.id, v)}
+                        />
+                      );
+                    }
                     return (
                       <div
                         key={task.id}
@@ -370,6 +334,9 @@ export default function OperationsSection({
                               {task.due_date && (
                                 <span>· Fecha: {formatShortDate(task.due_date)}</span>
                               )}
+                              {task.created_by_name && (
+                                <span>· Asignada por {isMine ? "ti" : task.created_by_name}</span>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -393,15 +360,30 @@ export default function OperationsSection({
                               : "Pendiente"}
                           </button>
 
-                          {user.canManageOperations && (
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteTask(task.id)}
-                              title="Eliminar tarea"
-                              className="p-1.5 rounded-lg text-red-400 hover:bg-red-500/12 cursor-pointer"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+                          {isMine && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setShowTaskForm(false);
+                                  setEditingTaskId(task.id);
+                                }}
+                                title="Editar tarea"
+                                aria-label={`Editar tarea: ${task.title}`}
+                                className={`p-1.5 rounded-lg hover:bg-[#8D996E]/15 cursor-pointer ${muted}`}
+                              >
+                                <Pencil className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteTask(task.id)}
+                                title="Eliminar tarea"
+                                aria-label={`Eliminar tarea: ${task.title}`}
+                                className="p-1.5 rounded-lg text-red-400 hover:bg-red-500/12 cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </>
                           )}
                         </div>
                       </div>
@@ -413,5 +395,138 @@ export default function OperationsSection({
         </>
       )}
     </div>
+  );
+}
+
+interface TaskFormValues {
+  title: string;
+  description: string;
+  area: TaskItem["area"];
+  priority: TaskItem["priority"];
+  assigneeId: string;
+  dueDate: string;
+}
+
+/** Formulario de tarea: crear una nueva o editar una que asignaste. */
+function TaskForm({
+  heading,
+  submitLabel,
+  initial,
+  team,
+  saving,
+  surface,
+  subSurface,
+  inputCls,
+  onCancel,
+  onSubmit,
+}: {
+  heading: string;
+  submitLabel: string;
+  initial: TaskFormValues;
+  team: TeamMember[];
+  saving: boolean;
+  surface: string;
+  subSurface: string;
+  inputCls: string;
+  onCancel: () => void;
+  onSubmit: (values: TaskFormValues) => void | Promise<void>;
+}) {
+  const [v, setV] = useState<TaskFormValues>(initial);
+  const set = <K extends keyof TaskFormValues>(k: K, value: TaskFormValues[K]) =>
+    setV((prev) => ({ ...prev, [k]: value }));
+  // Si la responsable ya no está en el equipo, se conserva como opción para no perderla al guardar.
+  const assigneeMissing = Boolean(v.assigneeId) && !team.some((m) => m.id === v.assigneeId);
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void onSubmit(v);
+      }}
+      className={`rounded-2xl border p-5 space-y-4 ${surface}`}
+    >
+      <p className="text-sm font-semibold">{heading}</p>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <input
+          type="text"
+          required
+          value={v.title}
+          onChange={(e) => set("title", e.target.value)}
+          placeholder="Ej. Preparar jacuzzi Chalet Susurros"
+          aria-label="Título de la tarea"
+          className={`px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
+        />
+        <select
+          value={v.assigneeId}
+          onChange={(e) => set("assigneeId", e.target.value)}
+          aria-label="Responsable"
+          className={`px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
+        >
+          <option value="">Todo el equipo (sin asignar)</option>
+          {assigneeMissing && <option value={v.assigneeId}>Responsable actual</option>}
+          {team.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name} ({m.email})
+            </option>
+          ))}
+        </select>
+        <select
+          value={v.area}
+          onChange={(e) => set("area", e.target.value as TaskItem["area"])}
+          aria-label="Área"
+          className={`px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
+        >
+          {Object.entries(AREA_LABELS).map(([k, label]) => (
+            <option key={k} value={k}>
+              Área: {label}
+            </option>
+          ))}
+        </select>
+        <div className="grid grid-cols-2 gap-2">
+          <select
+            value={v.priority}
+            onChange={(e) => set("priority", e.target.value as TaskItem["priority"])}
+            aria-label="Prioridad"
+            className={`px-3 py-2.5 rounded-xl border text-xs ${inputCls}`}
+          >
+            <option value="urgente">Urgente (avisa con ventana)</option>
+            <option value="alta">Prioridad alta</option>
+            <option value="media">Prioridad media</option>
+            <option value="baja">Prioridad baja</option>
+          </select>
+          <input
+            type="date"
+            value={v.dueDate}
+            onChange={(e) => set("dueDate", e.target.value)}
+            aria-label="Fecha límite"
+            className={`px-3 py-2.5 rounded-xl border text-xs ${inputCls}`}
+          />
+        </div>
+      </div>
+      <textarea
+        rows={2}
+        value={v.description}
+        onChange={(e) => set("description", e.target.value)}
+        placeholder="Detalles o instrucciones adicionales (opcional)"
+        aria-label="Detalles"
+        className={`w-full px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
+      />
+      <div className="flex justify-end gap-2">
+        <button
+          type="button"
+          onClick={onCancel}
+          className={`px-4 py-2 rounded-xl border text-xs cursor-pointer ${subSurface}`}
+        >
+          Cancelar
+        </button>
+        <button
+          type="submit"
+          disabled={saving}
+          className="px-4 py-2 rounded-xl bg-[#8D996E] text-[#151D14] text-xs font-semibold cursor-pointer disabled:opacity-50"
+        >
+          {saving ? "Guardando..." : submitLabel}
+        </button>
+      </div>
+    </form>
   );
 }

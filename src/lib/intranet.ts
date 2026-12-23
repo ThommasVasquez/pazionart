@@ -263,6 +263,8 @@ export interface TaskItem {
   assignee_name?: string | null;
   due_date: string | null;
   created_by: string;
+  /** Quien asignó la tarea (la única persona que puede editarla). */
+  created_by_name?: string | null;
   created_at: string;
   updated_at: string;
 }
