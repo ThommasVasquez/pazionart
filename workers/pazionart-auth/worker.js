@@ -521,7 +521,7 @@ async function listAllUsersForAdmin(env) {
 __name(listAllUsersForAdmin, "listAllUsersForAdmin");
 async function listTeamDirectory(env) {
   const res = await env.DB.prepare(
-    "SELECT id, email, name, role, avatar_url, job_title, phone, disabled, availability_json FROM users WHERE disabled = 0 ORDER BY CASE WHEN email = ? THEN 0 ELSE 1 END, created_at ASC"
+    "SELECT id, email, name, role, avatar_url, job_title, phone, disabled, availability_json, badge_emoji FROM users WHERE disabled = 0 ORDER BY CASE WHEN email = ? THEN 0 ELSE 1 END, created_at ASC"
   ).bind(SUPERADMIN_EMAIL).all();
   // Cargo de la ficha laboral y vacaciones aprobadas que cubren hoy: el emoji del cargo y el 🚫 «no contactar» junto a la foto.
   const work = /* @__PURE__ */ new Map();
@@ -563,7 +563,8 @@ async function listTeamDirectory(env) {
       workTitle: w ? [w.job_title, w.area].filter(Boolean).join(" \xB7 ") : "",
       awayUntil: w?.away_until || null,
       workWindows: windows.has(u.id) ? windows.get(u.id).sort((a, b) => a[0] - b[0]) : null,
-      availability: parseAvailability(u.availability_json)
+      availability: parseAvailability(u.availability_json),
+      badgeEmoji: u.badge_emoji || ""
     };
   });
 }
@@ -8068,6 +8069,14 @@ var worker_default = {
         }
         // Disponibilidad (aura de la foto): según turnos o 24/7, y «fuera de horario» puesto a mano.
         let auditDetails = "Perfil actualizado";
+        // Emoji propio de la insignia (un solo emoji); vacío vuelve al automático según el cargo.
+        if (body?.badgeEmoji !== void 0) {
+          const raw = String(body.badgeEmoji || "").trim();
+          const first = raw ? [...new Intl.Segmenter("es", { granularity: "grapheme" }).segment(raw)][0]?.segment || "" : "";
+          if (first && !/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(first)) return json({ ok: false, error: "Elige un emoji." }, 400, cors);
+          await env.DB.prepare("UPDATE users SET badge_emoji = ? WHERE id = ?").bind(first.slice(0, 32), authUser.id).run();
+          auditDetails = first ? "Emoji de la insignia: " + first : "Emoji de la insignia: autom\xE1tico";
+        }
         if (body?.availability && typeof body.availability === "object") {
           const availability = { mode: body.availability.mode === "siempre" ? "siempre" : "turnos", off: body.availability.off === true };
           await env.DB.prepare("UPDATE users SET availability_json = ? WHERE id = ?").bind(JSON.stringify(availability), authUser.id).run();
