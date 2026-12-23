@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Image from "next/image";
 import {
   Check,
   KeyRound,
@@ -18,6 +17,24 @@ import {
   intranetFetch,
   type PazionartUser,
 } from "@/lib/intranet";
+import { offShiftLabel, usePersonBadge, UserAvatar } from "./ProfileModal";
+import { awayDateLabel } from "@/lib/roleEmoji";
+
+/** Estado laboral de cada integrante: en turno, 24/7, fuera de horario, vacaciones o sin turnos. */
+function WorkStateChip({ userId }: { userId: string }) {
+  const b = usePersonBadge(userId);
+  if (!b) return null;
+  const [text, cls] = b.awayUntil
+    ? [`🚫 Vacaciones hasta el ${awayDateLabel(b.awayUntil)}`, "bg-red-500/15 text-red-400"]
+    : b.manualOff
+    ? ["🚫 Fuera de horario", "bg-rose-500/15 text-rose-400"]
+    : b.status === "off"
+    ? [`🌙 ${offShiftLabel(b.nextStart).replace("Fuera de horario laboral", "Fuera de turno")}`, "bg-rose-500/15 text-rose-400"]
+    : b.status === "on"
+    ? [b.mode === "siempre" ? "● De turno 24/7" : "● En turno", "bg-teal-500/15 text-teal-400"]
+    : ["Sin turnos publicados", "bg-[#8D996E]/10 text-[#8D996E]/80"];
+  return <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${cls}`}>{text}</span>;
+}
 
 interface UsersSectionProps {
   currentUser: PazionartUser;
@@ -334,18 +351,7 @@ export default function UsersSection({
               >
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="relative w-10 h-10 rounded-full overflow-hidden bg-[#8D996E]/20 text-[#8D996E] flex items-center justify-center font-semibold text-sm shrink-0">
-                      {u.avatarUrl ? (
-                        <Image
-                          src={u.avatarUrl}
-                          alt={u.name}
-                          fill
-                          className="object-cover"
-                        />
-                      ) : (
-                        u.name.charAt(0).toUpperCase()
-                      )}
-                    </div>
+                    <UserAvatar name={u.name} url={u.avatarUrl} userId={u.id} className="w-10 h-10 text-sm" />
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <p className="text-sm font-semibold">{u.name}</p>
@@ -361,6 +367,7 @@ export default function UsersSection({
                         <span className="text-[11px] px-2 py-0.5 rounded-full bg-[#8D996E]/15 text-[#8D996E]">
                           {ROLE_LABELS[u.role] || u.role}
                         </span>
+                        {!u.disabled && <WorkStateChip userId={u.id} />}
                       </div>
                       <p className={`text-xs truncate ${muted}`}>
                         {u.email} · Último acceso:{" "}
