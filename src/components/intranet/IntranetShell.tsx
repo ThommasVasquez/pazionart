@@ -1205,7 +1205,7 @@ export default function IntranetShell() {
           )}
 
           {activeSection === "operations" && (
-            <OperationsSection user={user} team={team} isLight={isLight} />
+            <OperationsSection user={user} team={team} isLight={isLight} onOpenShifts={() => handleSelectSection("shifts")} />
           )}
 
           {activeSection === "payables" && user.canManagePayables && <PayablesSection isLight={isLight} />}
