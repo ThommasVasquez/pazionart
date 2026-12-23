@@ -9091,7 +9091,7 @@ var worker_default = {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
         const [tasksRes, shiftsRes, annRes] = await Promise.all([
-          authUser.canManageOperations ? env.DB.prepare("SELECT t.*, u.name AS assignee_name FROM tasks t LEFT JOIN users u ON u.id = t.assignee_id ORDER BY CASE t.status WHEN 'en_progreso' THEN 0 WHEN 'pendiente' THEN 1 ELSE 2 END, CASE t.priority WHEN 'urgente' THEN -1 WHEN 'alta' THEN 0 WHEN 'media' THEN 1 ELSE 2 END, t.created_at DESC").all() : env.DB.prepare("SELECT t.*, u.name AS assignee_name FROM tasks t LEFT JOIN users u ON u.id = t.assignee_id WHERE t.assignee_id = ? OR t.assignee_id IS NULL ORDER BY CASE t.status WHEN 'en_progreso' THEN 0 WHEN 'pendiente' THEN 1 ELSE 2 END, CASE t.priority WHEN 'urgente' THEN -1 WHEN 'alta' THEN 0 WHEN 'media' THEN 1 ELSE 2 END, t.created_at DESC").bind(authUser.id).all(),
+          authUser.canManageOperations ? env.DB.prepare("SELECT t.*, u.name AS assignee_name, uc.name AS created_by_name FROM tasks t LEFT JOIN users u ON u.id = t.assignee_id LEFT JOIN users uc ON uc.id = t.created_by ORDER BY CASE t.status WHEN 'en_progreso' THEN 0 WHEN 'pendiente' THEN 1 ELSE 2 END, CASE t.priority WHEN 'urgente' THEN -1 WHEN 'alta' THEN 0 WHEN 'media' THEN 1 ELSE 2 END, t.created_at DESC").all() : env.DB.prepare("SELECT t.*, u.name AS assignee_name, uc.name AS created_by_name FROM tasks t LEFT JOIN users u ON u.id = t.assignee_id LEFT JOIN users uc ON uc.id = t.created_by WHERE t.assignee_id = ? OR t.assignee_id IS NULL ORDER BY CASE t.status WHEN 'en_progreso' THEN 0 WHEN 'pendiente' THEN 1 ELSE 2 END, CASE t.priority WHEN 'urgente' THEN -1 WHEN 'alta' THEN 0 WHEN 'media' THEN 1 ELSE 2 END, t.created_at DESC").bind(authUser.id).all(),
           env.DB.prepare("SELECT s.*, u.name AS user_name, u.email AS user_email FROM shifts s LEFT JOIN users u ON u.id = s.user_id ORDER BY s.shift_date ASC, s.start_time ASC").all(),
           env.DB.prepare("SELECT * FROM announcements ORDER BY pinned DESC, created_at DESC LIMIT 40").all()
         ]);
@@ -9193,32 +9193,34 @@ var worker_default = {
         if (!existing) return json({ ok: false, error: "Tarea no encontrada." }, 404, cors);
         const body = await request.json().catch(() => null);
         const nextStatus = ["pendiente", "en_progreso", "completada"].includes(body?.status) ? body.status : existing.status;
-        if (!authUser.canManageOperations) {
-          if (existing.assignee_id && existing.assignee_id !== authUser.id) {
-            return json({ ok: false, error: "Solo puedes actualizar tus tareas asignadas." }, 403, cors);
-          }
-          await env.DB.prepare("UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?").bind(nextStatus, (/* @__PURE__ */ new Date()).toISOString(), taskId).run();
-        } else {
-          const nextTitle = body?.title !== void 0 ? String(body.title).trim().slice(0, 140) : existing.title;
-          const nextDesc = body?.description !== void 0 ? String(body.description).trim().slice(0, 600) : existing.description;
-          const nextArea = ["chalets", "restaurante", "recepcion", "redes", "mantenimiento", "general"].includes(body?.area) ? body.area : existing.area;
-          const nextPriority = ["urgente", "alta", "media", "baja"].includes(body?.priority) ? body.priority : existing.priority;
-          const nextAssignee = body?.assigneeId !== void 0 ? body.assigneeId || null : existing.assignee_id;
-          const nextDue = body?.dueDate !== void 0 ? body.dueDate || null : existing.due_date;
-          await env.DB.prepare(
-            "UPDATE tasks SET title = ?, description = ?, area = ?, priority = ?, status = ?, assignee_id = ?, due_date = ?, updated_at = ? WHERE id = ?"
-          ).bind(nextTitle || existing.title, nextDesc, nextArea, nextPriority, nextStatus, nextAssignee, nextDue, (/* @__PURE__ */ new Date()).toISOString(), taskId).run();
-          const becameAssigned = nextAssignee && nextAssignee !== existing.assignee_id;
-          const becameUrgent = nextPriority === "urgente" && existing.priority !== "urgente";
-          if (nextAssignee && nextStatus !== "completada" && (becameAssigned || becameUrgent)) {
-            await notifyTaskAssigned(env, authUser, { id: taskId, title: nextTitle || existing.title, description: nextDesc, priority: nextPriority, assigneeId: nextAssignee, dueDate: nextDue });
-          }
+        // El contenido de la tarea solo lo edita quien la asignó; el estado también lo mueve
+        // la persona responsable (o cualquiera si es de todo el equipo) y quien gestiona la operación.
+        const isCreator = existing.created_by === authUser.id;
+        const editsContent = ["title", "description", "area", "priority", "assigneeId", "dueDate"].some((k) => body?.[k] !== void 0);
+        if (editsContent && !isCreator) return json({ ok: false, error: "Solo quien asign\xF3 la tarea puede editarla." }, 403, cors);
+        if (!isCreator && !authUser.canManageOperations && existing.assignee_id && existing.assignee_id !== authUser.id) {
+          return json({ ok: false, error: "Solo puedes actualizar tus tareas asignadas." }, 403, cors);
+        }
+        const nextTitle = body?.title !== void 0 ? String(body.title).trim().slice(0, 140) : existing.title;
+        if (!nextTitle) return json({ ok: false, error: "Escribe el t\xEDtulo de la tarea." }, 400, cors);
+        const nextDesc = body?.description !== void 0 ? String(body.description).trim().slice(0, 600) : existing.description;
+        const nextArea = ["chalets", "restaurante", "recepcion", "redes", "mantenimiento", "general"].includes(body?.area) ? body.area : existing.area;
+        const nextPriority = ["urgente", "alta", "media", "baja"].includes(body?.priority) ? body.priority : existing.priority;
+        const nextAssignee = body?.assigneeId !== void 0 ? body.assigneeId ? String(body.assigneeId).trim() : null : existing.assignee_id;
+        const nextDue = body?.dueDate !== void 0 ? body.dueDate ? String(body.dueDate).trim().slice(0, 20) : null : existing.due_date;
+        await env.DB.prepare(
+          "UPDATE tasks SET title = ?, description = ?, area = ?, priority = ?, status = ?, assignee_id = ?, due_date = ?, updated_at = ? WHERE id = ?"
+        ).bind(nextTitle, nextDesc, nextArea, nextPriority, nextStatus, nextAssignee, nextDue, (/* @__PURE__ */ new Date()).toISOString(), taskId).run();
+        const becameAssigned = nextAssignee && nextAssignee !== existing.assignee_id;
+        const becameUrgent = nextPriority === "urgente" && existing.priority !== "urgente";
+        if (nextAssignee && nextStatus !== "completada" && (becameAssigned || becameUrgent)) {
+          await notifyTaskAssigned(env, authUser, { id: taskId, title: nextTitle, description: nextDesc, priority: nextPriority, assigneeId: nextAssignee, dueDate: nextDue });
         }
         await logAudit(env, authUser, {
           action: "task_updated",
           category: "operations",
-          targetLabel: existing.title,
-          details: "Estado: " + nextStatus
+          targetLabel: nextTitle,
+          details: editsContent ? (nextTitle !== existing.title ? "Editada (antes: " + existing.title + ")" : "Editada") + " \xB7 Estado: " + nextStatus : "Estado: " + nextStatus
         });
         return json({ ok: true }, 200, cors);
       } catch (err) {
@@ -9230,10 +9232,10 @@ var worker_default = {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
-        if (!authUser.canManageOperations) return json({ ok: false, error: "No autorizado." }, 403, cors);
         const taskId = taskMatch[1];
-        const existing = await env.DB.prepare("SELECT title FROM tasks WHERE id = ? LIMIT 1").bind(taskId).first();
+        const existing = await env.DB.prepare("SELECT title, created_by FROM tasks WHERE id = ? LIMIT 1").bind(taskId).first();
         if (!existing) return json({ ok: false, error: "Tarea no encontrada." }, 404, cors);
+        if (existing.created_by !== authUser.id) return json({ ok: false, error: "Solo quien asign\xF3 la tarea puede eliminarla." }, 403, cors);
         await env.DB.prepare("DELETE FROM tasks WHERE id = ?").bind(taskId).run();
         await logAudit(env, authUser, {
           action: "task_deleted",
