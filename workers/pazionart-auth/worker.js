@@ -4066,7 +4066,7 @@ async function ensureTurnovers(env) {
     "INSERT INTO chalet_turnovers (id, reservation_id, chalet, checkout_date, guest_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(reservation_id) DO UPDATE SET checkout_date = excluded.checkout_date, chalet = excluded.chalet, guest_name = excluded.guest_name WHERE chalet_turnovers.status != 'listo'"
   ).bind(makeId("trn"), r.id, r.space_name, r.out, r.guest_name, nowIso, nowIso));
   // Reservas canceladas o borradas: se quita su alistamiento si nadie lo empezó.
-  const pending = (await env.DB.prepare("SELECT id, reservation_id FROM chalet_turnovers WHERE status = 'pendiente' AND checkout_date >= ?").bind(addDaysIso(today, -2)).all()).results || [];
+  const pending = (await env.DB.prepare("SELECT id, reservation_id FROM chalet_turnovers WHERE status = 'pendiente' AND checkout_date >= ? AND reservation_id NOT LIKE 'manual:%'").bind(addDaysIso(today, -2)).all()).results || [];
   for (const t of pending) if (!valid.has(t.reservation_id)) stmts.push(env.DB.prepare("DELETE FROM chalet_turnovers WHERE id = ?").bind(t.id));
   for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
 }
@@ -4082,6 +4082,7 @@ async function formatTurnover(env, t) {
   const done = safeJsonParse(t.checklist_json, {}) || {};
   return {
     id: t.id, reservationId: t.reservation_id, chalet: t.chalet, checkoutDate: t.checkout_date, guestName: t.guest_name, status: t.status,
+    manual: isManualTurnover(t), requestedByName: t.requested_by_name || "", requestNote: t.request_note || "",
     checklist: TURNOVER_CHECKLIST.map(([key, label]) => ({ key, label, done: Boolean(done[key]) })),
     assigneeId: t.assignee_id || null, assigneeName: t.assignee_name || "", notes: t.notes, issues: t.issues,
     photos: (safeJsonParse(t.photos_json, []) || []).length, completedByName: t.completed_by_name, completedAt: t.completed_at,
@@ -4089,6 +4090,11 @@ async function formatTurnover(env, t) {
   };
 }
 __name(formatTurnover, "formatTurnover");
+/** Alistamiento pedido a mano, sin reserva detrás. */
+function isManualTurnover(t) {
+  return String(t?.reservation_id || "").startsWith("manual:");
+}
+__name(isManualTurnover, "isManualTurnover");
 /** Recordatorio de la mañana: alistamientos de hoy y atrasados. */
 async function remindTurnovers(env) {
   await ensureTurnovers(env);
@@ -4105,7 +4111,7 @@ async function remindTurnovers(env) {
     await notifyUsers(env, sys, t.assignee_id ? [t.assignee_id, ...tops] : tops, {
       kind: "task_assigned", urgent: Boolean(late || sameDay),
       title: (late ? "Atrasado: alistar " : "Hoy: alistar ") + t.chalet,
-      body: "Sale " + (t.guest_name || "el hu\xE9sped") + (next ? " \xB7 pr\xF3xima llegada " + (sameDay ? "hoy" : next.check_in) + (next.time_slot ? " " + next.time_slot : "") : " \xB7 sin pr\xF3xima llegada"),
+      body: (isManualTurnover(t) ? "Pedido por " + (t.requested_by_name || "Direcci\xF3n") + (t.request_note ? ": " + t.request_note.slice(0, 120) : "") : "Sale " + (t.guest_name || "el hu\xE9sped")) + (next ? " \xB7 pr\xF3xima llegada " + (sameDay ? "hoy" : next.check_in) + (next.time_slot ? " " + next.time_slot : "") : " \xB7 sin pr\xF3xima llegada"),
       section: "turnovers"
     }).catch(() => {});
   }
@@ -4354,7 +4360,7 @@ async function ticketFromTurnover(env, actor, t, issues) {
   const nowIso = new Date().toISOString();
   await env.DB.prepare(
     "INSERT OR IGNORE INTO maintenance_tickets (id, location, title, description, priority, reported_by, source, source_ref, photos_json, created_at, updated_at) VALUES (?, ?, ?, ?, 'media', ?, 'alistamiento', ?, ?, ?, ?)"
-  ).bind(makeId("mnt"), maintLocationOfChalet(t.chalet), ("Novedad del alistamiento: " + text).slice(0, 120), text + "\n\nReportado al alistar tras la salida del " + t.checkout_date + ".", actor.id, t.id, t.photos_json || "[]", nowIso, nowIso).run();
+  ).bind(makeId("mnt"), maintLocationOfChalet(t.chalet), ("Novedad del alistamiento: " + text).slice(0, 120), text + "\n\n" + (isManualTurnover(t) ? "Reportado en el alistamiento del " : "Reportado al alistar tras la salida del ") + t.checkout_date + ".", actor.id, t.id, t.photos_json || "[]", nowIso, nowIso).run();
 }
 __name(ticketFromTurnover, "ticketFromTurnover");
 /** Recordatorio diario: arreglos con fecha vencida y chalets bloqueados con huéspedes por llegar. */
@@ -7072,6 +7078,41 @@ var worker_default = {
           for (const r of rows) list.push(await formatTurnover(env, r));
           return json({ ok: true, today, turnovers: list, canAssign: admin }, 200, cors);
         }
+        // Pedir un alistamiento en cualquier momento, haya o no reservas.
+        if (url.pathname === "/api/turnovers" && request.method === "POST") {
+          if (!admin) return json({ ok: false, error: "Solo quien gestiona la operaci\xF3n pide alistamientos." }, 403, cors);
+          const body = await request.json().catch(() => null) || {};
+          const chalet = Object.values(ICAL_CHALETS).find((c) => c === body.chalet);
+          if (!chalet) return json({ ok: false, error: "Elige el chalet." }, 400, cors);
+          const date = isIsoDate(body.date || "") ? body.date : today;
+          if (date < addDaysIso(today, -1) || date > addDaysIso(today, 60)) return json({ ok: false, error: "Elige una fecha entre ayer y los pr\xF3ximos 60 d\xEDas." }, 400, cors);
+          const uid = body.assigneeId ? String(body.assigneeId) : null;
+          if (uid && !(await env.DB.prepare("SELECT id FROM users WHERE id = ? AND disabled = 0").bind(uid).first())) return json({ ok: false, error: "Persona no encontrada." }, 400, cors);
+          const dup = await env.DB.prepare("SELECT id FROM chalet_turnovers WHERE chalet = ? AND checkout_date = ? AND status != 'listo' LIMIT 1").bind(chalet, date).first();
+          if (dup) return json({ ok: false, error: "Ya hay un alistamiento abierto de " + chalet + " para ese d\xEDa." }, 409, cors);
+          const id = makeId("trn");
+          const note = String(body.note || "").trim().slice(0, 300);
+          await env.DB.prepare(
+            "INSERT INTO chalet_turnovers (id, reservation_id, chalet, checkout_date, guest_name, assignee_id, requested_by_name, request_note, created_at, updated_at) VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, ?)"
+          ).bind(id, "manual:" + id, chalet, date, uid, authUser.name, note, nowIso, nowIso).run();
+          if (uid) {
+            await notifyUsers(env, authUser, [uid], { kind: "task_assigned", title: "Te asignaron alistar " + chalet, body: "Para el " + date + (note ? " \xB7 " + note.slice(0, 120) : ""), section: "turnovers" }).catch(() => {});
+          }
+          await logAudit(env, authUser, { action: "turnover_requested", category: "operations", targetLabel: chalet, details: "Para el " + date + (note ? " \xB7 " + note : "") });
+          return json({ ok: true, turnover: await formatTurnover(env, await load(id)) }, 201, cors);
+        }
+        const cancelOne = url.pathname.match(/^\/api\/turnovers\/([A-Za-z0-9_-]+)$/);
+        if (cancelOne && request.method === "DELETE") {
+          if (!admin) return json({ ok: false, error: "Solo quien gestiona la operaci\xF3n cancela alistamientos." }, 403, cors);
+          const t = await load(cancelOne[1]);
+          if (!t) return json({ ok: false, error: "Alistamiento no encontrado." }, 404, cors);
+          if (!isManualTurnover(t)) return json({ ok: false, error: "Este alistamiento sale de una reserva: se quita al cancelarla." }, 400, cors);
+          if (t.status === "listo") return json({ ok: false, error: "Ya est\xE1 hecho." }, 400, cors);
+          for (const key of safeJsonParse(t.photos_json, []) || []) await env.FILES.delete(key).catch(() => {});
+          await env.DB.prepare("DELETE FROM chalet_turnovers WHERE id = ?").bind(t.id).run();
+          await logAudit(env, authUser, { action: "turnover_cancelled", category: "operations", targetLabel: t.chalet, details: "Pedido para el " + t.checkout_date });
+          return json({ ok: true }, 200, cors);
+        }
         const photoGet = url.pathname.match(/^\/api\/turnovers\/([A-Za-z0-9_-]+)\/photos\/(\d+)$/);
         if (photoGet && request.method === "GET") {
           const t = await load(photoGet[1]);
@@ -7133,7 +7174,7 @@ var worker_default = {
           await env.DB.prepare("UPDATE chalet_turnovers SET " + cols.map((c) => c + " = ?").join(", ") + ", updated_at = ? WHERE id = ?").bind(...cols.map((c) => sets[c]), nowIso, t.id).run();
           if (sets.assignee_id && sets.assignee_id !== t.assignee_id) {
             const next = await nextArrival(env, t.chalet, t.checkout_date);
-            await notifyUsers(env, authUser, [sets.assignee_id], { kind: "task_assigned", title: "Te asignaron alistar " + t.chalet, body: "Sale " + (t.guest_name || "el hu\xE9sped") + " el " + t.checkout_date + (next ? " \xB7 pr\xF3xima llegada " + next.check_in : ""), section: "turnovers" }).catch(() => {});
+            await notifyUsers(env, authUser, [sets.assignee_id], { kind: "task_assigned", title: "Te asignaron alistar " + t.chalet, body: (isManualTurnover(t) ? "Para el " + t.checkout_date : "Sale " + (t.guest_name || "el hu\xE9sped") + " el " + t.checkout_date) + (next ? " \xB7 pr\xF3xima llegada " + next.check_in : ""), section: "turnovers" }).catch(() => {});
           }
           if (sets.status === "listo") {
             const users = (await env.DB.prepare("SELECT id, email FROM users WHERE disabled = 0").all()).results || [];
@@ -7145,7 +7186,7 @@ var worker_default = {
               section: "turnovers"
             }).catch(() => {});
             await ticketFromTurnover(env, authUser, t, issues).catch((err) => console.error(JSON.stringify({ event: "turnover_ticket_error", message: String(err) })));
-            await logAudit(env, authUser, { action: "turnover_done", category: "operations", targetLabel: t.chalet, details: "Salida del " + t.checkout_date + (issues.trim() ? " \xB7 con novedades" : "") });
+            await logAudit(env, authUser, { action: "turnover_done", category: "operations", targetLabel: t.chalet, details: (isManualTurnover(t) ? "Pedido para el " : "Salida del ") + t.checkout_date + (issues.trim() ? " \xB7 con novedades" : "") });
           }
           return json({ ok: true }, 200, cors);
         }
