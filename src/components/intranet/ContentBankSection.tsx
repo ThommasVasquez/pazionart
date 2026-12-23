@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   Calendar,
   Check,
@@ -16,12 +16,14 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Eye,
   FileText,
   Film,
   Hash,
   Image as ImageIcon,
   Link2,
   Loader2,
+  Play,
   Plus,
   Search,
   Sparkles,
@@ -41,7 +43,8 @@ import {
   contentUploadLink,
   downloadContentAsset,
   uploadContentFileChunked,
-  fetchContentAssetBlobUrl,
+  fetchContentAssetBlob,
+  contentPreviewType,
   formatBytes,
   formatShortDate,
   getTodayBogota,
@@ -54,6 +57,7 @@ import {
   type PazionartUser,
   type TeamMember,
 } from "@/lib/intranet";
+import ContentAssetPreview from "./ContentAssetPreview";
 
 interface ContentBankSectionProps {
   user: PazionartUser;
@@ -66,17 +70,17 @@ type ContentTab = "vault" | "calendar" | "copys";
 function AssetThumbnail({
   asset,
   isLight,
+  onOpen,
 }: {
   asset: ContentAssetItem;
   isLight: boolean;
+  onOpen: () => void;
 }) {
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
-  const isImage =
-    asset.storage_type === "r2" && asset.mime_type.startsWith("image/");
-  const isVideo =
-    asset.storage_type === "r2" && asset.mime_type.startsWith("video/");
-  const isAudio =
-    asset.storage_type === "r2" && asset.mime_type.startsWith("audio/");
+  const { kind, mime } = contentPreviewType(asset);
+  const isImage = kind === "image";
+  const isVideo = kind === "video";
+  const isAudio = kind === "audio";
 
   useEffect(() => {
     if (!isImage && !isVideo && !isAudio) return;
@@ -84,7 +88,8 @@ function AssetThumbnail({
     let created: string | null = null;
     (async () => {
       try {
-        const url = await fetchContentAssetBlobUrl(asset.id);
+        const raw = await fetchContentAssetBlob(asset.id);
+        const url = URL.createObjectURL(raw.type === mime ? raw : new Blob([raw], { type: mime }));
         created = url;
         if (active) setBlobUrl(url);
         else URL.revokeObjectURL(url);
@@ -94,48 +99,12 @@ function AssetThumbnail({
       active = false;
       if (created) URL.revokeObjectURL(created);
     };
-  }, [asset.id, isImage, isVideo, isAudio]);
+  }, [asset.id, isImage, isVideo, isAudio, mime]);
 
   const bg = isLight ? "bg-[#F1EDE4]" : "bg-[#151D14]";
+  const openCls = "block w-full cursor-zoom-in focus-visible:outline-2 focus-visible:outline-[#8D996E] focus-visible:-outline-offset-2";
 
-  if (isImage) {
-    return (
-      <div className={`relative h-44 w-full overflow-hidden ${bg}`}>
-        {blobUrl ? (
-          /* eslint-disable-next-line @next/next/no-img-element */
-          <img
-            src={blobUrl}
-            alt={asset.title}
-            className="w-full h-full object-cover"
-          />
-        ) : (
-          <div className="h-full flex items-center justify-center opacity-50">
-            <ImageIcon className="w-6 h-6 text-[#8D996E]" />
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  if (isVideo) {
-    return (
-      <div className={`relative h-44 w-full overflow-hidden bg-black`}>
-        {blobUrl ? (
-          <video
-            src={blobUrl}
-            controls
-            playsInline
-            className="w-full h-full object-contain"
-          />
-        ) : (
-          <div className="h-full flex items-center justify-center opacity-60">
-            <Film className="w-6 h-6 text-[#8D996E]" />
-          </div>
-        )}
-      </div>
-    );
-  }
-
+  // El audio conserva su reproductor en la tarjeta; se abre en el visor con el botón «Ver».
   if (isAudio) {
     return (
       <div
@@ -151,21 +120,75 @@ function AssetThumbnail({
     );
   }
 
+  let inner: ReactNode;
+  if (isImage) {
+    inner = (
+      <div className={`relative h-44 w-full overflow-hidden ${bg}`}>
+        {blobUrl ? (
+          /* eslint-disable-next-line @next/next/no-img-element */
+          <img
+            src={blobUrl}
+            alt={asset.title}
+            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+          />
+        ) : (
+          <div className="h-full flex items-center justify-center opacity-50">
+            <ImageIcon className="w-6 h-6 text-[#8D996E]" />
+          </div>
+        )}
+      </div>
+    );
+  } else if (isVideo) {
+    inner = (
+      <div className="relative h-44 w-full overflow-hidden bg-black">
+        {blobUrl ? (
+          <video
+            src={blobUrl}
+            muted
+            playsInline
+            preload="metadata"
+            className="w-full h-full object-contain pointer-events-none"
+          />
+        ) : (
+          <div className="h-full flex items-center justify-center opacity-60">
+            <Film className="w-6 h-6 text-[#8D996E]" />
+          </div>
+        )}
+        <span className="absolute inset-0 flex items-center justify-center">
+          <span className="w-11 h-11 rounded-full bg-black/55 border border-white/30 flex items-center justify-center backdrop-blur-sm">
+            <Play className="w-5 h-5 text-white fill-white ml-0.5" />
+          </span>
+        </span>
+      </div>
+    );
+  } else {
+    inner = (
+      <div
+        className={`h-44 w-full flex flex-col items-center justify-center gap-2 ${bg}`}
+      >
+        {kind === "link" ? (
+          <Link2 className="w-7 h-7 text-[#8D996E]" />
+        ) : kind === "pdf" ? (
+          <span className="relative">
+            <FileText className="w-9 h-9 text-[#A45D41]" />
+            <span className="absolute -bottom-1 -right-3 text-[9px] font-bold px-1 rounded bg-[#A45D41] text-[#F5F2ED]">PDF</span>
+          </span>
+        ) : (
+          <FileText className="w-7 h-7 text-[#8D996E]" />
+        )}
+        <span className="text-[11px] opacity-70 px-3 text-center truncate max-w-full">
+          {kind === "link"
+            ? "Enlace creativo externo"
+            : asset.file_name || "Archivo"}
+        </span>
+      </div>
+    );
+  }
+
   return (
-    <div
-      className={`h-44 w-full flex flex-col items-center justify-center gap-2 ${bg}`}
-    >
-      {asset.storage_type === "link" ? (
-        <Link2 className="w-7 h-7 text-[#8D996E]" />
-      ) : (
-        <FileText className="w-7 h-7 text-[#8D996E]" />
-      )}
-      <span className="text-[11px] opacity-70 px-3 text-center truncate max-w-full">
-        {asset.storage_type === "link"
-          ? "Enlace creativo externo"
-          : asset.file_name || "Archivo"}
-      </span>
-    </div>
+    <button type="button" onClick={onOpen} aria-label={`Ver ${asset.title}`} className={openCls}>
+      {inner}
+    </button>
   );
 }
 
@@ -175,6 +198,7 @@ export default function ContentBankSection({
   isLight,
 }: ContentBankSectionProps) {
   const [tab, setTab] = useState<ContentTab>("vault");
+  const [previewId, setPreviewId] = useState<string | null>(null);
   const [assets, setAssets] = useState<ContentAssetItem[]>([]);
   const [calendar, setCalendar] = useState<ContentCalendarItem[]>([]);
   const [copys, setCopys] = useState<ContentCopyItem[]>([]);
@@ -1588,7 +1612,15 @@ export default function ContentBankSection({
                           >
                             <div>
                               <div className="relative group">
-                                <AssetThumbnail asset={asset} isLight={isLight} />
+                                <AssetThumbnail
+                                  asset={asset}
+                                  isLight={isLight}
+                                  onOpen={() =>
+                                    activeSelectedIds.length > 0
+                                      ? toggleSelectAsset(asset.id)
+                                      : setPreviewId(asset.id)
+                                  }
+                                />
                                 <button
                                   type="button"
                                   onClick={() => toggleSelectAsset(asset.id)}
@@ -1696,6 +1728,15 @@ export default function ContentBankSection({
                                 {asset.uploaded_by_name}
                                 {asset.size_bytes > 0 ? ` · ${formatBytes(asset.size_bytes)}` : ""}
                               </span>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => setPreviewId(asset.id)}
+                                aria-label={`Vista previa de ${asset.title}`}
+                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${subSurface} hover:border-[#8D996E]/50`}
+                              >
+                                <Eye className="w-3.5 h-3.5" /> Ver
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => void downloadContentAsset(asset)}
@@ -1711,6 +1752,7 @@ export default function ContentBankSection({
                                   </>
                                 )}
                               </button>
+                              </div>
                             </div>
                           </div>
                         );
@@ -2100,6 +2142,15 @@ export default function ContentBankSection({
             </div>
           )}
         </>
+      )}
+
+      {previewId && filteredAssets.some((a) => a.id === previewId) && (
+        <ContentAssetPreview
+          assets={filteredAssets}
+          currentId={previewId}
+          onNavigate={setPreviewId}
+          onClose={() => setPreviewId(null)}
+        />
       )}
     </div>
   );
