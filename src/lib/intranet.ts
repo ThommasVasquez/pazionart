@@ -1080,16 +1080,71 @@ export async function downloadDailyMenuImage(slot: DailyMenuSlot): Promise<void>
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-export async function fetchContentAssetBlobUrl(assetId: string): Promise<string> {
+/** Descarga el archivo de una pieza; `onProgress` recibe los bytes ya recibidos. */
+export async function fetchContentAssetBlob(
+  assetId: string,
+  onProgress?: (loaded: number) => void,
+  signal?: AbortSignal
+): Promise<Blob> {
   const token = getStoredToken();
   if (!token) throw new Error("Sesión no disponible.");
   const res = await fetch(
     `${getApiBase()}/api/content/assets/${encodeURIComponent(assetId)}/media`,
-    { headers: { Authorization: `Bearer ${token}` } }
+    { headers: { Authorization: `Bearer ${token}` }, signal }
   );
   if (!res.ok) throw new Error("No se pudo cargar el recurso.");
-  const blob = await res.blob();
-  return URL.createObjectURL(blob);
+  if (!onProgress || !res.body) return res.blob();
+  const reader = res.body.getReader();
+  const chunks: BlobPart[] = [];
+  let loaded = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    loaded += value.byteLength;
+    onProgress(loaded);
+  }
+  return new Blob(chunks, { type: res.headers.get("Content-Type") || "" });
+}
+
+export type ContentPreviewKind = "image" | "video" | "audio" | "pdf" | "text" | "link" | "other";
+
+const CONTENT_EXT_TYPES: Record<string, [ContentPreviewKind, string]> = {
+  jpg: ["image", "image/jpeg"],
+  jpeg: ["image", "image/jpeg"],
+  png: ["image", "image/png"],
+  gif: ["image", "image/gif"],
+  webp: ["image", "image/webp"],
+  avif: ["image", "image/avif"],
+  svg: ["image", "image/svg+xml"],
+  mp4: ["video", "video/mp4"],
+  m4v: ["video", "video/mp4"],
+  mov: ["video", "video/quicktime"],
+  webm: ["video", "video/webm"],
+  mp3: ["audio", "audio/mpeg"],
+  m4a: ["audio", "audio/mp4"],
+  aac: ["audio", "audio/aac"],
+  wav: ["audio", "audio/wav"],
+  ogg: ["audio", "audio/ogg"],
+  pdf: ["pdf", "application/pdf"],
+  txt: ["text", "text/plain"],
+  md: ["text", "text/plain"],
+  csv: ["text", "text/csv"],
+  json: ["text", "application/json"],
+};
+
+/** Qué vista previa admite una pieza: por su tipo y, si llegó genérico, por la extensión. */
+export function contentPreviewType(asset: ContentAssetItem): { kind: ContentPreviewKind; mime: string } {
+  if (asset.storage_type === "link") return { kind: "link", mime: "" };
+  const mime = (asset.mime_type || "").toLowerCase();
+  if (mime.startsWith("image/") && mime !== "image/heic" && mime !== "image/heif") return { kind: "image", mime };
+  if (mime.startsWith("video/")) return { kind: "video", mime };
+  if (mime.startsWith("audio/")) return { kind: "audio", mime };
+  if (mime === "application/pdf") return { kind: "pdf", mime };
+  if (mime.startsWith("text/") || mime === "application/json") return { kind: "text", mime };
+  const ext = (asset.file_name || "").toLowerCase().split(".").pop() || "";
+  const byExt = CONTENT_EXT_TYPES[ext];
+  return byExt ? { kind: byExt[0], mime: byExt[1] } : { kind: "other", mime: mime || "application/octet-stream" };
 }
 
 export async function downloadContentAsset(
