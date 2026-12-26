@@ -1802,7 +1802,8 @@ function formatPayable(r) {
     payeeId: r.payee_id || null, nit: r.nit || "", company: r.company || areaOfLocation(r.location), classification: r.classification || "",
     appliesRetention: Boolean(r.applies_retention), subtotalCop: r.subtotal_cop ?? null, ivaCop: r.iva_cop ?? null, retentionCop: r.retention_cop ?? null,
     bankAccount: r.bank_account || "", paymentRef: r.payment_ref || "", lastPaidAt: r.last_paid || null,
-    importId: r.import_id || null, importName: r.import_name || null
+    importId: r.import_id || null, importName: r.import_name || null,
+    payeeInvoicing: r.payee_invoicing || "", dsId: r.ds_id || null, dsNumber: r.ds_number || null
   };
 }
 __name(formatPayable, "formatPayable");
@@ -1811,10 +1812,63 @@ function formatPayee(r) {
     id: r.id, nit: r.nit, name: r.name, email: r.email, products: r.products, category: r.category, retention: Boolean(r.retention),
     contactName: r.contact_name, contactPhone: r.contact_phone, contactEmail: r.contact_email, billingName: r.billing_name, billingPhone: r.billing_phone,
     billingEmail: r.billing_email, deliveryDays: r.delivery_days, paymentTerms: r.payment_terms, bankAccount: r.bank_account, accountType: r.account_type,
-    bankName: r.bank_name, notes: r.notes, active: Boolean(r.active), billCount: Number(r.bill_count) || 0
+    bankName: r.bank_name, notes: r.notes, active: Boolean(r.active), billCount: Number(r.bill_count) || 0,
+    invoicing: r.invoicing || "", idType: r.id_type || "", address: r.address || "", city: r.city || ""
   };
 }
 __name(formatPayee, "formatPayee");
+// ---- Documento soporte a no obligados a facturar (Res. DIAN 000167 de 2021) ----
+var ID_TYPES = { CC: "C\xE9dula de ciudadan\xEDa", CE: "C\xE9dula de extranjer\xEDa", NIT: "NIT", PA: "Pasaporte", PPT: "Permiso por protecci\xF3n temporal", TI: "Tarjeta de identidad" };
+var DS_SETTING_KEYS = ["buyer_name", "buyer_nit", "buyer_address", "buyer_city", "ds_prefix", "ds_resolution", "ds_resolution_date", "ds_from", "ds_to", "ds_valid_until", "na_prefix"];
+function formatSupportDoc(r) {
+  return {
+    id: r.id, kind: r.kind, number: r.number, refId: r.ref_id || null, refNumber: r.ref_number || null, payableId: r.payable_id || null, payeeId: r.payee_id || null,
+    issueDate: r.issue_date, operationDate: r.operation_date || null, sellerName: r.seller_name, sellerIdType: r.seller_id_type, sellerId: r.seller_id,
+    sellerAddress: r.seller_address, sellerCity: r.seller_city, description: r.description, subtotalCop: r.subtotal_cop, ivaCop: r.iva_cop,
+    retentionCop: r.retention_cop, totalCop: r.total_cop, status: r.status, adjustType: r.adjust_type || null, reason: r.reason || "",
+    dianStatus: r.dian_status, createdAt: r.created_at, createdByName: r.created_by_name || ""
+  };
+}
+__name(formatSupportDoc, "formatSupportDoc");
+function supportDocHtml(d, ref) {
+  const e = (v) => escapeHtml(v == null ? "" : String(v));
+  const cop = (n) => "$ " + Math.round(Number(n) || 0).toLocaleString("es-CO");
+  const isNote = d.kind === "nota";
+  const title = isNote ? "Nota de ajuste al documento soporte" : "Documento soporte en adquisiciones efectuadas a sujetos no obligados a expedir factura de venta o documento equivalente";
+  const idLabel = ID_TYPES[d.seller_id_type] || d.seller_id_type || "Identificaci\xF3n";
+  return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>${e(d.number)}</title><style>
+body{font-family:Helvetica,Arial,sans-serif;color:#1A2219;max-width:780px;margin:24px auto;padding:0 20px;font-size:13px}
+h1{font-size:15px;margin:0 0 4px;line-height:1.35}.num{font-size:20px;font-weight:700;color:#A45D41}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0}.box{border:1px solid #ccc;border-radius:8px;padding:10px 12px}
+.box b{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#666;margin-bottom:4px}
+table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border-bottom:1px solid #ddd;padding:7px 6px;text-align:left}th{font-size:11px;color:#555}
+td.r,th.r{text-align:right}.tot td{font-weight:700;border-bottom:none}.foot{margin-top:22px;font-size:11px;color:#555;line-height:1.5}
+.sign{margin-top:46px;display:grid;grid-template-columns:1fr 1fr;gap:40px}.sign div{border-top:1px solid #333;padding-top:4px;font-size:11px}
+.warn{background:#fff4e5;border:1px solid #f0c27a;border-radius:6px;padding:6px 10px;font-size:11px;margin-top:10px}
+@media print{.noprint{display:none}body{margin:0}}</style></head><body>
+<button class="noprint" onclick="print()" style="float:right;padding:6px 12px">Imprimir o guardar PDF</button>
+<h1>${e(title)}</h1><div class="num">N.\xBA ${e(d.number)}</div>
+${d.resolution ? `<div style="font-size:11px;color:#555">${e(d.resolution)}</div>` : ""}
+${isNote && ref ? `<div style="margin-top:6px">Ajusta el documento soporte <b>N.\xBA ${e(ref.number)}</b> del ${e(ref.issue_date)} \xB7 ${d.adjust_type === "anulacion" ? "Anulaci\xF3n" : "Correcci\xF3n"}${d.reason ? " \xB7 Motivo: " + e(d.reason) : ""}</div>` : ""}
+${d.status === "anulado" ? `<div class="warn">Este documento fue anulado con una nota de ajuste.</div>` : d.status === "ajustado" ? `<div class="warn">Este documento tiene una nota de ajuste que corrige su valor.</div>` : ""}
+<div class="grid">
+<div class="box"><b>Adquirente (quien compra)</b>${e(d.buyer_name)}<br>NIT ${e(d.buyer_nit)}${d.buyer_address ? "<br>" + e(d.buyer_address) : ""}</div>
+<div class="box"><b>Vendedor o prestador (no obligado a facturar)</b>${e(d.seller_name)}<br>${e(idLabel)} ${e(d.seller_id)}${d.seller_address ? "<br>" + e(d.seller_address) : ""}${d.seller_city ? ", " + e(d.seller_city) : ""}</div>
+<div class="box"><b>Fecha de generaci\xF3n</b>${e(d.issue_date)}</div>
+<div class="box"><b>Fecha de la operaci\xF3n</b>${e(d.operation_date || d.issue_date)}</div>
+</div>
+<table><thead><tr><th>Descripci\xF3n del bien o servicio</th><th class="r">Cant.</th><th class="r">Valor</th></tr></thead><tbody>
+<tr><td>${e(d.description)}</td><td class="r">1</td><td class="r">${cop(d.subtotal_cop)}</td></tr>
+<tr><td colspan="2" class="r">Subtotal</td><td class="r">${cop(d.subtotal_cop)}</td></tr>
+${d.iva_cop ? `<tr><td colspan="2" class="r">IVA</td><td class="r">${cop(d.iva_cop)}</td></tr>` : ""}
+${d.retention_cop ? `<tr><td colspan="2" class="r">Retenciones practicadas</td><td class="r">- ${cop(d.retention_cop)}</td></tr>` : ""}
+<tr class="tot"><td colspan="2" class="r">Valor total de la operaci\xF3n</td><td class="r">${cop(d.total_cop)}</td></tr>
+</tbody></table>
+<div class="sign"><div>Firma de quien compra</div><div>Firma del vendedor o prestador</div></div>
+<div class="foot">Generado en la intranet de Pazionart el ${e(d.created_at.slice(0, 10))}. ${d.dian_status === "sin_transmitir" ? "Pendiente de transmitir electr\xF3nicamente a la DIAN." : ""}</div>
+</body></html>`;
+}
+__name(supportDocHtml, "supportDocHtml");
 // ---- Adjuntos de cualquier módulo: quién ve, quién sube y quién borra ----
 var ATTACHMENT_KINDS = {
   employee: { label: "Ficha laboral", module: "payroll", category: "payroll" },
@@ -8269,7 +8323,7 @@ var worker_default = {
         if (!authUser.canManagePayables) return json({ ok: false, error: "Solo Sandra o Sergio ven las cuentas por pagar." }, 403, cors);
         const nowIso = new Date().toISOString();
         const today = todayBogotaIso();
-        const withPaid = "SELECT p.*, COALESCE((SELECT SUM(amount_cop) FROM payable_payments WHERE payable_id = p.id), 0) AS paid, (SELECT MAX(paid_at) FROM payable_payments WHERE payable_id = p.id) AS last_paid, (SELECT file_name FROM file_imports WHERE id = p.import_id) AS import_name FROM payables p";
+        const withPaid = "SELECT p.*, COALESCE((SELECT SUM(amount_cop) FROM payable_payments WHERE payable_id = p.id), 0) AS paid, (SELECT MAX(paid_at) FROM payable_payments WHERE payable_id = p.id) AS last_paid, (SELECT file_name FROM file_imports WHERE id = p.import_id) AS import_name, (SELECT invoicing FROM payees WHERE id = p.payee_id) AS payee_invoicing, (SELECT id FROM support_documents WHERE payable_id = p.id AND kind = 'ds' AND status != 'anulado' ORDER BY created_at DESC LIMIT 1) AS ds_id, (SELECT number FROM support_documents WHERE payable_id = p.id AND kind = 'ds' AND status != 'anulado' ORDER BY created_at DESC LIMIT 1) AS ds_number FROM payables p";
         const loadOne = async (id) => env.DB.prepare(withPaid + " WHERE p.id = ? LIMIT 1").bind(id).first();
         const refreshStatus = async (id) => {
           const r = await loadOne(id);
@@ -8476,6 +8530,139 @@ var worker_default = {
             return json({ ok: true, created: Number(made?.n) || 0, newPayees: newPayees.size }, 200, cors);
           }
         }
+        // ---- Documento soporte a no obligados a facturar y notas de ajuste ----
+        if (url.pathname.startsWith("/api/payables/support-docs")) {
+          const settingsRows = (await env.DB.prepare("SELECT key, value FROM payables_settings").all()).results || [];
+          const st = Object.fromEntries(settingsRows.map((r) => [r.key, r.value]));
+          const settingsOut = Object.fromEntries(DS_SETTING_KEYS.map((k) => [k, st[k] || ""]));
+          const missing = [];
+          if (!st.buyer_name) missing.push("raz\xF3n social de quien compra");
+          if (!st.buyer_nit) missing.push("NIT de quien compra");
+          if (!st.ds_prefix) missing.push("prefijo de la numeraci\xF3n");
+          const resolutionText = () => st.ds_resolution ? "Numeraci\xF3n autorizada por la DIAN: resoluci\xF3n " + st.ds_resolution + (st.ds_resolution_date ? " del " + st.ds_resolution_date : "") + (st.ds_from || st.ds_to ? " \xB7 rango " + (st.ds_prefix || "") + (st.ds_from || "1") + " a " + (st.ds_prefix || "") + (st.ds_to || "\u2014") : "") + (st.ds_valid_until ? " \xB7 vigente hasta " + st.ds_valid_until : "") : "";
+          // Siguiente consecutivo, sin saltos ni repetidos.
+          const nextNumber = async (kind) => {
+            const prefix = kind === "nota" ? (st.na_prefix || "NA") : st.ds_prefix;
+            const counter = kind === "nota" ? "na_last" : "ds_last";
+            const start = kind === "nota" ? 0 : Math.max(0, (parseInt(st.ds_from, 10) || 1) - 1);
+            await env.DB.prepare("INSERT OR IGNORE INTO payables_settings (key, value, updated_at) VALUES (?, ?, ?)").bind(counter, String(start), nowIso).run();
+            const cur = await env.DB.prepare("SELECT value FROM payables_settings WHERE key = ?").bind(counter).first();
+            const n = (parseInt(cur?.value, 10) || 0) + 1;
+            if (kind === "ds" && st.ds_to && n > (parseInt(st.ds_to, 10) || Infinity)) return { error: "Se acab\xF3 el rango autorizado (" + st.ds_prefix + st.ds_to + "). Pide una numeraci\xF3n nueva a la DIAN y actual\xEDzala en la configuraci\xF3n." };
+            if (kind === "ds" && st.ds_valid_until && today > st.ds_valid_until) return { error: "La resoluci\xF3n de numeraci\xF3n venci\xF3 el " + st.ds_valid_until + ". Actual\xEDzala en la configuraci\xF3n." };
+            const upd = await env.DB.prepare("UPDATE payables_settings SET value = ?, updated_at = ? WHERE key = ? AND value = ?").bind(String(n), nowIso, counter, cur?.value ?? String(start)).run();
+            if (!upd.meta || !upd.meta.changes) return { error: "Otra persona gener\xF3 un documento al mismo tiempo. Intenta de nuevo." };
+            return { prefix, consecutive: n, number: prefix + n };
+          };
+          const insertDoc = async (doc) => {
+            const cols = Object.keys(doc);
+            await env.DB.prepare("INSERT INTO support_documents (" + cols.join(", ") + ") VALUES (" + cols.map(() => "?").join(", ") + ")").bind(...cols.map((c) => doc[c])).run();
+          };
+          const listSql = "SELECT d.*, (SELECT name FROM users WHERE id = d.created_by) AS created_by_name, (SELECT number FROM support_documents r WHERE r.id = d.ref_id) AS ref_number FROM support_documents d";
+          if (url.pathname === "/api/payables/support-docs" && request.method === "GET") {
+            const docs = (await env.DB.prepare(listSql + " ORDER BY d.created_at DESC LIMIT 500").all()).results || [];
+            return json({ ok: true, settings: settingsOut, missing, idTypes: ID_TYPES, docs: docs.map(formatSupportDoc), today }, 200, cors);
+          }
+          if (url.pathname === "/api/payables/support-docs/settings" && request.method === "PUT") {
+            const body = await request.json().catch(() => null) || {};
+            const stmts = [];
+            const changed = [];
+            for (const k of DS_SETTING_KEYS) {
+              if (body[k] === void 0) continue;
+              let v = String(body[k] ?? "").trim().slice(0, 160);
+              if (["ds_from", "ds_to"].includes(k) && v && !/^\d{1,9}$/.test(v)) return json({ ok: false, error: "El rango debe ser solo n\xFAmeros." }, 400, cors);
+              if (["ds_resolution_date", "ds_valid_until"].includes(k) && v && !isIsoDate(v)) return json({ ok: false, error: "Fecha no v\xE1lida." }, 400, cors);
+              if (["ds_prefix", "na_prefix"].includes(k)) v = v.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
+              if ((st[k] || "") === v) continue;
+              changed.push(k);
+              stmts.push(env.DB.prepare("INSERT INTO payables_settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at").bind(k, v, authUser.id, nowIso));
+            }
+            // Un rango nuevo reinicia el consecutivo en su primer número (nunca hacia atrás de lo ya usado con el mismo prefijo).
+            if (changed.includes("ds_from") || changed.includes("ds_prefix")) {
+              const prefix = changed.includes("ds_prefix") ? String(body.ds_prefix).toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6) : st.ds_prefix;
+              const from = parseInt(changed.includes("ds_from") ? body.ds_from : st.ds_from, 10) || 1;
+              const used = await env.DB.prepare("SELECT MAX(consecutive) AS m FROM support_documents WHERE kind = 'ds' AND prefix = ?").bind(prefix || "").first();
+              const last = Math.max(from - 1, Number(used?.m) || 0);
+              stmts.push(env.DB.prepare("INSERT INTO payables_settings (key, value, updated_by, updated_at) VALUES ('ds_last', ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at").bind(String(last), authUser.id, nowIso));
+            }
+            if (stmts.length) await env.DB.batch(stmts);
+            if (changed.length) await logAudit(env, authUser, { action: "support_settings_updated", category: "payables", targetLabel: "Numeraci\xF3n del documento soporte", details: changed.join(", ") });
+            return json({ ok: true }, 200, cors);
+          }
+          if (url.pathname === "/api/payables/support-docs" && request.method === "POST") {
+            if (missing.length) return json({ ok: false, error: "Falta configurar: " + missing.join(", ") + "." }, 400, cors);
+            const body = await request.json().catch(() => null) || {};
+            const bill = await loadOne(String(body.payableId || ""));
+            if (!bill || bill.status === "anulada") return json({ ok: false, error: "Cuenta no encontrada." }, 404, cors);
+            if (bill.ds_id) return json({ ok: false, error: "Esta cuenta ya tiene el documento soporte " + bill.ds_number + "." }, 409, cors);
+            const py = bill.payee_id ? await env.DB.prepare("SELECT * FROM payees WHERE id = ?").bind(bill.payee_id).first() : null;
+            if (!py) return json({ ok: false, error: "La cuenta no est\xE1 ligada a un proveedor del directorio." }, 400, cors);
+            if (py.invoicing !== "no_obligado") return json({ ok: false, error: "El proveedor no est\xE1 marcado como no obligado a facturar." }, 400, cors);
+            if (!py.nit || !py.id_type) return json({ ok: false, error: "Completa el tipo y n\xFAmero de documento del proveedor." }, 400, cors);
+            const description = String(body.description || bill.concept || "").trim().slice(0, 300);
+            if (!description) return json({ ok: false, error: "Describe el bien o servicio comprado." }, 400, cors);
+            const num = await nextNumber("ds");
+            if (num.error) return json({ ok: false, error: num.error }, 409, cors);
+            const retention = Number(bill.retention_cop) || 0;
+            const iva = Number(bill.iva_cop) || 0;
+            const subtotal = bill.subtotal_cop != null ? Number(bill.subtotal_cop) : Number(bill.amount_cop) + retention - iva;
+            const id = makeId("ds");
+            await insertDoc({
+              id, kind: "ds", prefix: num.prefix, consecutive: num.consecutive, number: num.number, payable_id: bill.id, payee_id: py.id,
+              issue_date: today, operation_date: bill.issue_date || today, seller_name: py.name, seller_id_type: py.id_type, seller_id: py.nit,
+              seller_address: py.address || "", seller_city: py.city || "", seller_email: py.email || "", buyer_name: st.buyer_name, buyer_nit: st.buyer_nit,
+              buyer_address: [st.buyer_address, st.buyer_city].filter(Boolean).join(", "), description, subtotal_cop: subtotal, iva_cop: iva,
+              retention_cop: retention, total_cop: subtotal + iva - retention, resolution: resolutionText(), status: "emitido", created_by: authUser.id, created_at: nowIso
+            });
+            await logAudit(env, authUser, { action: "support_doc_issued", category: "payables", targetLabel: num.number + " \xB7 " + py.name, details: "$" + (subtotal + iva - retention).toLocaleString("es-CO") + (bill.issue_date && bill.issue_date !== today ? " \xB7 compra del " + bill.issue_date : "") });
+            return json({ ok: true, id, number: num.number }, 201, cors);
+          }
+          const dsMatch = url.pathname.match(/^\/api\/payables\/support-docs\/([A-Za-z0-9_-]+)\/(print|adjust)$/);
+          if (dsMatch) {
+            const doc = await env.DB.prepare("SELECT * FROM support_documents WHERE id = ?").bind(dsMatch[1]).first();
+            if (!doc) return json({ ok: false, error: "Documento no encontrado." }, 404, cors);
+            if (dsMatch[2] === "print" && request.method === "GET") {
+              const ref = doc.ref_id ? await env.DB.prepare("SELECT * FROM support_documents WHERE id = ?").bind(doc.ref_id).first() : null;
+              return new Response(supportDocHtml(doc, ref), { status: 200, headers: { ...cors, "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" } });
+            }
+            if (dsMatch[2] === "adjust" && request.method === "POST") {
+              if (doc.kind !== "ds") return json({ ok: false, error: "Una nota de ajuste no se ajusta: ajusta el documento original." }, 400, cors);
+              if (doc.status === "anulado") return json({ ok: false, error: "Este documento ya est\xE1 anulado." }, 409, cors);
+              const body = await request.json().catch(() => null) || {};
+              const type = body.type === "anulacion" ? "anulacion" : body.type === "correccion" ? "correccion" : null;
+              const reason = String(body.reason || "").trim().slice(0, 300);
+              if (!type) return json({ ok: false, error: "Indica si anulas o corriges." }, 400, cors);
+              if (!reason) return json({ ok: false, error: "Escribe el motivo del ajuste." }, 400, cors);
+              // Parte del último valor vigente: el original o el de su última corrección.
+              const lastFix = await env.DB.prepare("SELECT * FROM support_documents WHERE ref_id = ? AND kind = 'nota' AND adjust_type = 'correccion' ORDER BY consecutive DESC LIMIT 1").bind(doc.id).first();
+              const base = lastFix || doc;
+              let subtotal = base.subtotal_cop, iva = base.iva_cop, retention = base.retention_cop, description = base.description;
+              if (type === "correccion") {
+                const v = Math.round(Number(body.subtotalCop));
+                if (!(v >= 0)) return json({ ok: false, error: "Indica el valor correcto." }, 400, cors);
+                subtotal = v;
+                if (body.retentionCop !== void 0) retention = Math.max(0, Math.round(Number(body.retentionCop) || 0));
+                if (body.description) description = String(body.description).trim().slice(0, 300);
+              }
+              const num = await nextNumber("nota");
+              if (num.error) return json({ ok: false, error: num.error }, 409, cors);
+              const id = makeId("na");
+              await insertDoc({
+                id, kind: "nota", prefix: num.prefix, consecutive: num.consecutive, number: num.number, ref_id: doc.id, payable_id: doc.payable_id, payee_id: doc.payee_id,
+                issue_date: today, operation_date: doc.operation_date, seller_name: doc.seller_name, seller_id_type: doc.seller_id_type, seller_id: doc.seller_id,
+                seller_address: doc.seller_address, seller_city: doc.seller_city, seller_email: doc.seller_email, buyer_name: doc.buyer_name, buyer_nit: doc.buyer_nit,
+                buyer_address: doc.buyer_address, description, subtotal_cop: subtotal, iva_cop: iva, retention_cop: retention, total_cop: subtotal + iva - retention,
+                resolution: "", status: "emitido", adjust_type: type, reason, created_by: authUser.id, created_at: nowIso
+              });
+              await env.DB.prepare("UPDATE support_documents SET status = ? WHERE id = ?").bind(type === "anulacion" ? "anulado" : "ajustado", doc.id).run();
+              // La corrección también deja la cuenta por pagar con el valor real, si aún no tiene pagos.
+              if (type === "correccion" && doc.payable_id) await env.DB.prepare("UPDATE payables SET amount_cop = ?, subtotal_cop = ?, retention_cop = ?, updated_at = ? WHERE id = ? AND status = 'pendiente' AND NOT EXISTS (SELECT 1 FROM payable_payments WHERE payable_id = payables.id)").bind(subtotal + iva - retention, subtotal, retention, nowIso, doc.payable_id).run();
+              await logAudit(env, authUser, { action: "support_doc_adjusted", category: "payables", targetLabel: num.number + " ajusta " + doc.number, details: (type === "anulacion" ? "Anulaci\xF3n" : "Correcci\xF3n a $" + (subtotal + iva - retention).toLocaleString("es-CO")) + " \xB7 " + reason });
+              return json({ ok: true, id, number: num.number }, 201, cors);
+            }
+          }
+          return json({ ok: false, error: "Ruta no encontrada." }, 404, cors);
+        }
         // Directorio de proveedores (hoja «BD Proveedores»).
         if (url.pathname === "/api/payables/payees" && request.method === "GET") {
           const rows = (await env.DB.prepare("SELECT y.*, (SELECT COUNT(*) FROM payables p WHERE p.payee_id = y.id AND p.status != 'anulada') AS bill_count FROM payees y ORDER BY y.active DESC, y.name").all()).results || [];
@@ -8484,11 +8671,13 @@ var worker_default = {
         const payeeMatch = url.pathname.match(/^\/api\/payables\/payees(?:\/([A-Za-z0-9_-]+))?$/);
         if (payeeMatch && (request.method === "POST" || request.method === "PATCH")) {
           const body = await request.json().catch(() => null) || {};
-          const map = { nit: ["nit", 30], name: ["name", 120], email: ["email", 120], products: ["products", 200], category: ["category", 60], contactName: ["contact_name", 80], contactPhone: ["contact_phone", 40], contactEmail: ["contact_email", 120], billingName: ["billing_name", 80], billingPhone: ["billing_phone", 40], billingEmail: ["billing_email", 120], deliveryDays: ["delivery_days", 60], paymentTerms: ["payment_terms", 60], bankAccount: ["bank_account", 40], accountType: ["account_type", 30], bankName: ["bank_name", 60], notes: ["notes", 400] };
+          const map = { nit: ["nit", 30], name: ["name", 120], email: ["email", 120], products: ["products", 200], category: ["category", 60], contactName: ["contact_name", 80], contactPhone: ["contact_phone", 40], contactEmail: ["contact_email", 120], billingName: ["billing_name", 80], billingPhone: ["billing_phone", 40], billingEmail: ["billing_email", 120], deliveryDays: ["delivery_days", 60], paymentTerms: ["payment_terms", 60], bankAccount: ["bank_account", 40], accountType: ["account_type", 30], bankName: ["bank_name", 60], notes: ["notes", 400], address: ["address", 160], city: ["city", 60] };
           const d = {};
           for (const [k, [col, max]] of Object.entries(map)) if (body[k] !== void 0) d[col] = String(body[k] ?? "").trim().slice(0, max);
           if (body.retention !== void 0) d.retention = body.retention ? 1 : 0;
           if (body.active !== void 0) d.active = body.active ? 1 : 0;
+          if (body.invoicing !== void 0) { if (!["", "obligado", "no_obligado"].includes(body.invoicing)) return json({ ok: false, error: "Indica si factura o no." }, 400, cors); d.invoicing = body.invoicing; }
+          if (body.idType !== void 0) { if (body.idType && !ID_TYPES[body.idType]) return json({ ok: false, error: "Tipo de documento no v\xE1lido." }, 400, cors); d.id_type = body.idType || ""; }
           if (d.name !== void 0 && !d.name) return json({ ok: false, error: "Indica el nombre del proveedor." }, 400, cors);
           const cols = Object.keys(d);
           if (request.method === "POST" && !payeeMatch[1]) {
@@ -8546,6 +8735,12 @@ var worker_default = {
               rows: fixed.map((f) => [f.name, f.provider, f.frequency === "semanal" ? "Semanal" : "Mensual", f.frequency === "semanal" ? WEEKDAYS[Number(f.weekday ?? 6)] : String(f.due_day), COMPANIES[f.company] || COMPANIES[areaOfLocation(f.location)] || "", n(f.estimated_cop)])
             }
           ];
+          const dsRows = (await env.DB.prepare("SELECT d.*, (SELECT number FROM support_documents r WHERE r.id = d.ref_id) AS ref_number FROM support_documents d WHERE d.issue_date BETWEEN ? AND ? ORDER BY d.issue_date, d.kind, d.consecutive").bind(from, to).all()).results || [];
+          if (dsRows.length) sheets.push({
+            name: "Documentos soporte", heading: "Documento soporte a no obligados a facturar", tab: "C9A86A", total: true,
+            columns: [{ h: "N\xFAmero", w: 11 }, { h: "Tipo", w: 14 }, { h: "Ajusta a", w: 10 }, { h: "Fecha", w: 12 }, { h: "Fecha operaci\xF3n", w: 12 }, { h: "Tipo doc.", w: 8 }, { h: "Documento", w: 14 }, { h: "Vendedor", w: 26 }, { h: "Descripci\xF3n", w: 32 }, { h: "Subtotal", w: 13, money: true }, { h: "IVA", w: 11, money: true }, { h: "Retenciones", w: 12, money: true }, { h: "Total", w: 13, money: true }, { h: "Estado", w: 10 }, { h: "DIAN", w: 14 }, { h: "Motivo", w: 26 }],
+            rows: dsRows.map((d) => [d.number, d.kind === "nota" ? (d.adjust_type === "anulacion" ? "Nota: anulaci\xF3n" : "Nota: correcci\xF3n") : "Documento soporte", d.ref_number || "", d.issue_date, d.operation_date || "", d.seller_id_type, d.seller_id, d.seller_name, d.description, d.subtotal_cop, d.iva_cop, d.retention_cop, d.total_cop, d.status, d.dian_status === "sin_transmitir" ? "Sin transmitir" : d.dian_status, d.reason || ""])
+          });
           const bytes = buildXlsx(sheets, { title: "Pazionart \xB7 Programaci\xF3n de pago", subtitle: "Programaci\xF3n de pago  \xB7  generado el " + today });
           await logAudit(env, authUser, { action: "payables_export", category: "payables", targetLabel: "Programaci\xF3n de pago", details: rowsX.length + " cuentas" }).catch(() => {});
           return new Response(bytes, { status: 200, headers: { ...cors, "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": 'attachment; filename="programacion-de-pago-' + today + '.xlsx"', "Cache-Control": "no-store" } });

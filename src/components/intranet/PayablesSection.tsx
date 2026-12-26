@@ -42,6 +42,9 @@ interface Payable {
   lastPaidAt: string | null;
   importId: string | null;
   importName: string | null;
+  payeeInvoicing: "" | "obligado" | "no_obligado";
+  dsId: string | null;
+  dsNumber: string | null;
 }
 
 interface ImportRow {
@@ -111,6 +114,10 @@ interface Payee {
   notes: string;
   active: boolean;
   billCount: number;
+  invoicing: "" | "obligado" | "no_obligado";
+  idType: string;
+  address: string;
+  city: string;
 }
 
 interface UtilityService {
@@ -1010,6 +1017,18 @@ const PAYEE_FIELDS: Array<{ k: keyof Payee; label: string; span?: boolean; place
   { k: "billingName", label: "Contacto de cartera" },
   { k: "billingPhone", label: "Teléfono de cartera" },
   { k: "billingEmail", label: "Correo de cartera" },
+  { k: "address", label: "Dirección", span: true },
+  { k: "city", label: "Ciudad o municipio" },
+];
+
+const ID_TYPE_OPTIONS: Array<[string, string]> = [
+  ["", "Tipo de documento"],
+  ["CC", "Cédula de ciudadanía"],
+  ["NIT", "NIT"],
+  ["CE", "Cédula de extranjería"],
+  ["PA", "Pasaporte"],
+  ["PPT", "Permiso por protección temporal"],
+  ["TI", "Tarjeta de identidad"],
 ];
 
 function PayeeForm({ tone, payee, onClose, onSaved }: { tone: Tone; payee: Payee | null; onClose: () => void; onSaved: () => void }) {
@@ -1018,6 +1037,8 @@ function PayeeForm({ tone, payee, onClose, onSaved }: { tone: Tone; payee: Payee
   const [notes, setNotes] = useState(payee?.notes || "");
   const [retention, setRetention] = useState(payee?.retention || false);
   const [active, setActive] = useState(payee ? payee.active : true);
+  const [invoicing, setInvoicing] = useState<Payee["invoicing"]>(payee?.invoicing || "");
+  const [idType, setIdType] = useState(payee?.idType || "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -1025,7 +1046,7 @@ function PayeeForm({ tone, payee, onClose, onSaved }: { tone: Tone; payee: Payee
     setBusy(true);
     setError(null);
     try {
-      const body = JSON.stringify({ ...draft, notes, retention, active });
+      const body = JSON.stringify({ ...draft, notes, retention, active, invoicing, idType });
       if (payee) await intranetFetch(`/api/payables/payees/${payee.id}`, { method: "PATCH", body });
       else await intranetFetch("/api/payables/payees", { method: "POST", body });
       onSaved();
@@ -1045,6 +1066,31 @@ function PayeeForm({ tone, payee, onClose, onSaved }: { tone: Tone; payee: Payee
           </label>
         ))}
       </div>
+      <div className="grid grid-cols-2 gap-3">
+        <label className="block">
+          {f.label("¿Factura electrónicamente?")}
+          <select value={invoicing} onChange={(e) => setInvoicing(e.target.value as Payee["invoicing"])} className={f.cls}>
+            <option value="">Sin definir</option>
+            <option value="obligado">Sí, entrega factura</option>
+            <option value="no_obligado">No está obligado a facturar</option>
+          </select>
+        </label>
+        <label className="block">
+          {f.label("Tipo de documento")}
+          <select value={idType} onChange={(e) => setIdType(e.target.value)} className={f.cls}>
+            {ID_TYPE_OPTIONS.map(([v, l]) => (
+              <option key={v} value={v}>
+                {l}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {invoicing === "no_obligado" && (
+        <p className={`text-[11px] -mt-1 ${tone.muted}`}>
+          A sus cuentas se les genera el documento soporte, para que el gasto sea deducible. Necesita tipo y número de documento; la dirección es recomendable.
+        </p>
+      )}
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={retention} onChange={(e) => setRetention(e.target.checked)} /> Obligado a aplicar retención en la fuente
       </label>
@@ -1525,6 +1571,321 @@ async function downloadProgram() {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
+/* ------------------------------------------------------------------ */
+/* Documento soporte a no obligados a facturar                         */
+/* ------------------------------------------------------------------ */
+
+interface SupportDoc {
+  id: string;
+  kind: "ds" | "nota";
+  number: string;
+  refId: string | null;
+  refNumber: string | null;
+  payableId: string | null;
+  issueDate: string;
+  operationDate: string | null;
+  sellerName: string;
+  sellerIdType: string;
+  sellerId: string;
+  description: string;
+  subtotalCop: number;
+  ivaCop: number;
+  retentionCop: number;
+  totalCop: number;
+  status: "emitido" | "anulado" | "ajustado";
+  adjustType: "anulacion" | "correccion" | null;
+  reason: string;
+  dianStatus: string;
+  createdAt: string;
+  createdByName: string;
+}
+
+type DsSettings = Record<"buyer_name" | "buyer_nit" | "buyer_address" | "buyer_city" | "ds_prefix" | "ds_resolution" | "ds_resolution_date" | "ds_from" | "ds_to" | "ds_valid_until" | "na_prefix", string>;
+
+interface SupportDocsData {
+  settings: DsSettings;
+  missing: string[];
+  docs: SupportDoc[];
+  today: string;
+}
+
+async function openSupportDoc(id: string) {
+  const win = window.open("", "_blank");
+  const res = await fetch(`${getApiBase()}/api/payables/support-docs/${id}/print`, { headers: { Authorization: `Bearer ${getStoredToken() || ""}` } });
+  if (!res.ok) {
+    win?.close();
+    window.alert("No se pudo abrir el documento.");
+    return;
+  }
+  const url = URL.createObjectURL(new Blob([await res.text()], { type: "text/html" }));
+  if (win) win.location.href = url;
+  else window.location.href = url;
+  setTimeout(() => URL.revokeObjectURL(url), 120000);
+}
+
+const DS_NOTE = "Queda numerado y guardado aquí. La transmisión electrónica a la DIAN todavía la hace el contador con su programa; cuando se conecte un proveedor tecnológico, saldrá validado solo.";
+
+function IssueSupportDocModal({ tone, bill, today, onClose, onDone }: { tone: Tone; bill: Payable; today: string; onClose: () => void; onDone: () => void }) {
+  const f = useField(tone);
+  const [description, setDescription] = useState(bill.concept || "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const late = bill.issueDate && bill.issueDate !== today;
+  const issue = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await intranetFetch<{ id: string; number: string }>("/api/payables/support-docs", { method: "POST", body: JSON.stringify({ payableId: bill.id, description }) });
+      void openSupportDoc(r.id);
+      onDone();
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title="Generar documento soporte" subtitle={`${bill.payeeName} no está obligado a facturar: este documento reemplaza la factura.`} onClose={onClose} tone={tone}>
+      <label className="block">
+        {f.label("Descripción del bien o servicio")}
+        <input value={description} onChange={(e) => setDescription(e.target.value)} maxLength={300} className={f.cls} />
+      </label>
+      <p className="text-sm">
+        Valor de la operación: <b>{formatCop(bill.amountCop)}</b>
+        {bill.retentionCop ? <span className={tone.muted}> (con retenciones de {formatCop(bill.retentionCop)})</span> : null}
+      </p>
+      {late && (
+        <div className="p-2.5 rounded-lg bg-amber-500/12 border border-amber-500/30 text-xs text-amber-600">
+          La compra es del {fmtDate(bill.issueDate as string)} y el documento saldrá con fecha de hoy. La norma pide generarlo el mismo día de la operación: hazlo a tiempo en las próximas compras.
+        </div>
+      )}
+      <p className={`text-[11px] ${tone.muted}`}>{DS_NOTE}</p>
+      <ErrorBox text={error} />
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={onClose} className={`px-4 py-2 text-xs font-semibold cursor-pointer ${tone.muted}`}>
+          Cancelar
+        </button>
+        <button type="button" disabled={busy || !description.trim()} onClick={() => void issue()} className={primaryBtn}>
+          {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Generar
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+function AdjustModal({ tone, doc, onClose, onDone }: { tone: Tone; doc: SupportDoc; onClose: () => void; onDone: () => void }) {
+  const f = useField(tone);
+  const [type, setType] = useState<"anulacion" | "correccion">("correccion");
+  const [reason, setReason] = useState("");
+  const [subtotal, setSubtotal] = useState(String(doc.subtotalCop));
+  const [retention, setRetention] = useState(String(doc.retentionCop || 0));
+  const [description, setDescription] = useState(doc.description);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const num = (v: string) => Number(v.replace(/[^\d]/g, "")) || 0;
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await intranetFetch<{ id: string }>(`/api/payables/support-docs/${doc.id}/adjust`, {
+        method: "POST",
+        body: JSON.stringify(type === "anulacion" ? { type, reason } : { type, reason, subtotalCop: num(subtotal), retentionCop: num(retention), description }),
+      });
+      void openSupportDoc(r.id);
+      onDone();
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title={`Nota de ajuste a ${doc.number}`} subtitle="Un documento soporte emitido no se edita ni se borra: se corrige o se anula con una nota numerada." onClose={onClose} tone={tone}>
+      <div className="flex gap-2">
+        {(["correccion", "anulacion"] as const).map((t) => (
+          <button key={t} type="button" onClick={() => setType(t)} className={`flex-1 px-3 py-2 rounded-lg border text-xs font-semibold cursor-pointer ${type === t ? "border-[#A45D41] text-[#A45D41]" : `border-[#8D996E]/25 ${tone.muted}`}`}>
+            {t === "correccion" ? "Corregir el valor o la descripción" : "Anular el documento"}
+          </button>
+        ))}
+      </div>
+      {type === "correccion" && (
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block col-span-2">
+            {f.label("Descripción")}
+            <input value={description} onChange={(e) => setDescription(e.target.value)} className={f.cls} />
+          </label>
+          <label className="block">
+            {f.label("Valor correcto (subtotal)")}
+            <input value={subtotal} onChange={(e) => setSubtotal(e.target.value)} inputMode="numeric" className={f.cls} />
+          </label>
+          <label className="block">
+            {f.label("Retenciones")}
+            <input value={retention} onChange={(e) => setRetention(e.target.value)} inputMode="numeric" className={f.cls} />
+          </label>
+          <p className="col-span-2 text-sm">
+            Total corregido: <b>{formatCop(num(subtotal) + (doc.ivaCop || 0) - num(retention))}</b> <span className={tone.muted}>(antes {formatCop(doc.totalCop)})</span>
+          </p>
+        </div>
+      )}
+      <label className="block">
+        {f.label("Motivo *")}
+        <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} placeholder={type === "anulacion" ? "Ej: la compra no se realizó" : "Ej: el valor real fue menor"} className={f.cls} />
+      </label>
+      <ErrorBox text={error} />
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={onClose} className={`px-4 py-2 text-xs font-semibold cursor-pointer ${tone.muted}`}>
+          Cancelar
+        </button>
+        <button type="button" disabled={busy || !reason.trim()} onClick={() => void save()} className={primaryBtn}>
+          {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Generar nota
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+const DS_FIELDS: Array<{ k: keyof DsSettings; label: string; placeholder?: string; span?: boolean; type?: string }> = [
+  { k: "buyer_name", label: "Razón social de quien compra *", span: true },
+  { k: "buyer_nit", label: "NIT de quien compra *", placeholder: "900123456-7" },
+  { k: "buyer_city", label: "Ciudad", placeholder: "Medellín" },
+  { k: "buyer_address", label: "Dirección", span: true },
+  { k: "ds_prefix", label: "Prefijo autorizado *", placeholder: "DS" },
+  { k: "ds_resolution", label: "N.º de resolución de numeración" },
+  { k: "ds_resolution_date", label: "Fecha de la resolución", type: "date" },
+  { k: "ds_valid_until", label: "Vigente hasta", type: "date" },
+  { k: "ds_from", label: "Rango desde", placeholder: "1" },
+  { k: "ds_to", label: "Rango hasta", placeholder: "1000" },
+  { k: "na_prefix", label: "Prefijo de las notas de ajuste", placeholder: "NA" },
+];
+
+function SupportDocsTab({ tone }: { tone: Tone }) {
+  const f = useField(tone);
+  const [data, setData] = useState<SupportDocsData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+  const [config, setConfig] = useState<DsSettings | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [adjusting, setAdjusting] = useState<SupportDoc | null>(null);
+  useEffect(() => {
+    let active = true;
+    intranetFetch<SupportDocsData>("/api/payables/support-docs")
+      .then((d) => {
+        if (!active) return;
+        setData(d);
+        if (d.missing.length) setConfig(d.settings);
+      })
+      .catch((e: Error) => active && setError(e.message));
+    return () => {
+      active = false;
+    };
+  }, [tick]);
+  const saveConfig = async () => {
+    if (!config) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await intranetFetch("/api/payables/support-docs/settings", { method: "PUT", body: JSON.stringify(config) });
+      setConfig(null);
+      setTick((t) => t + 1);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+  if (!data) return error ? <ErrorBox text={error} /> : <Loader2 className="w-4 h-4 animate-spin" />;
+  const s = data.settings;
+  return (
+    <div className="space-y-4">
+      <div className={`rounded-2xl border p-4 space-y-3 ${tone.surface}`}>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-sm font-semibold font-sans">Numeración y datos de quien compra</p>
+            <p className={`text-xs ${tone.muted}`}>
+              {data.missing.length
+                ? `Falta: ${data.missing.join(", ")}. Pídele al contador la resolución de numeración del documento soporte.`
+                : `${s.buyer_name} · NIT ${s.buyer_nit} · prefijo ${s.ds_prefix}${s.ds_resolution ? ` · resolución ${s.ds_resolution}` : " · sin resolución registrada"}${s.ds_valid_until ? ` · vigente hasta ${fmtDate(s.ds_valid_until)}` : ""}`}
+            </p>
+          </div>
+          {!config && (
+            <button type="button" onClick={() => setConfig(data.settings)} className={`shrink-0 px-3 py-1.5 rounded-lg border border-[#8D996E]/25 text-xs cursor-pointer ${tone.muted}`}>
+              Editar
+            </button>
+          )}
+        </div>
+        {config && (
+          <>
+            <div className="grid grid-cols-2 gap-3">
+              {DS_FIELDS.map(({ k, label, placeholder, span, type }) => (
+                <label key={k} className={`block ${span ? "col-span-2" : ""}`}>
+                  {f.label(label)}
+                  <input type={type || "text"} value={config[k]} placeholder={placeholder} onChange={(e) => setConfig({ ...config, [k]: e.target.value })} className={`${f.cls} ${type === "date" ? f.date : ""}`} />
+                </label>
+              ))}
+            </div>
+            <div className="flex justify-end gap-2">
+              {!data.missing.length && (
+                <button type="button" onClick={() => setConfig(null)} className={`px-4 py-2 text-xs font-semibold cursor-pointer ${tone.muted}`}>
+                  Cancelar
+                </button>
+              )}
+              <button type="button" disabled={saving} onClick={() => void saveConfig()} className={primaryBtn}>
+                {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Guardar
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+      <ErrorBox text={error} />
+      <p className={`text-[11px] ${tone.muted}`}>
+        Se genera desde la cuenta por pagar de un proveedor marcado como «No está obligado a facturar», el mismo día de la compra. {DS_NOTE}
+      </p>
+      {data.docs.length === 0 ? (
+        <div className={`rounded-2xl border p-8 text-center text-sm ${tone.surface} ${tone.muted}`}>Todavía no hay documentos soporte.</div>
+      ) : (
+        <div className={`rounded-2xl border divide-y divide-[#8D996E]/12 ${tone.surface}`}>
+          {data.docs.map((d) => (
+            <div key={d.id} className="px-4 py-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold flex items-center gap-1.5 flex-wrap">
+                  {d.number}
+                  <span className={`font-normal ${tone.muted}`}>· {d.sellerName}</span>
+                  {d.kind === "nota" && <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#8D996E]/20 font-semibold">{d.adjustType === "anulacion" ? "anula" : "corrige"} {d.refNumber}</span>}
+                  {d.status === "anulado" && <span className="text-[10px] px-1.5 py-0.5 rounded bg-red-500/15 text-red-400 font-semibold">anulado</span>}
+                  {d.status === "ajustado" && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 font-semibold">ajustado</span>}
+                </p>
+                <p className={`text-[11px] ${tone.muted}`}>
+                  {[fmtDate(d.issueDate), d.operationDate && d.operationDate !== d.issueDate && `compra del ${fmtDate(d.operationDate)}`, `${d.sellerIdType} ${d.sellerId}`, d.description, d.reason && `motivo: ${d.reason}`, d.createdByName, d.dianStatus === "sin_transmitir" && "sin transmitir a la DIAN"].filter(Boolean).join(" · ")}
+                </p>
+              </div>
+              <p className="text-sm font-semibold tabular-nums">{formatCop(d.totalCop)}</p>
+              <div className="flex items-center gap-1">
+                <button type="button" onClick={() => void openSupportDoc(d.id)} title="Ver o imprimir" className={`p-2 rounded-lg hover:bg-[#8D996E]/12 cursor-pointer ${tone.muted}`}>
+                  <FileText className="w-4 h-4" />
+                </button>
+                {d.kind === "ds" && d.status !== "anulado" && (
+                  <button type="button" onClick={() => setAdjusting(d)} className={`px-3 py-1.5 rounded-lg border border-[#8D996E]/25 text-xs cursor-pointer ${tone.muted}`}>
+                    Nota de ajuste
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {adjusting && (
+        <AdjustModal
+          tone={tone}
+          doc={adjusting}
+          onClose={() => setAdjusting(null)}
+          onDone={() => {
+            setAdjusting(null);
+            setTick((t) => t + 1);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
 export default function PayablesSection({ isLight }: { isLight: boolean }) {
   const tone: Tone = {
     isLight,
@@ -1532,7 +1893,8 @@ export default function PayablesSection({ isLight }: { isLight: boolean }) {
     muted: isLight ? "text-[#1A2219]/60" : "text-[#F5F2ED]/55",
     field: isLight ? "bg-white border-[#1A2219]/15 text-[#1A2219]" : "bg-[#0F150E] border-[#8D996E]/20 text-[#F5F2ED]",
   };
-  const [tab, setTab] = useState<"abiertas" | "pagadas" | "servicios" | "proveedores" | "archivos">("abiertas");
+  const [tab, setTab] = useState<"abiertas" | "pagadas" | "servicios" | "proveedores" | "soporte" | "archivos">("abiertas");
+  const [issuing, setIssuing] = useState<Payable | null>(null);
   const [importing, setImporting] = useState<{ resume: string | null } | null>(null);
   const [filesTick, setFilesTick] = useState(0);
   const [area, setArea] = useState<Company | "todas">("todas");
@@ -1545,7 +1907,7 @@ export default function PayablesSection({ isLight }: { isLight: boolean }) {
   const [paying, setPaying] = useState<Payable | null>(null);
 
   useEffect(() => {
-    if (tab === "servicios" || tab === "proveedores" || tab === "archivos") return;
+    if (tab === "servicios" || tab === "proveedores" || tab === "soporte" || tab === "archivos") return;
     let active = true;
     intranetFetch<PayablesData>(`/api/payables?status=${tab}${tab === "pagadas" && allHistory ? "&desde=todo" : ""}`)
       .then((d) => {
@@ -1640,6 +2002,7 @@ export default function PayablesSection({ isLight }: { isLight: boolean }) {
           { id: "pagadas" as const, label: "Pagadas" },
           { id: "servicios" as const, label: "Pagos fijos" },
           { id: "proveedores" as const, label: "Proveedores" },
+          { id: "soporte" as const, label: "Doc. soporte" },
           { id: "archivos" as const, label: "Archivos" },
         ].map((t) => (
           <button
@@ -1657,6 +2020,8 @@ export default function PayablesSection({ isLight }: { isLight: boolean }) {
         <ServicesTab tone={tone} payees={data?.payees || []} />
       ) : tab === "proveedores" ? (
         <PayeesTab tone={tone} />
+      ) : tab === "soporte" ? (
+        <SupportDocsTab tone={tone} />
       ) : tab === "archivos" ? (
         <FilesTab key={filesTick} tone={tone} onResume={(id) => setImporting({ resume: id })} />
       ) : (
@@ -1716,6 +2081,16 @@ export default function PayablesSection({ isLight }: { isLight: boolean }) {
                       {p.paidCop > 0 && p.status === "pendiente" && <p className={`text-[11px] ${tone.muted}`}>abonado {formatCop(p.paidCop)} de {formatCop(p.amountCop)}</p>}
                     </div>
                     <div className="flex items-center gap-1">
+                      {p.payeeInvoicing === "no_obligado" &&
+                        (p.dsId ? (
+                          <button type="button" onClick={() => void openSupportDoc(p.dsId as string)} title="Documento soporte" className={`px-2 py-1 rounded-lg border border-[#8D996E]/40 text-[11px] font-semibold text-[#8D996E] cursor-pointer`}>
+                            {p.dsNumber}
+                          </button>
+                        ) : (
+                          <button type="button" onClick={() => setIssuing(p)} title="No está obligado a facturar: genera su documento soporte" className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-amber-500/40 text-[11px] font-semibold text-amber-500 cursor-pointer">
+                            <FileCheck2 className="w-3.5 h-3.5" /> Doc. soporte
+                          </button>
+                        ))}
                       {p.importId && (
                         <button type="button" onClick={() => void downloadImportFile(p.importId as string, p.importName || "archivo")} title={`Importada de «${p.importName || "archivo"}»: descargar el original`} className={`p-2 rounded-lg hover:bg-[#8D996E]/12 cursor-pointer ${tone.muted}`}>
                           <History className="w-4 h-4" />
@@ -1766,6 +2141,18 @@ export default function PayablesSection({ isLight }: { isLight: boolean }) {
           onDone={() => {
             setImporting(null);
             setFilesTick((t) => t + 1);
+            refresh();
+          }}
+        />
+      )}
+      {issuing && data && (
+        <IssueSupportDocModal
+          tone={tone}
+          bill={issuing}
+          today={data.today}
+          onClose={() => setIssuing(null)}
+          onDone={() => {
+            setIssuing(null);
             refresh();
           }}
         />
