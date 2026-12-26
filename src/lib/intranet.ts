@@ -85,6 +85,10 @@ export interface EmployeeRecord {
   exitReason: string;
   notes?: string;
   updatedAt: string;
+  rfDependents?: string;
+  rfHousingCop?: number;
+  rfHealthCop?: number;
+  rfVoluntaryCop?: number;
 }
 
 export interface PayrollNovelty {
@@ -146,6 +150,8 @@ export interface PayslipResult {
   net: number;
   ibc: number;
   notes: string[];
+  employer?: { exempt: boolean; lines: Array<{ key: string; label: string; pct: number; amount: number }>; total: number } | null;
+  withholding?: { gross: number; base: number; baseUvt: number; amount: number } | null;
 }
 
 export interface PayrollPeriodData {
@@ -535,6 +541,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   employee_created: "Ficha laboral creada",
   employee_updated: "Ficha laboral actualizada",
   employee_retired: "Persona retirada",
+  payroll_pila_export: "Datos de la PILA descargados",
   payroll_settings_updated: "Parámetros de nómina actualizados",
   payroll_novelty_created: "Novedad de nómina registrada",
   payroll_novelty_requested: "Novedad de nómina reportada",

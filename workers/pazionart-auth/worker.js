@@ -1135,7 +1135,8 @@ var EMPLOYEE_FIELD_LABELS = {
   monthly_pay_cop: "salario u honorarios", weekly_hours: "horas semanales", eps: "EPS", pension_fund: "fondo de pensi\xF3n",
   severance_fund: "fondo de cesant\xEDas", arl_risk_level: "riesgo ARL", compensation_fund: "caja de compensaci\xF3n", bank_name: "banco",
   bank_account_type: "tipo de cuenta", bank_account_number: "n\xFAmero de cuenta", status: "estado", exit_date: "fecha de retiro",
-  exit_reason: "motivo de retiro", notes: "notas", user_id: "cuenta de la intranet"
+  exit_reason: "motivo de retiro", notes: "notas", user_id: "cuenta de la intranet",
+  rf_dependents: "dependientes (retenci\xF3n)", rf_housing_cop: "intereses de vivienda (retenci\xF3n)", rf_health_cop: "medicina prepagada (retenci\xF3n)", rf_voluntary_cop: "aportes voluntarios (retenci\xF3n)"
 };
 function parseEmployeeInput(body, isCreate) {
   const out = {};
@@ -1170,6 +1171,13 @@ function parseEmployeeInput(body, isCreate) {
     out.arl_risk_level = n;
   }
   if (body.userId !== void 0) out.user_id = body.userId ? String(body.userId).slice(0, 60) : null;
+  if (body.rfDependents !== void 0) out.rf_dependents = body.rfDependents === true || body.rfDependents === "1" || body.rfDependents === 1 ? 1 : 0;
+  for (const [k, col] of [["rfHousingCop", "rf_housing_cop"], ["rfHealthCop", "rf_health_cop"], ["rfVoluntaryCop", "rf_voluntary_cop"]]) {
+    if (body[k] === void 0) continue;
+    const v = Math.round(Number(body[k]) || 0);
+    if (v < 0 || v > 1e9) return { error: "Revisa los valores de retenci\xF3n en la fuente." };
+    out[col] = v;
+  }
   if (out.full_name !== void 0 && !out.full_name) return { error: "Escribe el nombre completo." };
   if (isCreate) {
     if (!out.full_name) return { error: "Escribe el nombre completo." };
@@ -1188,7 +1196,8 @@ function formatEmployee(r) {
     pensionFund: r.pension_fund, severanceFund: r.severance_fund, arlRiskLevel: r.arl_risk_level ?? null,
     compensationFund: r.compensation_fund, bankName: r.bank_name, bankAccountType: r.bank_account_type,
     bankAccountNumber: r.bank_account_number, status: r.status, exitDate: r.exit_date || null, exitReason: r.exit_reason,
-    notes: r.notes, userName: r.user_name || null, updatedAt: r.updated_at
+    notes: r.notes, userName: r.user_name || null, updatedAt: r.updated_at,
+    rfDependents: Number(r.rf_dependents) ? "1" : "0", rfHousingCop: Number(r.rf_housing_cop) || 0, rfHealthCop: Number(r.rf_health_cop) || 0, rfVoluntaryCop: Number(r.rf_voluntary_cop) || 0
   };
 }
 __name(formatEmployee, "formatEmployee");
@@ -1198,8 +1207,62 @@ __name(formatEmployee, "formatEmployee");
 var PAYROLL_DEFAULTS = {
   smmlv: "", transport_aid: "", weekly_hours: "42",
   pct_extra_diurna: "25", pct_extra_nocturna: "75", pct_recargo_nocturno: "35", pct_dominical: "90",
-  pct_salud: "4", pct_pension: "4", pct_fsp: "1", pct_incapacidad: "66.67", night_start_hour: "19"
+  pct_salud: "4", pct_pension: "4", pct_fsp: "1", pct_incapacidad: "66.67", night_start_hour: "19",
+  // Aportes de la empresa. exonerado_114 = 1: exonerada de salud, ICBF y SENA para quienes ganan menos de 10 mínimos (art. 114-1 E.T.).
+  uvt: "", pct_salud_empresa: "8.5", pct_pension_empresa: "12", pct_caja: "4", pct_icbf: "3", pct_sena: "2", exonerado_114: "0"
 };
+// Tarifas de la ARL por clase de riesgo (Decreto 1295 de 1994, tarifa inicial de cada clase).
+var ARL_RATES = { 1: 0.522, 2: 1.044, 3: 2.436, 4: 4.35, 5: 6.96 };
+/** Tabla del art. 383 E.T. (retención mensual por pagos laborales), en UVT. */
+function withholdingUvt(base) {
+  const rows = [[2300, 0.39, 770], [945, 0.37, 268], [640, 0.35, 162], [360, 0.33, 69], [150, 0.28, 10], [95, 0.19, 0]];
+  for (const [from, rate, plus] of rows) if (base > from) return (base - from) * rate + plus;
+  return 0;
+}
+__name(withholdingUvt, "withholdingUvt");
+/**
+ * Retención en la fuente mensual por salarios, procedimiento 1 (arts. 383, 387 y 206 num. 10 E.T.).
+ * month = ingresos y aportes del mes completo (las dos quincenas).
+ */
+function computeWithholding(emp, month, cfg) {
+  const uvt = Number(cfg.uvt) || 0;
+  if (!uvt || emp.contract_type === "prestacion") return null;
+  const gross = month.gross;
+  const incr = month.health + month.pension + month.fsp; // ingresos no constitutivos de renta
+  const net = Math.max(0, gross - incr);
+  const deps = emp.rf_dependents ? Math.min(gross * 0.1, 32 * uvt) : 0;
+  const housing = Math.min(Number(emp.rf_housing_cop) || 0, 100 * uvt);
+  const health = Math.min(Number(emp.rf_health_cop) || 0, 16 * uvt);
+  const voluntary = Math.min(Number(emp.rf_voluntary_cop) || 0, gross * 0.3, 3800 / 12 * uvt);
+  const deductions = deps + housing + health;
+  const sub = Math.max(0, net - deductions - voluntary);
+  const exempt25 = Math.min(sub * 0.25, 790 / 12 * uvt);
+  const capped = Math.min(deductions + voluntary + exempt25, net * 0.4, 1340 / 12 * uvt);
+  const base = Math.max(0, net - capped);
+  const amount = Math.round(withholdingUvt(base / uvt) * uvt / 1e3) * 1e3;
+  return { gross, incr, deductions: Math.round(deductions), voluntary: Math.round(voluntary), exempt25: Math.round(exempt25), capped: Math.round(capped), base: Math.round(base), baseUvt: Math.round(base / uvt * 100) / 100, amount };
+}
+__name(computeWithholding, "computeWithholding");
+/** Aportes a cargo de la empresa sobre el IBC de la quincena. */
+function computeEmployerContributions(emp, ibc, cfg) {
+  if (emp.contract_type === "prestacion" || !ibc) return null;
+  const n = (k) => Number(cfg[k]) || 0;
+  const smmlv = n("smmlv");
+  const exempt = cfg.exonerado_114 === "1" && smmlv && Number(emp.monthly_pay_cop) < 10 * smmlv;
+  const R = Math.round;
+  const lines = [];
+  if (!exempt) lines.push({ key: "salud", label: "Salud (empresa)", pct: n("pct_salud_empresa"), amount: R(ibc * n("pct_salud_empresa") / 100) });
+  lines.push({ key: "pension", label: "Pensi\xF3n (empresa)", pct: n("pct_pension_empresa"), amount: R(ibc * n("pct_pension_empresa") / 100) });
+  const arlPct = ARL_RATES[Number(emp.arl_risk_level) || 1];
+  lines.push({ key: "arl", label: "ARL riesgo " + (emp.arl_risk_level || "I (sin definir)"), pct: arlPct, amount: R(ibc * arlPct / 100) });
+  lines.push({ key: "caja", label: "Caja de compensaci\xF3n", pct: n("pct_caja"), amount: R(ibc * n("pct_caja") / 100) });
+  if (!exempt) {
+    lines.push({ key: "icbf", label: "ICBF", pct: n("pct_icbf"), amount: R(ibc * n("pct_icbf") / 100) });
+    lines.push({ key: "sena", label: "SENA", pct: n("pct_sena"), amount: R(ibc * n("pct_sena") / 100) });
+  }
+  return { exempt: Boolean(exempt), lines, total: lines.reduce((a, l) => a + l.amount, 0) };
+}
+__name(computeEmployerContributions, "computeEmployerContributions");
 // unit: h = horas, d = días, $ = valor. self = el empleado puede reportarla (queda pendiente).
 var NOVELTY_TYPES = {
   extra_diurna: { unit: "h", label: "Hora extra diurna", self: true },
@@ -1326,15 +1389,33 @@ function computePayslip(emp, novelties, cfg, range) {
     earnings.push({ label: "Auxilio de transporte", detail: worked + " d\xEDas", amount: R(aux / 30 * worked), salarial: false });
   }
   const ibc = earnings.filter((l) => l.salarial).reduce((a, l) => a + l.amount, 0);
+  const aportes = { health: 0, pension: 0, fsp: 0 };
   if (ibc > 0) {
-    deductions.push({ label: "Salud", detail: cfg.pct_salud + "% del IBC", amount: R(ibc * n("pct_salud") / 100) });
-    deductions.push({ label: "Pensi\xF3n", detail: cfg.pct_pension + "% del IBC", amount: R(ibc * n("pct_pension") / 100) });
-    if (smmlv && monthly >= 4 * smmlv) deductions.push({ label: "Fondo de solidaridad pensional", detail: cfg.pct_fsp + "% del IBC", amount: R(ibc * n("pct_fsp") / 100) });
+    aportes.health = R(ibc * n("pct_salud") / 100);
+    aportes.pension = R(ibc * n("pct_pension") / 100);
+    deductions.push({ label: "Salud", detail: cfg.pct_salud + "% del IBC", amount: aportes.health });
+    deductions.push({ label: "Pensi\xF3n", detail: cfg.pct_pension + "% del IBC", amount: aportes.pension });
+    if (smmlv && monthly >= 4 * smmlv) {
+      aportes.fsp = R(ibc * n("pct_fsp") / 100);
+      deductions.push({ label: "Fondo de solidaridad pensional", detail: cfg.pct_fsp + "% del IBC", amount: aportes.fsp });
+    }
   }
   amountLines(false);
   if (!smmlv || !aux) notes.push("Faltan el salario m\xEDnimo y el auxilio de transporte en Par\xE1metros: el c\xE1lculo puede estar incompleto.");
   const te = earnings.reduce((a, l) => a + l.amount, 0), td = deductions.reduce((a, l) => a + l.amount, 0);
-  return { active, worked, earnings, deductions, totalEarnings: te, totalDeductions: td, net: te - td, ibc, notes };
+  // Novedades de la PILA del periodo (días por tipo).
+  const pila = { ING: emp.start_date >= range.start && emp.start_date <= range.end ? emp.start_date : null, RET: emp.status === "retirado" && emp.exit_date && emp.exit_date >= range.start && emp.exit_date <= range.end ? emp.exit_date : null, IGE: 0, IRL: 0, LMA: 0, VAC: 0, SLN: 0, LR: 0 };
+  for (const x of mine) {
+    const d = Number(x.quantity) || 0;
+    if (x.type === "incapacidad_comun") pila.IGE += d;
+    else if (x.type === "incapacidad_laboral") pila.IRL += d;
+    else if (x.type === "licencia_maternidad" || x.type === "licencia_paternidad") pila.LMA += d;
+    else if (x.type === "vacaciones") pila.VAC += d;
+    else if (x.type === "licencia_no_remunerada" || x.type === "ausencia") pila.SLN += d;
+    else if (x.type === "licencia_remunerada") pila.LR += d;
+  }
+  const employer = computeEmployerContributions(emp, ibc, cfg);
+  return { active, worked, earnings, deductions, totalEarnings: te, totalDeductions: td, net: te - td, ibc, aportes, employer, pila, notes };
 }
 __name(computePayslip, "computePayslip");
 async function computePayrollPeriod(env, periodId) {
@@ -1342,10 +1423,38 @@ async function computePayrollPeriod(env, periodId) {
   const cfg = await getPayrollSettings(env);
   const emps = await env.DB.prepare("SELECT * FROM employee_records WHERE start_date <= ? AND (status = 'activo' OR (exit_date IS NOT NULL AND exit_date >= ?)) ORDER BY full_name").bind(range.end, range.start).all();
   const novs = await env.DB.prepare("SELECT * FROM payroll_novelties WHERE period_id = ?").bind(periodId).all();
+  // La retención en la fuente se calcula por mes: en la segunda quincena, con lo de la primera.
+  let firstHalf = null;
+  if (range.q === 2) {
+    const q1 = periodId.slice(0, 8) + "Q1";
+    const closed = await env.DB.prepare("SELECT results_json FROM payroll_periods WHERE id = ?").bind(q1).first();
+    if (closed) firstHalf = new Map((safeJsonParse(closed.results_json, []) || []).map((x) => [x.employeeId, x]));
+    else {
+      const r1 = payrollPeriodRange(q1);
+      const n1 = (await env.DB.prepare("SELECT * FROM payroll_novelties WHERE period_id = ?").bind(q1).all()).results || [];
+      firstHalf = new Map();
+      for (const e of emps.results || []) firstHalf.set(e.id, computePayslip(e, n1, cfg, r1));
+    }
+  }
   const results = [];
   for (const e of emps.results || []) {
     const slip = computePayslip(e, novs.results || [], cfg, range);
     if (!slip.active) continue;
+    if (firstHalf) {
+      const a = firstHalf.get(e.id);
+      const sumAp = (k) => (slip.aportes?.[k] || 0) + (a?.aportes?.[k] || 0);
+      const tips = (sl) => (sl?.earnings || []).filter((l) => l.label === "Propinas").reduce((x, l) => x + l.amount, 0);
+      const gross = slip.totalEarnings + (a?.totalEarnings || 0) - tips(slip) - tips(a);
+      const wh = computeWithholding(e, { gross, health: sumAp("health"), pension: sumAp("pension"), fsp: sumAp("fsp") }, cfg);
+      if (wh) {
+        slip.withholding = wh;
+        if (wh.amount > 0) {
+          slip.deductions.push({ label: "Retenci\xF3n en la fuente", detail: "Mes completo, base " + wh.baseUvt + " UVT (procedimiento 1)", amount: wh.amount });
+          slip.totalDeductions += wh.amount;
+          slip.net -= wh.amount;
+        }
+      } else if (e.contract_type !== "prestacion" && !Number(cfg.uvt)) slip.notes.push("Falta el valor de la UVT en Par\xE1metros: no se calcul\xF3 la retenci\xF3n en la fuente.");
+    }
     results.push({
       employeeId: e.id, userId: e.user_id || null, fullName: e.full_name, documentType: e.document_type, documentNumber: e.document_number,
       contractType: e.contract_type, jobTitle: e.job_title, monthlyPayCop: e.monthly_pay_cop, bankName: e.bank_name,
@@ -9060,6 +9169,57 @@ var worker_default = {
             }).catch(() => {});
           }
           return json({ ok: true }, 200, cors);
+        }
+        // Datos de la PILA del mes (para el operador de planilla): días, IBC, novedades y aportes por persona.
+        if (url.pathname === "/api/payroll/pila" && request.method === "GET") {
+          if (!top) return json({ ok: false, error: "No autorizado." }, 403, cors);
+          const month = url.searchParams.get("month") || "";
+          if (!/^\d{4}-\d{2}$/.test(month)) return json({ ok: false, error: "Mes no v\xE1lido." }, 400, cors);
+          const halves = [];
+          for (const q of ["Q1", "Q2"]) {
+            const id = month + "-" + q;
+            const closed = await env.DB.prepare("SELECT results_json FROM payroll_periods WHERE id = ?").bind(id).first();
+            halves.push({ id, closed: Boolean(closed), results: closed ? safeJsonParse(closed.results_json, []) || [] : (await computePayrollPeriod(env, id)).results });
+          }
+          const emps = new Map(((await env.DB.prepare("SELECT * FROM employee_records").all()).results || []).map((e) => [e.id, e]));
+          const by = new Map();
+          for (const h of halves) for (const r of h.results) {
+            const a = by.get(r.employeeId) || { r, days: 0, ibc: 0, health: 0, pension: 0, fsp: 0, emp: {}, nov: { IGE: 0, IRL: 0, LMA: 0, VAC: 0, SLN: 0, LR: 0 }, ING: null, RET: null, wh: 0 };
+            a.days += r.active || 0;
+            a.ibc += r.ibc || 0;
+            for (const k of ["health", "pension", "fsp"]) a[k] += r.aportes?.[k] || 0;
+            for (const l of r.employer?.lines || []) a.emp[l.key] = (a.emp[l.key] || 0) + l.amount;
+            for (const k of Object.keys(a.nov)) a.nov[k] += r.pila?.[k] || 0;
+            a.ING = a.ING || r.pila?.ING || null;
+            a.RET = a.RET || r.pila?.RET || null;
+            a.wh += r.withholding?.amount || 0;
+            by.set(r.employeeId, a);
+          }
+          const rowsP = [];
+          const contractors = [];
+          for (const [id, a] of by) {
+            const e = emps.get(id) || {};
+            if (e.contract_type === "prestacion") { contractors.push([a.r.fullName, e.document_type, e.document_number, e.eps, e.pension_fund, e.arl_risk_level ? "Riesgo " + e.arl_risk_level : "", Math.round((Number(e.monthly_pay_cop) || 0) * 0.4)]); continue; }
+            const days = Math.min(30, a.days);
+            const nov = Object.entries(a.nov).filter(([, v]) => v).map(([k, v]) => k + " " + v + "d");
+            if (a.ING) nov.unshift("ING " + a.ING);
+            if (a.RET) nov.unshift("RET " + a.RET);
+            rowsP.push([a.r.fullName, e.document_type, e.document_number, days, days, days, days, a.ibc, e.eps, a.health, a.emp.salud || 0, e.pension_fund, a.pension, a.emp.pension || 0, a.fsp, e.arl_risk_level ? "Riesgo " + e.arl_risk_level : "Sin definir", a.emp.arl || 0, e.compensation_fund, a.emp.caja || 0, a.emp.icbf || 0, a.emp.sena || 0, nov.join(" \xB7 "), a.wh]);
+          }
+          const cfg = await getPayrollSettings(env);
+          const sheets = [{
+            name: "PILA " + month, heading: "Datos para la planilla PILA \xB7 " + month + (halves.every((h) => h.closed) ? "" : " (incluye quincenas sin cerrar)"), tab: "A45D41", total: true,
+            columns: [{ h: "Nombre", w: 26 }, { h: "Tipo doc.", w: 8 }, { h: "Documento", w: 14 }, { h: "D\xEDas salud", w: 8, center: true }, { h: "D\xEDas pensi\xF3n", w: 8, center: true }, { h: "D\xEDas ARL", w: 8, center: true }, { h: "D\xEDas caja", w: 8, center: true }, { h: "IBC", w: 14, money: true }, { h: "EPS", w: 16 }, { h: "Salud empleado", w: 13, money: true }, { h: "Salud empresa", w: 13, money: true }, { h: "Fondo de pensi\xF3n", w: 16 }, { h: "Pensi\xF3n empleado", w: 13, money: true }, { h: "Pensi\xF3n empresa", w: 13, money: true }, { h: "Solidaridad", w: 11, money: true }, { h: "ARL", w: 11 }, { h: "Aporte ARL", w: 12, money: true }, { h: "Caja", w: 16 }, { h: "Aporte caja", w: 12, money: true }, { h: "ICBF", w: 11, money: true }, { h: "SENA", w: 11, money: true }, { h: "Novedades", w: 30 }, { h: "Retenci\xF3n en la fuente", w: 13, money: true }],
+            rows: rowsP
+          }];
+          if (contractors.length) sheets.push({
+            name: "Contratistas", heading: "Contratistas: verificar su planilla antes de pagar", tab: "8D996E",
+            columns: [{ h: "Nombre", w: 26 }, { h: "Tipo doc.", w: 8 }, { h: "Documento", w: 14 }, { h: "EPS", w: 16 }, { h: "Pensi\xF3n", w: 16 }, { h: "ARL", w: 11 }, { h: "IBC m\xEDnimo (40% de honorarios)", w: 16, money: true }],
+            rows: contractors
+          });
+          const bytes = buildXlsx(sheets, { title: "Pazionart \xB7 PILA " + month, subtitle: "Datos para el operador de la planilla PILA \xB7 " + (cfg.exonerado_114 === "1" ? "empresa exonerada (art. 114-1 E.T.)" : "sin exoneraci\xF3n del art. 114-1") });
+          await logAudit(env, authUser, { action: "payroll_pila_export", category: "payroll", targetLabel: "PILA " + month, details: rowsP.length + " personas" }).catch(() => {});
+          return new Response(bytes, { status: 200, headers: { ...cors, "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": 'attachment; filename="pila-' + month + '.xlsx"', "Cache-Control": "no-store" } });
         }
         if (url.pathname === "/api/payroll/periods" && request.method === "GET") {
           const rows = await env.DB.prepare("SELECT id, closed_at, results_json FROM payroll_periods ORDER BY id DESC LIMIT 48").all();

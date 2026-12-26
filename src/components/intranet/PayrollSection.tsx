@@ -375,6 +375,7 @@ function EmployeeForm({
       if (record && original[k as keyof EmployeeRecord] === v) continue;
       if (k === "monthlyPayCop") body[k] = Number(String(v).replace(/\D/g, "")) || 0;
       else if (["weeklyHours", "arlRiskLevel"].includes(k)) body[k] = v ? Number(v) : null;
+      else if (["rfHousingCop", "rfHealthCop", "rfVoluntaryCop"].includes(k)) body[k] = Number(String(v).replace(/\D/g, "")) || 0;
       else if (["birthDate", "endDate", "exitDate", "userId"].includes(k)) body[k] = v || null;
       else body[k] = v ?? "";
     }
@@ -473,6 +474,13 @@ function EmployeeForm({
           {select("arlRiskLevel", "Riesgo ARL", [["", "Sin definir"], ["1", "Riesgo I (mínimo)"], ["2", "Riesgo II"], ["3", "Riesgo III"], ["4", "Riesgo IV"], ["5", "Riesgo V"]])}
           {!isContractor && input("compensationFund", "Caja de compensación")}
         </>, isContractor ? "Los contratistas pagan su propia seguridad social; aquí queda a cuál están afiliados para verificar su planilla." : undefined)}
+
+        {!isContractor && group(<Landmark className="w-4 h-4 text-[#A45D41]" />, "Retención en la fuente", <>
+          {select("rfDependents", "¿Tiene dependientes económicos?", [["0", "No"], ["1", "Sí (deduce el 10 %, hasta 32 UVT al mes)"]])}
+          {input("rfHousingCop", "Intereses de crédito de vivienda al mes (COP)", { inputMode: "numeric" })}
+          {input("rfHealthCop", "Medicina prepagada o póliza de salud al mes (COP)", { inputMode: "numeric" })}
+          {input("rfVoluntaryCop", "Aportes voluntarios a pensión o AFC al mes (COP)", { inputMode: "numeric" })}
+        </>, "Solo cuentan con el certificado que entregue la persona: adjúntalo en sus documentos. Si gana menos de unos 95 UVT al mes, no tiene retención.")}
 
         {group(<Landmark className="w-4 h-4 text-[#A45D41]" />, "Cuenta de pago", <>
           {input("bankName", "Banco o billetera")}

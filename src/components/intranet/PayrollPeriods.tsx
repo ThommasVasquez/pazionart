@@ -18,6 +18,8 @@ import {
 import {
   CONTRACT_TYPE_LABELS,
   formatCop,
+  getApiBase,
+  getStoredToken,
   getTodayBogota,
   intranetFetch,
   payrollPeriodLabel,
@@ -492,6 +494,24 @@ export function PayslipModal({ result, data, tone, onClose }: { result: PayslipR
         {result.notes.map((n) => (
           <p key={n} className={`text-[11px] ${tone.muted}`}>{n}</p>
         ))}
+        {data.settings && result.employer && (
+          <div className={`rounded-xl border border-[#8D996E]/15 p-3`}>
+            <p className={`text-[11px] uppercase tracking-wider mb-1 ${tone.muted}`}>A cargo de la empresa (no se descuenta)</p>
+            {result.employer.lines.map((l) => (
+              <div key={l.key} className="flex justify-between text-xs py-0.5">
+                <span>
+                  {l.label} <span className={tone.muted}>{l.pct}%</span>
+                </span>
+                <span className="tabular-nums">{formatCop(l.amount)}</span>
+              </div>
+            ))}
+            <div className="flex justify-between text-xs font-semibold pt-1">
+              <span>Total aportes empresa{result.employer.exempt ? " (exonerada de salud, ICBF y SENA)" : ""}</span>
+              <span className="tabular-nums">{formatCop(result.employer.total)}</span>
+            </div>
+            <p className={`text-[11px] mt-1 ${tone.muted}`}>Costo total de esta quincena: {formatCop(result.totalEarnings + result.employer.total)} (sin provisión de prestaciones).</p>
+          </div>
+        )}
         <button type="button" onClick={print} className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#5B6D49] hover:bg-[#6c8057] text-[#F5F2ED] text-xs font-semibold cursor-pointer">
           <Printer className="w-4 h-4" /> Imprimir o guardar PDF
         </button>
@@ -503,6 +523,20 @@ export function PayslipModal({ result, data, tone, onClose }: { result: PayslipR
 /* ------------------------------------------------------------------ */
 /* Pestaña Quincena (Dirección)                                        */
 /* ------------------------------------------------------------------ */
+
+async function downloadPila(month: string) {
+  const res = await fetch(`${getApiBase()}/api/payroll/pila?month=${month}`, { headers: { Authorization: `Bearer ${getStoredToken() || ""}` } });
+  if (!res.ok) {
+    const d = (await res.json().catch(() => ({}))) as { error?: string };
+    window.alert(d.error || "No se pudo descargar.");
+    return;
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(await res.blob());
+  a.download = `pila-${month}.xlsx`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+}
 
 export function PeriodTab({ tone }: { tone: Tone }) {
   const [period, setPeriod] = useState(() => payrollPeriodOf(getTodayBogota()));
@@ -528,7 +562,7 @@ export function PeriodTab({ tone }: { tone: Tone }) {
 
   const totals = useMemo(() => {
     const r = data?.results || [];
-    return { earn: r.reduce((a, x) => a + x.totalEarnings, 0), ded: r.reduce((a, x) => a + x.totalDeductions, 0), net: r.reduce((a, x) => a + x.net, 0) };
+    return { earn: r.reduce((a, x) => a + x.totalEarnings, 0), ded: r.reduce((a, x) => a + x.totalDeductions, 0), net: r.reduce((a, x) => a + x.net, 0), employer: r.reduce((a, x) => a + (x.employer?.total || 0), 0) };
   }, [data]);
 
   const closeOrReopen = async () => {
@@ -575,6 +609,9 @@ export function PeriodTab({ tone }: { tone: Tone }) {
         <PeriodPicker value={period} onChange={(p) => { setData(null); setPeriod(p); }} tone={tone} />
         {data && (
           <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => void downloadPila(period.slice(0, 7))} title="Días, IBC, novedades y aportes del mes para el operador de la PILA" className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-[#8D996E]/30 text-xs font-semibold cursor-pointer`}>
+              <Download className="w-4 h-4" /> Datos PILA del mes
+            </button>
             <button type="button" onClick={exportCsv} disabled={!data.results.length} className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-[#8D996E]/30 text-xs font-semibold cursor-pointer disabled:opacity-40`}>
               <Download className="w-4 h-4" /> Excel para el contador
             </button>
@@ -602,11 +639,12 @@ export function PeriodTab({ tone }: { tone: Tone }) {
         <div className={`rounded-2xl border p-8 text-center text-sm ${tone.surface} ${tone.muted}`}>No hay personas activas en esta quincena.</div>
       ) : (
         <>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {[
               ["Devengado", totals.earn],
               ["Deducciones", totals.ded],
               ["Neto a pagar", totals.net],
+              ["Aportes de la empresa", totals.employer],
             ].map(([k, v]) => (
               <div key={k as string} className={`rounded-2xl border p-4 ${tone.surface}`}>
                 <p className={`text-[11px] uppercase tracking-wider ${tone.muted}`}>{k}</p>
@@ -657,6 +695,12 @@ const SETTING_FIELDS: Array<{ key: string; label: string; hint?: string; money?:
   { key: "pct_pension", label: "Aporte a pensión del empleado (%)" },
   { key: "pct_fsp", label: "Fondo de solidaridad pensional (%)", hint: "Desde 4 salarios mínimos" },
   { key: "pct_incapacidad", label: "Pago de incapacidad general (%)", hint: "Nunca por debajo del mínimo diario" },
+  { key: "uvt", label: "Valor de la UVT del año (COP)", hint: "La fija la DIAN cada año; sin ella no se calcula la retención en la fuente", money: true },
+  { key: "pct_salud_empresa", label: "Aporte a salud de la empresa (%)" },
+  { key: "pct_pension_empresa", label: "Aporte a pensión de la empresa (%)" },
+  { key: "pct_caja", label: "Caja de compensación (%)" },
+  { key: "pct_icbf", label: "ICBF (%)" },
+  { key: "pct_sena", label: "SENA (%)" },
 ];
 
 export function SettingsTab({ tone }: { tone: Tone }) {
@@ -700,6 +744,14 @@ export function SettingsTab({ tone }: { tone: Tone }) {
           Falta el salario mínimo y el auxilio de transporte del año: sin ellos no se puede cerrar una quincena.
         </div>
       )}
+      <label className="block">
+        <span className={`block text-[11px] mb-1 ${tone.muted}`}>Exoneración de aportes (art. 114-1 del Estatuto Tributario)</span>
+        <select value={values.exonerado_114 ?? "0"} onChange={(e) => setValues({ ...values, exonerado_114: e.target.value })} className={`w-full rounded-lg border px-3 py-2 text-sm focus:outline-none ${tone.field}`}>
+          <option value="0">No exonerada: la empresa paga salud, ICBF y SENA</option>
+          <option value="1">Exonerada de salud, ICBF y SENA para quienes ganan menos de 10 mínimos</option>
+        </select>
+        <span className={`block text-[10px] mt-0.5 ${tone.muted}`}>Aplica a sociedades y a personas naturales con dos o más empleados. Confírmalo con el contador.</span>
+      </label>
       <div className="grid gap-3 sm:grid-cols-2">
         {SETTING_FIELDS.map((f) => (
           <label key={f.key} className="block">
