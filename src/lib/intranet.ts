@@ -559,6 +559,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   guest_message_sent: "Mensaje a huésped enviado",
   guest_template_updated: "Plantilla de mensaje editada",
   cash_reopened: "Caja reabierta",
+  cash_attachment_added: "Evidencia de caja adjuntada",
+  cash_attachment_deleted: "Evidencia de caja quitada",
   payable_created: "Cuenta por pagar registrada",
   payable_updated: "Cuenta por pagar editada",
   payable_paid: "Pago a proveedor o servicio",
