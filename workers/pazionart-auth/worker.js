@@ -5077,9 +5077,12 @@ var worker_default = {
           await logActivity(env, request, null, { kind: "login", user: formattedUser, deviceId: null, deviceLabel: describeDevice(meta.userAgent, hint), detail: "Contrase\xF1a incorrecta" });
           return json({ ok: false, error: "Correo o contrase\xF1a incorrectos." }, 401, cors);
         }
-        // Cada navegador o app tiene su llave; sin llave (app vieja) se le asigna una.
-        let deviceKey = cleanDeviceKey(body?.deviceId);
-        if (!deviceKey) deviceKey = crypto.randomUUID();
+        // Cada navegador o app tiene su llave. Sin llave es una pestaña abierta desde antes
+        // de la autorización de dispositivos: debe recargar para tener la versión nueva.
+        const deviceKey = cleanDeviceKey(body?.deviceId);
+        if (!deviceKey) {
+          return json({ ok: false, error: "La intranet se actualiz\xF3. Recarga la p\xE1gina (Ctrl + Shift + R o \u2318 + Shift + R) y vuelve a iniciar sesi\xF3n." }, 409, cors);
+        }
         const label = describeDevice(meta.userAgent, hint);
         let device = await findDevice(env, user.id, deviceKey);
         if (!device) device = await createDevice(env, user.id, deviceKey, meta, label, "pending", "request");
