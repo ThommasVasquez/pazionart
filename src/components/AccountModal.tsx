@@ -26,6 +26,7 @@ import {
   X,
 } from "lucide-react";
 import { usePreferences } from "@/context/PreferencesContext";
+import { deviceHint, getDeviceId, setDeviceId, setPendingToken } from "@/lib/intranet";
 
 export interface PazionartUser {
   id: string;
@@ -284,7 +285,7 @@ export default function AccountModal({
       const res = await fetch(`${apiBase}/api/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: normalizedEmail, password }),
+        body: JSON.stringify({ email: normalizedEmail, password, deviceId: getDeviceId(), device: deviceHint() }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
@@ -292,7 +293,20 @@ export default function AccountModal({
         token?: string;
         user?: PazionartUser;
         channels?: UserChannel[];
+        deviceId?: string;
+        pending?: boolean;
+        pendingToken?: string;
       };
+      setDeviceId(data.deviceId);
+
+      // Dispositivo nuevo: la intranet muestra la espera hasta que Sergio lo autorice.
+      if (data.pending && data.pendingToken) {
+        setPendingToken(data.pendingToken);
+        setPassword("");
+        onClose();
+        router.push("/intranet");
+        return;
+      }
 
       if (!res.ok || !data.ok || !data.token || !data.user) {
         throw new Error(
