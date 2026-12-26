@@ -143,6 +143,7 @@ var PERMISSION_CAPS = {
   canManagePlatforms: "Administrar plataformas y sus accesos",
   canManageTeam: "Equipo y cuentas: crear y editar integrantes",
   canManagePayroll: "N\xF3mina de todo el equipo",
+  canViewAllRecords: "Ver la ficha laboral de todos (solo lectura)",
   canManagePayables: "Cuentas por pagar",
   canViewReports: "Reportes y presupuesto",
   canViewFullAudit: "Bit\xE1cora completa",
@@ -150,6 +151,8 @@ var PERMISSION_CAPS = {
   canManageSignage: "Pantallas TV"
 };
 // Quienes administran Pantallas TV si Sergio no dice otra cosa (igual que el worker pazionart-signage).
+// Quienes ven todas las fichas laborales si Sergio no dice otra cosa (además de Sandra y Sergio).
+var RECORDS_VIEWER_EMAILS = ["rachel@pazionart.com", "contabilidad@pazionart.com", "alejandro@pazionart.com"];
 var SIGNAGE_DEFAULT_EMAILS = ["sergio@pazionart.com", "rachel@pazionart.com", "contabilidad@pazionart.com"];
 function isPermissionsOwner(row) {
   return String(row?.email || "").toLowerCase() === EXCLUSIVE_AVATAR_EMAIL && row?.role === "admin";
@@ -180,6 +183,7 @@ function roleCaps(row) {
     canManagePlatforms: seesAll,
     canManageTeam: seesAll,
     canManagePayroll: seesAll,
+    canViewAllRecords: isTop || RECORDS_VIEWER_EMAILS.includes(email),
     canManagePayables: seesAll,
     canViewReports: seesAll,
     canViewFullAudit: seesAll,
@@ -230,6 +234,7 @@ function formatUser(row, fallbackLastLoginIso = null) {
     canViewFullAudit: caps.canViewFullAudit,
     canViewTeamAudit: caps.canViewTeamAudit,
     canManagePayroll: caps.canManagePayroll,
+    canViewAllRecords: caps.canViewAllRecords,
     canManagePayables: caps.canManagePayables,
     canViewReports: caps.canViewReports,
     canManageSignage: caps.canManageSignage,
@@ -8102,7 +8107,7 @@ var worker_default = {
       }
     }
     // ---- Nómina: parámetros, novedades, quincenas y desprendibles ----
-    if (url.pathname.startsWith("/api/payroll/") && !/^\/api\/payroll\/(employees|me)(\/|$)/.test(url.pathname)) {
+    if (url.pathname.startsWith("/api/payroll/") && !/^\/api\/payroll\/(employees|me|records)(\/|$)/.test(url.pathname)) {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
@@ -8323,7 +8328,7 @@ var worker_default = {
       }
     }
     // ---- Nómina, fase 1: fichas laborales ----
-    if (url.pathname === "/api/payroll/employees" || url.pathname === "/api/payroll/me" || url.pathname === "/api/payroll/me/summary" || /^\/api\/payroll\/employees\/[A-Za-z0-9_-]+$/.test(url.pathname)) {
+    if (url.pathname === "/api/payroll/employees" || url.pathname === "/api/payroll/me" || url.pathname === "/api/payroll/me/summary" || url.pathname === "/api/payroll/records" || /^\/api\/payroll\/employees\/[A-Za-z0-9_-]+$/.test(url.pathname)) {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
@@ -8338,6 +8343,17 @@ var worker_default = {
           const row = await env.DB.prepare("SELECT * FROM employee_records WHERE user_id = ? LIMIT 1").bind(authUser.id).first();
           if (!row) return json({ ok: true, summary: null }, 200, cors);
           return json({ ok: true, summary: await myWorkSummary(env, row, todayBogotaIso()) }, 200, cors);
+        }
+        // Fichas de todos en solo lectura (sin notas internas): quien tenga «Ver la ficha laboral de todos».
+        if (request.method === "GET" && url.pathname === "/api/payroll/records") {
+          if (!authUser.canViewAllRecords) return json({ ok: false, error: "No tienes permiso para ver las fichas de los dem\xE1s." }, 403, cors);
+          const rows = await env.DB.prepare(base + " ORDER BY CASE e.status WHEN 'activo' THEN 0 ELSE 1 END, e.full_name LIMIT 500").all();
+          const employees = (rows.results || []).map((r) => {
+            const emp = formatEmployee(r);
+            delete emp.notes;
+            return emp;
+          });
+          return json({ ok: true, employees }, 200, cors);
         }
         if (!authUser.canManagePayroll) return json({ ok: false, error: "Solo Sandra o Sergio pueden ver la n\xF3mina." }, 403, cors);
         if (request.method === "GET" && url.pathname === "/api/payroll/employees") {

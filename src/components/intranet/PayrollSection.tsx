@@ -98,17 +98,17 @@ export default function PayrollSection({ user, team, isLight }: PayrollSectionPr
     : "bg-[#1B251A] border-[#8D996E]/15 text-[#F5F2ED]";
   const muted = isLight ? "text-[#1A2219]/60" : "text-[#F5F2ED]/55";
 
-  if (!user.canManagePayroll) return <MyEmployeeRecord surface={surface} muted={muted} isLight={isLight} />;
+  if (!user.canManagePayroll) return <MyEmployeeRecord surface={surface} muted={muted} isLight={isLight} canViewAll={Boolean(user.canViewAllRecords)} />;
   return <PayrollManager team={team} isLight={isLight} surface={surface} muted={muted} />;
 }
 
 /** «Mi ficha laboral» aparte, para quien administra nómina y además tiene ficha propia. */
-export function MyPayrollRecord({ isLight }: { isLight: boolean }) {
+export function MyPayrollRecord({ isLight, canViewAll = false }: { isLight: boolean; canViewAll?: boolean }) {
   const surface = isLight
     ? "bg-white border-[#1A2219]/10 text-[#1A2219]"
     : "bg-[#1B251A] border-[#8D996E]/15 text-[#F5F2ED]";
   const muted = isLight ? "text-[#1A2219]/60" : "text-[#F5F2ED]/55";
-  return <MyEmployeeRecord surface={surface} muted={muted} isLight={isLight} />;
+  return <MyEmployeeRecord surface={surface} muted={muted} isLight={isLight} canViewAll={canViewAll} />;
 }
 
 function PayrollManager({
@@ -435,7 +435,7 @@ function EmployeeForm({
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-lg font-semibold font-sans">{record ? record.fullName : "Nueva ficha laboral"}</p>
-            <p className={`text-xs ${muted}`}>Solo Sandra y Sergio ven estos datos. Cada persona puede ver su propia ficha.</p>
+            <p className={`text-xs ${muted}`}>La ven quien lleva la nómina y quienes tienen «Ver la ficha laboral de todos». Cada persona ve la suya.</p>
           </div>
           <button type="button" onClick={onClose} aria-label="Cerrar" className="p-1.5 rounded-lg hover:bg-[#8D996E]/15 cursor-pointer">
             <X className="w-4 h-4" />
@@ -516,8 +516,22 @@ function EmployeeForm({
   );
 }
 
-function MyEmployeeRecord({ surface, muted, isLight }: { surface: string; muted: string; isLight: boolean }) {
+function MyEmployeeRecord({ surface, muted, isLight, canViewAll = false }: { surface: string; muted: string; isLight: boolean; canViewAll?: boolean }) {
   const [state, setState] = useState<{ loading: boolean; employee: EmployeeRecord | null; error?: string }>({ loading: true, employee: null });
+  // Con «Ver la ficha laboral de todos»: selector para mirar la de cualquiera (solo lectura).
+  const [others, setOthers] = useState<EmployeeRecord[] | null>(null);
+  const [viewId, setViewId] = useState("");
+
+  useEffect(() => {
+    if (!canViewAll) return;
+    let active = true;
+    intranetFetch<{ employees: EmployeeRecord[] }>("/api/payroll/records")
+      .then((d) => active && setOthers(d.employees))
+      .catch(() => active && setOthers([]));
+    return () => {
+      active = false;
+    };
+  }, [canViewAll]);
 
   useEffect(() => {
     let active = true;
@@ -529,7 +543,9 @@ function MyEmployeeRecord({ surface, muted, isLight }: { surface: string; muted:
     };
   }, []);
 
-  const e = state.employee;
+  const own = state.employee;
+  const viewing = viewId ? (others || []).find((o) => o.id === viewId) || null : null;
+  const e = viewing || own;
   const tone = {
     isLight,
     surface,
@@ -546,16 +562,53 @@ function MyEmployeeRecord({ surface, muted, isLight }: { surface: string; muted:
         ["EPS", e.eps],
         ["Pensión", e.pensionFund],
         ...(e.contractType !== "prestacion" ? [["Cesantías", e.severanceFund] as [string, string]] : []),
-        ["Cuenta de pago", [e.bankName, e.bankAccountType, e.bankAccountNumber ? "••••" + e.bankAccountNumber.slice(-4) : ""].filter(Boolean).join(" · ")],
+        ["Cuenta de pago", [e.bankName, e.bankAccountType, e.bankAccountNumber ? (viewing ? e.bankAccountNumber : "••••" + e.bankAccountNumber.slice(-4)) : ""].filter(Boolean).join(" · ")],
+        ...(viewing
+          ? ([
+              ["Documento", [e.documentType, e.documentNumber].filter(Boolean).join(" ")],
+              ["Celular", e.phone],
+              ["Correo", e.email],
+              ["Dirección", e.address],
+              ["Contacto de emergencia", [e.emergencyName, e.emergencyPhone].filter(Boolean).join(" · ")],
+              ["Riesgo ARL", e.arlRiskLevel ? `Riesgo ${e.arlRiskLevel}` : ""],
+              ...(e.contractType !== "prestacion" ? [["Caja de compensación", e.compensationFund] as [string, string]] : []),
+              ["Estado", e.status === "retirado" ? `Retirado${e.exitDate ? " el " + formatShortDate(e.exitDate) : ""}${e.exitReason ? " · " + e.exitReason : ""}` : "Activo"],
+              ["Cuenta de la intranet", e.userName || ""],
+            ] as Array<[string, string]>)
+          : []),
       ]
     : [];
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl sm:text-4xl">Mi ficha laboral</h1>
-        <p className={`text-sm mt-1 ${muted}`}>Tus datos de contrato y pago. Si algo está mal, avísale a Dirección.</p>
+        <h1 className="text-3xl sm:text-4xl">{viewing ? viewing.fullName : "Mi ficha laboral"}</h1>
+        <p className={`text-sm mt-1 ${muted}`}>
+          {viewing ? "Ficha laboral en solo lectura. Para cambiarla, la edita quien lleva la nómina." : "Tus datos de contrato y pago. Si algo está mal, avísale a Dirección."}
+        </p>
       </div>
+      {canViewAll && (
+        <label className="block max-w-sm">
+          <span className={`block text-[11px] mb-1 ${muted}`}>Ver la ficha de</span>
+          <select
+            value={viewId}
+            onChange={(ev) => setViewId(ev.target.value)}
+            className={`w-full rounded-lg border px-3 py-2 text-sm focus:outline-none ${tone.field}`}
+          >
+            <option value="">{own ? "Mi ficha" : "Mi ficha (no tengo)"}</option>
+            {(others || [])
+              .filter((o) => o.id !== own?.id)
+              .map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.fullName}
+                  {o.contractType === "prestacion" ? " · prestación de servicios" : ""}
+                  {o.status === "retirado" ? " · retirado" : ""}
+                </option>
+              ))}
+          </select>
+          {others === null && <span className={`block text-[11px] mt-1 ${muted}`}>Cargando fichas…</span>}
+        </label>
+      )}
       {state.loading ? (
         <div className={`flex items-center gap-2 text-sm ${muted}`}>
           <Loader2 className="w-4 h-4 animate-spin" /> Cargando…
@@ -576,9 +629,9 @@ function MyEmployeeRecord({ surface, muted, isLight }: { surface: string; muted:
           ))}
         </div>
       )}
-      {e && <MyWorkCard tone={tone} />}
-      {e && e.contractType !== "prestacion" && <MyBenefitsCard tone={tone} />}
-      {e && <MyPayrollPanel contractType={e.contractType} tone={tone} />}
+      {!viewing && e && <MyWorkCard tone={tone} />}
+      {!viewing && e && e.contractType !== "prestacion" && <MyBenefitsCard tone={tone} />}
+      {!viewing && e && <MyPayrollPanel contractType={e.contractType} tone={tone} />}
     </div>
   );
 }

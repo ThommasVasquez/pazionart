@@ -928,7 +928,7 @@ export default function IntranetShell() {
       label: user.canManagePayroll ? "Nómina" : "Mi ficha laboral",
       icon: Wallet,
     },
-    ...(user.canManagePayroll && hasOwnRecord
+    ...(user.canManagePayroll && (hasOwnRecord || user.canViewAllRecords)
       ? [{ id: "myrecord" as const, label: "Mi ficha laboral", icon: IdCard }]
       : []),
     ...(user.canViewReports
@@ -1353,7 +1353,7 @@ export default function IntranetShell() {
           {activeSection === "payroll" && (
             <PayrollSection user={user} team={team} isLight={isLight} />
           )}
-          {activeSection === "myrecord" && <MyPayrollRecord isLight={isLight} />}
+          {activeSection === "myrecord" && <MyPayrollRecord isLight={isLight} canViewAll={Boolean(user.canViewAllRecords)} />}
 
           {activeSection === "reservations" && (
             <ReservationsSection user={user} isLight={isLight} />
