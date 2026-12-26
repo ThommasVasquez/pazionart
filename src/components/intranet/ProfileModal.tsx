@@ -270,6 +270,7 @@ export default function ProfileModal({
   onSaved: (user: PazionartUser) => void;
   onAvailabilityChanged?: () => void;
 }) {
+  const myBadge = usePersonBadge(user.id);
   const [name, setName] = useState(user.name);
   const [jobTitle, setJobTitle] = useState(user.jobTitle || "");
   const [phone, setPhone] = useState(user.phone || "");
@@ -437,7 +438,8 @@ export default function ProfileModal({
             Correo: {user.email} · El correo y los permisos los cambia Dirección.
           </p>
 
-          <AvailabilitySettings userId={user.id} isLight={isLight} onChanged={onAvailabilityChanged} />
+          {/* Se vuelve a montar cuando llega el estado del equipo: así arranca con su 24/7 y su «fuera de horario» reales. */}
+          <AvailabilitySettings key={myBadge ? `${myBadge.mode}-${myBadge.manualOff}` : "cargando"} userId={user.id} isLight={isLight} onChanged={onAvailabilityChanged} />
 
           <PushSettings user={user} isLight={isLight} onSaved={onSaved} />
 
