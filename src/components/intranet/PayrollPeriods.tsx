@@ -13,7 +13,7 @@ import {
   Printer,
   Trash2,
   Unlock,
-  X,
+  X, Paperclip
 } from "lucide-react";
 import {
   CONTRACT_TYPE_LABELS,
@@ -29,6 +29,7 @@ import {
   type PayrollPeriodData,
   type PayslipResult,
 } from "@/lib/intranet";
+import Attachments, { useAttachmentCounts } from "./Attachments";
 
 export interface Tone {
   isLight: boolean;
@@ -252,6 +253,9 @@ export function NoveltyList({
   onChanged: () => void;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
+  const [openDocs, setOpenDocs] = useState<string | null>(null);
+  const [docsTick, setDocsTick] = useState(0);
+  const counts = useAttachmentCounts("novelty", items.map((n) => n.id), docsTick);
   const act = async (n: PayrollNovelty, how: "aprobada" | "rechazada" | "delete") => {
     if (how === "delete" && !window.confirm(`¿Eliminar ${n.typeLabel.toLowerCase()}?`)) return;
     setBusy(n.id);
@@ -270,7 +274,8 @@ export function NoveltyList({
   return (
     <div className={`rounded-2xl border divide-y divide-[#8D996E]/12 ${tone.surface}`}>
       {items.map((n) => (
-        <div key={n.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3">
+        <div key={n.id} className="px-4 py-3 space-y-2">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="min-w-0">
             <p className="text-sm font-semibold">
               {canReview && n.employeeName ? `${n.employeeName} · ` : ""}
@@ -283,6 +288,14 @@ export function NoveltyList({
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setOpenDocs(openDocs === n.id ? null : n.id)}
+              title="Soportes: incapacidad, permiso, cuenta de cobro…"
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] cursor-pointer ${counts[n.id] ? "border-[#8D996E]/50 text-[#8D996E]" : `border-[#8D996E]/20 ${tone.muted}`}`}
+            >
+              <Paperclip className="w-3 h-3" /> {counts[n.id] ? counts[n.id] : "Soporte"}
+            </button>
             <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${STATUS_STYLE[n.status]}`}>{n.status}</span>
             {canReview && n.status === "pendiente" && (
               <>
@@ -300,6 +313,10 @@ export function NoveltyList({
               </button>
             )}
           </div>
+        </div>
+        {openDocs === n.id && (
+          <Attachments kind="novelty" entityId={n.id} isLight={tone.isLight} title="Soportes de la novedad" hint="Incapacidad médica, permiso firmado, cuenta de cobro…" onChange={() => setDocsTick((t) => t + 1)} />
+        )}
         </div>
       ))}
     </div>

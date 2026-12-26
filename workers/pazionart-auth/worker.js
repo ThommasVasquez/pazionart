@@ -1815,6 +1815,85 @@ function formatPayee(r) {
   };
 }
 __name(formatPayee, "formatPayee");
+// ---- Adjuntos de cualquier módulo: quién ve, quién sube y quién borra ----
+var ATTACHMENT_KINDS = {
+  employee: { label: "Ficha laboral", module: "payroll", category: "payroll" },
+  novelty: { label: "Novedad de n\xF3mina", module: "payroll", category: "payroll" },
+  payee: { label: "Proveedor", module: "payables", category: "payables" },
+  maintenance: { label: "Mantenimiento", module: "maintenance", category: "operations" },
+  purchase: { label: "Compra de mercado", module: "restaurant", category: "operations" },
+  compliance: { label: "Vencimiento legal", module: "compliance", category: "compliance" }
+};
+var ATTACHMENT_MAX_BYTES = 15 * 1024 * 1024;
+/** Permiso general por tipo (sin mirar el registro): para contar adjuntos en listas. */
+function attachmentKindAllowed(user, kind) {
+  const def = ATTACHMENT_KINDS[kind];
+  if (!def || (user.hiddenModules || []).includes(def.module)) return false;
+  if (kind === "employee") return Boolean(user.canManagePayroll || user.canViewAllRecords);
+  if (kind === "payee") return Boolean(user.canManagePayables);
+  if (kind === "purchase" || kind === "compliance") return Boolean(user.canManageOperations);
+  return true;
+}
+__name(attachmentKindAllowed, "attachmentKindAllowed");
+/** Permiso sobre un registro: { view, edit, manage, label } o null si no lo puede ver. */
+async function attachmentAccess(env, user, kind, entityId) {
+  const def = ATTACHMENT_KINDS[kind];
+  if (!def || !entityId || (user.hiddenModules || []).includes(def.module)) return null;
+  const one = (sql) => env.DB.prepare(sql).bind(entityId).first();
+  if (kind === "employee") {
+    const e = await one("SELECT id, user_id, full_name FROM employee_records WHERE id = ?");
+    if (!e) return null;
+    const mgr = Boolean(user.canManagePayroll);
+    return mgr || user.canViewAllRecords || e.user_id === user.id ? { view: true, edit: mgr, manage: mgr, label: e.full_name } : null;
+  }
+  if (kind === "novelty") {
+    const n = await one("SELECT n.id, n.type, e.user_id, e.full_name FROM payroll_novelties n JOIN employee_records e ON e.id = n.employee_id WHERE n.id = ?");
+    if (!n) return null;
+    const mgr = Boolean(user.canManagePayroll);
+    return mgr || n.user_id === user.id ? { view: true, edit: true, manage: mgr, label: n.full_name + " \xB7 " + n.type } : null;
+  }
+  if (kind === "payee") {
+    if (!user.canManagePayables) return null;
+    const y = await one("SELECT name FROM payees WHERE id = ?");
+    return y ? { view: true, edit: true, manage: true, label: y.name } : null;
+  }
+  if (kind === "maintenance") {
+    const t = await one("SELECT title FROM maintenance_tickets WHERE id = ?");
+    return t ? { view: true, edit: true, manage: Boolean(user.canManageOperations), label: t.title } : null;
+  }
+  if (kind === "purchase") {
+    if (!user.canManageOperations) return null;
+    const pu = await one("SELECT supplier_name, purchase_date FROM rest_purchases WHERE id = ?");
+    return pu ? { view: true, edit: true, manage: true, label: (pu.supplier_name || "Mercado") + " \xB7 " + pu.purchase_date } : null;
+  }
+  if (kind === "compliance") {
+    if (!user.canManageOperations) return null;
+    const c = await one("SELECT title FROM compliance_items WHERE id = ?");
+    return c ? { view: true, edit: true, manage: true, label: c.title } : null;
+  }
+  return null;
+}
+__name(attachmentAccess, "attachmentAccess");
+/** Tipo del adjunto por sus bytes; los de Office se distinguen por la extensión. */
+function sniffAttachment(buf, name) {
+  const sig = Array.from(buf.slice(0, 4), (b) => b.toString(16).padStart(2, "0")).join("");
+  const ext = (String(name || "").toLowerCase().match(/\.([a-z0-9]{2,5})$/) || [])[1] || "";
+  if (sig === "25504446") return ["application/pdf", "pdf"];
+  if (sig.startsWith("ffd8ff")) return ["image/jpeg", "jpg"];
+  if (sig === "89504e47") return ["image/png", "png"];
+  if (sig === "52494646") return ["image/webp", "webp"];
+  if (sig === "504b0304") {
+    const office = { xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation" };
+    return office[ext] ? [office[ext], ext] : ["application/zip", "zip"];
+  }
+  if (sig === "d0cf11e0") {
+    const old = { xls: "application/vnd.ms-excel", doc: "application/msword", ppt: "application/vnd.ms-powerpoint" };
+    return old[ext] ? [old[ext], ext] : null;
+  }
+  if (["csv", "txt"].includes(ext) && !buf.slice(0, 2048).some((b) => b === 0)) return [ext === "csv" ? "text/csv" : "text/plain", ext];
+  return null;
+}
+__name(sniffAttachment, "sniffAttachment");
 // ---- Importar archivos (Excel, CSV, PDF o foto): se guarda el original y se leen los datos con IA ----
 var IMPORT_MAX_BYTES = 14 * 1024 * 1024;
 /** Tipo del archivo por sus primeros bytes (no por el nombre). */
@@ -8113,6 +8192,76 @@ var worker_default = {
       }
     }
     // ---- Cuentas por pagar ----
+    // ---- Adjuntos de cualquier módulo ----
+    if (url.pathname === "/api/attachments" || url.pathname.startsWith("/api/attachments/")) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        const nowIso = new Date().toISOString();
+        const kind = url.searchParams.get("kind") || "";
+        const fmt = (r, access) => ({
+          id: r.id, fileName: r.file_name, mime: r.mime, sizeBytes: r.size_bytes, note: r.note, createdAt: r.created_at, createdByName: r.created_by_name || "",
+          deletedAt: r.deleted_at || null, deletedByName: r.deleted_by_name || "", canDelete: !r.deleted_at && access.edit && (access.manage || r.created_by === authUser.id)
+        });
+        const sel = "SELECT a.*, u.name AS created_by_name, d.name AS deleted_by_name FROM attachments a LEFT JOIN users u ON u.id = a.created_by LEFT JOIN users d ON d.id = a.deleted_by";
+        if (url.pathname === "/api/attachments/counts" && request.method === "GET") {
+          if (!attachmentKindAllowed(authUser, kind)) return json({ ok: true, counts: {} }, 200, cors);
+          const ids = String(url.searchParams.get("ids") || "").split(",").map((x) => x.trim()).filter((x) => /^[A-Za-z0-9_-]{1,80}$/.test(x)).slice(0, 300);
+          if (!ids.length) return json({ ok: true, counts: {} }, 200, cors);
+          const rows = (await env.DB.prepare("SELECT entity_id, COUNT(*) AS n FROM attachments WHERE kind = ? AND deleted_at IS NULL AND entity_id IN (" + ids.map(() => "?").join(",") + ") GROUP BY entity_id").bind(kind, ...ids).all()).results || [];
+          return json({ ok: true, counts: Object.fromEntries(rows.map((r) => [r.entity_id, r.n])) }, 200, cors);
+        }
+        if (url.pathname === "/api/attachments") {
+          const entityId = String(url.searchParams.get("id") || "");
+          const access = await attachmentAccess(env, authUser, kind, entityId);
+          if (!access) return json({ ok: false, error: "No tienes acceso a estos archivos." }, 403, cors);
+          if (request.method === "GET") {
+            const rows = (await env.DB.prepare(sel + " WHERE a.kind = ? AND a.entity_id = ? ORDER BY a.created_at DESC").bind(kind, entityId).all()).results || [];
+            return json({ ok: true, canEdit: access.edit, items: rows.map((r) => fmt(r, access)) }, 200, cors);
+          }
+          if (request.method === "POST") {
+            if (!access.edit) return json({ ok: false, error: "Solo puedes ver estos archivos." }, 403, cors);
+            const buf = new Uint8Array(await request.arrayBuffer());
+            if (!buf.length) return json({ ok: false, error: "El archivo est\xE1 vac\xEDo." }, 400, cors);
+            if (buf.length > ATTACHMENT_MAX_BYTES) return json({ ok: false, error: "El archivo debe pesar menos de 15 MB." }, 400, cors);
+            const fname = String(url.searchParams.get("name") || "archivo").replace(/[\r\n]/g, " ").slice(0, 160);
+            const type = sniffAttachment(buf, fname);
+            if (!type) return json({ ok: false, error: "Sube PDF, foto, Word, Excel o CSV." }, 400, cors);
+            const id = makeId("att");
+            const key = "attachments/" + kind + "/" + entityId + "/" + id + "." + type[1];
+            await env.FILES.put(key, buf, { httpMetadata: { contentType: type[0] } });
+            const note = String(url.searchParams.get("note") || "").replace(/[\r\n]+/g, " ").trim().slice(0, 300);
+            await env.DB.prepare("INSERT INTO attachments (id, kind, entity_id, file_key, file_name, mime, size_bytes, note, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(id, kind, entityId, key, fname, type[0], buf.length, note, authUser.id, nowIso).run();
+            await logAudit(env, authUser, { action: "attachment_added", category: ATTACHMENT_KINDS[kind].category, targetLabel: ATTACHMENT_KINDS[kind].label + " \xB7 " + access.label, details: fname + (note ? " \xB7 " + note : "") });
+            return json({ ok: true, id }, 201, cors);
+          }
+        }
+        const one = url.pathname.match(/^\/api\/attachments\/([A-Za-z0-9_-]+)(\/file)?$/);
+        if (one) {
+          const att = await env.DB.prepare(sel + " WHERE a.id = ?").bind(one[1]).first();
+          if (!att) return json({ ok: false, error: "Archivo no encontrado." }, 404, cors);
+          const access = await attachmentAccess(env, authUser, att.kind, att.entity_id);
+          if (!access) return json({ ok: false, error: "No tienes acceso a este archivo." }, 403, cors);
+          if (one[2] && request.method === "GET") {
+            const obj = await env.FILES.get(att.file_key);
+            if (!obj) return json({ ok: false, error: "Archivo no encontrado." }, 404, cors);
+            const inline = /^(application\/pdf|image\/)/.test(att.mime);
+            return new Response(obj.body, { status: 200, headers: { ...cors, "Content-Type": att.mime, "Content-Disposition": (inline ? "inline" : "attachment") + '; filename="' + String(att.file_name).replace(/[^\w.\- ]/g, "_") + '"', "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox", "Cache-Control": "private, no-store" } });
+          }
+          if (!one[2] && request.method === "DELETE") {
+            if (att.deleted_at) return json({ ok: true }, 200, cors);
+            if (!access.edit || !(access.manage || att.created_by === authUser.id)) return json({ ok: false, error: "Solo quien lo subi\xF3 o quien administra este m\xF3dulo puede quitarlo." }, 403, cors);
+            await env.DB.prepare("UPDATE attachments SET deleted_by = ?, deleted_at = ? WHERE id = ?").bind(authUser.id, nowIso, att.id).run();
+            await logAudit(env, authUser, { action: "attachment_deleted", category: ATTACHMENT_KINDS[att.kind]?.category || "operations", targetLabel: (ATTACHMENT_KINDS[att.kind]?.label || att.kind) + " \xB7 " + access.label, details: att.file_name + " (queda en el historial)" });
+            return json({ ok: true }, 200, cors);
+          }
+        }
+        return json({ ok: false, error: "Not found" }, 404, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "attachments_error", message: String(err) }));
+        return json({ ok: false, error: "Error con los archivos." }, 500, cors);
+      }
+    }
     if (url.pathname.startsWith("/api/payables")) {
       try {
         const authUser = await authenticate(request, env);

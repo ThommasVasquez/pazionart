@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Archive, CalendarCheck, FileText, Loader2, Plus, RefreshCw, Upload, X } from "lucide-react";
 import { getApiBase, getStoredToken, intranetFetch, type TeamMember } from "@/lib/intranet";
+import Attachments from "./Attachments";
 
 type State = "vencido" | "por_vencer" | "vigente" | "sin_fecha";
 
@@ -205,6 +206,7 @@ function ItemForm({ item, data, team, isLight, onClose, onSaved }: { item: Item 
         {label("Notas (requisitos, número de radicado, contacto…)")}
         <textarea value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} rows={3} className={field} />
       </label>
+      {item && <Attachments kind="compliance" entityId={item.id} isLight={isLight} title="Documentos del trámite" hint="Licencias, certificados, pólizas, radicados y requisitos. Quedan todas las versiones." />}
       {error && <p className="text-xs text-red-400">{error}</p>}
       <div className="flex justify-end gap-2">
         <button type="button" onClick={onClose} className={`px-4 py-2 text-xs font-semibold cursor-pointer ${muted}`}>
