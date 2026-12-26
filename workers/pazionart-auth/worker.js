@@ -1534,7 +1534,11 @@ __name(computeBenefits, "computeBenefits");
 
 // ---- Cuentas por pagar: proveedores, servicios públicos y otros gastos ----
 var PAYABLES_SINCE = "2026-12-18"; // compras a crédito desde aquí pasan solas a cuentas por pagar
-var UTILITY_TYPES = { energia: "Energ\xEDa", agua: "Agua y alcantarillado", gas: "Gas", internet: "Internet", telefonia: "Telefon\xEDa", tv: "Televisi\xF3n", aseo: "Aseo", administracion: "Administraci\xF3n", otro: "Otro" };
+var UTILITY_TYPES = { energia: "Energ\xEDa", agua: "Agua y alcantarillado", gas: "Gas", internet: "Internet", telefonia: "Telefon\xEDa", tv: "Televisi\xF3n", aseo: "Aseo", administracion: "Administraci\xF3n", arriendo: "Arriendo", software: "Software / sistemas", persona: "Servicio de una persona", otro: "Otro" };
+// «Empresa» de la Programación de pago (a qué negocio se carga el gasto).
+var COMPANIES = { restaurante: "Restaurante", chalets: "Chalets", tienda: "Tienda", casinew: "Casi New", fundacion: "Fundaci\xF3n", personal: "Personal", general: "General" };
+var CLASSIFICATIONS = ["Compra PN", "Compra PJ", "Servicios PN", "Servicios PJ", "Arrendamiento PN", "Arrendamiento PJ", "Honorarios PN", "Honorarios PJ", "No aplica"];
+var WEEKDAYS = ["domingo", "lunes", "martes", "mi\xE9rcoles", "jueves", "viernes", "s\xE1bado"];
 var LOCATIONS = { restaurante: "Restaurante", chalets: "Chalets (compartido)", susurros: "Chalet Susurros", aroma: "Chalet Aroma", bruma: "Chalet Bruma", tienda: "Tienda", general: "General" };
 var AREAS = ["restaurante", "chalets", "tienda", "general"];
 var PAY_METHODS = ["transferencia", "efectivo", "tarjeta", "pse", "debito_automatico", "otro"];
@@ -1723,11 +1727,31 @@ async function syncPayables(env, today) {
   const stmts = [];
   const services = (await env.DB.prepare("SELECT * FROM utility_services WHERE active = 1").all()).results || [];
   for (const sv of services) {
-    const last = await env.DB.prepare("SELECT amount_cop FROM payables WHERE service_id = ? AND estimated = 0 ORDER BY due_date DESC LIMIT 1").bind(sv.id).first();
+    const last = await env.DB.prepare("SELECT amount_cop FROM payables WHERE service_id = ? AND estimated = 0 AND status != 'anulada' ORDER BY due_date DESC LIMIT 1").bind(sv.id).first();
     const amount = Number(last?.amount_cop) || Number(sv.estimated_cop) || 0;
+    // Mensual: el día de pago de este mes. Semanal: el próximo día de la semana (hoy incluido).
+    let due, ref, from, to;
+    if (sv.frequency === "semanal") {
+      const wd = Number(sv.weekday ?? 6);
+      const dow = new Date(today + "T12:00:00Z").getUTCDay();
+      due = addDaysIso(today, (wd - dow + 7) % 7);
+      ref = sv.id + ":" + due;
+      from = due;
+      to = due;
+    } else {
+      due = clampDueDate(ym, Number(sv.due_day) || 15);
+      ref = sv.id + ":" + ym;
+      from = ym + "-01";
+      to = ym + "-31";
+    }
+    if (sv.starts_on && due < sv.starts_on) continue;
+    const payee = sv.payee_id ? await env.DB.prepare("SELECT nit, bank_account, account_type, bank_name, retention FROM payees WHERE id = ?").bind(sv.payee_id).first() : null;
+    const bank = payee ? [payee.bank_account, payee.account_type, payee.bank_name].filter(Boolean).join(" \xB7 ") : "";
+    const label = sv.name || (UTILITY_TYPES[sv.type] || sv.type) + " \xB7 " + (LOCATIONS[sv.location] || sv.location);
+    // No se duplica si ya hay una cuenta de este pago fijo en el periodo (por ejemplo, importada del Excel).
     stmts.push(env.DB.prepare(
-      "INSERT OR IGNORE INTO payables (id, kind, area, location, payee_name, service_id, concept, due_date, amount_cop, estimated, status, source, source_ref, notes, created_by, created_at, updated_at) VALUES (?, 'servicio', ?, ?, ?, ?, ?, ?, ?, 1, 'pendiente', 'servicio', ?, '', 'sistema', ?, ?)"
-    ).bind(makeId("pay"), areaOfLocation(sv.location), sv.location, sv.provider || sv.name, sv.id, (UTILITY_TYPES[sv.type] || sv.type) + " \xB7 " + (LOCATIONS[sv.location] || sv.location) + " \xB7 " + ym, clampDueDate(ym, Number(sv.due_day) || 15), amount, sv.id + ":" + ym, nowIso, nowIso));
+      "INSERT OR IGNORE INTO payables (id, kind, area, location, payee_name, payee_id, service_id, concept, due_date, amount_cop, estimated, status, source, source_ref, notes, nit, company, classification, applies_retention, bank_account, created_by, created_at, updated_at) SELECT ?, 'servicio', ?, ?, ?, ?, ?, ?, ?, ?, 1, 'pendiente', 'servicio', ?, '', ?, ?, ?, ?, ?, 'sistema', ?, ? WHERE NOT EXISTS (SELECT 1 FROM payables WHERE service_id = ? AND due_date BETWEEN ? AND ?)"
+    ).bind(makeId("pay"), areaOfLocation(sv.location), sv.location, sv.provider || sv.name, sv.payee_id || null, sv.id, label + " \xB7 " + (sv.frequency === "semanal" ? due : ym), due, amount, ref, payee?.nit || "", sv.company || areaOfLocation(sv.location), sv.classification || "", payee?.retention ? 1 : 0, bank, nowIso, nowIso, sv.id, from, to));
   }
   const credit = (await env.DB.prepare("SELECT * FROM rest_purchases WHERE payment_method = 'credito' AND purchase_date >= ? AND id NOT IN (SELECT source_ref FROM payables WHERE source = 'compra')").bind(PAYABLES_SINCE).all().catch(() => ({ results: [] }))).results || [];
   for (const pu of credit) {
@@ -1774,15 +1798,28 @@ function formatPayable(r) {
     id: r.id, kind: r.kind, area: r.area, location: r.location, payeeName: r.payee_name, supplierId: r.supplier_id || null,
     serviceId: r.service_id || null, concept: r.concept, invoiceRef: r.invoice_ref, issueDate: r.issue_date || null, dueDate: r.due_date,
     amountCop: r.amount_cop, paidCop: paid, balanceCop: Math.max(0, r.amount_cop - paid), estimated: Boolean(r.estimated), status: r.status,
-    source: r.source, hasFile: Boolean(r.file_key), fileName: r.file_name || null, notes: r.notes, createdAt: r.created_at, updatedAt: r.updated_at
+    source: r.source, hasFile: Boolean(r.file_key), fileName: r.file_name || null, notes: r.notes, createdAt: r.created_at, updatedAt: r.updated_at,
+    payeeId: r.payee_id || null, nit: r.nit || "", company: r.company || areaOfLocation(r.location), classification: r.classification || "",
+    appliesRetention: Boolean(r.applies_retention), subtotalCop: r.subtotal_cop ?? null, ivaCop: r.iva_cop ?? null, retentionCop: r.retention_cop ?? null,
+    bankAccount: r.bank_account || "", paymentRef: r.payment_ref || "", lastPaidAt: r.last_paid || null
   };
 }
 __name(formatPayable, "formatPayable");
+function formatPayee(r) {
+  return {
+    id: r.id, nit: r.nit, name: r.name, email: r.email, products: r.products, category: r.category, retention: Boolean(r.retention),
+    contactName: r.contact_name, contactPhone: r.contact_phone, contactEmail: r.contact_email, billingName: r.billing_name, billingPhone: r.billing_phone,
+    billingEmail: r.billing_email, deliveryDays: r.delivery_days, paymentTerms: r.payment_terms, bankAccount: r.bank_account, accountType: r.account_type,
+    bankName: r.bank_name, notes: r.notes, active: Boolean(r.active), billCount: Number(r.bill_count) || 0
+  };
+}
+__name(formatPayee, "formatPayee");
 function formatUtilityService(r) {
   return {
     id: r.id, name: r.name, type: r.type, typeLabel: UTILITY_TYPES[r.type] || r.type, location: r.location, locationLabel: LOCATIONS[r.location] || r.location,
     provider: r.provider, accountNumber: r.account_number, dueDay: r.due_day, estimatedCop: r.estimated_cop, autopay: Boolean(r.autopay),
-    active: Boolean(r.active), notes: r.notes
+    active: Boolean(r.active), notes: r.notes, payeeId: r.payee_id || null, company: r.company || areaOfLocation(r.location), classification: r.classification || "",
+    frequency: r.frequency === "semanal" ? "semanal" : "mensual", weekday: r.weekday ?? null, startsOn: r.starts_on || null
   };
 }
 __name(formatUtilityService, "formatUtilityService");
@@ -1980,7 +2017,7 @@ async function buildAccountantWorkbook(env, from, to) {
   const resv = await all("SELECT space_name, guest_name, guests_count, check_in, check_out, source, created_by, status, total_cop FROM reservations WHERE type = 'chalet' AND status != 'cancelada' AND check_in BETWEEN ? AND ? AND NOT (created_by = 'ical' AND guest_name LIKE 'Bloqueo %') ORDER BY check_in", from, to);
   const web = await all("SELECT reference, product_label, mode, amount_cop, guest_name, dates_text, wompi_transaction_id, updated_at FROM web_payments WHERE status = 'aprobado' AND updated_at >= ? AND updated_at < ? ORDER BY updated_at", start, end);
   // Gastos
-  const paid = await all("SELECT pp.paid_at, pp.amount_cop, pp.method, pp.reference, p.payee_name, p.concept, p.invoice_ref, p.kind, p.area, p.location FROM payable_payments pp JOIN payables p ON p.id = pp.payable_id WHERE pp.paid_at BETWEEN ? AND ? ORDER BY pp.paid_at", from, to);
+  const paid = await all("SELECT pp.paid_at, pp.amount_cop, pp.method, pp.reference, p.payee_name, p.concept, p.invoice_ref, p.kind, p.area, p.location, p.nit, p.company, p.classification FROM payable_payments pp JOIN payables p ON p.id = pp.payable_id WHERE pp.paid_at BETWEEN ? AND ? ORDER BY pp.paid_at", from, to);
   const purch = await all("SELECT purchase_date, supplier_name, invoice_ref, payment_method, total_cop, notes FROM rest_purchases WHERE purchase_date BETWEEN ? AND ? AND (payment_method != 'credito' OR purchase_date < ?) ORDER BY purchase_date", from, to, PAYABLES_SINCE);
   const owed = await all("SELECT p.payee_name, p.concept, p.invoice_ref, p.issue_date, p.due_date, p.amount_cop, COALESCE((SELECT SUM(amount_cop) FROM payable_payments x WHERE x.payable_id = p.id), 0) AS paid FROM payables p WHERE p.status = 'pendiente' AND COALESCE(p.issue_date, p.due_date) <= ? ORDER BY p.due_date", to);
   // Nómina
@@ -2052,10 +2089,10 @@ async function buildAccountantWorkbook(env, from, to) {
     },
     {
       name: "Gastos pagados", heading: "Gastos pagados", tab: "1A2219", total: true,
-      columns: [{ h: "Fecha de pago", w: 13 }, { h: "Proveedor / beneficiario", w: 26 }, { h: "Concepto", w: 30 }, { h: "Factura", w: 14 }, { h: "Tipo", w: 11 }, { h: "Área", w: 13 }, { h: "Medio", w: 18 }, { h: "Referencia pago", w: 16 }, { h: "Valor", w: 14, money: true }],
+      columns: [{ h: "Fecha de pago", w: 13 }, { h: "NIT", w: 14 }, { h: "Proveedor / beneficiario", w: 26 }, { h: "Concepto", w: 30 }, { h: "Factura", w: 14 }, { h: "Tipo", w: 11 }, { h: "Empresa", w: 12 }, { h: "Clasificación", w: 15 }, { h: "Medio", w: 18 }, { h: "Referencia pago", w: 16 }, { h: "Valor", w: 14, money: true }],
       rows: [
-        ...paid.map((p) => [p.paid_at, p.payee_name, p.concept || "", p.invoice_ref || "", p.kind, p.location || p.area || "", m(p.method), p.reference || "", n(p.amount_cop)]),
-        ...purch.map((p) => [p.purchase_date, p.supplier_name || "Compra de mercado", "Compra de insumos" + (p.notes ? " · " + p.notes : ""), p.invoice_ref || "", "mercado", "restaurante", m(p.payment_method), "", n(p.total_cop)])
+        ...paid.map((p) => [p.paid_at, p.nit || "", p.payee_name, p.concept || "", p.invoice_ref || "", p.kind, COMPANIES[p.company] || p.location || p.area || "", p.classification || "", m(p.method), p.reference || "", n(p.amount_cop)]),
+        ...purch.map((p) => [p.purchase_date, "", p.supplier_name || "Compra de mercado", "Compra de insumos" + (p.notes ? " · " + p.notes : ""), p.invoice_ref || "", "mercado", "Restaurante", "", m(p.payment_method), "", n(p.total_cop)])
       ].sort((a, b) => String(a[0]).localeCompare(String(b[0])))
     },
     {
@@ -7898,7 +7935,7 @@ var worker_default = {
         if (!authUser.canManagePayables) return json({ ok: false, error: "Solo Sandra o Sergio ven las cuentas por pagar." }, 403, cors);
         const nowIso = new Date().toISOString();
         const today = todayBogotaIso();
-        const withPaid = "SELECT p.*, COALESCE((SELECT SUM(amount_cop) FROM payable_payments WHERE payable_id = p.id), 0) AS paid FROM payables p";
+        const withPaid = "SELECT p.*, COALESCE((SELECT SUM(amount_cop) FROM payable_payments WHERE payable_id = p.id), 0) AS paid, (SELECT MAX(paid_at) FROM payable_payments WHERE payable_id = p.id) AS last_paid FROM payables p";
         const loadOne = async (id) => env.DB.prepare(withPaid + " WHERE p.id = ? LIMIT 1").bind(id).first();
         const refreshStatus = async (id) => {
           const r = await loadOne(id);
@@ -7918,6 +7955,21 @@ var worker_default = {
           if (body.dueDate !== void 0) { if (!isIsoDate(body.dueDate)) return { error: "Indica la fecha de vencimiento." }; out.due_date = body.dueDate; }
           if (body.amountCop !== void 0) { const n = Math.round(Number(body.amountCop)); if (!(n > 0 && n <= 5e9)) return { error: "Indica el valor." }; out.amount_cop = n; out.estimated = 0; }
           if (body.supplierId !== void 0) out.supplier_id = body.supplierId ? String(body.supplierId).slice(0, 60) : null;
+          if (body.payeeId !== void 0) out.payee_id = body.payeeId ? String(body.payeeId).slice(0, 60) : null;
+          if (body.nit !== void 0) out.nit = String(body.nit || "").trim().slice(0, 30);
+          if (body.company !== void 0) { if (body.company && !COMPANIES[body.company]) return { error: "Empresa no v\xE1lida." }; out.company = body.company || ""; }
+          if (body.classification !== void 0) { if (body.classification && !CLASSIFICATIONS.includes(body.classification)) return { error: "Clasificaci\xF3n no v\xE1lida." }; out.classification = body.classification || ""; }
+          if (body.appliesRetention !== void 0) out.applies_retention = body.appliesRetention ? 1 : 0;
+          for (const [k, col] of [["subtotalCop", "subtotal_cop"], ["ivaCop", "iva_cop"], ["retentionCop", "retention_cop"]]) {
+            if (body[k] === void 0) continue;
+            if (body[k] === null || body[k] === "") { out[col] = null; continue; }
+            const n = Math.round(Number(body[k]));
+            if (!(n >= 0 && n <= 5e9)) return { error: "Revisa subtotal, IVA y retenciones." };
+            out[col] = n;
+          }
+          if (body.bankAccount !== void 0) out.bank_account = String(body.bankAccount || "").trim().slice(0, 120);
+          if (body.paymentRef !== void 0) out.payment_ref = String(body.paymentRef || "").trim().slice(0, 80);
+          if (isCreate && !out.company && out.location) out.company = areaOfLocation(out.location);
           if (isCreate && (!out.payee_name || !out.due_date || !out.amount_cop || !out.kind || !out.location)) return { error: "Completa a qui\xE9n se paga, valor, vencimiento, tipo y sede." };
           if (out.payee_name !== void 0 && !out.payee_name) return { error: "Indica a qui\xE9n se le paga." };
           return { data: out };
@@ -7926,11 +7978,16 @@ var worker_default = {
         if (url.pathname === "/api/payables" && request.method === "GET") {
           await syncPayables(env, today);
           const status = url.searchParams.get("status") || "abiertas";
+          // Pagadas: por la fecha del último pago; «desde» = todo para ver el historial completo.
+          const since = url.searchParams.get("desde") === "todo" ? "0000-00-00" : addDaysIso(today, -120);
           let where = "";
+          let order = " ORDER BY p.due_date ASC";
           if (status === "abiertas") where = " WHERE p.status = 'pendiente'";
-          else if (status === "pagadas") where = " WHERE p.status = 'pagada' AND p.updated_at >= '" + addDaysIso(today, -120) + "'";
-          else if (status === "anuladas") where = " WHERE p.status = 'anulada'";
-          const rows = (await env.DB.prepare(withPaid + where + " ORDER BY p.due_date ASC LIMIT 500").all()).results || [];
+          else if (status === "pagadas") {
+            where = " WHERE p.status = 'pagada' AND COALESCE((SELECT MAX(paid_at) FROM payable_payments WHERE payable_id = p.id), p.due_date) >= '" + since + "'";
+            order = " ORDER BY COALESCE((SELECT MAX(paid_at) FROM payable_payments WHERE payable_id = p.id), p.due_date) DESC, p.created_at DESC";
+          } else if (status === "anuladas") where = " WHERE p.status = 'anulada'";
+          const rows = (await env.DB.prepare(withPaid + where + order + " LIMIT 1000").all()).results || [];
           const monthStart = today.slice(0, 8) + "01";
           const paidMonth = await env.DB.prepare("SELECT COALESCE(SUM(amount_cop), 0) AS t FROM payable_payments WHERE paid_at >= ?").bind(monthStart).first();
           const open = (await env.DB.prepare(withPaid + " WHERE p.status = 'pendiente'").all()).results || [];
@@ -7944,7 +8001,8 @@ var worker_default = {
             paidThisMonth: Number(paidMonth?.t) || 0
           };
           const suppliers = (await env.DB.prepare("SELECT id, name, category, phone FROM rest_suppliers ORDER BY name").all().catch(() => ({ results: [] }))).results || [];
-          return json({ ok: true, today, summary, payables: rows.map(formatPayable), suppliers }, 200, cors);
+          const payees = (await env.DB.prepare("SELECT * FROM payees WHERE active = 1 ORDER BY name").all()).results || [];
+          return json({ ok: true, today, summary, payables: rows.map(formatPayable), suppliers, payees: payees.map(formatPayee), companies: COMPANIES, classifications: CLASSIFICATIONS }, 200, cors);
         }
         if (url.pathname === "/api/payables" && request.method === "POST") {
           const body = await request.json().catch(() => null);
@@ -7956,6 +8014,80 @@ var worker_default = {
           await env.DB.prepare("INSERT INTO payables (id, " + cols.join(", ") + ", status, source, created_by, created_at, updated_at) VALUES (?, " + cols.map(() => "?").join(", ") + ", 'pendiente', 'manual', ?, ?, ?)").bind(id, ...cols.map((c) => d[c]), authUser.id, nowIso, nowIso).run();
           await logAudit(env, authUser, { action: "payable_created", category: "payables", targetLabel: d.payee_name, details: (d.concept || d.kind) + " \xB7 vence " + d.due_date });
           return json({ ok: true, id }, 201, cors);
+        }
+        // Directorio de proveedores (hoja «BD Proveedores»).
+        if (url.pathname === "/api/payables/payees" && request.method === "GET") {
+          const rows = (await env.DB.prepare("SELECT y.*, (SELECT COUNT(*) FROM payables p WHERE p.payee_id = y.id AND p.status != 'anulada') AS bill_count FROM payees y ORDER BY y.active DESC, y.name").all()).results || [];
+          return json({ ok: true, payees: rows.map(formatPayee) }, 200, cors);
+        }
+        const payeeMatch = url.pathname.match(/^\/api\/payables\/payees(?:\/([A-Za-z0-9_-]+))?$/);
+        if (payeeMatch && (request.method === "POST" || request.method === "PATCH")) {
+          const body = await request.json().catch(() => null) || {};
+          const map = { nit: ["nit", 30], name: ["name", 120], email: ["email", 120], products: ["products", 200], category: ["category", 60], contactName: ["contact_name", 80], contactPhone: ["contact_phone", 40], contactEmail: ["contact_email", 120], billingName: ["billing_name", 80], billingPhone: ["billing_phone", 40], billingEmail: ["billing_email", 120], deliveryDays: ["delivery_days", 60], paymentTerms: ["payment_terms", 60], bankAccount: ["bank_account", 40], accountType: ["account_type", 30], bankName: ["bank_name", 60], notes: ["notes", 400] };
+          const d = {};
+          for (const [k, [col, max]] of Object.entries(map)) if (body[k] !== void 0) d[col] = String(body[k] ?? "").trim().slice(0, max);
+          if (body.retention !== void 0) d.retention = body.retention ? 1 : 0;
+          if (body.active !== void 0) d.active = body.active ? 1 : 0;
+          if (d.name !== void 0 && !d.name) return json({ ok: false, error: "Indica el nombre del proveedor." }, 400, cors);
+          const cols = Object.keys(d);
+          if (request.method === "POST" && !payeeMatch[1]) {
+            if (!d.name) return json({ ok: false, error: "Indica el nombre del proveedor." }, 400, cors);
+            const id = makeId("pye");
+            await env.DB.prepare("INSERT INTO payees (id, " + cols.join(", ") + ", created_by, created_at, updated_at) VALUES (?, " + cols.map(() => "?").join(", ") + ", ?, ?, ?)").bind(id, ...cols.map((c) => d[c]), authUser.id, nowIso, nowIso).run();
+            await logAudit(env, authUser, { action: "payee_created", category: "payables", targetLabel: d.name, details: d.nit ? "NIT " + d.nit : "" });
+            return json({ ok: true, id }, 201, cors);
+          }
+          if (request.method === "PATCH" && payeeMatch[1]) {
+            const py = await env.DB.prepare("SELECT * FROM payees WHERE id = ?").bind(payeeMatch[1]).first();
+            if (!py) return json({ ok: false, error: "Proveedor no encontrado." }, 404, cors);
+            if (cols.length) await env.DB.prepare("UPDATE payees SET " + cols.map((c) => c + " = ?").join(", ") + ", updated_at = ? WHERE id = ?").bind(...cols.map((c) => d[c]), nowIso, py.id).run();
+            // El nombre nuevo se refleja en sus cuentas pendientes.
+            if (d.name && d.name !== py.name) await env.DB.prepare("UPDATE payables SET payee_name = ?, updated_at = ? WHERE payee_id = ? AND status = 'pendiente'").bind(d.name, nowIso, py.id).run();
+            await logAudit(env, authUser, { action: "payee_updated", category: "payables", targetLabel: d.name || py.name, details: "Cambi\xF3: " + cols.join(", ") });
+            return json({ ok: true }, 200, cors);
+          }
+        }
+        // Excel con el mismo formato de la «Programación de pago».
+        if (url.pathname === "/api/payables/export" && request.method === "GET") {
+          const from = isIsoDate(url.searchParams.get("desde")) ? url.searchParams.get("desde") : "0000-00-00";
+          const to = isIsoDate(url.searchParams.get("hasta")) ? url.searchParams.get("hasta") : "9999-12-31";
+          const bills = (await env.DB.prepare(withPaid + " WHERE p.status != 'anulada' AND COALESCE(p.issue_date, p.due_date) BETWEEN ? AND ? ORDER BY COALESCE(p.issue_date, p.due_date), p.created_at").bind(from, to).all()).results || [];
+          const pays = (await env.DB.prepare("SELECT payable_id, method, receipt_key FROM payable_payments").all()).results || [];
+          const payBy = new Map();
+          for (const x of pays) { const a = payBy.get(x.payable_id) || []; a.push(x); payBy.set(x.payable_id, a); }
+          const n = (v) => Number(v) || 0;
+          const methodLabel = { transferencia: "Transferencia", efectivo: "Efectivo", tarjeta: "Tarjeta", pse: "PSE", debito_automatico: "D\xE9bito autom\xE1tico", otro: "Otro" };
+          const rowsX = bills.map((b, i) => {
+            const ps = payBy.get(b.id) || [];
+            const paid = n(b.paid);
+            const term = b.issue_date ? isoDaysBetween(b.issue_date, b.due_date) : "";
+            const late = b.status === "pendiente" && b.due_date < today ? isoDaysBetween(b.due_date, today) : "";
+            return [i + 1, b.nit || "", b.payee_name, b.bank_account || "", b.payment_ref || "", b.invoice_ref || "", b.concept || "", COMPANIES[b.company] || COMPANIES[areaOfLocation(b.location)] || "", b.classification || "", b.applies_retention ? "S\xED" : "No", b.issue_date || "", b.due_date, term, late,
+              b.subtotal_cop ?? b.amount_cop, n(b.iva_cop), n(b.retention_cop), b.amount_cop, paid, Math.max(0, b.amount_cop - paid), b.status === "pagada" ? "Pagado" : "Pendiente",
+              [...new Set(ps.map((x) => methodLabel[x.method] || x.method))].join(", "), paid, ps.some((x) => x.receipt_key) ? "S\xED" : "No", b.notes || ""];
+          });
+          const payeesX = (await env.DB.prepare("SELECT * FROM payees ORDER BY name").all()).results || [];
+          const fixed = (await env.DB.prepare("SELECT * FROM utility_services WHERE active = 1 ORDER BY company, name").all()).results || [];
+          const sheets = [
+            {
+              name: "CXP Consolidado", heading: "Programaci\xF3n de pago", tab: "A45D41", total: true,
+              columns: [{ h: "\xCDtem", w: 6, center: true }, { h: "NIT", w: 14 }, { h: "Proveedor", w: 28 }, { h: "Cuenta bancaria", w: 26 }, { h: "Referencia pago", w: 16 }, { h: "N.\xBA factura", w: 12 }, { h: "Concepto", w: 30 }, { h: "Empresa", w: 12 }, { h: "Clasificaci\xF3n", w: 15 }, { h: "Aplica retenci\xF3n", w: 10, center: true }, { h: "Fecha factura", w: 12 }, { h: "Vence", w: 12 }, { h: "Plazo (d\xEDas)", w: 9, center: true }, { h: "D\xEDas en mora", w: 9, center: true }, { h: "Subtotal", w: 14, money: true }, { h: "IVA", w: 12, money: true }, { h: "Retenciones", w: 12, money: true }, { h: "Total a pagar", w: 14, money: true }, { h: "Abonos", w: 13, money: true }, { h: "Saldo pendiente", w: 14, money: true }, { h: "Estado", w: 10 }, { h: "Medio de pago", w: 14 }, { h: "Valor pagado", w: 14, money: true }, { h: "Comprobante", w: 11, center: true }, { h: "Observaciones", w: 30 }],
+              rows: rowsX
+            },
+            {
+              name: "BD Proveedores", heading: "Directorio de proveedores", tab: "8D996E",
+              columns: [{ h: "NIT", w: 14 }, { h: "Proveedor", w: 28 }, { h: "Correo", w: 24 }, { h: "Productos", w: 22 }, { h: "Categor\xEDa", w: 14 }, { h: "Retenci\xF3n en la fuente", w: 10, center: true }, { h: "Contacto asesor", w: 16 }, { h: "Tel\xE9fono", w: 14 }, { h: "Correo asesor", w: 22 }, { h: "Contacto cartera", w: 16 }, { h: "Tel\xE9fono cartera", w: 14 }, { h: "Correo cartera", w: 22 }, { h: "D\xEDas de entrega", w: 12 }, { h: "Plazo de pago", w: 12 }, { h: "N.\xBA cuenta", w: 16 }, { h: "Tipo", w: 10 }, { h: "Entidad", w: 14 }],
+              rows: payeesX.map((y) => [y.nit, y.name, y.email, y.products, y.category, y.retention ? "S\xED" : "No", y.contact_name, y.contact_phone, y.contact_email, y.billing_name, y.billing_phone, y.billing_email, y.delivery_days, y.payment_terms, y.bank_account, y.account_type, y.bank_name])
+            },
+            {
+              name: "CXP Mensual", heading: "Pagos fijos", tab: "1A2219",
+              columns: [{ h: "Pago", w: 30 }, { h: "Proveedor", w: 26 }, { h: "Frecuencia", w: 11 }, { h: "D\xEDa", w: 10 }, { h: "Empresa", w: 12 }, { h: "Valor aproximado", w: 14, money: true }],
+              rows: fixed.map((f) => [f.name, f.provider, f.frequency === "semanal" ? "Semanal" : "Mensual", f.frequency === "semanal" ? WEEKDAYS[Number(f.weekday ?? 6)] : String(f.due_day), COMPANIES[f.company] || COMPANIES[areaOfLocation(f.location)] || "", n(f.estimated_cop)])
+            }
+          ];
+          const bytes = buildXlsx(sheets, { title: "Pazionart \xB7 Programaci\xF3n de pago", subtitle: "Programaci\xF3n de pago  \xB7  generado el " + today });
+          await logAudit(env, authUser, { action: "payables_export", category: "payables", targetLabel: "Programaci\xF3n de pago", details: rowsX.length + " cuentas" }).catch(() => {});
+          return new Response(bytes, { status: 200, headers: { ...cors, "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": 'attachment; filename="programacion-de-pago-' + today + '.xlsx"', "Cache-Control": "no-store" } });
         }
         const fileMatch = url.pathname.match(/^\/api\/payables\/([A-Za-z0-9_-]+)\/file$/);
         if (fileMatch) {
@@ -8081,6 +8213,11 @@ var worker_default = {
           if (body.autopay !== void 0) d.autopay = body.autopay ? 1 : 0;
           if (body.active !== void 0) d.active = body.active ? 1 : 0;
           if (body.notes !== void 0) d.notes = String(body.notes || "").trim().slice(0, 300);
+          if (body.payeeId !== void 0) d.payee_id = body.payeeId ? String(body.payeeId).slice(0, 60) : null;
+          if (body.company !== void 0) { if (body.company && !COMPANIES[body.company]) return json({ ok: false, error: "Empresa no v\xE1lida." }, 400, cors); d.company = body.company || ""; }
+          if (body.classification !== void 0) { if (body.classification && !CLASSIFICATIONS.includes(body.classification)) return json({ ok: false, error: "Clasificaci\xF3n no v\xE1lida." }, 400, cors); d.classification = body.classification || ""; }
+          if (body.frequency !== void 0) d.frequency = body.frequency === "semanal" ? "semanal" : "mensual";
+          if (body.weekday !== void 0) { const w = Number(body.weekday); d.weekday = Number.isInteger(w) && w >= 0 && w <= 6 ? w : null; }
           const cols = Object.keys(d);
           if (request.method === "POST" && !svMatch[1]) {
             if (!d.type || !d.location || !d.due_day) return json({ ok: false, error: "Completa tipo, sede y d\xEDa de pago." }, 400, cors);

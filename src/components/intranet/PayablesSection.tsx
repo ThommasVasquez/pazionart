@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, FileCheck2, FileText, Loader2, Paperclip, Pencil, Plus, Repeat, Trash2, X, Zap } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Download, FileCheck2, FileText, Loader2, Paperclip, Pencil, Plus, Repeat, Search, Trash2, Truck, X, Zap } from "lucide-react";
 import { formatCop, getApiBase, getStoredToken, intranetFetch } from "@/lib/intranet";
 
 type Kind = "proveedor" | "servicio" | "otro";
@@ -28,6 +28,43 @@ interface Payable {
   hasFile: boolean;
   fileName: string | null;
   notes: string;
+  payeeId: string | null;
+  nit: string;
+  company: Company;
+  classification: string;
+  appliesRetention: boolean;
+  subtotalCop: number | null;
+  ivaCop: number | null;
+  retentionCop: number | null;
+  bankAccount: string;
+  paymentRef: string;
+  lastPaidAt: string | null;
+}
+
+type Company = "restaurante" | "chalets" | "tienda" | "casinew" | "fundacion" | "personal" | "general";
+
+interface Payee {
+  id: string;
+  nit: string;
+  name: string;
+  email: string;
+  products: string;
+  category: string;
+  retention: boolean;
+  contactName: string;
+  contactPhone: string;
+  contactEmail: string;
+  billingName: string;
+  billingPhone: string;
+  billingEmail: string;
+  deliveryDays: string;
+  paymentTerms: string;
+  bankAccount: string;
+  accountType: string;
+  bankName: string;
+  notes: string;
+  active: boolean;
+  billCount: number;
 }
 
 interface UtilityService {
@@ -44,6 +81,12 @@ interface UtilityService {
   autopay: boolean;
   active: boolean;
   notes: string;
+  payeeId: string | null;
+  company: Company;
+  classification: string;
+  frequency: "mensual" | "semanal";
+  weekday: number | null;
+  startsOn: string | null;
 }
 
 interface PayablesData {
@@ -51,6 +94,7 @@ interface PayablesData {
   summary: { overdue: number; overdueCount: number; week: number; weekCount: number; totalOpen: number; paidThisMonth: number };
   payables: Payable[];
   suppliers: Array<{ id: string; name: string; category: string }>;
+  payees: Payee[];
 }
 
 interface Payment {
@@ -73,7 +117,22 @@ const LOCATIONS: Record<Location, string> = {
   tienda: "Tienda",
   general: "General",
 };
-const KINDS: Record<Kind, string> = { proveedor: "Proveedor", servicio: "Servicio público", otro: "Otro gasto" };
+const KINDS: Record<Kind, string> = { proveedor: "Proveedor", servicio: "Pago fijo o servicio", otro: "Otro gasto" };
+const COMPANIES: Record<Company, string> = {
+  restaurante: "Restaurante",
+  chalets: "Chalets",
+  tienda: "Tienda",
+  casinew: "Casi New",
+  fundacion: "Fundación",
+  personal: "Personal",
+  general: "General",
+};
+const CLASSIFICATIONS = ["Compra PN", "Compra PJ", "Servicios PN", "Servicios PJ", "Arrendamiento PN", "Arrendamiento PJ", "Honorarios PN", "Honorarios PJ", "No aplica"];
+const WEEKDAYS = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
+function companyOf(loc: Location): Company {
+  return loc === "susurros" || loc === "aroma" || loc === "bruma" ? "chalets" : loc;
+}
+const toNum = (v: string) => Number(v.replace(/\D/g, "")) || 0;
 const UTILITY_TYPES: Record<string, string> = {
   energia: "Energía",
   agua: "Agua y alcantarillado",
@@ -83,6 +142,9 @@ const UTILITY_TYPES: Record<string, string> = {
   tv: "Televisión",
   aseo: "Aseo",
   administracion: "Administración",
+  arriendo: "Arriendo",
+  software: "Software / sistemas",
+  persona: "Servicio de una persona",
   otro: "Otro",
 };
 const METHODS: Record<string, string> = {
@@ -93,13 +155,6 @@ const METHODS: Record<string, string> = {
   debito_automatico: "Débito automático",
   otro: "Otro",
 };
-const AREA_FILTERS = [
-  { id: "todas", label: "Todas" },
-  { id: "restaurante", label: "Restaurante" },
-  { id: "chalets", label: "Chalets" },
-  { id: "tienda", label: "Tienda" },
-  { id: "general", label: "General" },
-] as const;
 
 interface Tone {
   isLight: boolean;
@@ -163,6 +218,7 @@ function BillForm({
   tone,
   bill,
   suppliers,
+  payees,
   today,
   onClose,
   onSaved,
@@ -170,6 +226,7 @@ function BillForm({
   tone: Tone;
   bill: Payable | null;
   suppliers: PayablesData["suppliers"];
+  payees: Payee[];
   today: string;
   onClose: () => void;
   onSaved: () => void;
@@ -184,9 +241,34 @@ function BillForm({
   const [dueDate, setDueDate] = useState(bill?.dueDate || "");
   const [amount, setAmount] = useState(bill ? String(bill.amountCop) : "");
   const [notes, setNotes] = useState(bill?.notes || "");
+  const [company, setCompany] = useState<Company>(bill?.company || "restaurante");
+  const [companyTouched, setCompanyTouched] = useState(Boolean(bill));
+  const [classification, setClassification] = useState(bill?.classification || "");
+  const [nit, setNit] = useState(bill?.nit || "");
+  const [bankAccount, setBankAccount] = useState(bill?.bankAccount || "");
+  const [paymentRef, setPaymentRef] = useState(bill?.paymentRef || "");
+  const [appliesRetention, setAppliesRetention] = useState(bill?.appliesRetention || false);
+  const [subtotal, setSubtotal] = useState(bill?.subtotalCop != null ? String(bill.subtotalCop) : "");
+  const [iva, setIva] = useState(bill?.ivaCop ? String(bill.ivaCop) : "");
+  const [retention, setRetention] = useState(bill?.retentionCop ? String(bill.retentionCop) : "");
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const payee = payees.find((y) => y.name.trim().toLowerCase() === payeeName.trim().toLowerCase()) || null;
+
+  // Al elegir un proveedor del directorio se llenan su NIT, cuenta y retención.
+  const pickPayee = (name: string) => {
+    setPayeeName(name);
+    const y = payees.find((x) => x.name.trim().toLowerCase() === name.trim().toLowerCase());
+    if (!y) return;
+    if (!nit) setNit(y.nit);
+    if (!bankAccount) setBankAccount([y.bankAccount, y.accountType, y.bankName].filter(Boolean).join(" · "));
+    setAppliesRetention(y.retention);
+  };
+  // Con subtotal, el total es subtotal + IVA − retenciones (como en la Programación de pago).
+  const recalc = (sub: string, i: string, r: string) => {
+    if (sub.trim()) setAmount(String(Math.max(0, toNum(sub) + toNum(i) - toNum(r))));
+  };
 
   const save = async () => {
     setBusy(true);
@@ -194,6 +276,16 @@ function BillForm({
     try {
       const supplier = suppliers.find((s) => s.name.toLowerCase() === payeeName.trim().toLowerCase());
       const body = JSON.stringify({
+        payeeId: payee?.id || null,
+        nit,
+        company,
+        classification,
+        appliesRetention,
+        subtotalCop: subtotal.trim() ? toNum(subtotal) : null,
+        ivaCop: iva.trim() ? toNum(iva) : null,
+        retentionCop: retention.trim() ? toNum(retention) : null,
+        bankAccount,
+        paymentRef,
         kind,
         location,
         payeeName,
@@ -230,8 +322,33 @@ function BillForm({
           </select>
         </label>
         <label className="block">
+          {f.label("Empresa")}
+          <select
+            value={company}
+            onChange={(e) => {
+              setCompany(e.target.value as Company);
+              setCompanyTouched(true);
+            }}
+            className={f.cls}
+          >
+            {Object.entries(COMPANIES).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
           {f.label("Sede")}
-          <select value={location} onChange={(e) => setLocation(e.target.value as Location)} className={f.cls}>
+          <select
+            value={location}
+            onChange={(e) => {
+              const loc = e.target.value as Location;
+              setLocation(loc);
+              if (!companyTouched) setCompany(companyOf(loc));
+            }}
+            className={f.cls}
+          >
             {Object.entries(LOCATIONS).map(([k, v]) => (
               <option key={k} value={k}>
                 {v}
@@ -239,28 +356,105 @@ function BillForm({
             ))}
           </select>
         </label>
+        <label className="block">
+          {f.label("Clasificación")}
+          <select value={classification} onChange={(e) => setClassification(e.target.value)} className={f.cls}>
+            <option value="">Sin clasificar</option>
+            {CLASSIFICATIONS.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
       <label className="block">
         {f.label(kind === "proveedor" ? "Proveedor" : "A quién se le paga")}
-        <input list="cxp-suppliers" value={payeeName} onChange={(e) => setPayeeName(e.target.value)} className={f.cls} placeholder={kind === "servicio" ? "Ej: CHEC, Claro, Efigas" : "Nombre"} />
+        <input list="cxp-suppliers" value={payeeName} onChange={(e) => pickPayee(e.target.value)} className={f.cls} placeholder={kind === "servicio" ? "Ej: EPM, Velnet, Acueducto" : "Nombre"} />
         <datalist id="cxp-suppliers">
-          {suppliers.map((s) => (
-            <option key={s.id} value={s.name} />
+          {payees.map((y) => (
+            <option key={y.id} value={y.name}>
+              {y.nit ? `NIT ${y.nit}` : ""}
+            </option>
           ))}
+          {suppliers
+            .filter((s) => !payees.some((y) => y.name.toLowerCase() === s.name.toLowerCase()))
+            .map((s) => (
+              <option key={s.id} value={s.name} />
+            ))}
         </datalist>
+        {payeeName.trim() && !payee && <span className={`block text-[11px] mt-1 ${tone.muted}`}>No está en el directorio de proveedores: puedes agregarlo en la pestaña «Proveedores».</span>}
       </label>
+      <div className="grid grid-cols-2 gap-3">
+        <label className="block">
+          {f.label("NIT o cédula")}
+          <input value={nit} onChange={(e) => setNit(e.target.value)} className={f.cls} placeholder="Ej: 900123456-7" />
+        </label>
+        <label className="block">
+          {f.label("Cuenta bancaria")}
+          <input value={bankAccount} onChange={(e) => setBankAccount(e.target.value)} className={f.cls} placeholder="N.º · tipo · banco, o Pago PSE" />
+        </label>
+      </div>
       <label className="block">
         {f.label("Concepto")}
         <input value={concept} onChange={(e) => setConcept(e.target.value)} className={f.cls} placeholder="Ej: Carnes semana 51" />
       </label>
       <div className="grid grid-cols-2 gap-3">
         <label className="block">
-          {f.label("Valor (COP)")}
-          <input inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} className={f.cls} placeholder="Ej: 850000" />
+          {f.label("Subtotal")}
+          <input
+            inputMode="numeric"
+            value={subtotal}
+            onChange={(e) => {
+              setSubtotal(e.target.value);
+              recalc(e.target.value, iva, retention);
+            }}
+            className={f.cls}
+            placeholder="Opcional"
+          />
         </label>
+        <label className="block">
+          {f.label("IVA")}
+          <input
+            inputMode="numeric"
+            value={iva}
+            onChange={(e) => {
+              setIva(e.target.value);
+              recalc(subtotal, e.target.value, retention);
+            }}
+            className={f.cls}
+            placeholder="0"
+          />
+        </label>
+        <label className="block">
+          {f.label("Retenciones")}
+          <input
+            inputMode="numeric"
+            value={retention}
+            onChange={(e) => {
+              setRetention(e.target.value);
+              recalc(subtotal, iva, e.target.value);
+            }}
+            className={f.cls}
+            placeholder="0"
+          />
+        </label>
+        <label className="block">
+          {f.label("Total a pagar (COP)")}
+          <input inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} readOnly={Boolean(subtotal.trim())} className={`${f.cls} font-semibold`} placeholder="Ej: 850000" />
+        </label>
+      </div>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={appliesRetention} onChange={(e) => setAppliesRetention(e.target.checked)} /> Aplica retención en la fuente
+      </label>
+      <div className="grid grid-cols-2 gap-3">
         <label className="block">
           {f.label("N.º de factura")}
           <input value={invoiceRef} onChange={(e) => setInvoiceRef(e.target.value)} className={f.cls} placeholder="Opcional" />
+        </label>
+        <label className="block">
+          {f.label("Referencia de pago")}
+          <input value={paymentRef} onChange={(e) => setPaymentRef(e.target.value)} className={f.cls} placeholder="Ej: referencia PSE" />
         </label>
         <label className="block">
           {f.label("Fecha de la factura")}
@@ -524,8 +718,13 @@ function PayForm({ tone, bill, today, onClose, onSaved }: { tone: Tone; bill: Pa
   );
 }
 
-function ServiceForm({ tone, service, onClose, onSaved }: { tone: Tone; service: UtilityService | null; onClose: () => void; onSaved: () => void }) {
+function ServiceForm({ tone, service, payees, onClose, onSaved }: { tone: Tone; service: UtilityService | null; payees: Payee[]; onClose: () => void; onSaved: () => void }) {
   const f = useField(tone);
+  const [name, setName] = useState(service?.name || "");
+  const [frequency, setFrequency] = useState<"mensual" | "semanal">(service?.frequency || "mensual");
+  const [weekday, setWeekday] = useState(String(service?.weekday ?? 6));
+  const [company, setCompany] = useState<Company>(service?.company || "restaurante");
+  const [classification, setClassification] = useState(service?.classification || "");
   const [type, setType] = useState(service?.type || "energia");
   const [location, setLocation] = useState<Location>(service?.location || "restaurante");
   const [provider, setProvider] = useState(service?.provider || "");
@@ -541,16 +740,22 @@ function ServiceForm({ tone, service, onClose, onSaved }: { tone: Tone; service:
     setBusy(true);
     setError(null);
     try {
+      const payee = payees.find((y) => y.name.trim().toLowerCase() === provider.trim().toLowerCase());
       const body = JSON.stringify({
         type,
         location,
         provider,
+        payeeId: payee?.id || null,
+        frequency,
+        weekday: frequency === "semanal" ? Number(weekday) : null,
+        company,
+        classification,
         accountNumber,
         dueDay: Number(dueDay),
         estimatedCop: Number(estimated.replace(/\D/g, "")) || 0,
         autopay,
         active,
-        name: `${UTILITY_TYPES[type]} · ${LOCATIONS[location]}`,
+        name: name.trim() || `${UTILITY_TYPES[type]} · ${LOCATIONS[location]}`,
       });
       if (service) await intranetFetch(`/api/payables/services/${service.id}`, { method: "PATCH", body });
       else await intranetFetch("/api/payables/services", { method: "POST", body });
@@ -562,10 +767,59 @@ function ServiceForm({ tone, service, onClose, onSaved }: { tone: Tone; service:
   };
 
   return (
-    <Modal title={service ? "Editar servicio" : "Nuevo servicio público"} subtitle="Cada mes se crea sola la cuenta por pagar con este día de vencimiento." onClose={onClose} tone={tone}>
+    <Modal title={service ? "Editar pago fijo" : "Nuevo pago fijo"} subtitle="Cada mes (o cada semana) se crea sola la cuenta por pagar con este día de vencimiento." onClose={onClose} tone={tone}>
+      <label className="block">
+        {f.label("Nombre")}
+        <input value={name} onChange={(e) => setName(e.target.value)} className={f.cls} placeholder="Ej: Arriendo restaurante, Internet chalets" />
+      </label>
       <div className="grid grid-cols-2 gap-3">
         <label className="block">
-          {f.label("Servicio")}
+          {f.label("Frecuencia")}
+          <select value={frequency} onChange={(e) => setFrequency(e.target.value as "mensual" | "semanal")} className={f.cls}>
+            <option value="mensual">Mensual</option>
+            <option value="semanal">Semanal</option>
+          </select>
+        </label>
+        {frequency === "semanal" ? (
+          <label className="block">
+            {f.label("Día de pago")}
+            <select value={weekday} onChange={(e) => setWeekday(e.target.value)} className={f.cls}>
+              {WEEKDAYS.map((d, i) => (
+                <option key={d} value={i}>
+                  {d}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <label className="block">
+            {f.label("Día de vencimiento (1–31)")}
+            <input inputMode="numeric" value={dueDay} onChange={(e) => setDueDay(e.target.value)} className={f.cls} />
+          </label>
+        )}
+        <label className="block">
+          {f.label("Empresa")}
+          <select value={company} onChange={(e) => setCompany(e.target.value as Company)} className={f.cls}>
+            {Object.entries(COMPANIES).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          {f.label("Clasificación")}
+          <select value={classification} onChange={(e) => setClassification(e.target.value)} className={f.cls}>
+            <option value="">Sin clasificar</option>
+            {CLASSIFICATIONS.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          {f.label("Tipo")}
           <select value={type} onChange={(e) => setType(e.target.value)} className={f.cls}>
             {Object.entries(UTILITY_TYPES).map(([k, v]) => (
               <option key={k} value={k}>
@@ -585,16 +839,17 @@ function ServiceForm({ tone, service, onClose, onSaved }: { tone: Tone; service:
           </select>
         </label>
         <label className="block">
-          {f.label("Empresa")}
-          <input value={provider} onChange={(e) => setProvider(e.target.value)} className={f.cls} placeholder="Ej: CHEC, Claro" />
+          {f.label("Proveedor")}
+          <input list="cxp-fixed-payees" value={provider} onChange={(e) => setProvider(e.target.value)} className={f.cls} placeholder="Ej: EPM, Velnet" />
+          <datalist id="cxp-fixed-payees">
+            {payees.map((y) => (
+              <option key={y.id} value={y.name} />
+            ))}
+          </datalist>
         </label>
         <label className="block">
           {f.label("N.º de cuenta o contrato")}
           <input value={accountNumber} onChange={(e) => setAccountNumber(e.target.value)} className={f.cls} />
-        </label>
-        <label className="block">
-          {f.label("Día de vencimiento (1–31)")}
-          <input inputMode="numeric" value={dueDay} onChange={(e) => setDueDay(e.target.value)} className={f.cls} />
         </label>
         <label className="block">
           {f.label("Valor aproximado (COP)")}
@@ -622,7 +877,7 @@ function ServiceForm({ tone, service, onClose, onSaved }: { tone: Tone; service:
   );
 }
 
-function ServicesTab({ tone }: { tone: Tone }) {
+function ServicesTab({ tone, payees }: { tone: Tone; payees: Payee[] }) {
   const [services, setServices] = useState<UtilityService[] | null>(null);
   const [editing, setEditing] = useState<UtilityService | "new" | null>(null);
   const [tick, setTick] = useState(0);
@@ -640,25 +895,35 @@ function ServicesTab({ tone }: { tone: Tone }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className={`text-sm ${tone.muted}`}>
-          Registra una vez cada servicio (energía, agua, gas, internet…) por sede. Cada mes aparece solo en las cuentas por pagar, con el último valor pagado.
+          Servicios públicos, arriendos, software y demás pagos que se repiten. Cada mes (o cada semana) aparecen solos en las cuentas por pagar, con el último valor pagado.
           {monthly > 0 && <span className="block mt-1">Total aproximado al mes: {formatCop(monthly)}</span>}
         </p>
         <button type="button" onClick={() => setEditing("new")} className={primaryBtn}>
-          <Plus className="w-4 h-4" /> Nuevo servicio
+          <Plus className="w-4 h-4" /> Nuevo pago fijo
         </button>
       </div>
       {services.length === 0 ? (
-        <div className={`rounded-2xl border p-8 text-center text-sm ${tone.surface} ${tone.muted}`}>Aún no hay servicios registrados.</div>
+        <div className={`rounded-2xl border p-8 text-center text-sm ${tone.surface} ${tone.muted}`}>Aún no hay pagos fijos registrados.</div>
       ) : (
         <div className={`rounded-2xl border divide-y divide-[#8D996E]/12 ${tone.surface}`}>
           {services.map((s) => (
             <button key={s.id} type="button" onClick={() => setEditing(s)} className={`w-full text-left px-4 py-3 flex items-center justify-between gap-3 cursor-pointer hover:bg-[#8D996E]/8 ${s.active ? "" : "opacity-50"}`}>
               <span className="min-w-0">
                 <span className="text-sm font-semibold flex items-center gap-1.5">
-                  <Zap className="w-3.5 h-3.5 text-[#8D996E]" /> {s.typeLabel} · {s.locationLabel}
+                  <Zap className="w-3.5 h-3.5 text-[#8D996E]" /> {s.name || `${s.typeLabel} · ${s.locationLabel}`}
                 </span>
                 <span className={`block text-[11px] ${tone.muted}`}>
-                  {[s.provider, s.accountNumber && `cuenta ${s.accountNumber}`, `vence el día ${s.dueDay}`, s.autopay && "débito automático", !s.active && "inactivo"].filter(Boolean).join(" · ")}
+                  {[
+                    s.provider,
+                    COMPANIES[s.company],
+                    s.accountNumber && `cuenta ${s.accountNumber}`,
+                    s.frequency === "semanal" ? `cada ${WEEKDAYS[s.weekday ?? 6].toLowerCase()}` : `vence el día ${s.dueDay}`,
+                    s.autopay && "débito automático",
+                    s.startsOn && s.startsOn > new Date().toISOString().slice(0, 10) && `empieza el ${fmtDate(s.startsOn)}`,
+                    !s.active && "inactivo",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </span>
               </span>
               <span className="text-sm tabular-nums shrink-0">{s.estimatedCop ? `≈ ${formatCop(s.estimatedCop)}` : ""}</span>
@@ -669,6 +934,7 @@ function ServicesTab({ tone }: { tone: Tone }) {
       {editing && (
         <ServiceForm
           tone={tone}
+          payees={payees}
           service={editing === "new" ? null : editing}
           onClose={() => setEditing(null)}
           onSaved={() => {
@@ -681,6 +947,158 @@ function ServicesTab({ tone }: { tone: Tone }) {
   );
 }
 
+const PAYEE_FIELDS: Array<{ k: keyof Payee; label: string; span?: boolean; placeholder?: string }> = [
+  { k: "name", label: "Nombre empresa / proveedor *", span: true },
+  { k: "nit", label: "NIT o cédula" },
+  { k: "email", label: "Correo" },
+  { k: "products", label: "Productos o servicio" },
+  { k: "category", label: "Categoría que surte", placeholder: "Ej: Alimentación, Mantenimiento" },
+  { k: "bankAccount", label: "N.º de cuenta" },
+  { k: "accountType", label: "Tipo de cuenta", placeholder: "Ahorros, Corriente" },
+  { k: "bankName", label: "Entidad financiera", placeholder: "Bancolombia, Nequi, Pago PSE" },
+  { k: "paymentTerms", label: "Plazo de pago", placeholder: "Ej: Contado, 30 días" },
+  { k: "deliveryDays", label: "Días de entrega" },
+  { k: "contactName", label: "Contacto del asesor" },
+  { k: "contactPhone", label: "Teléfono del asesor" },
+  { k: "contactEmail", label: "Correo del asesor" },
+  { k: "billingName", label: "Contacto de cartera" },
+  { k: "billingPhone", label: "Teléfono de cartera" },
+  { k: "billingEmail", label: "Correo de cartera" },
+];
+
+function PayeeForm({ tone, payee, onClose, onSaved }: { tone: Tone; payee: Payee | null; onClose: () => void; onSaved: () => void }) {
+  const f = useField(tone);
+  const [draft, setDraft] = useState<Record<string, string>>(() => Object.fromEntries(PAYEE_FIELDS.map(({ k }) => [k, String(payee?.[k] ?? "")])));
+  const [notes, setNotes] = useState(payee?.notes || "");
+  const [retention, setRetention] = useState(payee?.retention || false);
+  const [active, setActive] = useState(payee ? payee.active : true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const body = JSON.stringify({ ...draft, notes, retention, active });
+      if (payee) await intranetFetch(`/api/payables/payees/${payee.id}`, { method: "PATCH", body });
+      else await intranetFetch("/api/payables/payees", { method: "POST", body });
+      onSaved();
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title={payee ? payee.name : "Nuevo proveedor"} subtitle="Datos del directorio de proveedores: se llenan solos al registrar sus facturas." onClose={onClose} tone={tone}>
+      <div className="grid grid-cols-2 gap-3">
+        {PAYEE_FIELDS.map(({ k, label, span, placeholder }) => (
+          <label key={k} className={`block ${span ? "col-span-2" : ""}`}>
+            {f.label(label)}
+            <input value={draft[k]} onChange={(e) => setDraft((d) => ({ ...d, [k]: e.target.value }))} className={f.cls} placeholder={placeholder} />
+          </label>
+        ))}
+      </div>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={retention} onChange={(e) => setRetention(e.target.checked)} /> Obligado a aplicar retención en la fuente
+      </label>
+      {payee && (
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Activo (desmárcalo si ya no se le compra)
+        </label>
+      )}
+      <label className="block">
+        {f.label("Notas")}
+        <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} className={f.cls} />
+      </label>
+      <ErrorBox text={error} />
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={onClose} className={`px-4 py-2 text-xs font-semibold cursor-pointer ${tone.muted}`}>
+          Cancelar
+        </button>
+        <button type="button" disabled={busy || !draft.name.trim()} onClick={() => void save()} className={primaryBtn}>
+          {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Guardar
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+function PayeesTab({ tone }: { tone: Tone }) {
+  const [payees, setPayees] = useState<Payee[] | null>(null);
+  const [editing, setEditing] = useState<Payee | "new" | null>(null);
+  const [query, setQuery] = useState("");
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    intranetFetch<{ payees: Payee[] }>("/api/payables/payees")
+      .then((d) => setPayees(d.payees))
+      .catch(() => setPayees([]));
+  }, [tick]);
+
+  if (!payees) return <Loader2 className="w-4 h-4 animate-spin" />;
+  const q = query.trim().toLowerCase();
+  const shown = q ? payees.filter((y) => [y.name, y.nit, y.products, y.category].some((v) => v.toLowerCase().includes(q))) : payees;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <label className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm flex-1 min-w-[200px] max-w-sm ${tone.field}`}>
+          <Search className={`w-4 h-4 ${tone.muted}`} />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar por nombre, NIT o producto" className="bg-transparent outline-none w-full" />
+        </label>
+        <button type="button" onClick={() => setEditing("new")} className={primaryBtn}>
+          <Plus className="w-4 h-4" /> Nuevo proveedor
+        </button>
+      </div>
+      {shown.length === 0 ? (
+        <div className={`rounded-2xl border p-8 text-center text-sm ${tone.surface} ${tone.muted}`}>{q ? "Ningún proveedor coincide." : "Aún no hay proveedores en el directorio."}</div>
+      ) : (
+        <div className={`rounded-2xl border divide-y divide-[#8D996E]/12 ${tone.surface}`}>
+          {shown.map((y) => (
+            <button key={y.id} type="button" onClick={() => setEditing(y)} className={`w-full text-left px-4 py-3 flex items-center justify-between gap-3 cursor-pointer hover:bg-[#8D996E]/8 ${y.active ? "" : "opacity-50"}`}>
+              <span className="min-w-0">
+                <span className="text-sm font-semibold flex items-center gap-1.5">
+                  <Truck className="w-3.5 h-3.5 text-[#8D996E] shrink-0" /> <span className="truncate">{y.name}</span>
+                </span>
+                <span className={`block text-[11px] ${tone.muted}`}>
+                  {[y.nit && `NIT ${y.nit}`, y.category, y.products, [y.bankName, y.accountType, y.bankAccount].filter(Boolean).join(" "), y.retention && "aplica retención", !y.active && "inactivo"].filter(Boolean).join(" · ")}
+                </span>
+              </span>
+              <span className={`text-[11px] shrink-0 ${tone.muted}`}>{y.billCount ? `${y.billCount} ${y.billCount === 1 ? "cuenta" : "cuentas"}` : ""}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {editing && (
+        <PayeeForm
+          tone={tone}
+          payee={editing === "new" ? null : editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            setTick((t) => t + 1);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+async function downloadProgram() {
+  const res = await fetch(`${getApiBase()}/api/payables/export`, { headers: { Authorization: `Bearer ${getStoredToken() || ""}` } });
+  if (!res.ok) {
+    window.alert("No se pudo generar el Excel.");
+    return;
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `programacion-de-pago-${new Date().toISOString().slice(0, 10)}.xlsx`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
 export default function PayablesSection({ isLight }: { isLight: boolean }) {
   const tone: Tone = {
     isLight,
@@ -688,8 +1106,10 @@ export default function PayablesSection({ isLight }: { isLight: boolean }) {
     muted: isLight ? "text-[#1A2219]/60" : "text-[#F5F2ED]/55",
     field: isLight ? "bg-white border-[#1A2219]/15 text-[#1A2219]" : "bg-[#0F150E] border-[#8D996E]/20 text-[#F5F2ED]",
   };
-  const [tab, setTab] = useState<"abiertas" | "pagadas" | "servicios">("abiertas");
-  const [area, setArea] = useState<(typeof AREA_FILTERS)[number]["id"]>("todas");
+  const [tab, setTab] = useState<"abiertas" | "pagadas" | "servicios" | "proveedores">("abiertas");
+  const [area, setArea] = useState<Company | "todas">("todas");
+  const [allHistory, setAllHistory] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [data, setData] = useState<PayablesData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
@@ -697,9 +1117,9 @@ export default function PayablesSection({ isLight }: { isLight: boolean }) {
   const [paying, setPaying] = useState<Payable | null>(null);
 
   useEffect(() => {
-    if (tab === "servicios") return;
+    if (tab === "servicios" || tab === "proveedores") return;
     let active = true;
-    intranetFetch<PayablesData>(`/api/payables?status=${tab}`)
+    intranetFetch<PayablesData>(`/api/payables?status=${tab}${tab === "pagadas" && allHistory ? "&desde=todo" : ""}`)
       .then((d) => {
         if (!active) return;
         setData(d);
@@ -709,7 +1129,7 @@ export default function PayablesSection({ isLight }: { isLight: boolean }) {
     return () => {
       active = false;
     };
-  }, [tab, tick]);
+  }, [tab, tick, allHistory]);
 
   const refresh = () => {
     setEditing(null);
@@ -719,9 +1139,12 @@ export default function PayablesSection({ isLight }: { isLight: boolean }) {
 
   const rows = useMemo(() => {
     const list = data?.payables || [];
-    const filtered = area === "todas" ? list : list.filter((p) => p.area === area);
-    return tab === "pagadas" ? [...filtered].reverse() : filtered;
-  }, [data, area, tab]);
+    return area === "todas" ? list : list.filter((p) => p.company === area);
+  }, [data, area]);
+  const companiesPresent = useMemo(() => {
+    const set = new Set((data?.payables || []).map((p) => p.company));
+    return (Object.keys(COMPANIES) as Company[]).filter((c) => set.has(c) || c === area);
+  }, [data, area]);
   const areaTotal = rows.reduce((a, p) => a + p.balanceCop, 0);
 
   const voidBill = async (p: Payable) => {
@@ -735,13 +1158,27 @@ export default function PayablesSection({ isLight }: { isLight: boolean }) {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h1 className="text-3xl sm:text-4xl">Cuentas por pagar</h1>
-          <p className={`text-sm mt-1 ${tone.muted}`}>Proveedores, servicios públicos y otros gastos del restaurante, los chalets y la tienda. Te avisa 3 días antes de cada vencimiento.</p>
+          <p className={`text-sm mt-1 ${tone.muted}`}>La programación de pago de todas las empresas: proveedores, pagos fijos y otros gastos. Te avisa 3 días antes de cada vencimiento.</p>
         </div>
-        {tab !== "servicios" && (
-          <button type="button" onClick={() => setEditing("new")} className={`${primaryBtn} self-start sm:self-auto py-2.5 whitespace-nowrap shrink-0`}>
-            <Plus className="w-4 h-4" /> Registrar factura
+        <div className="flex gap-2 self-start sm:self-auto shrink-0">
+          <button
+            type="button"
+            disabled={exporting}
+            onClick={() => {
+              setExporting(true);
+              void downloadProgram().finally(() => setExporting(false));
+            }}
+            title="Excel con el formato de la Programación de pago"
+            className={`inline-flex items-center gap-2 px-3 py-2.5 rounded-xl border border-[#8D996E]/30 text-xs font-semibold cursor-pointer disabled:opacity-50 ${tone.muted}`}
+          >
+            {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />} Excel
           </button>
-        )}
+          {(tab === "abiertas" || tab === "pagadas") && (
+            <button type="button" onClick={() => setEditing("new")} className={`${primaryBtn} py-2.5 whitespace-nowrap`}>
+              <Plus className="w-4 h-4" /> Registrar factura
+            </button>
+          )}
+        </div>
       </div>
 
       {data && (
@@ -765,7 +1202,8 @@ export default function PayablesSection({ isLight }: { isLight: boolean }) {
         {[
           { id: "abiertas" as const, label: "Por pagar" },
           { id: "pagadas" as const, label: "Pagadas" },
-          { id: "servicios" as const, label: "Servicios públicos" },
+          { id: "servicios" as const, label: "Pagos fijos" },
+          { id: "proveedores" as const, label: "Proveedores" },
         ].map((t) => (
           <button
             key={t.id}
@@ -779,21 +1217,28 @@ export default function PayablesSection({ isLight }: { isLight: boolean }) {
       </div>
 
       {tab === "servicios" ? (
-        <ServicesTab tone={tone} />
+        <ServicesTab tone={tone} payees={data?.payees || []} />
+      ) : tab === "proveedores" ? (
+        <PayeesTab tone={tone} />
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2">
-            {AREA_FILTERS.map((a) => (
+            {(["todas", ...companiesPresent] as const).map((a) => (
               <button
-                key={a.id}
+                key={a}
                 type="button"
-                onClick={() => setArea(a.id)}
-                className={`px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer ${area === a.id ? "bg-[#8D996E] border-[#8D996E] text-[#151D14]" : `border-[#8D996E]/25 ${tone.muted}`}`}
+                onClick={() => setArea(a)}
+                className={`px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer ${area === a ? "bg-[#8D996E] border-[#8D996E] text-[#151D14]" : `border-[#8D996E]/25 ${tone.muted}`}`}
               >
-                {a.label}
+                {a === "todas" ? "Todas" : COMPANIES[a]}
               </button>
             ))}
             {tab === "abiertas" && area !== "todas" && <span className={`text-xs ml-auto ${tone.muted}`}>Saldo {formatCop(areaTotal)}</span>}
+            {tab === "pagadas" && (
+              <label className={`flex items-center gap-1.5 text-xs ml-auto cursor-pointer ${tone.muted}`}>
+                <input type="checkbox" checked={allHistory} onChange={(e) => setAllHistory(e.target.checked)} /> Todo el historial
+              </label>
+            )}
           </div>
 
           {error && <ErrorBox text={error} />}
@@ -806,7 +1251,7 @@ export default function PayablesSection({ isLight }: { isLight: boolean }) {
                   <CheckCircle2 className="w-4 h-4 text-emerald-500" /> No hay cuentas pendientes.
                 </span>
               ) : (
-                "No hay pagos en los últimos 4 meses."
+                allHistory ? "No hay cuentas pagadas." : "No hay pagos en los últimos 4 meses."
               )}
             </div>
           ) : (
@@ -823,9 +1268,9 @@ export default function PayablesSection({ isLight }: { isLight: boolean }) {
                         {p.estimated && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 font-semibold">estimado</span>}
                       </p>
                       <p className={`text-[11px] ${tone.muted}`}>
-                        {[p.concept, p.source !== "servicio" && LOCATIONS[p.location], p.invoiceRef && `Fact. ${p.invoiceRef}`, p.source === "compra" && "desde compras de mercado"].filter(Boolean).join(" · ")}
+                        {[p.concept, COMPANIES[p.company], p.classification, p.invoiceRef && `Fact. ${p.invoiceRef}`, p.nit && `NIT ${p.nit}`, p.source === "compra" && "desde compras de mercado"].filter(Boolean).join(" · ")}
                       </p>
-                      <p className={`text-[11px] ${due.cls}`}>{due.text}</p>
+                      <p className={`text-[11px] ${due.cls}`}>{p.status === "pagada" && p.lastPaidAt ? `Pagada el ${fmtDate(p.lastPaidAt)}` : due.text}</p>
                     </div>
                     <div className="text-right">
                       <p className="text-sm font-semibold tabular-nums">{formatCop(p.status === "pendiente" ? p.balanceCop : p.amountCop)}</p>
@@ -864,7 +1309,7 @@ export default function PayablesSection({ isLight }: { isLight: boolean }) {
       )}
 
       {editing && data && (
-        <BillForm tone={tone} bill={editing === "new" ? null : editing} suppliers={data.suppliers} today={data.today} onClose={() => setEditing(null)} onSaved={refresh} />
+        <BillForm tone={tone} bill={editing === "new" ? null : editing} suppliers={data.suppliers} payees={data.payees || []} today={data.today} onClose={() => setEditing(null)} onSaved={refresh} />
       )}
       {paying && data && <PayForm tone={tone} bill={paying} today={data.today} onClose={() => setPaying(null)} onSaved={refresh} />}
     </div>
