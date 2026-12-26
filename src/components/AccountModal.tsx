@@ -285,7 +285,7 @@ export default function AccountModal({
       const res = await fetch(`${apiBase}/api/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: normalizedEmail, password, deviceId: getDeviceId(), device: deviceHint() }),
+        body: JSON.stringify({ email: normalizedEmail, password, deviceId: getDeviceId(), device: await deviceHint() }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;

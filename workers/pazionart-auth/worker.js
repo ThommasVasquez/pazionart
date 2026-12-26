@@ -477,16 +477,34 @@ function formatPlace(m) {
   return parts.length ? parts.join(", ") : "Ubicaci\xF3n desconocida";
 }
 __name(formatPlace, "formatPlace");
+// Datos del dispositivo que manda la app (o el navegador en Sec-CH-UA-*), ya limpios.
+function deviceHintFrom(request, raw = {}) {
+  const chPlatform = String(request.headers.get("Sec-CH-UA-Platform") || "").replace(/"/g, "");
+  const clean = (v, max) => String(v || "").replace(/[^\w .()+-]/g, "").trim().slice(0, max);
+  return {
+    standalone: Boolean(raw?.standalone),
+    touch: Boolean(raw?.touch),
+    mobile: Boolean(raw?.mobile) || request.headers.get("Sec-CH-UA-Mobile") === "?1",
+    platform: clean(raw?.platform || chPlatform, 20),
+    model: clean(raw?.model, 40)
+  };
+}
+__name(deviceHintFrom, "deviceHintFrom");
 // «iPhone · Safari», «Android (SM-S918B) · app instalada», «Windows · Chrome»…
+// Un Android en «modo escritorio» dice ser Linux: se reconoce por la pantalla táctil
+// o por lo que informa el navegador (plataforma Android o celular).
 function describeDevice(ua, hint = {}) {
   ua = String(ua || "");
+  const platform = String(hint.platform || "");
+  const desktopLinux = /Linux/.test(ua) && !/Android|CrOS/.test(ua);
   let os = "Dispositivo";
   if (/iPhone/.test(ua)) os = "iPhone";
   else if (/iPad/.test(ua) || /Macintosh/.test(ua) && hint.touch) os = "iPad";
-  else if (/Android/.test(ua)) {
+  else if (/Android/.test(ua) || platform === "Android" || desktopLinux && (hint.touch || hint.mobile)) {
     const m = ua.match(/Android [\d.]+; ([^;)]+?)(?: Build[^;)]*)?\)/);
-    const model = m ? m[1].trim() : "";
-    os = model && model !== "K" && !/^wv$/i.test(model) ? "Android (" + model.slice(0, 30) + ")" : "Android";
+    let model = m ? m[1].trim() : "";
+    if (!model || model === "K" || /^wv$/i.test(model)) model = String(hint.model || "");
+    os = model ? "Android (" + model.slice(0, 30) + ")" : "Android";
   } else if (/CrOS/.test(ua)) os = "Chromebook";
   else if (/Macintosh|Mac OS X/.test(ua)) os = "Mac";
   else if (/Windows/.test(ua)) os = "Windows";
@@ -551,7 +569,7 @@ async function authenticate(request, env) {
       try {
         const meta = requestMeta(request);
         let device = await findDevice(env, row.id, deviceKey);
-        if (!device) device = await createDevice(env, row.id, deviceKey, meta, describeDevice(meta.userAgent), "approved", "legacy");
+        if (!device) device = await createDevice(env, row.id, deviceKey, meta, describeDevice(meta.userAgent, deviceHintFrom(request)), "approved", "legacy");
         if (device) {
           await env.DB.prepare("UPDATE sessions SET device_id = ? WHERE token_hash = ?").bind(device.id, tokenHash).run();
           deviceId = device.id;
@@ -585,7 +603,7 @@ async function logActivity(env, request, response, extra = {}) {
     const url = new URL(request.url);
     if (request.method === "OPTIONS" || url.pathname === "/health") return;
     // Estas rutas escriben su propio registro (con más detalle).
-    if (!extra.kind && (url.pathname === "/api/login" || url.pathname === "/api/activity/view")) return;
+    if (!extra.kind && (url.pathname === "/api/login" || url.pathname === "/api/activity/view" || url.pathname === "/api/device/hint")) return;
     let actor = REQUEST_AUTH.get(request) || null;
     if (!actor && !extra.user) {
       const token = extractBearer(request);
@@ -604,7 +622,7 @@ async function logActivity(env, request, response, extra = {}) {
       user.id || null,
       String(user.name || ""),
       extra.deviceId !== void 0 ? extra.deviceId : user._deviceId || null,
-      String(extra.deviceLabel !== void 0 ? extra.deviceLabel : user._deviceLabel || describeDevice(meta.userAgent)).slice(0, 80),
+      String(extra.deviceLabel !== void 0 ? extra.deviceLabel : user._deviceLabel || describeDevice(meta.userAgent, deviceHintFrom(request))).slice(0, 80),
       extra.kind || "api",
       request.method,
       url.pathname.slice(0, 200),
@@ -5058,7 +5076,7 @@ var worker_default = {
         const password = String(body?.password || "");
         if (!email || !password) return json({ ok: false, error: "Ingresa tu correo y contrase\xF1a." }, 400, cors);
         const meta = requestMeta(request);
-        const hint = { standalone: Boolean(body?.device?.standalone), touch: Boolean(body?.device?.touch) };
+        const hint = deviceHintFrom(request, body?.device);
         const place = formatPlace(meta);
         const user = await env.DB.prepare(
           "SELECT id, email, name, role, avatar_url, job_title, phone, password_hash, disabled, last_login_at FROM users WHERE email = ? LIMIT 1"
@@ -5086,7 +5104,13 @@ var worker_default = {
         const label = describeDevice(meta.userAgent, hint);
         let device = await findDevice(env, user.id, deviceKey);
         if (!device) device = await createDevice(env, user.id, deviceKey, meta, label, "pending", "request");
-        else await touchDevice(env, device.id, meta);
+        else {
+          await touchDevice(env, device.id, meta);
+          if (device.label !== label) {
+            await env.DB.prepare("UPDATE devices SET label = ?, user_agent = ? WHERE id = ?").bind(label, meta.userAgent, device.id).run();
+            device = { ...device, label };
+          }
+        }
         const rawTokenBytes = new Uint8Array(32);
         crypto.getRandomValues(rawTokenBytes);
         const token = toHex(rawTokenBytes);
@@ -5242,6 +5266,22 @@ var worker_default = {
       } catch (err) {
         console.error(JSON.stringify({ event: "legacy_close_error", message: String(err) }));
         return json({ ok: false, error: "No se pudieron cerrar las sesiones." }, 500, cors);
+      }
+    }
+    // La app informa qué dispositivo es (táctil, modelo…) para nombrarlo bien.
+    if (request.method === "POST" && url.pathname === "/api/device/hint") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser._deviceId) return json({ ok: true }, 200, cors);
+        const body = await request.json().catch(() => null);
+        const label = describeDevice(requestMeta(request).userAgent, deviceHintFrom(request, body?.device));
+        if (label !== authUser._deviceLabel) {
+          await env.DB.prepare("UPDATE devices SET label = ? WHERE id = ?").bind(label, authUser._deviceId).run();
+        }
+        return json({ ok: true, label }, 200, cors);
+      } catch (err) {
+        return json({ ok: false, error: "No se pudo actualizar el dispositivo." }, 500, cors);
       }
     }
     if (request.method === "POST" && url.pathname === "/api/activity/view") {

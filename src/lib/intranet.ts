@@ -1439,14 +1439,44 @@ export function setDeviceId(id: string | undefined | null): void {
   } catch {}
 }
 
-/** Datos del dispositivo para nombrarlo en la solicitud («app instalada», iPad). */
-export function deviceHint(): { standalone: boolean; touch: boolean } {
-  if (typeof window === "undefined") return { standalone: false, touch: false };
-  const nav = navigator as Navigator & { standalone?: boolean };
-  return {
+export interface DeviceHint {
+  standalone: boolean;
+  touch: boolean;
+  mobile: boolean;
+  platform: string;
+  model: string;
+}
+
+/**
+ * Datos del dispositivo para nombrarlo bien («app instalada», iPad, Android aunque el
+ * navegador esté en modo escritorio y diga «Linux», y el modelo si Chrome lo da).
+ */
+export async function deviceHint(): Promise<DeviceHint> {
+  if (typeof window === "undefined") return { standalone: false, touch: false, mobile: false, platform: "", model: "" };
+  const nav = navigator as Navigator & {
+    standalone?: boolean;
+    userAgentData?: {
+      platform?: string;
+      mobile?: boolean;
+      getHighEntropyValues?: (hints: string[]) => Promise<{ model?: string; platform?: string }>;
+    };
+  };
+  const hint: DeviceHint = {
     standalone: Boolean(nav.standalone) || window.matchMedia?.("(display-mode: standalone)").matches === true,
     touch: (navigator.maxTouchPoints || 0) > 1,
+    mobile: Boolean(nav.userAgentData?.mobile),
+    platform: nav.userAgentData?.platform || "",
+    model: "",
   };
+  try {
+    const high = await Promise.race([
+      nav.userAgentData?.getHighEntropyValues?.(["model", "platform"]),
+      new Promise<undefined>((r) => window.setTimeout(() => r(undefined), 800)),
+    ]);
+    if (high?.platform) hint.platform = high.platform;
+    if (high?.model) hint.model = high.model;
+  } catch {}
+  return hint;
 }
 
 export function getPendingToken(): string | null {
