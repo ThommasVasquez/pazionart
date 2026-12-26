@@ -9170,6 +9170,102 @@ var worker_default = {
           }
           return json({ ok: true }, 200, cors);
         }
+        // Liquidación de contrato a una fecha de retiro (simulación: no cambia nada hasta que se pague).
+        const settleMatch = url.pathname.match(/^\/api\/payroll\/settlement\/([A-Za-z0-9_-]+)$/);
+        if (settleMatch && request.method === "GET") {
+          if (!top) return json({ ok: false, error: "No autorizado." }, 403, cors);
+          const emp = await env.DB.prepare("SELECT * FROM employee_records WHERE id = ?").bind(settleMatch[1]).first();
+          if (!emp) return json({ ok: false, error: "Ficha no encontrada." }, 404, cors);
+          if (emp.contract_type === "prestacion") return json({ ok: false, error: "Un contrato de prestaci\xF3n de servicios no tiene liquidaci\xF3n laboral: se paga la cuenta de cobro pendiente." }, 400, cors);
+          const date = url.searchParams.get("date") || (emp.status === "retirado" && emp.exit_date) || todayBogotaIso();
+          if (!isIsoDate(date) || date < emp.start_date) return json({ ok: false, error: "Fecha de retiro no v\xE1lida." }, 400, cors);
+          const CAUSES = { renuncia: "Renuncia voluntaria", justa_causa: "Despido con justa causa", sin_justa_causa: "Despido sin justa causa", vencimiento: "Vencimiento del t\xE9rmino o fin de la obra", mutuo_acuerdo: "Mutuo acuerdo", periodo_prueba: "Terminaci\xF3n en periodo de prueba" };
+          const cause = CAUSES[url.searchParams.get("cause")] ? url.searchParams.get("cause") : "renuncia";
+          const cfg = await getPayrollSettings(env);
+          const smmlv = Number(cfg.smmlv) || 0;
+          const ben = (await computeBenefits(env, date)).employees.find((x) => x.employeeId === emp.id);
+          if (!ben) return json({ ok: false, error: "No se pudo calcular: revisa la fecha de ingreso." }, 400, cors);
+          const R = Math.round;
+          const monthly = Number(emp.monthly_pay_cop) || 0;
+          const daily = monthly / 30;
+          const lines = [];
+          const add = (label, detail, amount) => { if (amount > 0) lines.push({ label, detail, amount: R(amount) }); };
+          const primaPaid = ben.prima.paid ? Number(ben.prima.paid.amount_cop) || 0 : 0;
+          add("Prima de servicios proporcional", ben.prima.daysNow + " d\xEDas del semestre \xD7 base " + R(ben.prima.base.total).toLocaleString("es-CO") + " / 360" + (primaPaid ? " \u2212 ya pagado" : ""), ben.prima.accrued - primaPaid);
+          const cesPaid = ben.cesantias.paid ? Number(ben.cesantias.paid.amount_cop) || 0 : 0;
+          add("Cesant\xEDas del a\xF1o", ben.cesantias.daysNow + " d\xEDas \xD7 base " + R(ben.cesantias.base.total).toLocaleString("es-CO") + " / 360" + (cesPaid ? " \u2212 ya pagado" : ""), ben.cesantias.accrued - cesPaid);
+          const intPaid = ben.intereses.paid ? Number(ben.intereses.paid.amount_cop) || 0 : 0;
+          add("Intereses sobre cesant\xEDas", "12 % anual proporcional", ben.intereses.accrued - intPaid);
+          if (ben.previousYear && !ben.previousYear.cesantiasPaid) add("Cesant\xEDas del a\xF1o anterior sin consignar", ben.previousYear.period + " \xB7 se pagan directamente a la persona", ben.previousYear.cesantias);
+          if (ben.previousYear && !ben.previousYear.interesesPaid) add("Intereses del a\xF1o anterior sin pagar", ben.previousYear.period, ben.previousYear.intereses);
+          if (ben.vacaciones.pending > 0) add("Vacaciones no disfrutadas", ben.vacaciones.pending + " d\xEDas \xD7 salario diario " + R(daily).toLocaleString("es-CO"), ben.vacaciones.value);
+          // Indemnización por despido sin justa causa (art. 64 CST).
+          let indemnity = null;
+          if (cause === "sin_justa_causa") {
+            const totalDays = Math.max(0, days360(emp.start_date, date));
+            if (emp.contract_type === "indefinido") {
+              const high = smmlv && monthly >= 10 * smmlv;
+              const first = high ? 20 : 30, each = high ? 15 : 20;
+              const extraYears = Math.max(0, totalDays - 360) / 360;
+              const days = totalDays <= 360 ? first : first + each * extraYears;
+              indemnity = { days: Math.round(days * 100) / 100, detail: (high ? "20 d\xEDas el primer a\xF1o y 15 por cada a\xF1o adicional (salario de 10 m\xEDnimos o m\xE1s)" : "30 d\xEDas el primer a\xF1o y 20 por cada a\xF1o adicional, proporcional") };
+            } else if (emp.contract_type === "fijo") {
+              const left = emp.end_date && emp.end_date > date ? days360(addDaysIso(date, 1), emp.end_date) : 0;
+              indemnity = { days: left, detail: emp.end_date ? "Salarios del tiempo que faltaba hasta el " + emp.end_date : "Falta la fecha de vencimiento en la ficha" };
+            }
+            if (indemnity) add("Indemnizaci\xF3n por despido sin justa causa", indemnity.days + " d\xEDas \xB7 " + indemnity.detail, daily * indemnity.days);
+          }
+          const notes = [
+            "El salario de los \xFAltimos d\xEDas se paga en la quincena: marca la ficha como retirada con esta fecha y cierra la quincena.",
+            "Debe pagarse el d\xEDa del retiro. Si se demora, se debe un d\xEDa de salario por cada d\xEDa de retraso (art. 65 CST).",
+            "En la PILA del mes se reporta la novedad de retiro (RET). Las cesant\xEDas ya consignadas en el fondo las retira la persona directamente.",
+            "Las bases incluyen el promedio de lo variable de las quincenas cerradas. Revisa con el contador antes de pagar."
+          ];
+          if (!smmlv) notes.unshift("Falta el salario m\xEDnimo en Par\xE1metros.");
+          return json({ ok: true, settlement: { employeeId: emp.id, fullName: emp.full_name, documentType: emp.document_type, documentNumber: emp.document_number, jobTitle: emp.job_title, contractType: emp.contract_type, startDate: emp.start_date, endDate: emp.end_date || null, date, cause, causeLabel: CAUSES[cause], causes: CAUSES, monthlyPayCop: monthly, service: serviceBreakdown(emp.start_date, date), lines, total: lines.reduce((a, l) => a + l.amount, 0), notes } }, 200, cors);
+        }
+        // Certificado de ingresos y retenciones (formulario 220) de un año, con las quincenas cerradas.
+        const certMatch = url.pathname.match(/^\/api\/payroll\/certificate\/([A-Za-z0-9_-]+)$/);
+        if (certMatch && request.method === "GET") {
+          const emp = await env.DB.prepare("SELECT * FROM employee_records WHERE id = ?").bind(certMatch[1] === "me" ? myEmp?.id || "" : certMatch[1]).first();
+          if (!emp) return json({ ok: false, error: "Ficha no encontrada." }, 404, cors);
+          if (!top && (!myEmp || myEmp.id !== emp.id)) return json({ ok: false, error: "No autorizado." }, 403, cors);
+          const year = /^\d{4}$/.test(url.searchParams.get("year") || "") ? url.searchParams.get("year") : String(Number(todayBogotaIso().slice(0, 4)) - 1);
+          const periods = (await env.DB.prepare("SELECT id, results_json FROM payroll_periods WHERE id LIKE ? ORDER BY id").bind(year + "-%").all()).results || [];
+          const t = { salaries: 0, commissions: 0, fees: 0, other: 0, tips: 0, health: 0, pension: 0, withholding: 0 };
+          let count = 0;
+          for (const p of periods) {
+            const r = (safeJsonParse(p.results_json, []) || []).find((x) => x.employeeId === emp.id);
+            if (!r) continue;
+            count++;
+            for (const l of r.earnings || []) {
+              if (l.label === "Honorarios") t.fees += l.amount;
+              else if (l.label === "Propinas") t.tips += l.amount;
+              else if (l.label === "Comisi\xF3n") t.commissions += l.amount;
+              else if (l.salarial) t.salaries += l.amount;
+              else t.other += l.amount;
+            }
+            for (const l of r.deductions || []) {
+              if (l.label === "Salud") t.health += l.amount;
+              else if (l.label === "Pensi\xF3n" || l.label === "Fondo de solidaridad pensional") t.pension += l.amount;
+              else if (l.label === "Retenci\xF3n en la fuente") t.withholding += l.amount;
+            }
+          }
+          const bp = (await env.DB.prepare("SELECT kind, amount_cop FROM payroll_benefit_payments WHERE employee_id = ? AND paid_at LIKE ?").bind(emp.id, year + "-%").all()).results || [];
+          const sumK = (k) => bp.filter((x) => k.includes(x.kind)).reduce((a, x) => a + (Number(x.amount_cop) || 0), 0);
+          const prestaciones = sumK(["prima", "vacaciones"]);
+          const interests = sumK(["intereses"]);
+          const severance = sumK(["cesantias"]);
+          const gross = t.salaries + t.commissions + t.fees + t.other + prestaciones + interests + severance;
+          const st = Object.fromEntries(((await env.DB.prepare("SELECT key, value FROM payables_settings WHERE key IN ('buyer_name', 'buyer_nit', 'buyer_address', 'buyer_city')").all()).results || []).map((r) => [r.key, r.value]));
+          await logAudit(env, authUser, { action: "payroll_certificate", category: "payroll", targetLabel: emp.full_name, details: "Certificado de ingresos y retenciones " + year }).catch(() => {});
+          return json({ ok: true, certificate: {
+            year, periods: count, employer: { name: st.buyer_name || "", nit: st.buyer_nit || "", city: st.buyer_city || "", address: st.buyer_address || "" },
+            employee: { fullName: emp.full_name, documentType: emp.document_type, documentNumber: emp.document_number, contractType: emp.contract_type },
+            values: { salaries: t.salaries, fees: t.fees, commissions: t.commissions, prestaciones, other: t.other, interests, severance, gross, health: t.health, pension: t.pension, voluntary: 0, withholding: t.withholding, tips: t.tips },
+            issuedAt: todayBogotaIso()
+          } }, 200, cors);
+        }
         // Datos de la PILA del mes (para el operador de planilla): días, IBC, novedades y aportes por persona.
         if (url.pathname === "/api/payroll/pila" && request.method === "GET") {
           if (!top) return json({ ok: false, error: "No autorizado." }, 403, cors);

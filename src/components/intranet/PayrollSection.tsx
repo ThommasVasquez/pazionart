@@ -23,6 +23,7 @@ import {
 } from "@/lib/intranet";
 import { MyPayrollPanel, NoveltiesTab, PeriodTab, SettingsTab, type Tone } from "./PayrollPeriods";
 import { BenefitsTab, MyBenefitsCard } from "./PayrollBenefits";
+import { SettlementTab } from "./PayrollSettlement";
 import { MyWorkCard } from "./MyWorkCard";
 import { TipsTab } from "./PayrollTips";
 import Attachments from "./Attachments";
@@ -33,6 +34,7 @@ const TABS = [
   { id: "quincena", label: "Quincena y desprendibles" },
   { id: "prestaciones", label: "Prestaciones" },
   { id: "propinas", label: "Propinas" },
+  { id: "retiros", label: "Liquidación y certificados" },
   { id: "parametros", label: "Parámetros" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
@@ -202,6 +204,7 @@ function PayrollManager({
       {tab === "quincena" && <PeriodTab tone={tone} />}
       {tab === "prestaciones" && <BenefitsTab tone={tone} />}
       {tab === "propinas" && <TipsTab tone={tone} />}
+      {tab === "retiros" && <SettlementTab tone={tone} employees={employees || []} />}
       {tab === "parametros" && <SettingsTab tone={tone} />}
 
       {tab === "fichas" && (<>
