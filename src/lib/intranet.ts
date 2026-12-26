@@ -24,6 +24,8 @@ export interface PazionartUser {
   canViewFullAudit?: boolean;
   canViewTeamAudit?: boolean;
   canManagePayroll?: boolean;
+  /** Ver la ficha laboral de todos en solo lectura (Sergio la da o la quita en Permisos). */
+  canViewAllRecords?: boolean;
   canManagePayables?: boolean;
   canViewReports?: boolean;
   /** Solo Sergio: autoriza dispositivos y ve la actividad de todo el equipo. */
