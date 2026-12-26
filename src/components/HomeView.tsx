@@ -51,7 +51,8 @@ import { COOKIE_POLICY_PATH, PRIVACY_POLICY_PATH } from "@/lib/legal";
 import CenaEstrellasSection from "@/components/CenaEstrellasSection";
 import { startSafeViewTransition } from "@/lib/viewTransition";
 import { isPlainClick } from "@/lib/spaLink";
-import { BUSINESS } from "@/lib/seo";
+import LocationMap from "@/components/LocationMap";
+import { BUSINESS, LOCATION, RESTAURANT_HOURS } from "@/lib/seo";
 import { usePreferences } from "@/context/PreferencesContext";
 
 if (typeof window !== "undefined") {
@@ -153,7 +154,7 @@ export default function HomeView({
     }
   };
 
-  const { t, theme } = usePreferences();
+  const { t, theme, lang } = usePreferences();
   const isLight = theme === "light";
 
   // Hero Quick Booking Bar State - Chalets
@@ -596,6 +597,17 @@ export default function HomeView({
                   <WhatsAppIcon className="w-4 h-4 sm:w-5 sm:h-5 text-[#F5F2ED] shrink-0" />
                   <span>{t.hero.contactRestaurantBtn}</span>
                 </button>
+                <a
+                  href="/carta"
+                  className={`w-full sm:w-auto shrink-0 py-3.5 px-5 sm:py-4 sm:px-8 rounded-2xl text-xs sm:text-base font-semibold tracking-[0.12em] sm:tracking-[0.18em] uppercase border transition-colors duration-300 flex items-center justify-center gap-2.5 text-center ${
+                    isLight
+                      ? "border-[#2A1B14]/40 text-[#2A1B14] bg-white/60 hover:bg-white/90"
+                      : "border-[#F5F2ED]/45 text-[#F5F2ED] bg-[#140D0B]/45 hover:bg-[#140D0B]/70"
+                  }`}
+                >
+                  <UtensilsCrossed className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+                  <span>{t.hero.viewMenuBtn}</span>
+                </a>
               </div>
             ) : (
               <form
@@ -1102,10 +1114,32 @@ export default function HomeView({
                       <span className={`text-xs sm:text-sm font-light ${
                         isLight ? "text-[#1A2219]/70" : "text-[#F5F2ED]/65"
                       }`}>
-                        Antioquia, Colombia
+                        {LOCATION.display}
                       </span>
                     </div>
                   </div>
+
+                  {isRestaurante && (
+                    <div className={`contacto-item flex items-center gap-3.5 text-sm ${
+                      isLight ? "text-[#1A2219]/90" : "text-[#F5F2ED]/90"
+                    }`}>
+                      <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 bg-[#A45D41]/20 text-[#D48B6A]">
+                        <Clock className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <span className="font-medium text-sm sm:text-base block">{t.contacto.hoursTitle}</span>
+                        <span className={`text-xs sm:text-sm font-light block ${
+                          isLight ? "text-[#1A2219]/70" : "text-[#F5F2ED]/65"
+                        }`}>
+                          {RESTAURANT_HOURS.length
+                            ? RESTAURANT_HOURS.map((h) => (
+                                <span key={h.es} className="block">{lang === "en" ? h.en : h.es}</span>
+                              ))
+                            : t.contacto.hoursFallback}
+                        </span>
+                      </div>
+                    </div>
+                  )}
 
                   <div className={`contacto-item flex items-center gap-3.5 text-sm ${
                     isLight ? "text-[#1A2219]/90" : "text-[#F5F2ED]/90"
@@ -1161,6 +1195,8 @@ export default function HomeView({
                     </div>
                   </div>
                 </div>
+
+                <LocationMap isRestaurante={isRestaurante} />
               </div>
 
               {/* Lado Derecho: Tarjeta de Pasaporte de Reserva & Paleta */}

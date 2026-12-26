@@ -27,6 +27,44 @@ export const BUSINESS = {
   sameAs: [] as string[],
 } as const;
 
+/** Ubicación del negocio (ficha de Google Maps de Pazionart). */
+const MAPS_QUERY = encodeURIComponent("Pazionart, Santa Elena, Medellín, Antioquia");
+export const LOCATION = {
+  street: "Carrera 35 Este # 10-153, Santa Elena Central",
+  display: "Carrera 35 Este # 10-153, Santa Elena Central, Medellín, Antioquia",
+  lat: 6.2138473,
+  lng: -75.5027059,
+  directionsUrl: `https://www.google.com/maps/dir/?api=1&destination=${MAPS_QUERY}&destination_place_id=ChIJexEVNQUnRI4RNoVweG4iMMg`,
+  embedUrl: `https://www.google.com/maps?q=${MAPS_QUERY}&z=15&output=embed`,
+} as const;
+
+type Weekday = "Monday" | "Tuesday" | "Wednesday" | "Thursday" | "Friday" | "Saturday" | "Sunday";
+export interface OpeningHours {
+  /** Días para Google (schema.org). */
+  days: Weekday[];
+  /** Hora de 24 h, "HH:MM". */
+  opens: string;
+  closes: string;
+  /** Texto visible en la página. */
+  es: string;
+  en: string;
+}
+
+/**
+ * Horario del restaurante. Vacío = la página pide confirmarlo por WhatsApp.
+ * Ejemplo: { days: ["Saturday", "Sunday"], opens: "08:00", closes: "20:00",
+ *            es: "Sábado y domingo: 8:00 a. m. a 8:00 p. m.", en: "Saturday and Sunday: 8:00 am to 8:00 pm" }
+ */
+export const RESTAURANT_HOURS: OpeningHours[] = [
+  {
+    days: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+    opens: "11:00",
+    closes: "20:00",
+    es: "Lunes a domingo: 11:00 a. m. a 8:00 p. m.",
+    en: "Monday to Sunday: 11:00 am to 8:00 pm",
+  },
+];
+
 export const CHALETS = [
   {
     name: "Chalet Susurros",
@@ -114,7 +152,7 @@ export const FAQ: Record<"es" | "en", FaqItem[]> = {
     {
       world: "both",
       q: "¿Dónde queda Pazionart?",
-      a: "Pazionart está en Santa Elena, corregimiento de Medellín (Antioquia, Colombia), a unos 45 minutos de la ciudad, rodeado de bosque de niebla, jardines y aire de montaña.",
+      a: "Pazionart está en la Carrera 35 Este # 10-153, Santa Elena Central, en el corregimiento de Santa Elena, Medellín (Antioquia, Colombia), a unos 45 minutos de la ciudad, rodeado de bosque de niebla, jardines y aire de montaña.",
     },
     {
       world: "chalets",
@@ -156,7 +194,7 @@ export const FAQ: Record<"es" | "en", FaqItem[]> = {
     {
       world: "both",
       q: "Where is Pazionart located?",
-      a: "Pazionart is in Santa Elena, a rural district of Medellín (Antioquia, Colombia), about 45 minutes from the city, surrounded by cloud forest, gardens and mountain air.",
+      a: "Pazionart is at Carrera 35 Este # 10-153, Santa Elena Central, in Santa Elena, a rural district of Medellín (Antioquia, Colombia), about 45 minutes from the city, surrounded by cloud forest, gardens and mountain air.",
     },
     {
       world: "chalets",
@@ -202,10 +240,13 @@ export const FAQ: Record<"es" | "en", FaqItem[]> = {
 
 const address = {
   "@type": "PostalAddress",
+  streetAddress: LOCATION.street,
   addressLocality: `${BUSINESS.locality}, ${BUSINESS.city}`,
   addressRegion: BUSINESS.region,
   addressCountry: BUSINESS.country,
 };
+
+const geo = { "@type": "GeoCoordinates", latitude: LOCATION.lat, longitude: LOCATION.lng };
 
 const areaServed = [
   { "@type": "City", name: "Medellín" },
@@ -274,6 +315,8 @@ function lodging() {
     email: BUSINESS.email,
     address,
     areaServed,
+    geo,
+    hasMap: LOCATION.directionsUrl,
     priceRange: CHALET_PRICE_RANGE,
     currenciesAccepted: "COP",
     paymentAccepted: BUSINESS.paymentMethods,
@@ -322,6 +365,19 @@ function restaurant() {
     email: BUSINESS.email,
     address,
     areaServed,
+    geo,
+    hasMap: LOCATION.directionsUrl,
+    ...(RESTAURANT_HOURS.length
+      ? {
+          openingHoursSpecification: RESTAURANT_HOURS.map((h) => ({
+            "@type": "OpeningHoursSpecification",
+            dayOfWeek: h.days,
+            opens: h.opens,
+            closes: h.closes,
+          })),
+        }
+      : {}),
+    hasMenu: `${SITE_URL}/carta`,
     servesCuisine: ["Colombiana", "Antioqueña", "Cocina a la leña", "Campestre"],
     acceptsReservations: BUSINESS.whatsapp,
     currenciesAccepted: "COP",
