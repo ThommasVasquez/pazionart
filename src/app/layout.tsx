@@ -92,7 +92,8 @@ export const metadata: Metadata = {
   },
 };
 
-const SPLASH_SKIP_SCRIPT = `try{if(sessionStorage.getItem("${SPLASH_SEEN_KEY}")||matchMedia("(prefers-reduced-motion: reduce)").matches)document.documentElement.setAttribute("${SPLASH_SKIP_ATTR}","")}catch(e){}`;
+// Con ?splash en la dirección se ve siempre (para revisarla), aunque ya se haya visto o el sistema pida reducir movimiento.
+const SPLASH_SKIP_SCRIPT = `try{if(/[?&]splash/.test(location.search))sessionStorage.removeItem("${SPLASH_SEEN_KEY}");else if(sessionStorage.getItem("${SPLASH_SEEN_KEY}")||matchMedia("(prefers-reduced-motion: reduce)").matches)document.documentElement.setAttribute("${SPLASH_SKIP_ATTR}","")}catch(e){}`;
 
 export const viewport: Viewport = {
   themeColor: "#212B20",
