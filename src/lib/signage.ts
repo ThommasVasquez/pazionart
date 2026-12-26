@@ -8,7 +8,7 @@ export const SIGNAGE_API_BASE = (
 ).replace(/\/$/, "");
 
 /** Cuentas que ven y gestionan las pantallas (el worker también lo exige). */
-export const SIGNAGE_MANAGER_EMAILS = ["sergio@pazionart.com", "rachel@pazionart.com"];
+export const SIGNAGE_MANAGER_EMAILS = ["sergio@pazionart.com", "rachel@pazionart.com", "contabilidad@pazionart.com"];
 
 export const canManageSignage = (user: Pick<PazionartUser, "email"> | null | undefined) =>
   SIGNAGE_MANAGER_EMAILS.includes(String(user?.email || "").toLowerCase());
