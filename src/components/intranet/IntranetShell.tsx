@@ -485,6 +485,10 @@ export default function IntranetShell() {
         setUser(me.user);
         setChannels(me.channels || []);
         setCheckingAuth(false);
+        // Nombra bien este dispositivo en la lista de Sergio (Android en modo escritorio, modelo…).
+        void deviceHint()
+          .then((device) => intranetFetch("/api/device/hint", { method: "POST", body: JSON.stringify({ device }) }))
+          .catch(() => {});
         await loadWorkspaceData();
       } catch (err) {
         // Solo se cierra la sesión si el servidor la rechaza; sin señal se espera y se reintenta.
@@ -523,7 +527,7 @@ export default function IntranetShell() {
           email: email.trim().toLowerCase(),
           password,
           deviceId: getDeviceId(),
-          device: deviceHint(),
+          device: await deviceHint(),
         }),
       });
       setDeviceId(res.deviceId);
