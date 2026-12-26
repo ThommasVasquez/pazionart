@@ -87,8 +87,8 @@ export const metadata: Metadata = {
   other: {
     "geo.region": "CO-ANT",
     "geo.placename": "Santa Elena, Medellín, Antioquia, Colombia",
-    "ICBM": "6.2108, -75.4981",
-    "geo.position": "6.2108;-75.4981",
+    "ICBM": "6.213847, -75.502706",
+    "geo.position": "6.213847;-75.502706",
   },
 };
 

@@ -85,6 +85,10 @@ export default function CookiePolicyPage() {
           y aplica la política de Meta.
         </li>
         <li>
+          <strong>Google Maps</strong>: el mapa se carga solo si pulsas «Ver mapa»; en
+          ese momento Google recibe tu dirección IP y puede usar cookies propias.
+        </li>
+        <li>
           <strong>Google Fonts</strong>: la invitación a la Cena bajo las estrellas
           carga tipografías desde los servidores de Google, que reciben tu dirección IP.
         </li>

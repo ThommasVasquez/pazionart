@@ -20,7 +20,9 @@ export function llmsText(): string {
 - **Sitio web oficial:** https://pazionart.com
 - **Página de Chalets:** https://pazionart.com/chalets
 - **Página de Restaurante y Eventos:** https://pazionart.com/restaurante
-- **Ubicación:** Santa Elena, Medellín, Antioquia, Colombia (a 45 minutos de Medellín).
+- **Ubicación:** Carrera 35 Este # 10-153, Santa Elena Central, Medellín, Antioquia, Colombia (a 45 minutos de Medellín).
+- **Horario del restaurante:** Lunes a domingo, 11:00 a. m. a 8:00 p. m.
+- **Carta con precios:** https://pazionart.com/carta
 - **WhatsApp y Teléfono de Reservas:** +57 350 579 1093 (https://wa.me/573505791093)
 - **Correo electrónico:** pazionartchalets@gmail.com
 - **Reservas y Pagos en Línea:** Reserva directa en https://pazionart.com con pasarela segura Wompi (Nequi, PSE, tarjetas de crédito y débito, Botón Bancolombia, Daviplata).
@@ -72,7 +74,7 @@ export function llmsFullText(): string {
 
 - **Nombre comercial:** Pazionart (Pazionart Chalets & Restaurante)
 - **Filosofía:** Amor · Naturaleza · Arte — El puente entre la sabiduría artesanal rural y la pausa consciente.
-- **Ubicación geográfica:** Corregimiento de Santa Elena, Medellín, Antioquia, Colombia (bosque templado de niebla a ~45 minutos de Medellín).
+- **Ubicación geográfica:** Carrera 35 Este # 10-153, Santa Elena Central, corregimiento de Santa Elena, Medellín, Antioquia, Colombia (bosque templado de niebla a ~45 minutos de Medellín).
 - **Sitio web:** https://pazionart.com
 - **URL directa de Chalets:** https://pazionart.com/chalets
 - **URL directa de Restaurante y Eventos:** https://pazionart.com/restaurante
