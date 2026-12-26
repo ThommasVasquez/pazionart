@@ -296,8 +296,10 @@ export default function UsersSection({
             />
             <select
               value={newRole}
+              disabled={!currentUser.canManagePermissions}
+              title={currentUser.canManagePermissions ? undefined : "Solo Sergio asigna roles"}
               onChange={(e) => setNewRole(e.target.value as "user" | "admin")}
-              className={`px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
+              className={`px-3.5 py-2.5 rounded-xl border text-xs disabled:opacity-50 ${inputCls}`}
             >
               <option value="user">Rol: Equipo Pazionart</option>
               <option value="admin">Rol: Administración Operativa</option>
@@ -467,7 +469,8 @@ export default function UsersSection({
                       className={`px-3 py-2 rounded-lg border text-xs ${inputCls}`}
                     />
                     <select
-                      disabled={isSelf}
+                      disabled={isSelf || !currentUser.canManagePermissions}
+                      title={currentUser.canManagePermissions ? undefined : "Solo Sergio asigna roles"}
                       value={editRole}
                       onChange={(e) => setEditRole(e.target.value)}
                       className={`px-3 py-2 rounded-lg border text-xs disabled:opacity-50 ${inputCls}`}

@@ -99,6 +99,7 @@ import ReservationsSection from "./ReservationsSection";
 import LibrarySection from "./LibrarySection";
 import CenaSection from "./CenaSection";
 import AuditSection from "./AuditSection";
+import PermissionsSection from "./PermissionsSection";
 import UsersSection from "./UsersSection";
 import SignageSection from "./SignageSection";
 import PhonesSection from "./PhonesSection";
@@ -139,7 +140,7 @@ const NAV_GROUPS: Array<{ id: string; label: string; items: IntranetSectionId[] 
   { id: "operacion", label: "Operación", items: ["operations", "shifts", "reservations", "turnovers", "maintenance"] },
   { id: "restaurante", label: "Restaurante y tienda", items: ["restaurant", "shop", "cash"] },
   { id: "recursos", label: "Recursos y comunidad", items: ["library", "cena"] },
-  { id: "admin", label: "Administración", items: ["reports", "payroll", "myrecord", "payables", "compliance", "audit", "users"] },
+  { id: "admin", label: "Administración", items: ["reports", "payroll", "myrecord", "payables", "compliance", "audit", "users", "permissions"] },
 ];
 
 export default function IntranetShell() {
@@ -598,6 +599,16 @@ export default function IntranetShell() {
     setPendingLogin(null);
   };
 
+  // Un aviso o enlace no abre un módulo que Sergio le ocultó a esta persona.
+  const hiddenKey = (user?.hiddenModules || []).join(",");
+  useEffect(() => {
+    const blocked = new Set(hiddenKey ? hiddenKey.split(",") : []);
+    if (blocked.has(activeSection === "meetings" ? "messages" : activeSection)) {
+      const t = window.setTimeout(() => setActiveSection("overview"), 0);
+      return () => window.clearTimeout(t);
+    }
+  }, [hiddenKey, activeSection]);
+
   // Bitácora de actividad: cada sección que se abre.
   useEffect(() => {
     if (!userId) return;
@@ -885,7 +896,9 @@ export default function IntranetShell() {
     );
   }
 
-  const navItems: Array<{
+  // Módulos que Sergio le ocultó a esta persona (Administración → Permisos).
+  const hidden = new Set(user.hiddenModules || []);
+  const allNavItems: Array<{
     id: IntranetSectionId;
     label: string;
     icon: React.ComponentType<{ className?: string }>;
@@ -931,7 +944,11 @@ export default function IntranetShell() {
     ...(user.canManageUsers || user.canManageTeam
       ? [{ id: "users" as const, label: "Equipo y cuentas", icon: Users }]
       : []),
+    ...(user.canManagePermissions
+      ? [{ id: "permissions" as const, label: "Permisos", icon: KeyRound }]
+      : []),
   ];
+  const navItems = allNavItems.filter((item) => !hidden.has(item.id === "meetings" ? "messages" : item.id));
 
   const navById = new Map(navItems.map((item) => [item.id, item]));
   const visibleNavGroups = NAV_GROUPS.map((group) => ({
@@ -1362,6 +1379,8 @@ export default function IntranetShell() {
             <AuditSection user={user} isLight={isLight} />
           )}
 
+          {activeSection === "permissions" && user.canManagePermissions && <PermissionsSection isLight={isLight} />}
+
           {activeSection === "users" && (user.canManageUsers || user.canManageTeam) && (
             <UsersSection
               currentUser={user}
@@ -1475,7 +1494,7 @@ export default function IntranetShell() {
           }}
         />
       )}
-      <AssistantWidget raised={activeSection === "messages"} user={user} isLight={isLight} sections={navItems.map((n) => ({ id: n.id, label: n.label }))} onNavigate={(id) => handleSelectSection(id)} />
+      {!hidden.has("assistant") && <AssistantWidget raised={activeSection === "messages"} user={user} isLight={isLight} sections={navItems.map((n) => ({ id: n.id, label: n.label }))} onNavigate={(id) => handleSelectSection(id)} />}
     </div>
     </PersonBadgeContext.Provider>
     </MentionMeContext.Provider>
