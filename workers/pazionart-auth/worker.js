@@ -9002,7 +9002,7 @@ var worker_default = {
         const targetId = adminUserMatch[1];
         const target = await env.DB.prepare("SELECT id, email, name, role, disabled FROM users WHERE id = ? LIMIT 1").bind(targetId).first();
         if (!target) return json({ ok: false, error: "Usuario no encontrado." }, 404, cors);
-        if (isTopAccount(target) && target.id !== authUser.id) {
+        if (isTopAccount(target) && target.id !== authUser.id && !authUser.canManagePermissions) {
           return json({ ok: false, error: "Esta cuenta solo la puede modificar su titular." }, 403, cors);
         }
         const body = await request.json().catch(() => null);
@@ -9052,7 +9052,7 @@ var worker_default = {
         const targetId = adminPassMatch[1];
         const target = await env.DB.prepare("SELECT id, email, name, role FROM users WHERE id = ? LIMIT 1").bind(targetId).first();
         if (!target) return json({ ok: false, error: "Usuario no encontrado." }, 404, cors);
-        if (isTopAccount(target) && target.id !== authUser.id) {
+        if (isTopAccount(target) && target.id !== authUser.id && !authUser.canManagePermissions) {
           return json({ ok: false, error: "La clave de esta cuenta solo la puede cambiar su titular." }, 403, cors);
         }
         const body = await request.json().catch(() => null);
