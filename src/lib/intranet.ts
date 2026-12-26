@@ -570,6 +570,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   payable_created: "Cuenta por pagar registrada",
   payable_updated: "Cuenta por pagar editada",
   payable_paid: "Pago a proveedor o servicio",
+  payable_receipt_uploaded: "Soporte de pago adjuntado",
   payable_payment_deleted: "Pago anulado",
   payable_voided: "Cuenta por pagar anulada",
   payable_restored: "Cuenta por pagar restaurada",
