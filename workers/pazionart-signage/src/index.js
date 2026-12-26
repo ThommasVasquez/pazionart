@@ -9,7 +9,7 @@ const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const MAX_UPLOAD = 100 * 1024 * 1024; // límite de cuerpo de request en Workers (plan Free/Pro)
 
 // Cuentas de la intranet que pueden gestionar las pantallas (la primera firma el panel de respaldo).
-const SIGNAGE_MANAGER_EMAILS = ['sergio@pazionart.com', 'rachel@pazionart.com'];
+const SIGNAGE_MANAGER_EMAILS = ['sergio@pazionart.com', 'rachel@pazionart.com', 'contabilidad@pazionart.com'];
 const SIGNAGE_MANAGER_EMAIL = SIGNAGE_MANAGER_EMAILS[0];
 
 // Orígenes de la intranet (mismos que el worker pazionart-auth).

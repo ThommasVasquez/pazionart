@@ -12,7 +12,7 @@ var SUPERADMIN_EMAIL = "sandra@pazionart.com";
 var EXCLUSIVE_AVATAR_EMAIL = "sergio@pazionart.com";
 // Administradoras que ven todos los módulos de la intranet (como Dirección), sin ser
 // cuentas protegidas ni recibir los avisos que van solo a Sandra y Sergio.
-var FULL_ACCESS_EMAILS = ["rachel@pazionart.com"];
+var FULL_ACCESS_EMAILS = ["rachel@pazionart.com", "contabilidad@pazionart.com"];
 // Única cuenta que autoriza dispositivos nuevos y ve dispositivos y actividad de todos.
 var DEVICE_APPROVER_EMAIL = EXCLUSIVE_AVATAR_EMAIL;
 // Inicio de sesión en espera de aprobación: vence en un día.

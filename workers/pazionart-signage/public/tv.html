@@ -52,7 +52,7 @@
       data = JSON.parse(localStorage.getItem('pz-feed') || 'null'); // sin internet: último feed conocido
       if (!data) return;
     }
-    if (data.version === version) return;
+    if (data.version === version) { retryMissing(); return; }
     version = data.version;
     stage.classList.toggle('portrait', data.screen.orientation === 'portrait');
     stage.style.setProperty('--fit', data.screen.fit || 'contain');
@@ -60,7 +60,16 @@
     items = data.items;
   }
 
-  async function precache(list) {
+  // Si una descarga se cortó (cambio de red, Wi-Fi inestable), se reintenta en cada consulta del feed
+  // en segundo plano, sin cortar la reproducción. Una sola pasada a la vez.
+  let retrying = false;
+  function retryMissing() {
+    if (retrying || !items.length) return;
+    retrying = true;
+    precache(items, false).finally(() => { retrying = false; });
+  }
+
+  async function precache(list, prune = true) {
     if (!('caches' in window)) return;
     try {
       const cache = await caches.open(MEDIA_CACHE);
@@ -68,7 +77,8 @@
       for (const href of wanted) {
         if (!(await cache.match(href))) { try { await cache.add(href); } catch {} }
       }
-      for (const req of await cache.keys()) if (!wanted.has(req.url)) await cache.delete(req);
+      // Solo la carga de una playlist nueva limpia lo que ya no se usa (el reintento nunca borra)
+      if (prune) for (const req of await cache.keys()) if (!wanted.has(req.url)) await cache.delete(req);
     } catch {}
   }
 
