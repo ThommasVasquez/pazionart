@@ -338,11 +338,10 @@ export default function UsersSection({
             const isResetting = resetId === u.id;
             const isConfirmDelete = deleteId === u.id;
             const isFullAdmin = Boolean(currentUser.canManageUsers);
-            const isProtected =
-              !isSelf &&
-              (u.role === "superadmin" ||
-                u.email === "sandra@pazionart.com" ||
-                u.email === "sergio@pazionart.com");
+            const isTopTarget =
+              u.role === "superadmin" || u.email === "sandra@pazionart.com" || u.email === "sergio@pazionart.com";
+            // Sergio (dueño) también edita y cambia la clave de las cuentas de Dirección; nadie las desactiva ni borra.
+            const isProtected = !isSelf && isTopTarget && !currentUser.canManagePermissions;
 
             return (
               <div
@@ -418,7 +417,7 @@ export default function UsersSection({
                       <KeyRound className="w-3.5 h-3.5" /> Clave
                     </button>
 
-                    {!isSelf && (
+                    {!isSelf && !isTopTarget && (
                       <>
                         <button
                           type="button"
