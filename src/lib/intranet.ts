@@ -26,6 +26,8 @@ export interface PazionartUser {
   canManagePayroll?: boolean;
   canManagePayables?: boolean;
   canViewReports?: boolean;
+  /** Solo Sergio: autoriza dispositivos y ve la actividad de todo el equipo. */
+  canApproveDevices?: boolean;
   lastLoginAt?: string | null;
   previousLoginAt?: string | null;
 }
@@ -413,6 +415,56 @@ export interface AuditLogItem {
   created_at: string;
 }
 
+/** Navegador o app desde el que una persona entra (lo autoriza Sergio). */
+export interface DeviceItem {
+  id: string;
+  user_id: string;
+  user_name: string;
+  user_email: string;
+  label: string;
+  user_agent: string;
+  status: "pending" | "approved" | "rejected" | "revoked";
+  source: "request" | "legacy";
+  ip: string;
+  city: string;
+  region: string;
+  country: string;
+  created_at: string;
+  decided_at: string | null;
+  decided_by: string | null;
+  last_seen_at: string | null;
+  last_ip: string;
+  last_city: string;
+  last_region: string;
+  last_country: string;
+  active_sessions: number;
+}
+
+/** Una acción de alguien en la app o la web (bitácora de actividad). */
+export interface ActivityItem {
+  id: number;
+  user_id: string | null;
+  user_name: string;
+  device_id: string | null;
+  device_label: string;
+  kind: "api" | "view" | "login";
+  method: string;
+  path: string;
+  detail: string;
+  status: number | null;
+  ip: string;
+  city: string;
+  region: string;
+  country: string;
+  created_at: string;
+}
+
+/** «Medellín, Antioquia, CO» (ubicación aproximada por la IP). */
+export function formatPlace(p: { city?: string; region?: string; country?: string }): string {
+  const parts = [p.city, p.region, p.country].filter(Boolean);
+  return parts.length ? parts.join(", ") : "Ubicación desconocida";
+}
+
 export interface DashboardData {
   today: string;
   stats: {
@@ -525,6 +577,13 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   signage_screen_saved: "Pantallas TV: pantalla guardada",
   signage_screen_deleted: "Pantallas TV: pantalla eliminada",
   login: "Inicio de sesión",
+  login_failed: "Contraseña incorrecta",
+  login_pending: "Dispositivo nuevo en espera",
+  login_blocked: "Intento desde dispositivo bloqueado",
+  device_approved: "Dispositivo autorizado",
+  device_rejected: "Dispositivo rechazado",
+  device_revoked: "Dispositivo bloqueado",
+  legacy_sessions_closed: "Sesiones anteriores cerradas",
   logout: "Cierre de sesión",
   password_changed: "Cambio de contraseña propio",
   password_reset: "Contraseña restablecida",
@@ -1354,6 +1413,59 @@ export function getApiBase(): string {
   return AUTH_API_BASE.replace(/\/$/, "");
 }
 
+export const DEVICE_ID_KEY = "pazionart_device_id";
+/** Token de un inicio de sesión que espera la aprobación de Sergio. */
+export const PENDING_TOKEN_KEY = "pazionart_pending_token";
+
+/** Llave al azar de este navegador o app; con ella Sergio autoriza el dispositivo. */
+export function getDeviceId(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    let id = window.localStorage.getItem(DEVICE_ID_KEY);
+    if (!id || !/^[A-Za-z0-9-]{16,80}$/.test(id)) {
+      id = crypto.randomUUID();
+      window.localStorage.setItem(DEVICE_ID_KEY, id);
+    }
+    return id;
+  } catch {
+    return "";
+  }
+}
+
+export function setDeviceId(id: string | undefined | null): void {
+  if (typeof window === "undefined" || !id) return;
+  try {
+    window.localStorage.setItem(DEVICE_ID_KEY, id);
+  } catch {}
+}
+
+/** Datos del dispositivo para nombrarlo en la solicitud («app instalada», iPad). */
+export function deviceHint(): { standalone: boolean; touch: boolean } {
+  if (typeof window === "undefined") return { standalone: false, touch: false };
+  const nav = navigator as Navigator & { standalone?: boolean };
+  return {
+    standalone: Boolean(nav.standalone) || window.matchMedia?.("(display-mode: standalone)").matches === true,
+    touch: (navigator.maxTouchPoints || 0) > 1,
+  };
+}
+
+export function getPendingToken(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(PENDING_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setPendingToken(token: string | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (token) window.localStorage.setItem(PENDING_TOKEN_KEY, token);
+    else window.localStorage.removeItem(PENDING_TOKEN_KEY);
+  } catch {}
+}
+
 export function getStoredToken(): string | null {
   if (typeof window === "undefined") return null;
   try {
@@ -1374,10 +1486,13 @@ export function setStoredToken(token: string | null): void {
 /** Error de la API con su código HTTP (0 = sin conexión). */
 export class IntranetApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  /** Respuesta completa del servidor (p. ej. «pending» al entrar desde un dispositivo nuevo). */
+  data: Record<string, unknown>;
+  constructor(message: string, status: number, data: Record<string, unknown> = {}) {
     super(message);
     this.name = "IntranetApiError";
     this.status = status;
+    this.data = data;
   }
 }
 
@@ -1390,6 +1505,8 @@ export async function intranetFetch<T>(
   if (token && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${token}`);
   }
+  const deviceId = getDeviceId();
+  if (deviceId && !headers.has("X-Device-Id")) headers.set("X-Device-Id", deviceId);
   if (
     options.body &&
     !(options.body instanceof FormData) &&
@@ -1415,7 +1532,7 @@ export async function intranetFetch<T>(
   };
 
   if (!res.ok || data.ok === false) {
-    throw new IntranetApiError(data.error || "No se pudo completar la solicitud.", res.status);
+    throw new IntranetApiError(data.error || "No se pudo completar la solicitud.", res.status, data as Record<string, unknown>);
   }
 
   return data;

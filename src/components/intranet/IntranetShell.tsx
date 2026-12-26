@@ -54,9 +54,14 @@ import ThemeSwitch from "@/components/ThemeSwitch";
 import { usePreferences } from "@/context/PreferencesContext";
 import {
   ROLE_LABELS,
+  deviceHint,
+  getDeviceId,
+  getPendingToken,
   getStoredToken,
   IntranetApiError,
   intranetFetch,
+  setDeviceId,
+  setPendingToken,
   setStoredToken,
   type DashboardData,
   type PazionartUser,
@@ -393,6 +398,8 @@ export default function IntranetShell() {
   // Dentro de la app instalada no se ofrece ir al sitio público.
   const installedApp = useInstalledApp();
   const [loginError, setLoginError] = useState<string | null>(null);
+  // Contraseña correcta en un dispositivo nuevo: se espera a que Sergio lo autorice.
+  const [pendingLogin, setPendingLogin] = useState<{ token: string; label?: string; place?: string } | null>(null);
 
   // Modal cambio de contraseña propio (todos menos Sandra)
   const [showPwModal, setShowPwModal] = useState(false);
@@ -463,6 +470,8 @@ export default function IntranetShell() {
     (async () => {
       const token = getStoredToken();
       if (!token) {
+        const pendingToken = getPendingToken();
+        if (active && pendingToken) setPendingLogin({ token: pendingToken });
         if (active) setCheckingAuth(false);
         return;
       }
@@ -507,19 +516,33 @@ export default function IntranetShell() {
         token: string;
         user: PazionartUser;
         channels: UserChannel[];
+        deviceId?: string;
       }>("/api/login", {
         method: "POST",
         body: JSON.stringify({
           email: email.trim().toLowerCase(),
           password,
+          deviceId: getDeviceId(),
+          device: deviceHint(),
         }),
       });
+      setDeviceId(res.deviceId);
+      setPendingToken(null);
       setStoredToken(res.token);
       setUser(res.user);
       setChannels(res.channels || []);
       setPassword("");
       await loadWorkspaceData();
     } catch (err) {
+      const data = err instanceof IntranetApiError ? err.data : {};
+      if (typeof data.deviceId === "string") setDeviceId(data.deviceId);
+      if (data.pending && typeof data.pendingToken === "string") {
+        const device = (data.device || {}) as { label?: string; place?: string };
+        setPendingToken(data.pendingToken);
+        setPendingLogin({ token: data.pendingToken, label: device.label, place: device.place });
+        setPassword("");
+        return;
+      }
       setLoginError(
         err instanceof Error ? err.message : "No se pudo iniciar sesión."
       );
@@ -527,6 +550,58 @@ export default function IntranetShell() {
       setLoginLoading(false);
     }
   };
+
+  // Mientras se espera la autorización se pregunta cada 5 s; al aprobarla se entra solo.
+  useEffect(() => {
+    if (!pendingLogin) return;
+    let alive = true;
+    const check = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const res = await intranetFetch<{ ok: boolean; status: "pending" | "approved" | "denied" }>("/api/device/status", {
+          headers: { Authorization: `Bearer ${pendingLogin.token}` },
+        });
+        if (!alive || res.status === "pending") return;
+        setPendingToken(null);
+        if (res.status === "denied") {
+          setPendingLogin(null);
+          setLoginError("Este dispositivo no fue autorizado o la solicitud venció. Habla con Sergio.");
+          return;
+        }
+        setStoredToken(pendingLogin.token);
+        const me = await intranetFetch<{ ok: boolean; user: PazionartUser; channels: UserChannel[] }>("/api/me");
+        if (!alive) return;
+        setPendingLogin(null);
+        setUser(me.user);
+        setChannels(me.channels || []);
+        await loadWorkspaceData();
+      } catch {
+        // Sin señal: se vuelve a intentar en el siguiente ciclo.
+      }
+    };
+    void check();
+    const timer = window.setInterval(check, 5000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [pendingLogin]);
+
+  const cancelPendingLogin = () => {
+    setPendingToken(null);
+    setPendingLogin(null);
+  };
+
+  // Bitácora de actividad: cada sección que se abre.
+  useEffect(() => {
+    if (!userId) return;
+    void intranetFetch("/api/activity/view", {
+      method: "POST",
+      body: JSON.stringify({ section: activeSection }),
+    }).catch(() => {});
+  }, [userId, activeSection]);
 
   const handleLogout = async () => {
     await disablePush().catch(() => {});
@@ -676,6 +751,36 @@ export default function IntranetShell() {
             </p>
           </div>
 
+          {pendingLogin ? (
+            <div className={`rounded-3xl border p-6 sm:p-8 space-y-4 shadow-xl text-center ${sidebarBg}`}>
+              <ShieldCheck className="w-10 h-10 mx-auto text-[#8D996E]" />
+              <div>
+                <h1 className="text-3xl">Esperando autorización</h1>
+                <p className={`text-sm mt-2 ${muted}`}>
+                  Este dispositivo es nuevo. Por seguridad, Sergio debe autorizarlo antes de que puedas entrar.
+                  Ya le llegó el aviso; esta pantalla se abre sola cuando lo apruebe.
+                </p>
+              </div>
+              {(pendingLogin.label || pendingLogin.place) && (
+                <p className={`text-xs ${muted}`}>
+                  {[pendingLogin.label, pendingLogin.place].filter(Boolean).join(" · ")}
+                </p>
+              )}
+              <div className={`inline-flex items-center gap-2 text-xs ${muted}`}>
+                <Loader2 className="w-4 h-4 animate-spin text-[#8D996E]" />
+                Revisando cada pocos segundos…
+              </div>
+              <div>
+                <button
+                  type="button"
+                  onClick={cancelPendingLogin}
+                  className={`text-xs underline cursor-pointer ${muted}`}
+                >
+                  Cancelar y volver al inicio de sesión
+                </button>
+              </div>
+            </div>
+          ) : (
           <form
             onSubmit={handleLogin}
             className={`rounded-3xl border p-6 sm:p-8 space-y-4 shadow-xl ${sidebarBg}`}
@@ -767,6 +872,7 @@ export default function IntranetShell() {
               </div>
             )}
           </form>
+          )}
         </div>
         <div className="mt-10 flex justify-center">
           <EnergySoftSignature size="sm" />

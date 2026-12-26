@@ -1213,7 +1213,7 @@ export default function AnnouncementsSection({
 
                   {(user.canManageOperations || ann.author_id === user.id) && (
                     <div className="flex items-center gap-1 shrink-0">
-                      {(ann.author_id === user.id || user.canManageUsers) && (
+                      {ann.author_id === user.id && (
                         <button
                           type="button"
                           disabled={isBusy}

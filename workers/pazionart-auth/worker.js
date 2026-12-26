@@ -13,6 +13,12 @@ var EXCLUSIVE_AVATAR_EMAIL = "sergio@pazionart.com";
 // Administradoras que ven todos los módulos de la intranet (como Dirección), sin ser
 // cuentas protegidas ni recibir los avisos que van solo a Sandra y Sergio.
 var FULL_ACCESS_EMAILS = ["rachel@pazionart.com"];
+// Única cuenta que autoriza dispositivos nuevos y ve dispositivos y actividad de todos.
+var DEVICE_APPROVER_EMAIL = EXCLUSIVE_AVATAR_EMAIL;
+// Inicio de sesión en espera de aprobación: vence en un día.
+var PENDING_LOGIN_TTL_SECONDS = 24 * 60 * 60;
+// La actividad se guarda un año.
+var ACTIVITY_RETENTION_DAYS = 365;
 var MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 var DEFAULT_CHANNELS = [
   { slug: "instagram", name: "Instagram", category: "social", url: "https://www.instagram.com/", handle: "@pazionart", sort: 1 },
@@ -27,7 +33,7 @@ function corsHeaders(request) {
   return {
     "Access-Control-Allow-Origin": allowed ? origin : "https://pazionart.com",
     "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Device-Id",
     "Access-Control-Expose-Headers": "Content-Disposition, Content-Type",
     "Vary": "Origin"
   };
@@ -138,6 +144,7 @@ function formatUser(row, fallbackLastLoginIso = null) {
     canManagePayroll: seesAll,
     canManagePayables: seesAll,
     canViewReports: seesAll,
+    canApproveDevices: isDeviceApprover(row),
     lastLoginAt: row.last_login_at || fallbackLastLoginIso || null,
     previousLoginAt: row.previous_login_at || null
   };
@@ -447,31 +454,180 @@ async function notifyTaskAssigned(env, actor, task) {
   });
 }
 __name(notifyTaskAssigned, "notifyTaskAssigned");
+function isDeviceApprover(row) {
+  return String(row?.email || "").toLowerCase() === DEVICE_APPROVER_EMAIL && row?.role === "admin";
+}
+__name(isDeviceApprover, "isDeviceApprover");
+// Usuario autenticado de cada petición (para la bitácora de actividad).
+var REQUEST_AUTH = /* @__PURE__ */ new WeakMap();
+// Dispositivo y ubicación aproximada (por IP, la da Cloudflare) de una petición.
+function requestMeta(request) {
+  const cf = request.cf || {};
+  return {
+    ip: String(request.headers.get("CF-Connecting-IP") || "").slice(0, 64),
+    city: String(cf.city || "").slice(0, 80),
+    region: String(cf.region || "").slice(0, 80),
+    country: String(cf.country || "").slice(0, 8),
+    userAgent: String(request.headers.get("User-Agent") || "").slice(0, 400)
+  };
+}
+__name(requestMeta, "requestMeta");
+function formatPlace(m) {
+  const parts = [m?.city, m?.region, m?.country].filter(Boolean);
+  return parts.length ? parts.join(", ") : "Ubicaci\xF3n desconocida";
+}
+__name(formatPlace, "formatPlace");
+// «iPhone · Safari», «Android (SM-S918B) · app instalada», «Windows · Chrome»…
+function describeDevice(ua, hint = {}) {
+  ua = String(ua || "");
+  let os = "Dispositivo";
+  if (/iPhone/.test(ua)) os = "iPhone";
+  else if (/iPad/.test(ua) || /Macintosh/.test(ua) && hint.touch) os = "iPad";
+  else if (/Android/.test(ua)) {
+    const m = ua.match(/Android [\d.]+; ([^;)]+?)(?: Build[^;)]*)?\)/);
+    const model = m ? m[1].trim() : "";
+    os = model && model !== "K" && !/^wv$/i.test(model) ? "Android (" + model.slice(0, 30) + ")" : "Android";
+  } else if (/CrOS/.test(ua)) os = "Chromebook";
+  else if (/Macintosh|Mac OS X/.test(ua)) os = "Mac";
+  else if (/Windows/.test(ua)) os = "Windows";
+  else if (/Linux/.test(ua)) os = "Linux";
+  let browser = "";
+  if (/Edg(A|iOS)?\//.test(ua)) browser = "Edge";
+  else if (/OPR\//.test(ua)) browser = "Opera";
+  else if (/SamsungBrowser/.test(ua)) browser = "Samsung Internet";
+  else if (/CriOS|Chrome\//.test(ua)) browser = "Chrome";
+  else if (/FxiOS|Firefox\//.test(ua)) browser = "Firefox";
+  else if (/Safari\//.test(ua)) browser = "Safari";
+  const app = hint.standalone ? "app instalada" : browser;
+  return (os + (app ? " \xB7 " + app : "")).slice(0, 80);
+}
+__name(describeDevice, "describeDevice");
+function cleanDeviceKey(raw) {
+  const key = String(raw || "").trim();
+  return /^[A-Za-z0-9-]{16,80}$/.test(key) ? key : "";
+}
+__name(cleanDeviceKey, "cleanDeviceKey");
+async function findDevice(env, userId, deviceKey) {
+  if (!deviceKey) return null;
+  return env.DB.prepare("SELECT * FROM devices WHERE user_id = ? AND key_hash = ? LIMIT 1").bind(userId, await sha256Hex(deviceKey)).first();
+}
+__name(findDevice, "findDevice");
+async function createDevice(env, userId, deviceKey, meta, label, status, source) {
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const id = makeId("dev");
+  await env.DB.prepare(
+    "INSERT INTO devices (id, user_id, key_hash, label, user_agent, status, source, ip, city, region, country, created_at, decided_at, decided_by, last_seen_at, last_ip, last_city, last_region, last_country) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+  ).bind(
+    id, userId, await sha256Hex(deviceKey), label, meta.userAgent, status, source, meta.ip, meta.city, meta.region, meta.country, nowIso,
+    status === "approved" ? nowIso : null, status === "approved" ? source === "legacy" ? "Sesi\xF3n anterior" : null : null,
+    nowIso, meta.ip, meta.city, meta.region, meta.country
+  ).run();
+  return env.DB.prepare("SELECT * FROM devices WHERE id = ? LIMIT 1").bind(id).first();
+}
+__name(createDevice, "createDevice");
+async function touchDevice(env, deviceId, meta) {
+  await env.DB.prepare("UPDATE devices SET last_seen_at = ?, last_ip = ?, last_city = ?, last_region = ?, last_country = ? WHERE id = ?").bind((/* @__PURE__ */ new Date()).toISOString(), meta.ip, meta.city, meta.region, meta.country, deviceId).run();
+}
+__name(touchDevice, "touchDevice");
 async function authenticate(request, env) {
   const token = extractBearer(request);
   if (!token) return null;
   const tokenHash = await sha256Hex(token);
   const now = Math.floor(Date.now() / 1e3);
   const row = await env.DB.prepare(
-    "SELECT u.id, u.email, u.name, u.role, u.avatar_url, u.job_title, u.phone, u.notify_prefs_json, u.disabled, u.password_hash, u.last_login_at, u.previous_login_at, s.expires_at, s.created_at AS session_created_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND u.disabled = 0 LIMIT 1"
+    "SELECT u.id, u.email, u.name, u.role, u.avatar_url, u.job_title, u.phone, u.notify_prefs_json, u.disabled, u.password_hash, u.last_login_at, u.previous_login_at, s.expires_at, s.created_at AS session_created_at, s.device_id, d.label AS device_label FROM sessions s JOIN users u ON u.id = s.user_id LEFT JOIN devices d ON d.id = s.device_id WHERE s.token_hash = ? AND u.disabled = 0 LIMIT 1"
   ).bind(tokenHash).first();
   if (!row || row.expires_at < now) {
     if (row) await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(tokenHash).run();
     return null;
   }
+  let deviceId = row.device_id || null;
+  let deviceLabel = row.device_label || "";
+  // Sesión de antes de la aprobación de dispositivos: ya estaba autorizada. Su
+  // dispositivo queda registrado como aprobado en cuanto la app envía su llave.
+  if (!deviceId) {
+    const deviceKey = cleanDeviceKey(request.headers.get("X-Device-Id"));
+    if (deviceKey) {
+      try {
+        const meta = requestMeta(request);
+        let device = await findDevice(env, row.id, deviceKey);
+        if (!device) device = await createDevice(env, row.id, deviceKey, meta, describeDevice(meta.userAgent), "approved", "legacy");
+        if (device) {
+          await env.DB.prepare("UPDATE sessions SET device_id = ? WHERE token_hash = ?").bind(device.id, tokenHash).run();
+          deviceId = device.id;
+          deviceLabel = device.label;
+        }
+      } catch (err) {
+        console.error(JSON.stringify({ event: "legacy_device_bind_error", message: String(err) }));
+      }
+    }
+  }
   const fallbackIso = row.session_created_at ? new Date(row.session_created_at * 1e3).toISOString() : null;
-  return {
+  const authUser = {
     ...formatUser(row, fallbackIso),
     _passwordHash: row.password_hash,
-    _tokenHash: tokenHash
+    _tokenHash: tokenHash,
+    _deviceId: deviceId,
+    _deviceLabel: deviceLabel
   };
+  REQUEST_AUTH.set(request, authUser);
+  return authUser;
 }
 __name(authenticate, "authenticate");
 function publicUser(authUser) {
-  const { _passwordHash, _tokenHash, ...rest } = authUser;
+  const { _passwordHash, _tokenHash, _deviceId, _deviceLabel, ...rest } = authUser;
   return rest;
 }
 __name(publicUser, "publicUser");
+// Bitácora de actividad: cada llamada a la API de una persona con sesión.
+async function logActivity(env, request, response, extra = {}) {
+  try {
+    const url = new URL(request.url);
+    if (request.method === "OPTIONS" || url.pathname === "/health") return;
+    // Estas rutas escriben su propio registro (con más detalle).
+    if (!extra.kind && (url.pathname === "/api/login" || url.pathname === "/api/activity/view")) return;
+    let actor = REQUEST_AUTH.get(request) || null;
+    if (!actor && !extra.user) {
+      const token = extractBearer(request);
+      if (!token) return;
+      const row = await env.DB.prepare(
+        "SELECT u.id, u.name, s.device_id, d.label AS device_label FROM sessions s JOIN users u ON u.id = s.user_id LEFT JOIN devices d ON d.id = s.device_id WHERE s.token_hash = ? LIMIT 1"
+      ).bind(await sha256Hex(token)).first();
+      if (!row) return;
+      actor = { id: row.id, name: row.name, _deviceId: row.device_id, _deviceLabel: row.device_label || "" };
+    }
+    const user = extra.user || actor;
+    const meta = requestMeta(request);
+    await env.DB.prepare(
+      "INSERT INTO activity_log (user_id, user_name, device_id, device_label, kind, method, path, detail, status, ip, city, region, country, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    ).bind(
+      user.id || null,
+      String(user.name || ""),
+      extra.deviceId !== void 0 ? extra.deviceId : user._deviceId || null,
+      String(extra.deviceLabel !== void 0 ? extra.deviceLabel : user._deviceLabel || describeDevice(meta.userAgent)).slice(0, 80),
+      extra.kind || "api",
+      request.method,
+      url.pathname.slice(0, 200),
+      String(extra.detail || "").slice(0, 200),
+      response ? response.status : null,
+      meta.ip,
+      meta.city,
+      meta.region,
+      meta.country,
+      (/* @__PURE__ */ new Date()).toISOString()
+    ).run();
+  } catch (err) {
+    console.error(JSON.stringify({ event: "activity_log_write_failed", message: String(err) }));
+  }
+}
+__name(logActivity, "logActivity");
+// Actividad de más de un año e inicios de sesión en espera ya vencidos.
+async function cleanupSecurityLogs(env) {
+  const cutoff = new Date(Date.now() - ACTIVITY_RETENTION_DAYS * 864e5).toISOString();
+  await env.DB.prepare("DELETE FROM activity_log WHERE created_at < ?").bind(cutoff).run();
+  await env.DB.prepare("DELETE FROM pending_logins WHERE expires_at < ?").bind(Math.floor(Date.now() / 1e3)).run();
+}
+__name(cleanupSecurityLogs, "cleanupSecurityLogs");
 async function logAudit(env, actor, { action, category, targetLabel = "", details = "" }) {
   try {
     await env.DB.prepare(
@@ -4868,13 +5024,24 @@ var worker_default = {
       ctx.waitUntil(remindCompliance(env).catch((err) => console.error(JSON.stringify({ event: "compliance_cron_error", message: String(err) }))));
       ctx.waitUntil(remindMaintenance(env).catch((err) => console.error(JSON.stringify({ event: "maintenance_cron_error", message: String(err) }))));
       ctx.waitUntil(remindLowStock(env).catch((err) => console.error(JSON.stringify({ event: "low_stock_cron_error", message: String(err) }))));
+      ctx.waitUntil(cleanupSecurityLogs(env).catch((err) => console.error(JSON.stringify({ event: "security_cleanup_error", message: String(err) }))));
       ctx.waitUntil(cleanupAssistantFiles(env).catch((err) => console.error(JSON.stringify({ event: "assistant_cleanup_error", message: String(err) }))));
     }
     if (new Date(event.scheduledTime).getUTCMinutes() % 15 === 0) {
       ctx.waitUntil(syncAllIcalFeeds(env).catch((err) => console.error(JSON.stringify({ event: "ical_cron_error", message: String(err) }))));
     }
   },
+  // Toda petición con sesión queda en la bitácora de actividad (sin frenar la respuesta).
   async fetch(request, env, ctx) {
+    let response;
+    try {
+      response = await worker_default.handleFetch(request, env, ctx);
+      return response;
+    } finally {
+      ctx.waitUntil(logActivity(env, request, response));
+    }
+  },
+  async handleFetch(request, env, ctx) {
     env = { ...env, __ctx: ctx };
     const url = new URL(request.url);
     const cors = corsHeaders(request);
@@ -4890,35 +5057,226 @@ var worker_default = {
         const email = String(body?.email || "").trim().toLowerCase();
         const password = String(body?.password || "");
         if (!email || !password) return json({ ok: false, error: "Ingresa tu correo y contrase\xF1a." }, 400, cors);
+        const meta = requestMeta(request);
+        const hint = { standalone: Boolean(body?.device?.standalone), touch: Boolean(body?.device?.touch) };
+        const place = formatPlace(meta);
         const user = await env.DB.prepare(
           "SELECT id, email, name, role, avatar_url, job_title, phone, password_hash, disabled, last_login_at FROM users WHERE email = ? LIMIT 1"
         ).bind(email).first();
         if (!user) return json({ ok: false, error: "Correo o contrase\xF1a incorrectos." }, 401, cors);
         if (user.disabled) return json({ ok: false, error: "Esta cuenta est\xE1 desactivada. Comun\xEDcate con administraci\xF3n." }, 403, cors);
         const valid = await verifyPassword(password, user.password_hash);
-        if (!valid) return json({ ok: false, error: "Correo o contrase\xF1a incorrectos." }, 401, cors);
+        const formattedUser = formatUser(user);
+        if (!valid) {
+          await logAudit(env, formattedUser, {
+            action: "login_failed",
+            category: "auth",
+            targetLabel: describeDevice(meta.userAgent, hint),
+            details: "Contrase\xF1a incorrecta \xB7 " + place + (meta.ip ? " \xB7 IP " + meta.ip : "")
+          });
+          await logActivity(env, request, null, { kind: "login", user: formattedUser, deviceId: null, deviceLabel: describeDevice(meta.userAgent, hint), detail: "Contrase\xF1a incorrecta" });
+          return json({ ok: false, error: "Correo o contrase\xF1a incorrectos." }, 401, cors);
+        }
+        // Cada navegador o app tiene su llave; sin llave (app vieja) se le asigna una.
+        let deviceKey = cleanDeviceKey(body?.deviceId);
+        if (!deviceKey) deviceKey = crypto.randomUUID();
+        const label = describeDevice(meta.userAgent, hint);
+        let device = await findDevice(env, user.id, deviceKey);
+        if (!device) device = await createDevice(env, user.id, deviceKey, meta, label, "pending", "request");
+        else await touchDevice(env, device.id, meta);
         const rawTokenBytes = new Uint8Array(32);
         crypto.getRandomValues(rawTokenBytes);
         const token = toHex(rawTokenBytes);
         const tokenHash = await sha256Hex(token);
         const nowSec = Math.floor(Date.now() / 1e3);
         const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+        if (device.status === "rejected" || device.status === "revoked") {
+          await logAudit(env, formattedUser, {
+            action: "login_blocked",
+            category: "auth",
+            targetLabel: device.label || label,
+            details: "Dispositivo sin autorizaci\xF3n \xB7 " + place + (meta.ip ? " \xB7 IP " + meta.ip : "")
+          });
+          await logActivity(env, request, null, { kind: "login", user: formattedUser, deviceId: device.id, deviceLabel: device.label || label, detail: "Bloqueado: dispositivo sin autorizaci\xF3n" });
+          return json({ ok: false, deviceStatus: device.status, deviceId: deviceKey, error: "Este dispositivo no tiene autorizaci\xF3n para entrar. Habla con Sergio." }, 403, cors);
+        }
+        if (device.status !== "approved") {
+          // Contraseña correcta en un dispositivo nuevo: espera a que Sergio lo apruebe.
+          await env.DB.prepare("INSERT INTO pending_logins (token_hash, user_id, device_id, expires_at, created_at) VALUES (?, ?, ?, ?, ?)").bind(tokenHash, user.id, device.id, nowSec + PENDING_LOGIN_TTL_SECONDS, nowSec).run();
+          const lastNotice = device.notified_at ? Date.parse(device.notified_at) : 0;
+          if (!lastNotice || Date.now() - lastNotice > 10 * 60 * 1e3) {
+            await env.DB.prepare("UPDATE devices SET notified_at = ? WHERE id = ?").bind(nowIso, device.id).run();
+            const approver = await env.DB.prepare("SELECT id FROM users WHERE email = ? AND role = 'admin' AND disabled = 0 LIMIT 1").bind(DEVICE_APPROVER_EMAIL).first();
+            if (approver) {
+              await notifyUsers(env, { id: null, name: user.name }, [approver.id], {
+                kind: "device_request",
+                urgent: true,
+                title: user.name + " pide entrar desde un dispositivo nuevo",
+                body: (device.label || label) + " \xB7 " + place,
+                section: "audit",
+                refId: device.id
+              });
+            }
+          }
+          await logAudit(env, formattedUser, {
+            action: "login_pending",
+            category: "auth",
+            targetLabel: device.label || label,
+            details: "Espera aprobaci\xF3n de Sergio \xB7 " + place + (meta.ip ? " \xB7 IP " + meta.ip : "")
+          });
+          await logActivity(env, request, null, { kind: "login", user: formattedUser, deviceId: device.id, deviceLabel: device.label || label, detail: "En espera de aprobaci\xF3n" });
+          return json({
+            ok: false,
+            pending: true,
+            pendingToken: token,
+            deviceId: deviceKey,
+            device: { label: device.label || label, place },
+            error: "Este dispositivo es nuevo: Sergio debe autorizarlo antes de que puedas entrar."
+          }, 403, cors);
+        }
         const expiresAt = nowSec + SESSION_TTL_SECONDS;
         const previousLoginAt = user.last_login_at || null;
-        await env.DB.prepare("INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)").bind(tokenHash, user.id, expiresAt, nowSec).run();
+        await env.DB.prepare("INSERT INTO sessions (token_hash, user_id, expires_at, created_at, device_id) VALUES (?, ?, ?, ?, ?)").bind(tokenHash, user.id, expiresAt, nowSec, device.id).run();
         await env.DB.prepare("UPDATE users SET previous_login_at = ?, last_login_at = ? WHERE id = ?").bind(previousLoginAt, nowIso, user.id).run();
         const channels = await getUserChannels(env, user.id);
         const formatted = formatUser({ ...user, last_login_at: nowIso, previous_login_at: previousLoginAt });
         await logAudit(env, formatted, {
           action: "login",
           category: "auth",
-          targetLabel: "Intranet Pazionart",
-          details: "Inicio de sesi\xF3n exitoso"
+          targetLabel: device.label || label,
+          details: "Inicio de sesi\xF3n \xB7 " + place + (meta.ip ? " \xB7 IP " + meta.ip : "")
         });
-        return json({ ok: true, token, expiresAt, user: formatted, channels }, 200, cors);
+        await logActivity(env, request, null, { kind: "login", user: formatted, deviceId: device.id, deviceLabel: device.label || label, detail: "Inicio de sesi\xF3n" });
+        return json({ ok: true, token, expiresAt, user: formatted, channels, deviceId: deviceKey }, 200, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_login_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo iniciar sesi\xF3n. Intenta nuevamente." }, 500, cors);
+      }
+    }
+    // Pantalla de espera: ¿ya aprobó Sergio este dispositivo? (con el token en espera)
+    if (request.method === "GET" && url.pathname === "/api/device/status") {
+      try {
+        const token = extractBearer(request);
+        if (!token) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        const tokenHash = await sha256Hex(token);
+        const nowSec = Math.floor(Date.now() / 1e3);
+        const session = await env.DB.prepare("SELECT expires_at FROM sessions WHERE token_hash = ? LIMIT 1").bind(tokenHash).first();
+        if (session && session.expires_at > nowSec) return json({ ok: true, status: "approved" }, 200, cors);
+        const pending = await env.DB.prepare("SELECT expires_at FROM pending_logins WHERE token_hash = ? LIMIT 1").bind(tokenHash).first();
+        if (pending && pending.expires_at > nowSec) return json({ ok: true, status: "pending" }, 200, cors);
+        return json({ ok: true, status: "denied" }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "device_status_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo consultar la autorizaci\xF3n." }, 500, cors);
+      }
+    }
+    if (request.method === "GET" && url.pathname === "/api/devices") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canApproveDevices) return json({ ok: false, error: "Solo Sergio administra los dispositivos." }, 403, cors);
+        const nowSec = Math.floor(Date.now() / 1e3);
+        const res = await env.DB.prepare(
+          "SELECT d.id, d.user_id, u.name AS user_name, u.email AS user_email, d.label, d.user_agent, d.status, d.source, d.ip, d.city, d.region, d.country, d.created_at, d.decided_at, d.decided_by, d.last_seen_at, d.last_ip, d.last_city, d.last_region, d.last_country, (SELECT COUNT(*) FROM sessions s WHERE s.device_id = d.id AND s.expires_at > ?) AS active_sessions FROM devices d JOIN users u ON u.id = d.user_id ORDER BY CASE d.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END, COALESCE(d.last_seen_at, d.created_at) DESC LIMIT 400"
+        ).bind(nowSec).all();
+        const legacy = await env.DB.prepare(
+          "SELECT u.id AS user_id, u.name AS user_name, COUNT(*) AS sessions FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.device_id IS NULL AND s.expires_at > ? GROUP BY u.id ORDER BY u.name"
+        ).bind(nowSec).all();
+        return json({ ok: true, devices: res.results || [], legacySessions: legacy.results || [], currentDeviceId: authUser._deviceId || null }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "devices_list_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudieron cargar los dispositivos." }, 500, cors);
+      }
+    }
+    const deviceActionMatch = url.pathname.match(/^\/api\/devices\/([A-Za-z0-9_-]+)\/(approve|block)$/);
+    if (request.method === "POST" && deviceActionMatch) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canApproveDevices) return json({ ok: false, error: "Solo Sergio autoriza dispositivos." }, 403, cors);
+        const [, deviceId, action] = deviceActionMatch;
+        const device = await env.DB.prepare("SELECT d.*, u.name AS user_name, u.email AS user_email FROM devices d JOIN users u ON u.id = d.user_id WHERE d.id = ? LIMIT 1").bind(deviceId).first();
+        if (!device) return json({ ok: false, error: "Dispositivo no encontrado." }, 404, cors);
+        const nowSec = Math.floor(Date.now() / 1e3);
+        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+        const place = formatPlace(device);
+        if (action === "approve") {
+          await env.DB.batch([
+            env.DB.prepare("UPDATE devices SET status = 'approved', decided_at = ?, decided_by = ? WHERE id = ?").bind(nowIso, authUser.name, deviceId),
+            // Quien esperaba en la pantalla de aprobación entra sin volver a escribir la contraseña.
+            env.DB.prepare("INSERT OR IGNORE INTO sessions (token_hash, user_id, expires_at, created_at, device_id) SELECT token_hash, user_id, ?, ?, device_id FROM pending_logins WHERE device_id = ? AND expires_at > ?").bind(nowSec + SESSION_TTL_SECONDS, nowSec, deviceId, nowSec),
+            env.DB.prepare("DELETE FROM pending_logins WHERE device_id = ?").bind(deviceId)
+          ]);
+          await logAudit(env, authUser, { action: "device_approved", category: "auth", targetLabel: device.user_name + " \xB7 " + device.label, details: place });
+        } else {
+          if (deviceId === authUser._deviceId) return json({ ok: false, error: "No puedes bloquear el dispositivo que est\xE1s usando ahora." }, 400, cors);
+          const nextStatus = device.status === "pending" ? "rejected" : "revoked";
+          await env.DB.batch([
+            env.DB.prepare("UPDATE devices SET status = ?, decided_at = ?, decided_by = ? WHERE id = ?").bind(nextStatus, nowIso, authUser.name, deviceId),
+            env.DB.prepare("DELETE FROM sessions WHERE device_id = ?").bind(deviceId),
+            env.DB.prepare("DELETE FROM pending_logins WHERE device_id = ?").bind(deviceId)
+          ]);
+          await logAudit(env, authUser, { action: nextStatus === "rejected" ? "device_rejected" : "device_revoked", category: "auth", targetLabel: device.user_name + " \xB7 " + device.label, details: place });
+        }
+        return json({ ok: true }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "device_action_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo actualizar el dispositivo." }, 500, cors);
+      }
+    }
+    // Cierra las sesiones de antes que aún no identifican su dispositivo (de una persona).
+    const legacyCloseMatch = url.pathname.match(/^\/api\/devices\/legacy\/([A-Za-z0-9_-]+)$/);
+    if (request.method === "DELETE" && legacyCloseMatch) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canApproveDevices) return json({ ok: false, error: "Solo Sergio administra los dispositivos." }, 403, cors);
+        const targetId = legacyCloseMatch[1];
+        await env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND device_id IS NULL AND token_hash != ?").bind(targetId, authUser._tokenHash).run();
+        const target = await env.DB.prepare("SELECT name FROM users WHERE id = ? LIMIT 1").bind(targetId).first();
+        await logAudit(env, authUser, { action: "legacy_sessions_closed", category: "auth", targetLabel: target?.name || targetId, details: "Sesiones sin dispositivo identificado" });
+        return json({ ok: true }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "legacy_close_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudieron cerrar las sesiones." }, 500, cors);
+      }
+    }
+    if (request.method === "POST" && url.pathname === "/api/activity/view") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        const body = await request.json().catch(() => null);
+        const section = String(body?.section || "").slice(0, 40);
+        await logActivity(env, request, null, { kind: "view", user: authUser, detail: ASSISTANT_SECTIONS[section] || section });
+        return json({ ok: true }, 200, cors);
+      } catch (err) {
+        return json({ ok: false, error: "No se pudo registrar." }, 500, cors);
+      }
+    }
+    if (request.method === "GET" && url.pathname === "/api/activity") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canApproveDevices) return json({ ok: false, error: "Solo Sergio ve la actividad del equipo." }, 403, cors);
+        const where = [];
+        const binds = [];
+        const userId = url.searchParams.get("user");
+        const deviceId = url.searchParams.get("device");
+        const kind = url.searchParams.get("kind");
+        const before = Number(url.searchParams.get("before") || 0);
+        if (userId) { where.push("user_id = ?"); binds.push(userId); }
+        if (deviceId) { where.push("device_id = ?"); binds.push(deviceId); }
+        if (kind === "changes") where.push("method IN ('POST', 'PUT', 'PATCH', 'DELETE') AND kind = 'api'");
+        else if (kind === "view" || kind === "login" || kind === "api") { where.push("kind = ?"); binds.push(kind); }
+        if (before > 0) { where.push("id < ?"); binds.push(before); }
+        const res = await env.DB.prepare(
+          "SELECT * FROM activity_log" + (where.length ? " WHERE " + where.join(" AND ") : "") + " ORDER BY id DESC LIMIT 200"
+        ).bind(...binds).all();
+        const people = await env.DB.prepare("SELECT id, name FROM users WHERE disabled = 0 ORDER BY name").all();
+        return json({ ok: true, activity: res.results || [], people: people.results || [] }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "activity_list_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo cargar la actividad." }, 500, cors);
       }
     }
     if (url.pathname === "/api/reports/budget" && (request.method === "GET" || request.method === "PUT")) {
@@ -8904,8 +9262,8 @@ var worker_default = {
             await env.DB.prepare("UPDATE announcements SET pinned = ? WHERE id = ?").bind(body.pinned ? 1 : 0, annId).run();
             return json({ ok: true }, 200, cors);
           }
-          const canEdit2 = existing.author_id === authUser.id || authUser.canManageUsers;
-          if (!canEdit2) return json({ ok: false, error: "Solo el autor del anuncio o Direcci\xF3n General puede editarlo." }, 403, cors);
+          const canEdit2 = existing.author_id === authUser.id;
+          if (!canEdit2) return json({ ok: false, error: "Solo quien public\xF3 el anuncio puede editarlo." }, 403, cors);
           const nextTitle2 = body?.title !== void 0 ? String(body.title).trim().slice(0, 140) : existing.title;
           const nextBody2 = body?.body !== void 0 ? String(body.body).trim().slice(0, 2e3) : existing.body;
           if (!nextTitle2 || !nextBody2) return json({ ok: false, error: "Completa el t\xEDtulo y el mensaje del anuncio." }, 400, cors);
@@ -8989,8 +9347,8 @@ var worker_default = {
           const { announcements: announcements2 } = await enrichAnnouncements(env, [updatedRow2], authUser, true);
           return json({ ok: true, announcement: announcements2[0] || null }, 200, cors);
         }
-        const canEdit = existing.author_id === authUser.id || authUser.canManageUsers;
-        if (!canEdit) return json({ ok: false, error: "Solo el autor del anuncio o Direcci\xF3n General puede editarlo." }, 403, cors);
+        const canEdit = existing.author_id === authUser.id;
+        if (!canEdit) return json({ ok: false, error: "Solo quien public\xF3 el anuncio puede editarlo." }, 403, cors);
         const form = await request.formData();
         const nextTitle = String(form.get("title") || "").trim().slice(0, 140);
         const nextBody = String(form.get("body") || "").trim().slice(0, 2e3);
