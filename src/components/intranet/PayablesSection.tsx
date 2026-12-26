@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, Download, FileCheck2, FileText, Loader2, Paperclip, Pencil, Plus, Repeat, Search, Trash2, Truck, X, Zap } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Download, FileCheck2, FileSpreadsheet, FileText, FileUp, History, Loader2, Paperclip, Pencil, Plus, Repeat, RotateCw, Search, Trash2, Truck, X, Zap } from "lucide-react";
 import { formatCop, getApiBase, getStoredToken, intranetFetch } from "@/lib/intranet";
 
 type Kind = "proveedor" | "servicio" | "otro";
@@ -39,6 +39,51 @@ interface Payable {
   bankAccount: string;
   paymentRef: string;
   lastPaidAt: string | null;
+  importId: string | null;
+  importName: string | null;
+}
+
+interface ImportRow {
+  idx: number;
+  payeeName: string;
+  nit: string;
+  payeeId: string | null;
+  newPayee: boolean;
+  concept: string;
+  invoiceRef: string;
+  paymentRef: string;
+  issueDate: string | null;
+  dueDate: string;
+  subtotalCop: number | null;
+  ivaCop: number | null;
+  retentionCop: number | null;
+  totalCop: number;
+  company: Company | "";
+  classification: string;
+  appliesRetention: boolean;
+  status: "pagada" | "pendiente";
+  bankAccount: string;
+  notes: string;
+  duplicateOf: { id: string; label: string } | null;
+  repeatedInFile: boolean;
+}
+
+interface FileImport {
+  id: string;
+  fileName: string;
+  mime: string;
+  sizeBytes: number;
+  status: "leyendo" | "revisar" | "importado" | "descartado" | "error";
+  rowsFound: number;
+  rowsCreated: number;
+  liveBills: number;
+  error: string;
+  note: string;
+  docType: string;
+  createdAt: string;
+  createdByName: string;
+  confirmedAt: string | null;
+  confirmedByName: string;
 }
 
 type Company = "restaurante" | "chalets" | "tienda" | "casinew" | "fundacion" | "personal" | "general";
@@ -1085,6 +1130,385 @@ function PayeesTab({ tone }: { tone: Tone }) {
   );
 }
 
+async function downloadImportFile(id: string, name: string) {
+  const res = await fetch(`${getApiBase()}/api/payables/imports/${id}/file`, { headers: { Authorization: `Bearer ${getStoredToken() || ""}` } });
+  if (!res.ok) {
+    window.alert("No se pudo abrir el archivo original.");
+    return;
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+function fmtDateTime(iso: string) {
+  return new Date(iso).toLocaleString("es-CO", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Bogota" });
+}
+
+/** Subir un Excel, CSV, PDF o foto: la IA propone las cuentas, se revisan y se confirman. El archivo original queda guardado. */
+function ImportModal({ tone, resumeId, onClose, onDone }: { tone: Tone; resumeId?: string | null; onClose: () => void; onDone: () => void }) {
+  const f = useField(tone);
+  const [step, setStep] = useState<"pick" | "reading" | "review" | "saving" | "done">(resumeId ? "reading" : "pick");
+  const [importId, setImportId] = useState<string | null>(resumeId || null);
+  const [fileName, setFileName] = useState("");
+  const [docType, setDocType] = useState("");
+  const [warnings, setWarnings] = useState<string[]>([]);
+  const [rows, setRows] = useState<ImportRow[]>([]);
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<{ created: number; newPayees: number } | null>(null);
+
+  const load = (d: { id?: string; type?: string; warnings?: string[]; rows?: ImportRow[] }) => {
+    const list = d.rows || [];
+    setDocType(d.type || "");
+    setWarnings(d.warnings || []);
+    setRows(list);
+    // Lo que ya está registrado (o repetido en el mismo archivo) arranca sin marcar.
+    setPicked(new Set(list.filter((r) => !r.duplicateOf && !r.repeatedInFile).map((r) => r.idx)));
+    setStep("review");
+  };
+
+  useEffect(() => {
+    if (!resumeId) return;
+    let active = true;
+    intranetFetch<{ import: FileImport; type: string; warnings: string[]; rows: ImportRow[] }>(`/api/payables/imports/${resumeId}`)
+      .then((d) => {
+        if (!active) return;
+        setFileName(d.import.fileName);
+        if (d.import.status === "revisar") load(d);
+        else {
+          setError(d.import.error || "Este archivo no está listo para importar.");
+          setStep("pick");
+        }
+      })
+      .catch((e: Error) => {
+        if (!active) return;
+        setError(e.message);
+        setStep("pick");
+      });
+    return () => {
+      active = false;
+    };
+  }, [resumeId]);
+
+  const upload = async (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 14 * 1024 * 1024) {
+      setError("El archivo debe pesar menos de 14 MB.");
+      return;
+    }
+    setFileName(file.name);
+    setError(null);
+    setStep("reading");
+    try {
+      const res = await fetch(`${getApiBase()}/api/payables/imports?name=${encodeURIComponent(file.name)}`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${getStoredToken() || ""}` },
+        body: file,
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; id?: string; error?: string; type?: string; warnings?: string[]; rows?: ImportRow[] };
+      if (data.id) setImportId(data.id);
+      if (!res.ok || !data.ok) throw new Error(data.error || "No se pudo leer el archivo.");
+      load(data);
+    } catch (e) {
+      setError((e as Error).message);
+      setStep("pick");
+    }
+  };
+
+  const retry = async () => {
+    if (!importId) return;
+    setError(null);
+    setStep("reading");
+    try {
+      load(await intranetFetch(`/api/payables/imports/${importId}/read`, { method: "POST" }));
+    } catch (e) {
+      setError((e as Error).message);
+      setStep("pick");
+    }
+  };
+
+  const setRow = (idx: number, patch: Partial<ImportRow>) => setRows((list) => list.map((r) => (r.idx === idx ? { ...r, ...patch } : r)));
+  const toggle = (idx: number) =>
+    setPicked((set) => {
+      const next = new Set(set);
+      if (next.has(idx)) next.delete(idx);
+      else next.add(idx);
+      return next;
+    });
+  const chosen = rows.filter((r) => picked.has(r.idx));
+  const total = chosen.reduce((a, r) => a + r.totalCop, 0);
+  const missingCompany = chosen.filter((r) => !r.company).length;
+
+  const confirm = async () => {
+    if (!importId) return;
+    setStep("saving");
+    setError(null);
+    try {
+      const res = await intranetFetch<{ created: number; newPayees: number }>(`/api/payables/imports/${importId}/confirm`, {
+        method: "POST",
+        body: JSON.stringify({ rows: chosen.map((r) => ({ ...r, company: r.company || "general" })) }),
+      });
+      setResult(res);
+      setStep("done");
+    } catch (e) {
+      setError((e as Error).message);
+      setStep("review");
+    }
+  };
+
+  const discard = async () => {
+    if (!importId || !window.confirm("¿Guardar el archivo en el historial sin importar ninguna cuenta?")) return;
+    await intranetFetch(`/api/payables/imports/${importId}/discard`, { method: "POST" }).catch(() => {});
+    onDone();
+  };
+
+  return (
+    <div className="fixed inset-0 z-[120] flex items-start sm:items-center justify-center p-3 bg-black/60 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Importar desde un archivo">
+      <div className={`w-full max-w-3xl max-h-[94vh] overflow-y-auto rounded-2xl border p-5 space-y-4 ${tone.isLight ? "bg-[#FBFAF6] border-[#1A2219]/10 text-[#1A2219]" : "bg-[#151D14] border-[#8D996E]/20 text-[#F5F2ED]"}`}>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-lg font-semibold font-sans">Importar desde un archivo</p>
+            <p className={`text-xs mt-0.5 ${tone.muted}`}>{fileName ? `${fileName}${docType ? ` · ${docType}` : ""}` : "Excel (.xlsx), CSV, PDF o foto de una factura. El archivo original queda guardado en «Archivos»."}</p>
+          </div>
+          <button type="button" onClick={step === "done" ? onDone : onClose} aria-label="Cerrar" className="p-1.5 rounded-lg hover:bg-[#8D996E]/15 cursor-pointer">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {step === "pick" && (
+          <>
+            <label className={`flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed p-8 text-center cursor-pointer hover:border-[#A45D41]/60 ${tone.isLight ? "border-[#1A2219]/15" : "border-[#8D996E]/25"}`}>
+              <FileUp className="w-7 h-7 text-[#A45D41]" />
+              <span className="text-sm font-semibold">Elegir archivo o tomar foto</span>
+              <span className={`text-[11px] ${tone.muted}`}>Programación de pago, facturas, cuentas de cobro, extractos… hasta 14 MB</span>
+              <input
+                type="file"
+                className="hidden"
+                accept=".xlsx,.csv,application/pdf,image/*,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
+                onChange={(e) => void upload(e.target.files?.[0])}
+              />
+            </label>
+            <ErrorBox text={error} />
+            {error && importId && (
+              <button type="button" onClick={() => void retry()} className={primaryBtn}>
+                <RotateCw className="w-3.5 h-3.5" /> Volver a leer el archivo
+              </button>
+            )}
+          </>
+        )}
+
+        {(step === "reading" || step === "saving") && (
+          <div className={`flex flex-col items-center gap-2 py-10 text-sm ${tone.muted}`}>
+            <Loader2 className="w-6 h-6 animate-spin text-[#A45D41]" />
+            {step === "reading" ? "Leyendo el archivo… puede tardar hasta un par de minutos si es un Excel grande." : "Creando las cuentas…"}
+          </div>
+        )}
+
+        {step === "review" && (
+          <>
+            {warnings.length > 0 && (
+              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 space-y-1 text-xs">
+                {warnings.map((w, i) => (
+                  <p key={i} className="flex items-start gap-2">
+                    <AlertTriangle className="w-3.5 h-3.5 mt-0.5 text-amber-500 shrink-0" /> {w}
+                  </p>
+                ))}
+              </div>
+            )}
+            {rows.length === 0 ? (
+              <div className={`rounded-2xl border p-6 text-center text-sm ${tone.surface} ${tone.muted}`}>No se encontraron cuentas por pagar en este archivo.</div>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <button type="button" onClick={() => setPicked(new Set(rows.map((r) => r.idx)))} className={`px-2.5 py-1 rounded-lg border border-[#8D996E]/25 cursor-pointer ${tone.muted}`}>
+                    Marcar todas
+                  </button>
+                  <button type="button" onClick={() => setPicked(new Set())} className={`px-2.5 py-1 rounded-lg border border-[#8D996E]/25 cursor-pointer ${tone.muted}`}>
+                    Ninguna
+                  </button>
+                  <label className={`flex items-center gap-1.5 ${tone.muted}`}>
+                    Empresa para las marcadas:
+                    <select
+                      value=""
+                      onChange={(e) => {
+                        const c = e.target.value as Company;
+                        if (c) setRows((list) => list.map((r) => (picked.has(r.idx) ? { ...r, company: c } : r)));
+                      }}
+                      className={`rounded-md border px-1.5 py-1 text-xs ${tone.field}`}
+                    >
+                      <option value="">—</option>
+                      {Object.entries(COMPANIES).map(([k, v]) => (
+                        <option key={k} value={k}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <span className="ml-auto font-semibold">
+                    {chosen.length} de {rows.length} · {formatCop(total)}
+                  </span>
+                </div>
+                <div className={`rounded-2xl border divide-y divide-[#8D996E]/12 ${tone.surface}`}>
+                  {rows.map((r) => {
+                    const on = picked.has(r.idx);
+                    return (
+                      <div key={r.idx} className={`px-3 py-2.5 flex gap-3 ${on ? "" : "opacity-55"}`}>
+                        <input type="checkbox" checked={on} onChange={() => toggle(r.idx)} className="mt-1 shrink-0" aria-label={`Importar ${r.payeeName}`} />
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                            <p className="text-sm font-semibold">
+                              {r.payeeName}
+                              {r.newPayee && <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-[#8D996E]/20 text-[#8D996E] font-semibold">proveedor nuevo</span>}
+                            </p>
+                            <p className="text-sm font-semibold tabular-nums">{formatCop(r.totalCop)}</p>
+                          </div>
+                          <p className={`text-[11px] ${tone.muted}`}>
+                            {[r.nit && `NIT ${r.nit}`, r.concept, r.invoiceRef && `Fact. ${r.invoiceRef}`, r.issueDate && `del ${fmtDate(r.issueDate)}`, `vence ${fmtDate(r.dueDate)}`, r.classification, r.ivaCop ? `IVA ${formatCop(r.ivaCop)}` : "", r.retentionCop ? `ret. ${formatCop(r.retentionCop)}` : ""]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </p>
+                          {r.duplicateOf && <p className="text-[11px] text-amber-500">Parece que ya está registrada: {r.duplicateOf.label}</p>}
+                          {r.repeatedInFile && <p className="text-[11px] text-amber-500">Está repetida en el mismo archivo.</p>}
+                          <div className="flex flex-wrap gap-2">
+                            <select value={r.company} onChange={(e) => setRow(r.idx, { company: e.target.value as Company })} className={`rounded-md border px-1.5 py-1 text-xs ${tone.field} ${!r.company && on ? "!border-amber-500/60" : ""}`}>
+                              <option value="">Empresa…</option>
+                              {Object.entries(COMPANIES).map(([k, v]) => (
+                                <option key={k} value={k}>
+                                  {v}
+                                </option>
+                              ))}
+                            </select>
+                            <select value={r.status} onChange={(e) => setRow(r.idx, { status: e.target.value as ImportRow["status"] })} className={`rounded-md border px-1.5 py-1 text-xs ${tone.field}`}>
+                              <option value="pendiente">Pendiente</option>
+                              <option value="pagada">Ya pagada</option>
+                            </select>
+                            <input type="date" value={r.dueDate} onChange={(e) => e.target.value && setRow(r.idx, { dueDate: e.target.value })} className={`rounded-md border px-1.5 py-1 text-xs ${tone.field} ${f.date}`} aria-label="Vence" />
+                            <input
+                              inputMode="numeric"
+                              value={String(r.totalCop)}
+                              onChange={(e) => setRow(r.idx, { totalCop: toNum(e.target.value) })}
+                              className={`w-28 rounded-md border px-1.5 py-1 text-xs tabular-nums ${tone.field}`}
+                              aria-label="Total"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                {missingCompany > 0 && <p className="text-[11px] text-amber-500">{missingCompany} marcadas no tienen empresa: quedarán en «General».</p>}
+                <p className={`text-[11px] ${tone.muted}`}>Revisa los datos: los leyó una IA y puede equivocarse. Después puedes editar cada cuenta como siempre.</p>
+              </>
+            )}
+            <ErrorBox text={error} />
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={() => void discard()} className={`px-4 py-2 text-xs font-semibold cursor-pointer ${tone.muted}`}>
+                Solo guardar el archivo
+              </button>
+              <button type="button" disabled={!chosen.length} onClick={() => void confirm()} className={primaryBtn}>
+                Importar {chosen.length} {chosen.length === 1 ? "cuenta" : "cuentas"}
+              </button>
+            </div>
+          </>
+        )}
+
+        {step === "done" && result && (
+          <div className="py-6 text-center space-y-3">
+            <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto" />
+            <p className="text-sm">
+              Se importaron <b>{result.created}</b> {result.created === 1 ? "cuenta" : "cuentas"}
+              {result.newPayees > 0 && ` y ${result.newPayees} ${result.newPayees === 1 ? "proveedor nuevo quedó" : "proveedores nuevos quedaron"} en el directorio`}.
+            </p>
+            <p className={`text-xs ${tone.muted}`}>El archivo original quedó guardado en la pestaña «Archivos».</p>
+            <button type="button" onClick={onDone} className={primaryBtn}>
+              Listo
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const IMPORT_STATUS: Record<FileImport["status"], [string, string]> = {
+  leyendo: ["Leyendo…", "bg-sky-500/15 text-sky-400"],
+  revisar: ["Por revisar", "bg-amber-500/15 text-amber-500"],
+  importado: ["Importado", "bg-emerald-500/15 text-emerald-500"],
+  descartado: ["Solo guardado", "bg-[#8D996E]/15 text-[#8D996E]"],
+  error: ["No se pudo leer", "bg-red-500/15 text-red-400"],
+};
+
+function FilesTab({ tone, onResume }: { tone: Tone; onResume: (id: string) => void }) {
+  const [items, setItems] = useState<FileImport[] | null>(null);
+  useEffect(() => {
+    intranetFetch<{ imports: FileImport[] }>("/api/payables/imports")
+      .then((d) => setItems(d.imports))
+      .catch(() => setItems([]));
+  }, []);
+  if (!items) return <Loader2 className="w-4 h-4 animate-spin" />;
+  return (
+    <div className="space-y-4">
+      <p className={`text-sm ${tone.muted}`}>Cada archivo del que se importaron datos, con su copia original, quién lo subió, quién confirmó y cuántas cuentas salieron de él.</p>
+      {items.length === 0 ? (
+        <div className={`rounded-2xl border p-8 text-center text-sm ${tone.surface} ${tone.muted}`}>Aún no se ha importado ningún archivo.</div>
+      ) : (
+        <div className={`rounded-2xl border divide-y divide-[#8D996E]/12 ${tone.surface}`}>
+          {items.map((it) => {
+            const [label, cls] = IMPORT_STATUS[it.status] || IMPORT_STATUS.error;
+            const sheet = /sheet|csv/.test(it.mime);
+            return (
+              <div key={it.id} className="px-4 py-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold flex items-center gap-1.5">
+                    {sheet ? <FileSpreadsheet className="w-4 h-4 text-[#8D996E] shrink-0" /> : <FileText className="w-4 h-4 text-[#8D996E] shrink-0" />}
+                    <span className="truncate">{it.fileName}</span>
+                    <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold shrink-0 ${cls}`}>{label}</span>
+                  </p>
+                  <p className={`text-[11px] ${tone.muted}`}>
+                    {[
+                      `Subido por ${it.createdByName || "—"} el ${fmtDateTime(it.createdAt)}`,
+                      `${Math.max(1, Math.round(it.sizeBytes / 1024))} KB`,
+                      it.docType,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                  <p className={`text-[11px] ${tone.muted}`}>
+                    {it.status === "importado"
+                      ? `${it.rowsCreated} ${it.rowsCreated === 1 ? "cuenta importada" : "cuentas importadas"}${it.liveBills !== it.rowsCreated ? ` (${it.liveBills} vigentes)` : ""} · confirmó ${it.confirmedByName || "—"}${it.confirmedAt ? ` el ${fmtDateTime(it.confirmedAt)}` : ""}`
+                      : it.status === "revisar"
+                        ? `${it.rowsFound} cuentas encontradas, sin confirmar`
+                        : it.status === "error"
+                          ? it.error
+                          : it.status === "descartado"
+                            ? `Guardado sin importar datos${it.confirmedByName ? ` · ${it.confirmedByName}` : ""}`
+                            : ""}
+                    {it.note ? ` · ${it.note}` : ""}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button type="button" onClick={() => void downloadImportFile(it.id, it.fileName)} title="Descargar el archivo original" className={`p-2 rounded-lg hover:bg-[#8D996E]/12 cursor-pointer ${tone.muted}`}>
+                    <Download className="w-4 h-4" />
+                  </button>
+                  {(it.status === "revisar" || it.status === "error") && (
+                    <button type="button" onClick={() => onResume(it.id)} className="ml-1 px-3 py-1.5 rounded-lg bg-[#8D996E] text-[#151D14] text-xs font-semibold cursor-pointer">
+                      {it.status === "revisar" ? "Revisar" : "Reintentar"}
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 async function downloadProgram() {
   const res = await fetch(`${getApiBase()}/api/payables/export`, { headers: { Authorization: `Bearer ${getStoredToken() || ""}` } });
   if (!res.ok) {
@@ -1106,7 +1530,9 @@ export default function PayablesSection({ isLight }: { isLight: boolean }) {
     muted: isLight ? "text-[#1A2219]/60" : "text-[#F5F2ED]/55",
     field: isLight ? "bg-white border-[#1A2219]/15 text-[#1A2219]" : "bg-[#0F150E] border-[#8D996E]/20 text-[#F5F2ED]",
   };
-  const [tab, setTab] = useState<"abiertas" | "pagadas" | "servicios" | "proveedores">("abiertas");
+  const [tab, setTab] = useState<"abiertas" | "pagadas" | "servicios" | "proveedores" | "archivos">("abiertas");
+  const [importing, setImporting] = useState<{ resume: string | null } | null>(null);
+  const [filesTick, setFilesTick] = useState(0);
   const [area, setArea] = useState<Company | "todas">("todas");
   const [allHistory, setAllHistory] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -1117,7 +1543,7 @@ export default function PayablesSection({ isLight }: { isLight: boolean }) {
   const [paying, setPaying] = useState<Payable | null>(null);
 
   useEffect(() => {
-    if (tab === "servicios" || tab === "proveedores") return;
+    if (tab === "servicios" || tab === "proveedores" || tab === "archivos") return;
     let active = true;
     intranetFetch<PayablesData>(`/api/payables?status=${tab}${tab === "pagadas" && allHistory ? "&desde=todo" : ""}`)
       .then((d) => {
@@ -1173,6 +1599,14 @@ export default function PayablesSection({ isLight }: { isLight: boolean }) {
           >
             {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />} Excel
           </button>
+          <button
+            type="button"
+            onClick={() => setImporting({ resume: null })}
+            title="Importar cuentas desde un Excel, CSV, PDF o foto"
+            className={`inline-flex items-center gap-2 px-3 py-2.5 rounded-xl border border-[#8D996E]/30 text-xs font-semibold cursor-pointer ${tone.muted}`}
+          >
+            <FileUp className="w-4 h-4" /> Importar
+          </button>
           {(tab === "abiertas" || tab === "pagadas") && (
             <button type="button" onClick={() => setEditing("new")} className={`${primaryBtn} py-2.5 whitespace-nowrap`}>
               <Plus className="w-4 h-4" /> Registrar factura
@@ -1204,6 +1638,7 @@ export default function PayablesSection({ isLight }: { isLight: boolean }) {
           { id: "pagadas" as const, label: "Pagadas" },
           { id: "servicios" as const, label: "Pagos fijos" },
           { id: "proveedores" as const, label: "Proveedores" },
+          { id: "archivos" as const, label: "Archivos" },
         ].map((t) => (
           <button
             key={t.id}
@@ -1220,6 +1655,8 @@ export default function PayablesSection({ isLight }: { isLight: boolean }) {
         <ServicesTab tone={tone} payees={data?.payees || []} />
       ) : tab === "proveedores" ? (
         <PayeesTab tone={tone} />
+      ) : tab === "archivos" ? (
+        <FilesTab key={filesTick} tone={tone} onResume={(id) => setImporting({ resume: id })} />
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2">
@@ -1277,6 +1714,11 @@ export default function PayablesSection({ isLight }: { isLight: boolean }) {
                       {p.paidCop > 0 && p.status === "pendiente" && <p className={`text-[11px] ${tone.muted}`}>abonado {formatCop(p.paidCop)} de {formatCop(p.amountCop)}</p>}
                     </div>
                     <div className="flex items-center gap-1">
+                      {p.importId && (
+                        <button type="button" onClick={() => void downloadImportFile(p.importId as string, p.importName || "archivo")} title={`Importada de «${p.importName || "archivo"}»: descargar el original`} className={`p-2 rounded-lg hover:bg-[#8D996E]/12 cursor-pointer ${tone.muted}`}>
+                          <History className="w-4 h-4" />
+                        </button>
+                      )}
                       {p.hasFile && (
                         <button type="button" onClick={() => void openBillFile(p.id)} title="Ver factura" className={`p-2 rounded-lg hover:bg-[#8D996E]/12 cursor-pointer ${tone.muted}`}>
                           <FileText className="w-4 h-4" />
@@ -1310,6 +1752,21 @@ export default function PayablesSection({ isLight }: { isLight: boolean }) {
 
       {editing && data && (
         <BillForm tone={tone} bill={editing === "new" ? null : editing} suppliers={data.suppliers} payees={data.payees || []} today={data.today} onClose={() => setEditing(null)} onSaved={refresh} />
+      )}
+      {importing && (
+        <ImportModal
+          tone={tone}
+          resumeId={importing.resume}
+          onClose={() => {
+            setImporting(null);
+            setFilesTick((t) => t + 1);
+          }}
+          onDone={() => {
+            setImporting(null);
+            setFilesTick((t) => t + 1);
+            refresh();
+          }}
+        />
       )}
       {paying && data && <PayForm tone={tone} bill={paying} today={data.today} onClose={() => setPaying(null)} onSaved={refresh} />}
     </div>

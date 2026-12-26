@@ -1801,7 +1801,8 @@ function formatPayable(r) {
     source: r.source, hasFile: Boolean(r.file_key), fileName: r.file_name || null, notes: r.notes, createdAt: r.created_at, updatedAt: r.updated_at,
     payeeId: r.payee_id || null, nit: r.nit || "", company: r.company || areaOfLocation(r.location), classification: r.classification || "",
     appliesRetention: Boolean(r.applies_retention), subtotalCop: r.subtotal_cop ?? null, ivaCop: r.iva_cop ?? null, retentionCop: r.retention_cop ?? null,
-    bankAccount: r.bank_account || "", paymentRef: r.payment_ref || "", lastPaidAt: r.last_paid || null
+    bankAccount: r.bank_account || "", paymentRef: r.payment_ref || "", lastPaidAt: r.last_paid || null,
+    importId: r.import_id || null, importName: r.import_name || null
   };
 }
 __name(formatPayable, "formatPayable");
@@ -1814,6 +1815,190 @@ function formatPayee(r) {
   };
 }
 __name(formatPayee, "formatPayee");
+// ---- Importar archivos (Excel, CSV, PDF o foto): se guarda el original y se leen los datos con IA ----
+var IMPORT_MAX_BYTES = 14 * 1024 * 1024;
+/** Tipo del archivo por sus primeros bytes (no por el nombre). */
+function sniffImportType(buf, name) {
+  const sig = Array.from(buf.slice(0, 4), (b) => b.toString(16).padStart(2, "0")).join("");
+  const lower = String(name || "").toLowerCase();
+  if (sig === "25504446") return { kind: "pdf", mime: "application/pdf", ext: "pdf" };
+  if (sig.startsWith("ffd8ff")) return { kind: "image", mime: "image/jpeg", ext: "jpg" };
+  if (sig === "89504e47") return { kind: "image", mime: "image/png", ext: "png" };
+  if (sig === "52494646") return { kind: "image", mime: "image/webp", ext: "webp" };
+  if (sig === "504b0304") return { kind: "xlsx", mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ext: "xlsx" };
+  if (sig === "d0cf11e0") return { kind: "xls" };
+  if (/\.(csv|txt|tsv)$/.test(lower) && !buf.slice(0, 2048).some((b) => b === 0)) return { kind: "csv", mime: "text/csv", ext: "csv" };
+  return null;
+}
+__name(sniffImportType, "sniffImportType");
+async function inflateRaw(bytes) {
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+__name(inflateRaw, "inflateRaw");
+/** Lector mínimo de .zip (un .xlsx es un zip de XML). */
+function readZip(buf) {
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) if (dv.getUint32(i, true) === 101010256) { eocd = i; break; }
+  if (eocd < 0) throw new AssistantError("El archivo de Excel est\xE1 da\xF1ado.", 422);
+  const count = dv.getUint16(eocd + 10, true);
+  let p = dv.getUint32(eocd + 16, true);
+  const dec = new TextDecoder();
+  const files = new Map();
+  for (let n = 0; n < count && p + 46 <= buf.length; n++) {
+    if (dv.getUint32(p, true) !== 33639248) break;
+    const nameLen = dv.getUint16(p + 28, true), extraLen = dv.getUint16(p + 30, true), commLen = dv.getUint16(p + 32, true);
+    files.set(dec.decode(buf.subarray(p + 46, p + 46 + nameLen)), { method: dv.getUint16(p + 10, true), csize: dv.getUint32(p + 20, true), local: dv.getUint32(p + 42, true) });
+    p += 46 + nameLen + extraLen + commLen;
+  }
+  return {
+    async read(name) {
+      const f = files.get(name);
+      if (!f) return null;
+      const start = f.local + 30 + dv.getUint16(f.local + 26, true) + dv.getUint16(f.local + 28, true);
+      const data = buf.subarray(start, start + f.csize);
+      return dec.decode(f.method === 0 ? data : await inflateRaw(data));
+    }
+  };
+}
+__name(readZip, "readZip");
+function xmlUnescape(t) {
+  return String(t).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d))).replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&amp;/g, "&");
+}
+__name(xmlUnescape, "xmlUnescape");
+/** Excel → texto plano por hoja («fila | celda | celda…»), con las fechas ya convertidas a AAAA-MM-DD. */
+async function xlsxToText(buf, maxChars = 25e4) {
+  const zip = readZip(buf);
+  const shared = [];
+  const ss = await zip.read("xl/sharedStrings.xml");
+  if (ss) for (const m of ss.matchAll(/<si>([\s\S]*?)<\/si>/g)) shared.push(xmlUnescape([...m[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map((x) => x[1]).join("")));
+  const styles = await zip.read("xl/styles.xml") || "";
+  const custom = new Map([...styles.matchAll(/<numFmt\b[^>]*numFmtId="(\d+)"[^>]*formatCode="([^"]*)"/g)].map((m) => [Number(m[1]), xmlUnescape(m[2])]));
+  const xfs = ((styles.match(/<cellXfs[^>]*>([\s\S]*?)<\/cellXfs>/) || [])[1] || "").match(/<xf\b[^>]*>/g) || [];
+  const isDate = xfs.map((x) => {
+    const id = Number((x.match(/numFmtId="(\d+)"/) || [])[1] || 0);
+    if (id >= 14 && id <= 22 || id >= 45 && id <= 47) return true;
+    const code = custom.get(id);
+    return code ? /[dy]/i.test(code.replace(/"[^"]*"|\[[^\]]*\]/g, "")) : false;
+  });
+  const wb = await zip.read("xl/workbook.xml") || "";
+  const rels = await zip.read("xl/_rels/workbook.xml.rels") || "";
+  const target = new Map([...rels.matchAll(/<Relationship\b[^>]*>/g)].map((m) => [(m[0].match(/Id="([^"]+)"/) || [])[1], (m[0].match(/Target="([^"]+)"/) || [])[1]]));
+  const colIdx = (letters) => [...letters].reduce((a, c) => a * 26 + c.charCodeAt(0) - 64, 0) - 1;
+  let out = "";
+  for (const m of wb.matchAll(/<sheet\b[^>]*>/g)) {
+    const name = xmlUnescape((m[0].match(/name="([^"]*)"/) || [])[1] || "Hoja");
+    const rid = (m[0].match(/r:id="([^"]+)"/) || [])[1];
+    let path = target.get(rid) || "";
+    path = path.startsWith("/") ? path.slice(1) : "xl/" + path.replace(/^\.\//, "");
+    const xml = await zip.read(path);
+    if (!xml) continue;
+    out += "\n### Hoja: " + name + "\n";
+    for (const row of xml.matchAll(/<row\b[^>]*?r="(\d+)"[^>]*>([\s\S]*?)<\/row>/g)) {
+      const cells = [];
+      for (const c of row[2].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+        const attrs = c[1];
+        const ref = (attrs.match(/r="([A-Z]+)\d+"/) || [])[1];
+        if (!ref) continue;
+        const t = (attrs.match(/\bt="(\w+)"/) || [])[1] || "";
+        const sIdx = Number((attrs.match(/\bs="(\d+)"/) || [])[1] || 0);
+        const inner = c[2] || "";
+        let v = (inner.match(/<v>([\s\S]*?)<\/v>/) || [])[1];
+        if (t === "s") v = shared[Number(v)] ?? "";
+        else if (t === "inlineStr") v = xmlUnescape([...inner.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map((x) => x[1]).join(""));
+        else if (v !== void 0) {
+          v = xmlUnescape(v);
+          const num = Number(v);
+          if (t !== "str" && t !== "e" && Number.isFinite(num)) {
+            if (isDate[sIdx] && num > 20000 && num < 80000) v = new Date(Date.UTC(1899, 11, 30) + Math.round(num) * 864e5).toISOString().slice(0, 10);
+            else v = Number.isInteger(num) ? String(num) : String(Math.round(num * 100) / 100);
+          }
+        }
+        cells[colIdx(ref)] = String(v ?? "").replace(/\s+/g, " ").trim();
+      }
+      const vals = Array.from(cells, (x) => x || "");
+      while (vals.length && !vals[vals.length - 1]) vals.pop();
+      if (!vals.some((x) => x && x !== "0" && x !== "#N/A")) continue;
+      out += row[1] + " | " + vals.join(" | ") + "\n";
+      if (out.length > maxChars) return out + "\n(El archivo sigue, pero se cort\xF3 aqu\xED por tama\xF1o.)";
+    }
+  }
+  return out.trim();
+}
+__name(xlsxToText, "xlsxToText");
+var PAYABLES_IMPORT_SYSTEM = "Eres auxiliar contable de Pazionart (restaurante, chalets y tienda en Santa Elena, Medell\xEDn, Colombia; tambi\xE9n Casi New, la Fundaci\xF3n y gastos personales de Direcci\xF3n). Extraes cuentas por pagar de documentos con exactitud y sin inventar datos.";
+var PAYABLES_IMPORT_PROMPT = 'Extrae las cuentas por pagar de este documento (facturas, cuentas de cobro, recibos de servicios, pagos a proveedores o una programaci\xF3n de pagos).\nDevuelve solo un objeto JSON con esta forma:\n{"tipo": "qu\xE9 documento es, en pocas palabras", "filas": [{"proveedor": "", "nit": "", "concepto": "", "factura": "n\xFAmero de factura o cuenta de cobro", "referencia_pago": "", "fecha_factura": "AAAA-MM-DD o vac\xEDo", "vence": "AAAA-MM-DD o vac\xEDo", "subtotal": null, "iva": null, "retenciones": null, "total": 0, "empresa": "Restaurante | Chalets | Tienda | Casi New | Fundaci\xF3n | Personal | General o vac\xEDo", "clasificacion": "Compra PN | Compra PJ | Servicios PN | Servicios PJ | Arrendamiento PN | Arrendamiento PJ | Honorarios PN | Honorarios PJ | No aplica o vac\xEDo", "aplica_retencion": false, "estado": "pagada o pendiente", "cuenta_bancaria": "n\xFAmero, tipo y banco, o Pago PSE", "observaciones": ""}], "advertencias": ["lo que se vea raro: totales que no cuadran, fechas dudosas, filas repetidas, datos ilegibles"]}\nReglas:\n- Una fila por cada factura o cuenta a pagar. Una factura sola es una sola fila con su total a pagar.\n- No inventes: si un dato no aparece, d\xE9jalo vac\xEDo o null.\n- Los valores en pesos colombianos como n\xFAmero, sin puntos, comas de miles ni signo $.\n- En un Excel, ignora encabezados, filas vac\xEDas, de totales o con #N/A. Las fechas ya vienen como AAAA-MM-DD.\n- "estado" es "pagada" solo si el documento dice que ya se pag\xF3; si no, "pendiente".\n- Si el documento no tiene cuentas por pagar, devuelve "filas": [] y expl\xEDcalo en "advertencias".';
+async function extractPayablesFromFile(env, bytes, type, fileName) {
+  const parts = [];
+  if (type.kind === "xlsx") parts.push({ text: "Contenido del Excel \xAB" + fileName + "\xBB (cada l\xEDnea: n\xFAmero de fila | celdas separadas por |):\n" + await xlsxToText(bytes) });
+  else if (type.kind === "csv") parts.push({ text: "Contenido del archivo \xAB" + fileName + "\xBB:\n" + new TextDecoder().decode(bytes).slice(0, 25e4) });
+  else parts.push({ inlineData: { mimeType: type.mime, data: bytesToBase64(bytes) } });
+  parts.push({ text: PAYABLES_IMPORT_PROMPT });
+  const out = await geminiGenerate(env, {
+    systemInstruction: { parts: [{ text: PAYABLES_IMPORT_SYSTEM }] },
+    contents: [{ role: "user", parts }],
+    generationConfig: { responseMimeType: "application/json", maxOutputTokens: 65536, thinkingConfig: { thinkingLevel: "low" } }
+  }, "payables_import_error");
+  const data = safeJsonParse(out.replace(/^```(?:json)?\s*|\s*```$/g, ""), null);
+  if (!data || !Array.isArray(data.filas)) throw new AssistantError("No se pudieron leer cuentas en este archivo.", 422);
+  return data;
+}
+__name(extractPayablesFromFile, "extractPayablesFromFile");
+var COMPANY_WORDS = { restaurante: "restaurante", chalets: "chalets", chalet: "chalets", tienda: "tienda", "casi new": "casinew", casinew: "casinew", "fundaci\xF3n": "fundacion", fundacion: "fundacion", personal: "personal", general: "general" };
+/** Limpia lo que devolvió la IA y marca proveedor conocido y posibles duplicados. */
+async function normalizeImportRows(env, data, today) {
+  const digits = (v) => String(v || "").replace(/\D/g, "");
+  const money = (v) => {
+    if (v === null || v === void 0 || v === "") return null;
+    const n = typeof v === "number" ? v : Number(String(v).replace(/[^\d.,-]/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", "."));
+    return Number.isFinite(n) ? Math.round(n) : null;
+  };
+  const day = (v) => isIsoDate(String(v || "").slice(0, 10)) ? String(v).slice(0, 10) : null;
+  const payees = (await env.DB.prepare("SELECT id, nit, name, bank_account, account_type, bank_name, retention FROM payees").all()).results || [];
+  const bills = (await env.DB.prepare("SELECT id, payee_name, nit, amount_cop, invoice_ref, issue_date, due_date, status FROM payables WHERE status != 'anulada'").all()).results || [];
+  const warnings = (Array.isArray(data.advertencias) ? data.advertencias : []).map((w) => String(w).slice(0, 300)).slice(0, 30);
+  const seen = new Map();
+  const rows = [];
+  data.filas.slice(0, 1500).forEach((f, i) => {
+    const name = String(f?.proveedor || "").replace(/\s+/g, " ").trim().slice(0, 120);
+    const total = money(f?.total);
+    if (!name || !(total > 0)) { if (name || total) warnings.push("Fila " + (i + 1) + " sin proveedor o sin valor: no se incluy\xF3."); return; }
+    const nit = String(f?.nit || "").trim().slice(0, 30);
+    const nd = digits(nit);
+    const payee = payees.find((y) => nd && digits(y.nit) && (digits(y.nit) === nd || digits(y.nit).startsWith(nd) || nd.startsWith(digits(y.nit)))) || payees.find((y) => y.name.trim().toLowerCase() === name.toLowerCase()) || null;
+    const issue = day(f?.fecha_factura);
+    const due = day(f?.vence) || issue || today;
+    const invoice = String(f?.factura || "").trim().slice(0, 60);
+    const cls = CLASSIFICATIONS.find((c) => c.toLowerCase() === String(f?.clasificacion || "").trim().toLowerCase()) || "";
+    const same = (b) => b.amount_cop === total && ((nd && digits(b.nit) === nd) || b.payee_name.trim().toLowerCase() === name.toLowerCase() || (payee && b.payee_name.trim().toLowerCase() === payee.name.trim().toLowerCase())) && ((invoice && b.invoice_ref === invoice) || (issue && b.issue_date === issue) || b.due_date === due);
+    const dup = bills.find(same) || null;
+    const key = [nd || name.toLowerCase(), total, invoice, issue, due].join("|");
+    const repeated = seen.has(key);
+    seen.set(key, true);
+    rows.push({
+      idx: i, payeeName: payee ? payee.name : name, nit: nit || payee?.nit || "", payeeId: payee?.id || null, newPayee: !payee,
+      concept: String(f?.concepto || "").trim().slice(0, 200), invoiceRef: invoice, paymentRef: String(f?.referencia_pago || "").trim().slice(0, 80),
+      issueDate: issue, dueDate: due, subtotalCop: money(f?.subtotal), ivaCop: money(f?.iva), retentionCop: money(f?.retenciones), totalCop: total,
+      company: COMPANY_WORDS[String(f?.empresa || "").trim().toLowerCase()] || "", classification: cls, appliesRetention: f?.aplica_retencion === true || (payee ? Boolean(payee.retention) : false),
+      status: String(f?.estado || "").toLowerCase().startsWith("pagad") ? "pagada" : "pendiente",
+      bankAccount: String(f?.cuenta_bancaria || "").trim().slice(0, 120) || (payee ? [payee.bank_account, payee.account_type, payee.bank_name].filter(Boolean).join(" \xB7 ") : ""),
+      notes: String(f?.observaciones || "").trim().slice(0, 500),
+      duplicateOf: dup ? { id: dup.id, label: dup.payee_name + " \xB7 " + dup.due_date + " \xB7 " + dup.status } : null, repeatedInFile: repeated
+    });
+  });
+  return { type: String(data.tipo || "").slice(0, 200), warnings, rows };
+}
+__name(normalizeImportRows, "normalizeImportRows");
+function formatFileImport(r) {
+  const x = safeJsonParse(r.extracted_json, {}) || {};
+  return {
+    id: r.id, module: r.module, fileName: r.file_name, mime: r.mime, sizeBytes: r.size_bytes, status: r.status, rowsFound: r.rows_found, rowsCreated: r.rows_created,
+    liveBills: Number(r.live_bills) || 0, error: r.error, note: r.note, docType: x.type || "", createdAt: r.created_at, createdByName: r.created_by_name || "",
+    confirmedAt: r.confirmed_at || null, confirmedByName: r.confirmed_by_name || ""
+  };
+}
+__name(formatFileImport, "formatFileImport");
 function formatUtilityService(r) {
   return {
     id: r.id, name: r.name, type: r.type, typeLabel: UTILITY_TYPES[r.type] || r.type, location: r.location, locationLabel: LOCATIONS[r.location] || r.location,
@@ -7935,7 +8120,7 @@ var worker_default = {
         if (!authUser.canManagePayables) return json({ ok: false, error: "Solo Sandra o Sergio ven las cuentas por pagar." }, 403, cors);
         const nowIso = new Date().toISOString();
         const today = todayBogotaIso();
-        const withPaid = "SELECT p.*, COALESCE((SELECT SUM(amount_cop) FROM payable_payments WHERE payable_id = p.id), 0) AS paid, (SELECT MAX(paid_at) FROM payable_payments WHERE payable_id = p.id) AS last_paid FROM payables p";
+        const withPaid = "SELECT p.*, COALESCE((SELECT SUM(amount_cop) FROM payable_payments WHERE payable_id = p.id), 0) AS paid, (SELECT MAX(paid_at) FROM payable_payments WHERE payable_id = p.id) AS last_paid, (SELECT file_name FROM file_imports WHERE id = p.import_id) AS import_name FROM payables p";
         const loadOne = async (id) => env.DB.prepare(withPaid + " WHERE p.id = ? LIMIT 1").bind(id).first();
         const refreshStatus = async (id) => {
           const r = await loadOne(id);
@@ -8014,6 +8199,133 @@ var worker_default = {
           await env.DB.prepare("INSERT INTO payables (id, " + cols.join(", ") + ", status, source, created_by, created_at, updated_at) VALUES (?, " + cols.map(() => "?").join(", ") + ", 'pendiente', 'manual', ?, ?, ?)").bind(id, ...cols.map((c) => d[c]), authUser.id, nowIso, nowIso).run();
           await logAudit(env, authUser, { action: "payable_created", category: "payables", targetLabel: d.payee_name, details: (d.concept || d.kind) + " \xB7 vence " + d.due_date });
           return json({ ok: true, id }, 201, cors);
+        }
+        // ---- Importar desde un archivo: se guarda el original, la IA lee las cuentas y se confirman a mano ----
+        const importSel = "SELECT i.*, u.name AS created_by_name, c.name AS confirmed_by_name, (SELECT COUNT(*) FROM payables p WHERE p.import_id = i.id AND p.status != 'anulada') AS live_bills FROM file_imports i LEFT JOIN users u ON u.id = i.created_by LEFT JOIN users c ON c.id = i.confirmed_by";
+        const readImport = async (imp) => {
+          const obj = await env.FILES.get(imp.file_key);
+          if (!obj) throw new AssistantError("No se encontr\xF3 el archivo original.", 404);
+          const bytes = new Uint8Array(await obj.arrayBuffer());
+          try {
+            const data = await extractPayablesFromFile(env, bytes, sniffImportType(bytes, imp.file_name) || { kind: "pdf", mime: imp.mime }, imp.file_name);
+            const norm = await normalizeImportRows(env, data, today);
+            await env.DB.prepare("UPDATE file_imports SET status = 'revisar', extracted_json = ?, rows_found = ?, error = '' WHERE id = ?").bind(JSON.stringify(norm), norm.rows.length, imp.id).run();
+            return norm;
+          } catch (err) {
+            await env.DB.prepare("UPDATE file_imports SET status = 'error', error = ? WHERE id = ?").bind(String(err?.message || err).slice(0, 300), imp.id).run();
+            throw err;
+          }
+        };
+        if (url.pathname === "/api/payables/imports" && request.method === "GET") {
+          const rows = (await env.DB.prepare(importSel + " WHERE i.module = 'payables' ORDER BY i.created_at DESC LIMIT 200").all()).results || [];
+          return json({ ok: true, imports: rows.map(formatFileImport) }, 200, cors);
+        }
+        if (url.pathname === "/api/payables/imports" && request.method === "POST") {
+          const buf = new Uint8Array(await request.arrayBuffer());
+          if (!buf.length) return json({ ok: false, error: "El archivo est\xE1 vac\xEDo." }, 400, cors);
+          if (buf.length > IMPORT_MAX_BYTES) return json({ ok: false, error: "El archivo debe pesar menos de 14 MB." }, 400, cors);
+          const fname = String(url.searchParams.get("name") || "archivo").replace(/[\r\n]/g, " ").slice(0, 160);
+          const type = sniffImportType(buf, fname);
+          if (type?.kind === "xls") return json({ ok: false, error: "Ese Excel es del formato viejo (.xls). \xC1brelo y gu\xE1rdalo como .xlsx, y s\xFAbelo de nuevo." }, 400, cors);
+          if (!type) return json({ ok: false, error: "Sube un Excel (.xlsx), CSV, PDF o una foto (JPG, PNG o WEBP)." }, 400, cors);
+          const id = makeId("imp");
+          const key = "imports/payables/" + id + "." + type.ext;
+          await env.FILES.put(key, buf, { httpMetadata: { contentType: type.mime } });
+          await env.DB.prepare("INSERT INTO file_imports (id, module, file_key, file_name, mime, size_bytes, status, created_by, created_at) VALUES (?, 'payables', ?, ?, ?, ?, 'leyendo', ?, ?)").bind(id, key, fname, type.mime, buf.length, authUser.id, nowIso).run();
+          await logAudit(env, authUser, { action: "file_import_uploaded", category: "payables", targetLabel: fname, details: Math.round(buf.length / 1024) + " KB" });
+          const imp = await env.DB.prepare("SELECT * FROM file_imports WHERE id = ?").bind(id).first();
+          try {
+            const norm = await readImport(imp);
+            return json({ ok: true, id, ...norm }, 201, cors);
+          } catch (err) {
+            return json({ ok: false, id, error: (err?.message || "No se pudo leer el archivo.") + " El archivo qued\xF3 guardado: puedes reintentar desde \xABArchivos\xBB." }, err instanceof AssistantError ? err.status || 502 : 502, cors);
+          }
+        }
+        const impMatch = url.pathname.match(/^\/api\/payables\/imports\/([A-Za-z0-9_-]+)(?:\/(file|read|confirm|discard))?$/);
+        if (impMatch) {
+          const imp = await env.DB.prepare(importSel + " WHERE i.id = ? AND i.module = 'payables'").bind(impMatch[1]).first();
+          if (!imp) return json({ ok: false, error: "Importaci\xF3n no encontrada." }, 404, cors);
+          const action = impMatch[2] || "";
+          if (!action && request.method === "GET") {
+            const x = safeJsonParse(imp.extracted_json, {}) || {};
+            const created = (await env.DB.prepare(withPaid + " WHERE p.import_id = ? ORDER BY p.due_date").bind(imp.id).all()).results || [];
+            return json({ ok: true, import: formatFileImport(imp), type: x.type || "", warnings: x.warnings || [], rows: x.rows || [], bills: created.map(formatPayable) }, 200, cors);
+          }
+          if (action === "file" && request.method === "GET") {
+            const obj = await env.FILES.get(imp.file_key);
+            if (!obj) return json({ ok: false, error: "Archivo no encontrado." }, 404, cors);
+            return new Response(obj.body, { status: 200, headers: { ...cors, "Content-Type": imp.mime || "application/octet-stream", "Content-Disposition": 'attachment; filename="' + String(imp.file_name).replace(/[^\w.\- ]/g, "_") + '"', "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox", "Cache-Control": "private, no-store" } });
+          }
+          if (action === "read" && request.method === "POST") {
+            if (imp.status === "importado") return json({ ok: false, error: "Este archivo ya se import\xF3." }, 409, cors);
+            await env.DB.prepare("UPDATE file_imports SET status = 'leyendo' WHERE id = ?").bind(imp.id).run();
+            try {
+              const norm = await readImport(imp);
+              return json({ ok: true, id: imp.id, ...norm }, 200, cors);
+            } catch (err) {
+              return json({ ok: false, error: err?.message || "No se pudo leer el archivo." }, err instanceof AssistantError ? err.status || 502 : 502, cors);
+            }
+          }
+          if (action === "discard" && request.method === "POST") {
+            if (imp.status === "importado") return json({ ok: false, error: "Este archivo ya se import\xF3: anula sus cuentas una por una si sobran." }, 409, cors);
+            await env.DB.prepare("UPDATE file_imports SET status = 'descartado', confirmed_by = ?, confirmed_at = ? WHERE id = ?").bind(authUser.id, nowIso, imp.id).run();
+            await logAudit(env, authUser, { action: "file_import_discarded", category: "payables", targetLabel: imp.file_name, details: "Se guard\xF3 el archivo sin importar datos" });
+            return json({ ok: true }, 200, cors);
+          }
+          if (action === "confirm" && request.method === "POST") {
+            if (imp.status !== "revisar") return json({ ok: false, error: imp.status === "importado" ? "Este archivo ya se import\xF3." : "Este archivo no est\xE1 listo para importar." }, 409, cors);
+            const body = await request.json().catch(() => null);
+            const list = Array.isArray(body?.rows) ? body.rows.slice(0, 1500) : [];
+            if (!list.length) return json({ ok: false, error: "Elige al menos una cuenta para importar." }, 400, cors);
+            const stmts = [];
+            const ids = [];
+            const newPayees = new Map();
+            for (const r of list) {
+              const name = String(r?.payeeName || "").trim().slice(0, 120);
+              const total = Math.round(Number(r?.totalCop));
+              const due = isIsoDate(r?.dueDate) ? r.dueDate : null;
+              if (!name || !(total > 0 && total <= 5e9) || !due) return json({ ok: false, error: "Revisa la fila de \xAB" + (name || "sin proveedor") + "\xBB: falta proveedor, valor o vencimiento." }, 400, cors);
+              const company = COMPANIES[r?.company] ? r.company : "general";
+              const location = ["restaurante", "chalets", "tienda"].includes(company) ? company : "general";
+              const cls = CLASSIFICATIONS.includes(r?.classification) ? r.classification : "";
+              const nit = String(r?.nit || "").trim().slice(0, 30);
+              const bank = String(r?.bankAccount || "").trim().slice(0, 120);
+              let payeeId = r?.payeeId ? String(r.payeeId).slice(0, 60) : null;
+              if (!payeeId) {
+                // Proveedor nuevo: entra al directorio con lo que trae el archivo.
+                const k = name.toLowerCase();
+                if (!newPayees.has(k)) {
+                  const pid = makeId("pye");
+                  newPayees.set(k, pid);
+                  stmts.push(env.DB.prepare("INSERT INTO payees (id, nit, name, bank_account, retention, notes, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(pid, nit, name, bank, r?.appliesRetention ? 1 : 0, "Creado al importar \xAB" + imp.file_name + "\xBB.", authUser.id, nowIso, nowIso));
+                }
+                payeeId = newPayees.get(k);
+              }
+              const id = makeId("pay");
+              ids.push(id);
+              const num = (v) => v === null || v === void 0 || v === "" ? null : Math.max(0, Math.round(Number(v) || 0));
+              const issue = isIsoDate(r?.issueDate) ? r.issueDate : null;
+              stmts.push(env.DB.prepare("INSERT OR IGNORE INTO payables (id, kind, area, location, payee_name, payee_id, concept, invoice_ref, issue_date, due_date, amount_cop, estimated, status, source, source_ref, notes, nit, company, classification, applies_retention, subtotal_cop, iva_cop, retention_cop, bank_account, payment_ref, import_id, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'importacion', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(
+                id, cls.startsWith("Compra") || cls.endsWith("PJ") || cls.endsWith("PN") ? "proveedor" : "otro", location, location, name, payeeId, String(r?.concept || "").trim().slice(0, 200), String(r?.invoiceRef || "").trim().slice(0, 60), issue, due, total,
+                r?.status === "pagada" ? "pagada" : "pendiente", imp.id + ":" + Number(r?.idx), String(r?.notes || "").trim().slice(0, 500), nit, company, cls, r?.appliesRetention ? 1 : 0, num(r?.subtotalCop), num(r?.ivaCop), num(r?.retentionCop), bank, String(r?.paymentRef || "").trim().slice(0, 80), imp.id, authUser.id, nowIso, nowIso));
+              if (r?.status === "pagada") stmts.push(env.DB.prepare("INSERT INTO payable_payments (id, payable_id, amount_cop, paid_at, method, reference, created_by, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM payables WHERE id = ?)").bind(makeId("pp"), id, total, due, bank.toLowerCase().includes("pse") ? "pse" : "transferencia", String(r?.paymentRef || "").trim().slice(0, 80), authUser.id, nowIso, id));
+            }
+            for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
+            const made = await env.DB.prepare("SELECT COUNT(*) AS n FROM payables WHERE import_id = ?").bind(imp.id).first();
+            // Una factura sola en PDF o foto: el mismo archivo queda como su factura adjunta.
+            if (ids.length === 1 && /^(application\/pdf|image\/)/.test(imp.mime)) {
+              const obj = await env.FILES.get(imp.file_key);
+              if (obj) {
+                const ext = imp.file_key.split(".").pop();
+                const key = "payables/" + ids[0] + "/" + makeId("f") + "." + ext;
+                await env.FILES.put(key, await obj.arrayBuffer(), { httpMetadata: { contentType: imp.mime } });
+                await env.DB.prepare("UPDATE payables SET file_key = ?, file_name = ? WHERE id = ?").bind(key, imp.file_name, ids[0]).run();
+              }
+            }
+            await env.DB.prepare("UPDATE file_imports SET status = 'importado', rows_created = ?, confirmed_by = ?, confirmed_at = ? WHERE id = ?").bind(Number(made?.n) || 0, authUser.id, nowIso, imp.id).run();
+            await logAudit(env, authUser, { action: "file_import_confirmed", category: "payables", targetLabel: imp.file_name, details: (Number(made?.n) || 0) + " cuentas importadas" + (newPayees.size ? " \xB7 " + newPayees.size + " proveedores nuevos" : "") });
+            return json({ ok: true, created: Number(made?.n) || 0, newPayees: newPayees.size }, 200, cors);
+          }
         }
         // Directorio de proveedores (hoja «BD Proveedores»).
         if (url.pathname === "/api/payables/payees" && request.method === "GET") {
