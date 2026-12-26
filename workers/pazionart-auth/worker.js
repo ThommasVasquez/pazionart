@@ -4204,6 +4204,10 @@ async function computeCashDay(env, day) {
   return out;
 }
 __name(computeCashDay, "computeCashDay");
+function formatCashAttachment(a) {
+  return { id: a.id, day: a.day, fileName: a.file_name, mime: a.mime, size: a.size, note: a.note, uploadedByName: a.uploaded_by_name, createdAt: a.created_at };
+}
+__name(formatCashAttachment, "formatCashAttachment");
 function formatCashClosing(r) {
   if (!r) return null;
   return {
@@ -7610,7 +7614,50 @@ var worker_default = {
           const closing = await env.DB.prepare("SELECT * FROM cash_closings WHERE day = ?").bind(day).first();
           const live = await computeCashDay(env, day);
           const last = await env.DB.prepare("SELECT counted_cash, opening_cash FROM cash_closings WHERE day < ? ORDER BY day DESC LIMIT 1").bind(day).first();
-          return json({ ok: true, today, day, live, closing: formatCashClosing(closing), canReopen: admin, suggestedOpening: Number(last?.opening_cash) || 0 }, 200, cors);
+          const att = (await env.DB.prepare("SELECT * FROM cash_attachments WHERE day = ? ORDER BY created_at ASC").bind(day).all()).results || [];
+          const attachments = att.map((a) => ({ ...formatCashAttachment(a), canDelete: admin || a.uploaded_by === authUser.id && !closing }));
+          return json({ ok: true, today, day, live, closing: formatCashClosing(closing), canReopen: admin, suggestedOpening: Number(last?.opening_cash) || 0, attachments }, 200, cors);
+        }
+        // Evidencias (foto o documento de una compra o novedad del día).
+        if (url.pathname === "/api/cash/attachments" && request.method === "POST") {
+          const day = isIsoDate(url.searchParams.get("day") || "") ? url.searchParams.get("day") : today;
+          if (day > today) return json({ ok: false, error: "No puedes adjuntar a un d\xEDa futuro." }, 400, cors);
+          if (!admin && day !== today && day !== addDaysIso(today, -1)) return json({ ok: false, error: "Solo puedes adjuntar a la caja de hoy o de ayer." }, 403, cors);
+          const note = String(url.searchParams.get("note") || "").trim().slice(0, 200);
+          if (!note) return json({ ok: false, error: "Escribe qu\xE9 es la evidencia (ej.: factura del hielo)." }, 400, cors);
+          const buf = new Uint8Array(await request.arrayBuffer());
+          if (!buf.length || buf.length > 10 * 1024 * 1024) return json({ ok: false, error: "El archivo debe pesar menos de 10 MB." }, 400, cors);
+          const sig = Array.from(buf.slice(0, 4), (b) => b.toString(16).padStart(2, "0")).join("");
+          const type = sig === "25504446" ? ["application/pdf", "pdf"] : sig.startsWith("ffd8ff") ? ["image/jpeg", "jpg"] : sig === "89504e47" ? ["image/png", "png"] : sig === "52494646" ? ["image/webp", "webp"] : null;
+          if (!type) return json({ ok: false, error: "Sube una foto (JPG, PNG, WEBP) o un PDF." }, 400, cors);
+          const id = makeId("cat");
+          const key = "cash/" + day + "/" + id + "." + type[1];
+          await env.FILES.put(key, buf, { httpMetadata: { contentType: type[0] } });
+          const fname = String(url.searchParams.get("name") || "evidencia." + type[1]).replace(/[\r\n]/g, " ").slice(0, 120);
+          const nowIso = new Date().toISOString();
+          await env.DB.prepare("INSERT INTO cash_attachments (id, day, file_key, file_name, mime, size, note, uploaded_by, uploaded_by_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(id, day, key, fname, type[0], buf.length, note, authUser.id, authUser.name, nowIso).run();
+          await logAudit(env, authUser, { action: "cash_attachment_added", category: "operations", targetLabel: "Caja del " + day, details: note });
+          return json({ ok: true, id }, 201, cors);
+        }
+        const attMatch = url.pathname.match(/^\/api\/cash\/attachments\/([A-Za-z0-9_-]+)(\/file)?$/);
+        if (attMatch) {
+          const a = await env.DB.prepare("SELECT * FROM cash_attachments WHERE id = ? LIMIT 1").bind(attMatch[1]).first();
+          if (!a) return json({ ok: false, error: "Evidencia no encontrada." }, 404, cors);
+          if (!admin && a.day !== today && a.day !== addDaysIso(today, -1)) return json({ ok: false, error: "No autorizado." }, 403, cors);
+          if (attMatch[2] && request.method === "GET") {
+            const obj = await env.FILES.get(a.file_key);
+            if (!obj) return json({ ok: false, error: "Archivo no encontrado." }, 404, cors);
+            return new Response(obj.body, { status: 200, headers: { ...cors, "Content-Type": a.mime || "application/octet-stream", "Content-Disposition": 'inline; filename="' + String(a.file_name || "evidencia").replace(/[^\w.\- ]/g, "_") + '"', "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox", "Cache-Control": "private, no-store" } });
+          }
+          if (!attMatch[2] && request.method === "DELETE") {
+            const closed = await env.DB.prepare("SELECT day FROM cash_closings WHERE day = ?").bind(a.day).first();
+            if (!admin && (a.uploaded_by !== authUser.id || closed)) return json({ ok: false, error: closed ? "La caja ya est\xE1 cerrada: solo Direcci\xF3n puede quitar evidencias." : "Solo quien la subi\xF3 puede quitarla." }, 403, cors);
+            await env.DB.prepare("DELETE FROM cash_attachments WHERE id = ?").bind(a.id).run();
+            await env.FILES.delete(a.file_key).catch(() => {});
+            await logAudit(env, authUser, { action: "cash_attachment_deleted", category: "operations", targetLabel: "Caja del " + a.day, details: a.note });
+            return json({ ok: true }, 200, cors);
+          }
         }
         if (url.pathname === "/api/cash/close" && request.method === "POST") {
           const body = await request.json().catch(() => null);
@@ -7663,8 +7710,8 @@ var worker_default = {
         }
         if (url.pathname === "/api/cash/history" && request.method === "GET") {
           if (!admin) return json({ ok: false, error: "No autorizado." }, 403, cors);
-          const rows = (await env.DB.prepare("SELECT * FROM cash_closings ORDER BY day DESC LIMIT 60").all()).results || [];
-          return json({ ok: true, closings: rows.map(formatCashClosing) }, 200, cors);
+          const rows = (await env.DB.prepare("SELECT c.*, (SELECT COUNT(*) FROM cash_attachments a WHERE a.day = c.day) AS attachment_count FROM cash_closings c ORDER BY c.day DESC LIMIT 60").all()).results || [];
+          return json({ ok: true, closings: rows.map((r) => ({ ...formatCashClosing(r), attachmentCount: Number(r.attachment_count) || 0 })) }, 200, cors);
         }
         return json({ ok: false, error: "Not found" }, 404, cors);
       } catch (err) {

@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Loader2, LockOpen } from "lucide-react";
-import { formatCop, intranetFetch, type PazionartUser } from "@/lib/intranet";
+import { useEffect, useRef, useState } from "react";
+import { AlertTriangle, Camera, CheckCircle2, FileText, Loader2, LockOpen, Paperclip, Trash2 } from "lucide-react";
+import { formatCop, getApiBase, getStoredToken, intranetFetch, type PazionartUser } from "@/lib/intranet";
 
 type Method = "efectivo" | "tarjeta" | "transferencia" | "mixto";
 
@@ -32,6 +32,19 @@ interface Closing {
   notes: string;
   closedByName: string;
   closedAt: string;
+  attachmentCount?: number;
+}
+
+interface Attachment {
+  id: string;
+  day: string;
+  fileName: string;
+  mime: string;
+  size: number;
+  note: string;
+  uploadedByName: string;
+  createdAt: string;
+  canDelete: boolean;
 }
 
 interface DayData {
@@ -41,6 +54,161 @@ interface DayData {
   closing: Closing | null;
   canReopen: boolean;
   suggestedOpening: number;
+  attachments: Attachment[];
+}
+
+// Las fotos se achican antes de subir (más rápido con datos móviles; también convierte HEIC del iPhone).
+async function compressPhoto(file: File): Promise<Blob> {
+  if (!file.type.startsWith("image/")) return file;
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bmp.width * scale);
+    canvas.height = Math.round(bmp.height * scale);
+    canvas.getContext("2d")?.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    return await new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error("No se pudo leer la foto."))), "image/jpeg", 0.85));
+  } catch {
+    return file;
+  }
+}
+
+async function openAttachment(id: string) {
+  const win = window.open("", "_blank");
+  const res = await fetch(`${getApiBase()}/api/cash/attachments/${id}/file`, { headers: { Authorization: `Bearer ${getStoredToken() || ""}` } });
+  if (!res.ok) {
+    win?.close();
+    window.alert("No se pudo abrir la evidencia.");
+    return;
+  }
+  const url = URL.createObjectURL(await res.blob());
+  if (win) win.location.href = url;
+  else window.location.href = url;
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+function Evidence({
+  day,
+  attachments,
+  isLight,
+  surface,
+  muted,
+  field,
+  onChange,
+}: {
+  day: string;
+  attachments: Attachment[];
+  isLight: boolean;
+  surface: string;
+  muted: string;
+  field: string;
+  onChange: () => void;
+}) {
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const photoRef = useRef<HTMLInputElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const pick = (ref: React.RefObject<HTMLInputElement | null>) => {
+    if (!note.trim()) {
+      setErr("Primero escribe qué es (ej.: factura del hielo $12.000).");
+      return;
+    }
+    setErr(null);
+    ref.current?.click();
+  };
+
+  const upload = async (file: File | undefined) => {
+    if (!file) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const body = await compressPhoto(file);
+      if (body.size > 10 * 1024 * 1024) throw new Error("El archivo debe pesar menos de 10 MB.");
+      const name = body === file ? file.name : file.name.replace(/\.[^.]+$/, "") + ".jpg";
+      const q = new URLSearchParams({ day, note: note.trim(), name });
+      const res = await fetch(`${getApiBase()}/api/cash/attachments?${q.toString()}`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${getStoredToken() || ""}` },
+        body,
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) throw new Error(data.error || "No se pudo subir la evidencia.");
+      setNote("");
+      onChange();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+      if (photoRef.current) photoRef.current.value = "";
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+
+  const remove = async (a: Attachment) => {
+    if (!window.confirm(`¿Quitar la evidencia «${a.note}»?`)) return;
+    try {
+      await intranetFetch(`/api/cash/attachments/${a.id}`, { method: "DELETE" });
+      onChange();
+    } catch (e) {
+      window.alert((e as Error).message);
+    }
+  };
+
+  const btn = `inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer disabled:opacity-50 ${
+    isLight ? "border-[#1A2219]/15" : "border-[#8D996E]/25"
+  }`;
+
+  return (
+    <div className={`rounded-2xl border p-5 space-y-3 ${surface}`}>
+      <div>
+        <p className="text-sm font-semibold flex items-center gap-1.5">
+          <Paperclip className="w-4 h-4" /> Evidencias
+        </p>
+        <p className={`text-xs ${muted}`}>Foto o documento de una compra, factura o novedad del día (algo roto, un faltante, un recibo).</p>
+      </div>
+
+      {attachments.length > 0 && (
+        <div className="divide-y divide-[#8D996E]/12">
+          {attachments.map((a) => (
+            <div key={a.id} className="py-2 flex items-center justify-between gap-3">
+              <button type="button" onClick={() => void openAttachment(a.id)} className="min-w-0 flex items-center gap-2 text-left cursor-pointer">
+                {a.mime === "application/pdf" ? <FileText className="w-4 h-4 shrink-0 text-[#A45D41]" /> : <Camera className="w-4 h-4 shrink-0 text-[#8D996E]" />}
+                <span className="min-w-0">
+                  <span className="block text-sm truncate underline decoration-[#8D996E]/40">{a.note}</span>
+                  <span className={`block text-[11px] ${muted}`}>
+                    {a.uploadedByName} ·{" "}
+                    {new Date(a.createdAt).toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit", timeZone: "America/Bogota" })}
+                  </span>
+                </span>
+              </button>
+              {a.canDelete && (
+                <button type="button" onClick={() => void remove(a)} title="Quitar evidencia" className="p-1.5 rounded-lg text-red-400 hover:bg-red-500/12 cursor-pointer shrink-0">
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="space-y-2">
+        <input value={note} onChange={(ev) => setNote(ev.target.value)} maxLength={200} placeholder="¿Qué es? Ej.: factura del hielo $12.000" className={field} />
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" disabled={busy} onClick={() => pick(photoRef)} className={btn}>
+            {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Camera className="w-3.5 h-3.5" />} Tomar foto
+          </button>
+          <button type="button" disabled={busy} onClick={() => pick(fileRef)} className={btn}>
+            <FileText className="w-3.5 h-3.5" /> Adjuntar archivo
+          </button>
+        </div>
+        <input ref={photoRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(ev) => void upload(ev.target.files?.[0])} />
+        <input ref={fileRef} type="file" accept="image/*,application/pdf" className="hidden" onChange={(ev) => void upload(ev.target.files?.[0])} />
+        {err && <p className="text-xs text-red-400">{err}</p>}
+      </div>
+    </div>
+  );
 }
 
 const toNum = (v: string) => Number(v.replace(/\D/g, "")) || 0;
@@ -338,6 +506,18 @@ export default function CashSection({ user, isLight }: { user: PazionartUser; is
         </div>
       )}
 
+      {data && (
+        <Evidence
+          day={data.day}
+          attachments={data.attachments || []}
+          isLight={isLight}
+          surface={surface}
+          muted={muted}
+          field={field}
+          onChange={() => setTick((t) => t + 1)}
+        />
+      )}
+
       {admin && history && history.length > 0 && (
         <div className="space-y-2">
           <p className="text-sm font-semibold">Cierres anteriores</p>
@@ -346,7 +526,11 @@ export default function CashSection({ user, isLight }: { user: PazionartUser; is
               <button key={c.day} type="button" onClick={() => changeDay(c.day)} className="w-full text-left px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 cursor-pointer hover:bg-[#8D996E]/8">
                 <span className="text-sm">
                   <span className="font-semibold">{dayLabel(c.day, data?.today || "")}</span>
-                  <span className={`text-xs ${muted}`}> · {formatCop(c.expected.expected?.total || 0)} vendido · {c.closedByName}</span>
+                  <span className={`text-xs ${muted}`}>
+                    {" "}
+                    · {formatCop(c.expected.expected?.total || 0)} vendido · {c.closedByName}
+                    {c.attachmentCount ? ` · ${c.attachmentCount} evidencia${c.attachmentCount === 1 ? "" : "s"}` : ""}
+                  </span>
                 </span>
                 <DiffBadge value={c.diffTotal} />
               </button>
