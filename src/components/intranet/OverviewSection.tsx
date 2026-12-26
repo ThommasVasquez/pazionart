@@ -88,7 +88,8 @@ export type IntranetSectionId =
   | "mail"
   | "signage"
   | "audit"
-  | "users";
+  | "users"
+  | "permissions";
 
 interface OverviewSectionProps {
   user: PazionartUser;

@@ -115,13 +115,101 @@ function extractBearer(request) {
   return auth.slice(7).trim() || null;
 }
 __name(extractBearer, "extractBearer");
-function formatUser(row, fallbackLastLoginIso = null) {
+// Módulos que Sergio puede ocultar a cada persona (y las rutas de la API que usan).
+var PERMISSION_MODULES = {
+  messages: { label: "Chat y reuniones", prefixes: ["/api/chat", "/api/meetings", "/api/realtime"] },
+  announcements: { label: "Anuncios", prefixes: ["/api/announcements"] },
+  content: { label: "Biblioteca de contenido", prefixes: ["/api/content"] },
+  restaurant: { label: "Control restaurante", prefixes: ["/api/restaurant"] },
+  shop: { label: "Tienda y ventas (POS)", prefixes: ["/api/shop"] },
+  cash: { label: "Cierre de caja", prefixes: ["/api/cash"] },
+  platforms: { label: "Plataformas", prefixes: ["/api/channels/"] },
+  operations: { label: "Operaci\xF3n diaria", prefixes: ["/api/operations", "/api/tasks"] },
+  reservations: { label: "Reservas", prefixes: ["/api/reservations", "/api/ical", "/api/price-seasons", "/api/guests", "/api/guest-messages"] },
+  turnovers: { label: "Alistamiento chalets", prefixes: ["/api/turnovers"] },
+  shifts: { label: "Turnos del equipo", prefixes: ["/api/shifts"] },
+  maintenance: { label: "Mantenimiento", prefixes: ["/api/maintenance"] },
+  library: { label: "Manual corporativo", prefixes: ["/api/library"] },
+  cena: { label: "Cena: inscritos", prefixes: ["/api/cena"] },
+  phones: { label: "N\xFAmeros y WhatsApp", prefixes: ["/api/phones"] },
+  mail: { label: "Correo", prefixes: ["/api/mail"] },
+  assistant: { label: "Asistente Apaziona", prefixes: ["/api/assistant"] }
+};
+// Lo que cada persona puede administrar (además de ver).
+var PERMISSION_CAPS = {
+  canManageOperations: "Direcci\xF3n operativa: publicar anuncios, administrar operaci\xF3n, restaurante, caja y vencimientos legales",
+  canManageReservations: "Administrar reservas y temporadas",
+  canManageLibrary: "Administrar manual corporativo y biblioteca",
+  canManagePlatforms: "Administrar plataformas y sus accesos",
+  canManageTeam: "Equipo y cuentas: crear y editar integrantes",
+  canManagePayroll: "N\xF3mina de todo el equipo",
+  canManagePayables: "Cuentas por pagar",
+  canViewReports: "Reportes y presupuesto",
+  canViewFullAudit: "Bit\xE1cora completa",
+  canViewTeamAudit: "Bit\xE1cora operativa del equipo",
+  canManageSignage: "Pantallas TV"
+};
+// Quienes administran Pantallas TV si Sergio no dice otra cosa (igual que el worker pazionart-signage).
+var SIGNAGE_DEFAULT_EMAILS = ["sergio@pazionart.com", "rachel@pazionart.com", "contabilidad@pazionart.com"];
+function isPermissionsOwner(row) {
+  return String(row?.email || "").toLowerCase() === EXCLUSIVE_AVATAR_EMAIL && row?.role === "admin";
+}
+__name(isPermissionsOwner, "isPermissionsOwner");
+function readPermissions(row) {
+  const p = safeJsonParse(row?.permissions_json, {}) || {};
+  const pick = (obj, keys) => {
+    const out = {};
+    for (const k of keys) if (obj && typeof obj[k] === "boolean") out[k] = obj[k];
+    return out;
+  };
+  return { modules: pick(p.modules, Object.keys(PERMISSION_MODULES)), caps: pick(p.caps, Object.keys(PERMISSION_CAPS)) };
+}
+__name(readPermissions, "readPermissions");
+// Lo que da el rol, sin los cambios de Sergio.
+function roleCaps(row) {
   const email = String(row.email || "").toLowerCase();
   const isSandra = email === SUPERADMIN_EMAIL && row.role === "superadmin";
   const isAdminOrSuper = isSandra || row.role === "admin";
   const isSergio = email === EXCLUSIVE_AVATAR_EMAIL && row.role === "admin";
   const isTop = isSandra || isSergio;
   const seesAll = isTop || row.role === "admin" && FULL_ACCESS_EMAILS.includes(email);
+  return {
+    canManageOperations: isAdminOrSuper,
+    canManageReservations: isAdminOrSuper,
+    canManageLibrary: isAdminOrSuper,
+    canManagePlatforms: seesAll,
+    canManageTeam: seesAll,
+    canManagePayroll: seesAll,
+    canManagePayables: seesAll,
+    canViewReports: seesAll,
+    canViewFullAudit: seesAll,
+    canViewTeamAudit: isAdminOrSuper,
+    canManageSignage: SIGNAGE_DEFAULT_EMAILS.includes(email)
+  };
+}
+__name(roleCaps, "roleCaps");
+function effectiveCaps(row) {
+  const base = roleCaps(row);
+  if (isPermissionsOwner(row)) return base;
+  return { ...base, ...readPermissions(row).caps };
+}
+__name(effectiveCaps, "effectiveCaps");
+function hiddenModules(row) {
+  if (isPermissionsOwner(row)) return [];
+  const m = readPermissions(row).modules;
+  return Object.keys(m).filter((k) => m[k] === false);
+}
+__name(hiddenModules, "hiddenModules");
+function moduleForPath(pathname) {
+  for (const [id, mod] of Object.entries(PERMISSION_MODULES)) {
+    if (mod.prefixes.some((p) => pathname === p || pathname.startsWith(p.endsWith("/") ? p : p + "/"))) return id;
+  }
+  return null;
+}
+__name(moduleForPath, "moduleForPath");
+function formatUser(row, fallbackLastLoginIso = null) {
+  const email = String(row.email || "").toLowerCase();
+  const caps = effectiveCaps(row);
   return {
     id: row.id,
     email,
@@ -133,18 +221,21 @@ function formatUser(row, fallbackLastLoginIso = null) {
     phone: row.phone || "",
     notifyPrefs: safeJsonParse(row.notify_prefs_json, {}) || {},
     canChangeOwnPassword: email !== SUPERADMIN_EMAIL,
-    canManageUsers: seesAll,
-    canManageTeam: seesAll,
-    canManagePlatforms: seesAll,
-    canManageOperations: isAdminOrSuper,
-    canManageReservations: isAdminOrSuper,
-    canManageLibrary: isAdminOrSuper,
-    canViewFullAudit: seesAll,
-    canViewTeamAudit: isAdminOrSuper,
-    canManagePayroll: seesAll,
-    canManagePayables: seesAll,
-    canViewReports: seesAll,
+    canManageUsers: caps.canManageTeam,
+    canManageTeam: caps.canManageTeam,
+    canManagePlatforms: caps.canManagePlatforms,
+    canManageOperations: caps.canManageOperations,
+    canManageReservations: caps.canManageReservations,
+    canManageLibrary: caps.canManageLibrary,
+    canViewFullAudit: caps.canViewFullAudit,
+    canViewTeamAudit: caps.canViewTeamAudit,
+    canManagePayroll: caps.canManagePayroll,
+    canManagePayables: caps.canManagePayables,
+    canViewReports: caps.canViewReports,
+    canManageSignage: caps.canManageSignage,
     canApproveDevices: isDeviceApprover(row),
+    canManagePermissions: isPermissionsOwner(row),
+    hiddenModules: hiddenModules(row),
     lastLoginAt: row.last_login_at || fallbackLastLoginIso || null,
     previousLoginAt: row.previous_login_at || null
   };
@@ -553,7 +644,7 @@ async function authenticate(request, env) {
   const tokenHash = await sha256Hex(token);
   const now = Math.floor(Date.now() / 1e3);
   const row = await env.DB.prepare(
-    "SELECT u.id, u.email, u.name, u.role, u.avatar_url, u.job_title, u.phone, u.notify_prefs_json, u.disabled, u.password_hash, u.last_login_at, u.previous_login_at, s.expires_at, s.created_at AS session_created_at, s.device_id, d.label AS device_label FROM sessions s JOIN users u ON u.id = s.user_id LEFT JOIN devices d ON d.id = s.device_id WHERE s.token_hash = ? AND u.disabled = 0 LIMIT 1"
+    "SELECT u.id, u.email, u.name, u.role, u.avatar_url, u.job_title, u.phone, u.notify_prefs_json, u.permissions_json, u.disabled, u.password_hash, u.last_login_at, u.previous_login_at, s.expires_at, s.created_at AS session_created_at, s.device_id, d.label AS device_label FROM sessions s JOIN users u ON u.id = s.user_id LEFT JOIN devices d ON d.id = s.device_id WHERE s.token_hash = ? AND u.disabled = 0 LIMIT 1"
   ).bind(tokenHash).first();
   if (!row || row.expires_at < now) {
     if (row) await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(tokenHash).run();
@@ -646,6 +737,24 @@ async function cleanupSecurityLogs(env) {
   await env.DB.prepare("DELETE FROM pending_logins WHERE expires_at < ?").bind(Math.floor(Date.now() / 1e3)).run();
 }
 __name(cleanupSecurityLogs, "cleanupSecurityLogs");
+// Módulo que Sergio le ocultó a esta persona: su API también queda cerrada.
+async function moduleBlock(request, env) {
+  if (request.method === "OPTIONS") return null;
+  const url = new URL(request.url);
+  const mod = moduleForPath(url.pathname);
+  if (!mod) return null;
+  const token = extractBearer(request);
+  if (!token) return null;
+  try {
+    const row = await env.DB.prepare("SELECT u.email, u.role, u.permissions_json FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? LIMIT 1").bind(await sha256Hex(token)).first();
+    if (!row || !hiddenModules(row).includes(mod)) return null;
+    return json({ ok: false, error: "No tienes acceso a " + PERMISSION_MODULES[mod].label + ". Habla con Sergio." }, 403, corsHeaders(request));
+  } catch (err) {
+    console.error(JSON.stringify({ event: "module_block_error", message: String(err) }));
+    return null;
+  }
+}
+__name(moduleBlock, "moduleBlock");
 async function logAudit(env, actor, { action, category, targetLabel = "", details = "" }) {
   try {
     await env.DB.prepare(
@@ -692,7 +801,7 @@ async function seedDefaultChannels(env, userId) {
 __name(seedDefaultChannels, "seedDefaultChannels");
 async function listAllUsersForAdmin(env) {
   const res = await env.DB.prepare(
-    "SELECT id, email, name, role, avatar_url, job_title, phone, disabled, last_login_at, previous_login_at, created_at FROM users ORDER BY CASE WHEN email = ? THEN 0 ELSE 1 END, created_at ASC"
+    "SELECT id, email, name, role, avatar_url, job_title, phone, permissions_json, disabled, last_login_at, previous_login_at, created_at FROM users ORDER BY CASE WHEN email = ? THEN 0 ELSE 1 END, created_at ASC"
   ).bind(SUPERADMIN_EMAIL).all();
   return (res.results || []).map((u) => formatUser(u));
 }
@@ -5057,7 +5166,8 @@ var worker_default = {
   async fetch(request, env, ctx) {
     let response;
     try {
-      response = await worker_default.handleFetch(request, env, ctx);
+      response = await moduleBlock(request, env);
+      if (!response) response = await worker_default.handleFetch(request, env, ctx);
       return response;
     } finally {
       ctx.waitUntil(logActivity(env, request, response));
@@ -5083,7 +5193,7 @@ var worker_default = {
         const hint = deviceHintFrom(request, body?.device);
         const place = formatPlace(meta);
         const user = await env.DB.prepare(
-          "SELECT id, email, name, role, avatar_url, job_title, phone, password_hash, disabled, last_login_at FROM users WHERE email = ? LIMIT 1"
+          "SELECT id, email, name, role, avatar_url, job_title, phone, permissions_json, password_hash, disabled, last_login_at FROM users WHERE email = ? LIMIT 1"
         ).bind(email).first();
         if (!user) return json({ ok: false, error: "Correo o contrase\xF1a incorrectos." }, 401, cors);
         if (user.disabled) return json({ ok: false, error: "Esta cuenta est\xE1 desactivada. Comun\xEDcate con administraci\xF3n." }, 403, cors);
@@ -5286,6 +5396,62 @@ var worker_default = {
         return json({ ok: true, label }, 200, cors);
       } catch (err) {
         return json({ ok: false, error: "No se pudo actualizar el dispositivo." }, 500, cors);
+      }
+    }
+    // Panel de permisos: solo Sergio decide qué ve y qué administra cada persona.
+    if (url.pathname === "/api/permissions" && request.method === "GET") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManagePermissions) return json({ ok: false, error: "Solo Sergio administra los permisos." }, 403, cors);
+        const rows = (await env.DB.prepare("SELECT id, email, name, role, disabled, job_title, permissions_json FROM users WHERE disabled = 0 ORDER BY name").all()).results || [];
+        const people = rows.filter((r) => !isPermissionsOwner(r)).map((r) => {
+          const perms = readPermissions(r);
+          return { id: r.id, name: r.name, email: r.email, role: r.role, jobTitle: r.job_title || "", roleCaps: roleCaps(r), caps: perms.caps, modules: perms.modules };
+        });
+        return json({
+          ok: true,
+          people,
+          modules: Object.entries(PERMISSION_MODULES).map(([id, m]) => ({ id, label: m.label })),
+          caps: Object.entries(PERMISSION_CAPS).map(([id, label]) => ({ id, label }))
+        }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "permissions_list_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudieron cargar los permisos." }, 500, cors);
+      }
+    }
+    const permMatch = url.pathname.match(/^\/api\/permissions\/([A-Za-z0-9_-]+)$/);
+    if (permMatch && request.method === "PUT") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManagePermissions) return json({ ok: false, error: "Solo Sergio administra los permisos." }, 403, cors);
+        const target = await env.DB.prepare("SELECT id, email, name, role, permissions_json FROM users WHERE id = ? LIMIT 1").bind(permMatch[1]).first();
+        if (!target) return json({ ok: false, error: "Persona no encontrada." }, 404, cors);
+        if (isPermissionsOwner(target)) return json({ ok: false, error: "Tu cuenta siempre tiene todos los permisos." }, 400, cors);
+        const body = await request.json().catch(() => null) || {};
+        // Solo se guarda lo que difiere del rol (lo demás sigue al rol si este cambia).
+        const base = roleCaps(target);
+        const caps = {};
+        for (const k of Object.keys(PERMISSION_CAPS)) if (typeof body.caps?.[k] === "boolean" && body.caps[k] !== base[k]) caps[k] = body.caps[k];
+        const modules = {};
+        for (const k of Object.keys(PERMISSION_MODULES)) if (body.modules?.[k] === false) modules[k] = false;
+        const before = readPermissions(target);
+        await env.DB.prepare("UPDATE users SET permissions_json = ? WHERE id = ?").bind(JSON.stringify({ modules, caps }), target.id).run();
+        const changes = [];
+        for (const k of Object.keys(PERMISSION_MODULES)) {
+          const was = before.modules[k] !== false, now = modules[k] !== false;
+          if (was !== now) changes.push((now ? "ve " : "sin ") + PERMISSION_MODULES[k].label);
+        }
+        for (const k of Object.keys(PERMISSION_CAPS)) {
+          const was = before.caps[k] ?? base[k], now = caps[k] ?? base[k];
+          if (was !== now) changes.push((now ? "puede: " : "ya no puede: ") + PERMISSION_CAPS[k].split(":")[0]);
+        }
+        await logAudit(env, authUser, { action: "permissions_updated", category: "users", targetLabel: target.name + " (" + target.email + ")", details: changes.length ? changes.join(" \xB7 ") : "Sin cambios" });
+        return json({ ok: true, caps, modules }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "permissions_update_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudieron guardar los permisos." }, 500, cors);
       }
     }
     if (request.method === "POST" && url.pathname === "/api/activity/view") {
@@ -8798,6 +8964,7 @@ var worker_default = {
         const email = String(body?.email || "").trim().toLowerCase().slice(0, 160);
         const password = String(body?.password || "");
         const role = ["user", "admin"].includes(String(body?.role || "")) ? String(body.role) : "user";
+        if (role === "admin" && !authUser.canManagePermissions) return json({ ok: false, error: "Solo Sergio puede crear cuentas administradoras." }, 403, cors);
         if (!name) return json({ ok: false, error: "Ingresa el nombre del integrante." }, 400, cors);
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ ok: false, error: "Correo electr\xF3nico inv\xE1lido." }, 400, cors);
         if (password.length < 6) return json({ ok: false, error: "La contrase\xF1a debe tener al menos 6 caracteres." }, 400, cors);
@@ -8855,6 +9022,7 @@ var worker_default = {
           nextRole = target.role;
           if (nextDisabled === 1) return json({ ok: false, error: "No puedes desactivar tu propia cuenta." }, 400, cors);
         }
+        if (nextRole !== target.role && !authUser.canManagePermissions) return json({ ok: false, error: "Solo Sergio puede cambiar el rol de una persona." }, 403, cors);
         try {
           await env.DB.prepare("UPDATE users SET name = ?, email = ?, role = ?, disabled = ? WHERE id = ?").bind(nextName, nextEmail, nextRole, nextDisabled, targetId).run();
         } catch (dbErr) {

@@ -28,6 +28,11 @@ export interface PazionartUser {
   canViewReports?: boolean;
   /** Solo Sergio: autoriza dispositivos y ve la actividad de todo el equipo. */
   canApproveDevices?: boolean;
+  /** Solo Sergio: decide qué módulos ve y qué administra cada persona. */
+  canManagePermissions?: boolean;
+  canManageSignage?: boolean;
+  /** Módulos que Sergio le ocultó a esta persona. */
+  hiddenModules?: string[];
   lastLoginAt?: string | null;
   previousLoginAt?: string | null;
 }
@@ -560,6 +565,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   guest_template_updated: "Plantilla de mensaje editada",
   cash_reopened: "Caja reabierta",
   cash_attachment_added: "Evidencia de caja adjuntada",
+  permissions_updated: "Permisos actualizados",
   cash_attachment_deleted: "Evidencia de caja quitada",
   payable_created: "Cuenta por pagar registrada",
   payable_updated: "Cuenta por pagar editada",

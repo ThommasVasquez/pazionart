@@ -10,8 +10,11 @@ export const SIGNAGE_API_BASE = (
 /** Cuentas que ven y gestionan las pantallas (el worker también lo exige). */
 export const SIGNAGE_MANAGER_EMAILS = ["sergio@pazionart.com", "rachel@pazionart.com", "contabilidad@pazionart.com"];
 
-export const canManageSignage = (user: Pick<PazionartUser, "email"> | null | undefined) =>
-  SIGNAGE_MANAGER_EMAILS.includes(String(user?.email || "").toLowerCase());
+// El servidor ya aplica lo que Sergio decidió en Permisos; la lista queda para sesiones viejas.
+export const canManageSignage = (user: Pick<PazionartUser, "email" | "canManageSignage"> | null | undefined) =>
+  typeof user?.canManageSignage === "boolean"
+    ? user.canManageSignage
+    : SIGNAGE_MANAGER_EMAILS.includes(String(user?.email || "").toLowerCase());
 
 export const SIGNAGE_DAYS = ["D", "L", "M", "X", "J", "V", "S"] as const;
 export const SIGNAGE_MAX_UPLOAD = 100 * 1024 * 1024;

@@ -93,6 +93,17 @@ async function sha256Hex(text) {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+// Sergio decide en Administración → Permisos quién administra las pantallas;
+// sin esa decisión vale la lista de siempre. La cuenta de Sergio no se restringe.
+function canManageSignage(user) {
+  const email = String(user.email || '').toLowerCase();
+  if (email === SIGNAGE_MANAGER_EMAIL && user.role === 'admin') return true;
+  let perms = {};
+  try { perms = JSON.parse(user.permissions_json || '{}') || {}; } catch {}
+  const override = perms.caps && perms.caps.canManageSignage;
+  return typeof override === 'boolean' ? override : SIGNAGE_MANAGER_EMAILS.includes(email);
+}
+
 // Devuelve el actor (para la bitácora), { forbidden: true } si la sesión es de otra persona, o null.
 async function authorize(req, env) {
   const got = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();
@@ -101,11 +112,11 @@ async function authorize(req, env) {
   if (!env.ACCOUNTS) return null;
   // Misma validación de sesión que el worker pazionart-auth (tabla sessions de pazionart-accounts).
   const user = await env.ACCOUNTS.prepare(
-    `SELECT u.id, u.email, u.name, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id
+    `SELECT u.id, u.email, u.name, u.role, u.permissions_json, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = ? AND u.disabled = 0 LIMIT 1`
   ).bind(await sha256Hex(got)).first();
   if (!user || user.expires_at < Math.floor(Date.now() / 1000)) return null;
-  if (!SIGNAGE_MANAGER_EMAILS.includes(String(user.email).toLowerCase())) return { forbidden: true };
+  if (!canManageSignage(user)) return { forbidden: true };
   return { id: user.id, name: user.name, email: user.email };
 }
 
