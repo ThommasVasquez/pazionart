@@ -32,7 +32,7 @@ function corsHeaders(request) {
   const allowed = ALLOWED_ORIGIN_PATTERNS.some((re) => re.test(origin));
   return {
     "Access-Control-Allow-Origin": allowed ? origin : "https://pazionart.com",
-    "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Device-Id",
     "Access-Control-Expose-Headers": "Content-Disposition, Content-Type",
     "Vary": "Origin"
