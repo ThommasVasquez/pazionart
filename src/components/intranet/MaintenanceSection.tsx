@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Camera, Loader2, Plus, Receipt, X } from "lucide-react";
 import { formatCop, getApiBase, getStoredToken, intranetFetch, type TeamMember } from "@/lib/intranet";
+import Attachments from "./Attachments";
 
 type Priority = "baja" | "media" | "alta" | "urgente";
 type Status = "abierto" | "en_proceso" | "esperando" | "resuelto" | "descartado";
@@ -281,6 +282,7 @@ function Detail({ t, data, team, isLight, onClose, onSaved }: { t: Ticket; data:
           </label>
         )}
       </div>
+      <Attachments kind="maintenance" entityId={t.id} isLight={isLight} title="Cotizaciones, facturas y documentos" hint="Cotización del técnico, factura del arreglo, garantía, manual del equipo…" />
 
       {data.canManage && (
         <div className="grid grid-cols-2 gap-3">

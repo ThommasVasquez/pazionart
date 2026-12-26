@@ -574,6 +574,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   payable_paid: "Pago a proveedor o servicio",
   payable_receipt_uploaded: "Soporte de pago adjuntado",
   file_import_uploaded: "Archivo subido para importar",
+  attachment_added: "Archivo adjuntado",
+  attachment_deleted: "Archivo quitado (queda en el historial)",
   file_import_confirmed: "Datos importados de un archivo",
   file_import_discarded: "Archivo guardado sin importar",
   payee_created: "Proveedor creado",

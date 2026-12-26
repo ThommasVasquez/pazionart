@@ -28,7 +28,7 @@ import {
   TrendingDown,
   Truck,
   UtensilsCrossed,
-  X,
+  X, Paperclip
 } from "lucide-react";
 import BpmTab from "@/components/intranet/restaurant/BpmTab";
 import DailyMenuTab from "@/components/intranet/restaurant/DailyMenuTab";
@@ -51,6 +51,7 @@ import {
   type RestIngredient,
   type RestaurantOverviewData,
 } from "@/lib/intranet";
+import Attachments, { useAttachmentCounts } from "./Attachments";
 
 interface RestaurantControlSectionProps {
   user: PazionartUser;
@@ -88,6 +89,8 @@ export default function RestaurantControlSection({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [openPurchaseDocs, setOpenPurchaseDocs] = useState<string | null>(null);
+  const [purchaseDocsTick, setPurchaseDocsTick] = useState(0);
 
   // Filtros y proyección de mercado
   const [catFilter, setCatFilter] = useState("all");
@@ -468,6 +471,7 @@ export default function RestaurantControlSection({
   const ingredients = data?.ingredients || [];
   const suppliers = data?.suppliers || [];
   const purchases = data?.purchases || [];
+  const purchaseDocCounts = useAttachmentCounts("purchase", purchases.map((p) => p.id), purchaseDocsTick);
   const recipes = data?.recipes || [];
   const movements = data?.movements || [];
   const summary = data?.summary;
@@ -1306,10 +1310,23 @@ export default function RestaurantControlSection({
                             Registrado por {p.created_by_name}
                           </p>
                         </div>
-                        <p className="text-base font-semibold text-[#8D996E]">
-                          {formatCop(p.total_cop)}
-                        </p>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setOpenPurchaseDocs(openPurchaseDocs === p.id ? null : p.id)}
+                            title="Factura y soportes de la compra"
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] cursor-pointer ${purchaseDocCounts[p.id] ? "border-[#8D996E]/50 text-[#8D996E]" : `border-[#8D996E]/20 ${muted}`}`}
+                          >
+                            <Paperclip className="w-3 h-3" /> {purchaseDocCounts[p.id] ? purchaseDocCounts[p.id] : "Factura"}
+                          </button>
+                          <p className="text-base font-semibold text-[#8D996E]">
+                            {formatCop(p.total_cop)}
+                          </p>
+                        </div>
                       </div>
+                      {openPurchaseDocs === p.id && (
+                        <Attachments kind="purchase" entityId={p.id} isLight={isLight} title="Factura y soportes" hint="Foto o PDF de la factura del proveedor, remisión o recibo." onChange={() => setPurchaseDocsTick((t) => t + 1)} />
+                      )}
                       <div className="flex flex-wrap gap-2">
                         {p.items.map((it, i) => (
                           <span

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Download, FileCheck2, FileSpreadsheet, FileText, FileUp, History, Loader2, Paperclip, Pencil, Plus, Repeat, RotateCw, Search, Trash2, Truck, X, Zap } from "lucide-react";
 import { formatCop, getApiBase, getStoredToken, intranetFetch } from "@/lib/intranet";
+import Attachments from "./Attachments";
 
 type Kind = "proveedor" | "servicio" | "otro";
 type Location = "restaurante" | "chalets" | "susurros" | "aroma" | "bruma" | "tienda" | "general";
@@ -1056,6 +1057,7 @@ function PayeeForm({ tone, payee, onClose, onSaved }: { tone: Tone; payee: Payee
         {f.label("Notas")}
         <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} className={f.cls} />
       </label>
+      {payee && <Attachments kind="payee" entityId={payee.id} isLight={tone.isLight} title="Documentos del proveedor" hint="RUT, certificación bancaria, cámara de comercio, contrato, cotizaciones…" />}
       <ErrorBox text={error} />
       <div className="flex justify-end gap-2">
         <button type="button" onClick={onClose} className={`px-4 py-2 text-xs font-semibold cursor-pointer ${tone.muted}`}>

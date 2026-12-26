@@ -25,6 +25,7 @@ import { MyPayrollPanel, NoveltiesTab, PeriodTab, SettingsTab, type Tone } from 
 import { BenefitsTab, MyBenefitsCard } from "./PayrollBenefits";
 import { MyWorkCard } from "./MyWorkCard";
 import { TipsTab } from "./PayrollTips";
+import Attachments from "./Attachments";
 
 const TABS = [
   { id: "fichas", label: "Fichas" },
@@ -485,6 +486,10 @@ function EmployeeForm({
           {draft.status === "retirado" && input("exitReason", "Motivo del retiro", { span: true, placeholder: "Ej: Renuncia, terminación de contrato" })}
         </>)}
 
+        {record && (
+          <Attachments kind="employee" entityId={record.id} isLight={isLight} title="Documentos de la persona" hint="Contrato firmado, cédula, RUT, certificados de EPS, pensión y cesantías, hoja de vida, certificaciones…" />
+        )}
+
         <label className="block">
           <span className={`block text-[11px] mb-1 ${muted}`}>Notas internas (no las ve la persona)</span>
           <textarea
@@ -629,6 +634,7 @@ function MyEmployeeRecord({ surface, muted, isLight, canViewAll = false }: { sur
           ))}
         </div>
       )}
+      {e && <Attachments key={e.id} kind="employee" entityId={e.id} isLight={isLight} title={viewing ? "Documentos" : "Mis documentos"} hint={viewing ? undefined : "Tu contrato y certificados. Los sube quien lleva la nómina."} />}
       {!viewing && e && <MyWorkCard tone={tone} />}
       {!viewing && e && e.contractType !== "prestacion" && <MyBenefitsCard tone={tone} />}
       {!viewing && e && <MyPayrollPanel contractType={e.contractType} tone={tone} />}
