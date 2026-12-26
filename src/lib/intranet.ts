@@ -542,6 +542,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   employee_updated: "Ficha laboral actualizada",
   employee_retired: "Persona retirada",
   payroll_pila_export: "Datos de la PILA descargados",
+  payroll_certificate: "Certificado de ingresos y retenciones generado",
   payroll_settings_updated: "Parámetros de nómina actualizados",
   payroll_novelty_created: "Novedad de nómina registrada",
   payroll_novelty_requested: "Novedad de nómina reportada",

@@ -32,6 +32,7 @@ import {
   type PayslipResult,
 } from "@/lib/intranet";
 import Attachments, { useAttachmentCounts } from "./Attachments";
+import { openCertificate } from "./PayrollSettlement";
 
 export interface Tone {
   isLight: boolean;
@@ -835,6 +836,15 @@ export function MyPayrollPanel({ tone, contractType }: { tone: Tone; contractTyp
               </button>
             ))}
           </div>
+        )}
+        {contractType !== "prestacion" && periods.some((p) => p.id < `${getTodayBogota().slice(0, 4)}-01-Q1`) && (
+          <button
+            type="button"
+            onClick={() => void openCertificate("me", String(Number(getTodayBogota().slice(0, 4)) - 1))}
+            className={`inline-flex items-center gap-1.5 text-xs cursor-pointer ${tone.muted} hover:text-[#A45D41]`}
+          >
+            <FileText className="w-3.5 h-3.5" /> Certificado de ingresos y retenciones {Number(getTodayBogota().slice(0, 4)) - 1}
+          </button>
         )}
       </div>
 
