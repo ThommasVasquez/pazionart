@@ -7980,7 +7980,7 @@ var worker_default = {
         const payMatch = url.pathname.match(/^\/api\/payables\/([A-Za-z0-9_-]+)\/payments$/);
         if (payMatch && request.method === "GET") {
           const rows = (await env.DB.prepare("SELECT pp.*, u.name AS user_name FROM payable_payments pp LEFT JOIN users u ON u.id = pp.created_by WHERE pp.payable_id = ? ORDER BY pp.paid_at").bind(payMatch[1]).all()).results || [];
-          return json({ ok: true, payments: rows.map((r) => ({ id: r.id, amountCop: r.amount_cop, paidAt: r.paid_at, method: r.method, reference: r.reference, userName: r.user_name || "" })) }, 200, cors);
+          return json({ ok: true, payments: rows.map((r) => ({ id: r.id, amountCop: r.amount_cop, paidAt: r.paid_at, method: r.method, reference: r.reference, userName: r.user_name || "", hasReceipt: Boolean(r.receipt_key), receiptName: r.receipt_name || "" })) }, 200, cors);
         }
         if (payMatch && request.method === "POST") {
           const bill = await loadOne(payMatch[1]);
@@ -7993,16 +7993,44 @@ var worker_default = {
           if (amount > balance) return json({ ok: false, error: "El pago supera el saldo pendiente." }, 400, cors);
           const paidAt = isIsoDate(body?.paidAt) ? body.paidAt : today;
           const method = PAY_METHODS.includes(body?.method) ? body.method : "transferencia";
-          await env.DB.prepare("INSERT INTO payable_payments (id, payable_id, amount_cop, paid_at, method, reference, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(makeId("pp"), bill.id, amount, paidAt, method, String(body?.reference || "").trim().slice(0, 80), authUser.id, nowIso).run();
+          const ppId = makeId("pp");
+          await env.DB.prepare("INSERT INTO payable_payments (id, payable_id, amount_cop, paid_at, method, reference, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(ppId, bill.id, amount, paidAt, method, String(body?.reference || "").trim().slice(0, 80), authUser.id, nowIso).run();
           await refreshStatus(bill.id);
           await logAudit(env, authUser, { action: "payable_paid", category: "payables", targetLabel: bill.payee_name, details: new Intl.NumberFormat("es-CO").format(amount) + " COP \xB7 " + method + (amount < balance ? " (abono)" : "") });
-          return json({ ok: true }, 201, cors);
+          return json({ ok: true, id: ppId }, 201, cors);
+        }
+        // Soporte del pago (comprobante): subir, reemplazar o abrir.
+        const receiptMatch = url.pathname.match(/^\/api\/payables\/payments\/([A-Za-z0-9_-]+)\/receipt$/);
+        if (receiptMatch) {
+          const pp = await env.DB.prepare("SELECT pp.*, p.payee_name FROM payable_payments pp JOIN payables p ON p.id = pp.payable_id WHERE pp.id = ?").bind(receiptMatch[1]).first();
+          if (!pp) return json({ ok: false, error: "Pago no encontrado." }, 404, cors);
+          if (request.method === "GET") {
+            if (!pp.receipt_key) return json({ ok: false, error: "Este pago no tiene soporte." }, 404, cors);
+            const obj = await env.FILES.get(pp.receipt_key);
+            if (!obj) return json({ ok: false, error: "Archivo no encontrado." }, 404, cors);
+            return new Response(obj.body, { status: 200, headers: { ...cors, "Content-Type": obj.httpMetadata?.contentType || "application/octet-stream", "Content-Disposition": 'inline; filename="' + String(pp.receipt_name || "soporte").replace(/[^\w.\- ]/g, "_") + '"', "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox", "Cache-Control": "private, no-store" } });
+          }
+          if (request.method === "POST") {
+            const buf = new Uint8Array(await request.arrayBuffer());
+            if (!buf.length || buf.length > 10 * 1024 * 1024) return json({ ok: false, error: "El archivo debe pesar menos de 10 MB." }, 400, cors);
+            const sig = Array.from(buf.slice(0, 4), (b) => b.toString(16).padStart(2, "0")).join("");
+            const type = sig === "25504446" ? ["application/pdf", "pdf"] : sig.startsWith("ffd8ff") ? ["image/jpeg", "jpg"] : sig === "89504e47" ? ["image/png", "png"] : sig === "52494646" ? ["image/webp", "webp"] : null;
+            if (!type) return json({ ok: false, error: "Sube el soporte en PDF, JPG, PNG o WEBP." }, 400, cors);
+            const key = "payables/" + pp.payable_id + "/pagos/" + pp.id + "-" + makeId("f") + "." + type[1];
+            await env.FILES.put(key, buf, { httpMetadata: { contentType: type[0] } });
+            if (pp.receipt_key) await env.FILES.delete(pp.receipt_key).catch(() => {});
+            const fname = String(url.searchParams.get("name") || "soporte." + type[1]).replace(/[\r\n]/g, " ").slice(0, 120);
+            await env.DB.prepare("UPDATE payable_payments SET receipt_key = ?, receipt_name = ? WHERE id = ?").bind(key, fname, pp.id).run();
+            await logAudit(env, authUser, { action: "payable_receipt_uploaded", category: "payables", targetLabel: pp.payee_name, details: new Intl.NumberFormat("es-CO").format(pp.amount_cop) + " COP \xB7 " + fname });
+            return json({ ok: true }, 200, cors);
+          }
         }
         const ppDel = url.pathname.match(/^\/api\/payables\/payments\/([A-Za-z0-9_-]+)$/);
         if (ppDel && request.method === "DELETE") {
           const pp = await env.DB.prepare("SELECT pp.*, p.payee_name FROM payable_payments pp JOIN payables p ON p.id = pp.payable_id WHERE pp.id = ?").bind(ppDel[1]).first();
           if (!pp) return json({ ok: false, error: "Pago no encontrado." }, 404, cors);
           await env.DB.prepare("DELETE FROM payable_payments WHERE id = ?").bind(pp.id).run();
+          if (pp.receipt_key) await env.FILES.delete(pp.receipt_key).catch(() => {});
           await refreshStatus(pp.payable_id);
           await logAudit(env, authUser, { action: "payable_payment_deleted", category: "payables", targetLabel: pp.payee_name, details: new Intl.NumberFormat("es-CO").format(pp.amount_cop) + " COP anulado" });
           return json({ ok: true }, 200, cors);

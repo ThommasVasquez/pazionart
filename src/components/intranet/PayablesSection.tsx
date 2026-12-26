@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, FileText, Loader2, Paperclip, Pencil, Plus, Repeat, Trash2, X, Zap } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, CheckCircle2, FileCheck2, FileText, Loader2, Paperclip, Pencil, Plus, Repeat, Trash2, X, Zap } from "lucide-react";
 import { formatCop, getApiBase, getStoredToken, intranetFetch } from "@/lib/intranet";
 
 type Kind = "proveedor" | "servicio" | "otro";
@@ -60,6 +60,8 @@ interface Payment {
   method: string;
   reference: string;
   userName: string;
+  hasReceipt: boolean;
+  receiptName: string;
 }
 
 const LOCATIONS: Record<Location, string> = {
@@ -315,12 +317,59 @@ async function openBillFile(id: string) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
+// Las fotos del comprobante se achican antes de subir (y las HEIC del iPhone pasan a JPG).
+async function shrinkPhoto(file: File): Promise<{ body: Blob; name: string }> {
+  if (!file.type.startsWith("image/")) return { body: file, name: file.name };
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bmp.width * scale);
+    canvas.height = Math.round(bmp.height * scale);
+    canvas.getContext("2d")?.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob>((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error("No se pudo leer la foto."))), "image/jpeg", 0.85));
+    return { body: blob, name: file.name.replace(/\.[^.]+$/, "") + ".jpg" };
+  } catch {
+    return { body: file, name: file.name };
+  }
+}
+
+async function uploadReceipt(paymentId: string, file: File) {
+  const { body, name } = await shrinkPhoto(file);
+  if (body.size > 10 * 1024 * 1024) throw new Error("El archivo debe pesar menos de 10 MB.");
+  const res = await fetch(`${getApiBase()}/api/payables/payments/${paymentId}/receipt?name=${encodeURIComponent(name)}`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${getStoredToken() || ""}` },
+    body,
+  });
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+  if (!res.ok || !data.ok) throw new Error(data.error || "No se pudo subir el soporte.");
+}
+
+async function openReceipt(paymentId: string) {
+  const win = window.open("", "_blank");
+  const res = await fetch(`${getApiBase()}/api/payables/payments/${paymentId}/receipt`, { headers: { Authorization: `Bearer ${getStoredToken() || ""}` } });
+  if (!res.ok) {
+    win?.close();
+    window.alert("No se pudo abrir el soporte.");
+    return;
+  }
+  const url = URL.createObjectURL(await res.blob());
+  if (win) win.location.href = url;
+  else window.location.href = url;
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
 function PayForm({ tone, bill, today, onClose, onSaved }: { tone: Tone; bill: Payable; today: string; onClose: () => void; onSaved: () => void }) {
   const f = useField(tone);
   const [amount, setAmount] = useState(String(bill.balanceCop));
   const [paidAt, setPaidAt] = useState(today);
   const [method, setMethod] = useState("transferencia");
   const [reference, setReference] = useState("");
+  const [receipt, setReceipt] = useState<File | null>(null);
+  const [uploadingId, setUploadingId] = useState<string | null>(null);
+  const laterRef = useRef<HTMLInputElement>(null);
+  const laterFor = useRef<string | null>(null);
   const [payments, setPayments] = useState<Payment[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -336,14 +385,41 @@ function PayForm({ tone, bill, today, onClose, onSaved }: { tone: Tone; bill: Pa
     setBusy(true);
     setError(null);
     try {
-      await intranetFetch(`/api/payables/${bill.id}/payments`, {
+      const res = await intranetFetch<{ ok: boolean; id: string }>(`/api/payables/${bill.id}/payments`, {
         method: "POST",
         body: JSON.stringify({ amountCop: Number(amount.replace(/\D/g, "")), paidAt, method, reference }),
       });
+      if (receipt && res.id) {
+        try {
+          await uploadReceipt(res.id, receipt);
+        } catch (e) {
+          // El pago ya quedó: se avisa y se puede adjuntar el soporte después desde «Ver pagos».
+          window.alert(`El pago quedó registrado, pero el soporte no se subió: ${(e as Error).message}`);
+        }
+      }
       onSaved();
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
+    }
+  };
+
+  const attachLater = (p: Payment) => {
+    laterFor.current = p.id;
+    laterRef.current?.click();
+  };
+  const onLaterFile = async (file: File | undefined) => {
+    const id = laterFor.current;
+    if (!file || !id) return;
+    setUploadingId(id);
+    try {
+      await uploadReceipt(id, file);
+      loadPayments();
+    } catch (e) {
+      window.alert((e as Error).message);
+    } finally {
+      setUploadingId(null);
+      if (laterRef.current) laterRef.current.value = "";
     }
   };
 
@@ -367,12 +443,28 @@ function PayForm({ tone, bill, today, onClose, onSaved }: { tone: Tone; bill: Pa
               </span>
               <span className="flex items-center gap-2 tabular-nums">
                 {formatCop(p.amountCop)}
+                {p.hasReceipt ? (
+                  <button type="button" onClick={() => void openReceipt(p.id)} title={`Ver soporte: ${p.receiptName}`} className="p-1 cursor-pointer text-[#8D996E]">
+                    <FileCheck2 className="w-3.5 h-3.5" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={uploadingId === p.id}
+                    onClick={() => attachLater(p)}
+                    title="Adjuntar soporte del pago"
+                    className="inline-flex items-center gap-0.5 p-1 text-[11px] text-[#A45D41] cursor-pointer disabled:opacity-50"
+                  >
+                    {uploadingId === p.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Paperclip className="w-3.5 h-3.5" />} Soporte
+                  </button>
+                )}
                 <button type="button" onClick={() => void undo(p)} title="Anular pago" className={`p-1 cursor-pointer ${tone.muted}`}>
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
               </span>
             </div>
           ))}
+          <input ref={laterRef} type="file" accept="image/*,application/pdf" className="hidden" onChange={(e) => void onLaterFile(e.target.files?.[0])} />
         </div>
       )}
       {bill.estimated && (
@@ -402,6 +494,16 @@ function PayForm({ tone, bill, today, onClose, onSaved }: { tone: Tone; bill: Pa
             <label className="block">
               {f.label("Referencia")}
               <input value={reference} onChange={(e) => setReference(e.target.value)} className={f.cls} placeholder="Opcional" />
+            </label>
+            <label className="block col-span-2">
+              {f.label("Soporte del pago")}
+              <input
+                type="file"
+                accept="image/*,application/pdf"
+                onChange={(e) => setReceipt(e.target.files?.[0] || null)}
+                className={`${f.cls} file:mr-3 file:rounded-md file:border-0 file:bg-[#8D996E]/20 file:px-2 file:py-1 file:text-xs`}
+              />
+              <span className={`block text-[11px] mt-1 ${tone.muted}`}>Foto o PDF del comprobante (transferencia, recibo). Opcional; también se puede adjuntar después.</span>
             </label>
           </div>
           <p className={`text-[11px] ${tone.muted}`}>Si pagas menos del saldo queda como abono y la cuenta sigue pendiente.</p>
