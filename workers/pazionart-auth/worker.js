@@ -1,6 +1,7 @@
 import { handleAccounting } from "./accounting.js";
 import { handlePayrollNe } from "./payroll_ne.js";
 import { handleDataProtection } from "./datos.js";
+import { handleSst, sstAttachmentLabel } from "./sst.js";
 import { parseUbl, unzip, RETENTION_TABLE, suggestConcept } from "./einvoice.js";
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { value, configurable: true });
@@ -137,7 +138,8 @@ var PERMISSION_MODULES = {
   cena: { label: "Cena: inscritos", prefixes: ["/api/cena"] },
   phones: { label: "N\xFAmeros y WhatsApp", prefixes: ["/api/phones"] },
   mail: { label: "Correo", prefixes: ["/api/mail"] },
-  assistant: { label: "Asistente Apaziona", prefixes: ["/api/assistant"] }
+  assistant: { label: "Asistente Apaziona", prefixes: ["/api/assistant"] },
+  sst: { label: "SG-SST (reportar y ver entregas)", prefixes: ["/api/sst"] }
 };
 // Lo que cada persona puede administrar (además de ver).
 var PERMISSION_CAPS = {
@@ -150,6 +152,7 @@ var PERMISSION_CAPS = {
   canViewAllRecords: "Ver la ficha laboral de todos (solo lectura)",
   canManagePayables: "Cuentas por pagar",
   canManageAccounting: "Contabilidad e impuestos",
+  canManageSst: "Seguridad y salud en el trabajo (SG-SST)",
   canViewReports: "Reportes y presupuesto",
   canViewFullAudit: "Bit\xE1cora completa",
   canViewTeamAudit: "Bit\xE1cora operativa del equipo",
@@ -191,6 +194,7 @@ function roleCaps(row) {
     canViewAllRecords: isTop || RECORDS_VIEWER_EMAILS.includes(email),
     canManagePayables: seesAll,
     canManageAccounting: seesAll,
+    canManageSst: isAdminOrSuper,
     canViewReports: seesAll,
     canViewFullAudit: seesAll,
     canViewTeamAudit: isAdminOrSuper,
@@ -243,6 +247,7 @@ function formatUser(row, fallbackLastLoginIso = null) {
     canViewAllRecords: caps.canViewAllRecords,
     canManagePayables: caps.canManagePayables,
     canManageAccounting: caps.canManageAccounting,
+    canManageSst: caps.canManageSst,
     canViewReports: caps.canViewReports,
     canManageSignage: caps.canManageSignage,
     canApproveDevices: isDeviceApprover(row),
@@ -2116,7 +2121,8 @@ var ATTACHMENT_KINDS = {
   payee: { label: "Proveedor", module: "payables", category: "payables" },
   maintenance: { label: "Mantenimiento", module: "maintenance", category: "operations" },
   purchase: { label: "Compra de mercado", module: "restaurant", category: "operations" },
-  compliance: { label: "Vencimiento legal", module: "compliance", category: "compliance" }
+  compliance: { label: "Vencimiento legal", module: "compliance", category: "compliance" },
+  sst: { label: "SG-SST", module: "sst", category: "sst" }
 };
 var ATTACHMENT_MAX_BYTES = 15 * 1024 * 1024;
 /** Permiso general por tipo (sin mirar el registro): para contar adjuntos en listas. */
@@ -2126,6 +2132,7 @@ function attachmentKindAllowed(user, kind) {
   if (kind === "employee") return Boolean(user.canManagePayroll || user.canViewAllRecords);
   if (kind === "payee") return Boolean(user.canManagePayables);
   if (kind === "purchase" || kind === "compliance") return Boolean(user.canManageOperations);
+  if (kind === "sst") return true;
   return true;
 }
 __name(attachmentKindAllowed, "attachmentKindAllowed");
@@ -2159,6 +2166,17 @@ async function attachmentAccess(env, user, kind, entityId) {
     if (!user.canManageOperations) return null;
     const pu = await one("SELECT supplier_name, purchase_date FROM rest_purchases WHERE id = ?");
     return pu ? { view: true, edit: true, manage: true, label: (pu.supplier_name || "Mercado") + " \xB7 " + pu.purchase_date } : null;
+  }
+  if (kind === "sst") {
+    const label = await sstAttachmentLabel(env, entityId);
+    if (!label) return null;
+    if (user.canManageSst) return { view: true, edit: true, manage: true, label };
+    // Quien reportó puede subir y ver las fotos de su propio reporte.
+    if (entityId.startsWith("sstinc_")) {
+      const own = await one("SELECT reported_by_id FROM sst_incidents WHERE id = ?");
+      if (own?.reported_by_id === user.id) return { view: true, edit: true, manage: false, label };
+    }
+    return null;
   }
   if (kind === "compliance") {
     if (!user.canManageOperations) return null;
@@ -8614,6 +8632,21 @@ var worker_default = {
       } catch (err) {
         console.error(JSON.stringify({ event: "attachments_error", message: String(err) }));
         return json({ ok: false, error: "Error con los archivos." }, 500, cors);
+      }
+    }
+    if (url.pathname === "/api/sst" || url.pathname.startsWith("/api/sst/")) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        const notify = (actor, ids, n) => notifyUsers(env, actor, ids, n);
+        const notifySstManagers = async (actor, n) => {
+          const rows = (await env.DB.prepare("SELECT * FROM users WHERE disabled = 0").all()).results || [];
+          return notifyUsers(env, actor, rows.map((r) => formatUser(r)).filter((u) => u.canManageSst).map((u) => u.id), n);
+        };
+        return await handleSst(request, env, url, cors, authUser, { json, logAudit, makeId, todayBogotaIso, addDaysIso, isIsoDate, businessDaysAfter, getPayrollSettings, notify, notifySstManagers });
+      } catch (err) {
+        console.error(JSON.stringify({ event: "sst_error", message: String(err), stack: String(err?.stack || "").slice(0, 600) }));
+        return json({ ok: false, error: "Error en el SG-SST." }, 500, cors);
       }
     }
     if (url.pathname === "/api/data-protection" || url.pathname.startsWith("/api/data-protection/")) {

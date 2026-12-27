@@ -37,6 +37,7 @@ import {
   IdCard,
   Receipt,
   Landmark,
+  HardHat,
   ChartColumn,
   Banknote,
   BedDouble,
@@ -74,6 +75,7 @@ import OverviewSection, { type IntranetSectionId } from "./OverviewSection";
 import PayrollSection, { MyPayrollRecord } from "./PayrollSection";
 import PayablesSection from "./PayablesSection";
 import AccountingSection from "./AccountingSection";
+import SstSection from "./SstSection";
 import ReportsSection from "./ReportsSection";
 import CashSection from "./CashSection";
 import TurnoversSection from "./TurnoversSection";
@@ -121,6 +123,7 @@ const DEEP_LINK_SECTIONS: IntranetSectionId[] = [
   "maintenance",
   "compliance",
   "accounting",
+  "sst",
   "payables",
   "platforms",
   "operations",
@@ -141,7 +144,7 @@ const clampSidebar = (w: number) => Math.round(Math.min(SIDEBAR_MAX, Math.max(SI
 const NAV_GROUPS: Array<{ id: string; label: string; items: IntranetSectionId[] }> = [
   { id: "comunicacion", label: "Comunicación", items: ["messages", "announcements", "mail", "phones"] },
   { id: "redes", label: "Redes y contenido", items: ["content", "platforms", "signage"] },
-  { id: "operacion", label: "Operación", items: ["operations", "shifts", "reservations", "turnovers", "maintenance"] },
+  { id: "operacion", label: "Operación", items: ["operations", "shifts", "reservations", "turnovers", "maintenance", "sst"] },
   { id: "restaurante", label: "Restaurante y tienda", items: ["restaurant", "shop", "cash"] },
   { id: "recursos", label: "Recursos y comunidad", items: ["library", "cena"] },
   { id: "admin", label: "Administración", items: ["reports", "accounting", "payroll", "myrecord", "payables", "compliance", "audit", "users", "permissions"] },
@@ -920,6 +923,7 @@ export default function IntranetShell() {
     { id: "turnovers", label: "Alistamiento chalets", icon: BedDouble },
     { id: "shifts", label: "Turnos del equipo", icon: CalendarClock },
     { id: "maintenance", label: "Mantenimiento", icon: Wrench },
+    { id: "sst", label: "Seguridad y salud (SST)", icon: HardHat },
     { id: "library", label: "Manual corporativo", icon: FolderOpen },
     { id: "cena", label: "Cena: inscritos", icon: Sparkles },
     { id: "phones", label: "Números y WhatsApp", icon: Smartphone },
@@ -1344,6 +1348,7 @@ export default function IntranetShell() {
 
           {activeSection === "payables" && user.canManagePayables && <PayablesSection isLight={isLight} />}
           {activeSection === "accounting" && user.canManageAccounting && <AccountingSection isLight={isLight} />}
+          {activeSection === "sst" && <SstSection isLight={isLight} canManage={Boolean(user.canManageSst)} />}
 
           {activeSection === "reports" && user.canViewReports && <ReportsSection isLight={isLight} />}
 
