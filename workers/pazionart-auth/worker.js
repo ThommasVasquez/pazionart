@@ -2015,7 +2015,7 @@ function formatPayee(r) {
 }
 __name(formatPayee, "formatPayee");
 // ---- Documentos emitidos: número consecutivo y código de verificación en línea (QR) ----
-var ISSUED_KINDS = { capacitacion: { prefix: "CAP", label: "Certificado de capacitación" }, firma: { prefix: "FIR", label: "Constancia de firma electrónica" }, certificado: { prefix: "CIR", label: "Certificado de ingresos y retenciones" }, liquidacion: { prefix: "LIQ", label: "Liquidaci\xF3n de contrato de trabajo" }, desprendible: { prefix: "DES", label: "Desprendible de pago de n\xF3mina" }, soporte: { prefix: "", label: "Documento soporte en adquisiciones a no obligados a facturar" } };
+var ISSUED_KINDS = { capacitacion: { prefix: "CAP", label: "Certificado de capacitación" }, laboral: { prefix: "CLA", label: "Certificado laboral" }, firma: { prefix: "FIR", label: "Constancia de firma electrónica" }, certificado: { prefix: "CIR", label: "Certificado de ingresos y retenciones" }, liquidacion: { prefix: "LIQ", label: "Liquidaci\xF3n de contrato de trabajo" }, desprendible: { prefix: "DES", label: "Desprendible de pago de n\xF3mina" }, soporte: { prefix: "", label: "Documento soporte en adquisiciones a no obligados a facturar" } };
 function verificationCode() {
   const abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const b = crypto.getRandomValues(new Uint8Array(12));

@@ -26,6 +26,8 @@ import { BenefitsTab, MyBenefitsCard } from "./PayrollBenefits";
 import { SettlementTab } from "./PayrollSettlement";
 import { ElectronicPayrollTab } from "./PayrollElectronic";
 import { MyWorkCard } from "./MyWorkCard";
+import { MyWorkLife } from "./MyWorkLife";
+import { MyTalentPanel } from "./TalentSection";
 import { TipsTab } from "./PayrollTips";
 import Attachments from "./Attachments";
 
@@ -603,7 +605,7 @@ function MyEmployeeRecord({ surface, muted, isLight, canViewAll = false }: { sur
       <div>
         <h1 className="text-3xl sm:text-4xl">{viewing ? viewing.fullName : "Mi ficha laboral"}</h1>
         <p className={`text-sm mt-1 ${muted}`}>
-          {viewing ? "Ficha laboral en solo lectura. Para cambiarla, la edita quien lleva la nómina." : "Tus datos de contrato y pago. Si algo está mal, avísale a Dirección."}
+          {viewing ? "Ficha laboral en solo lectura. Para cambiarla, la edita quien lleva la nómina." : "Todo tu camino en Pazionart: contrato, pagos, capacitaciones, certificados, documentos y evaluaciones. Si algo está mal, avísale a Dirección."}
         </p>
       </div>
       {canViewAll && (
@@ -646,6 +648,13 @@ function MyEmployeeRecord({ surface, muted, isLight, canViewAll = false }: { sur
               <span className="text-right font-medium">{v || "—"}</span>
             </div>
           ))}
+        </div>
+      )}
+      {!viewing && e && <MyWorkLife tone={tone} />}
+      {!viewing && e && (
+        <div id="lo-mio" className="scroll-mt-4 space-y-2">
+          <h2 className="text-xl">Capacitaciones, documentos y evaluaciones</h2>
+          <MyTalentPanel isLight={isLight} />
         </div>
       )}
       {e && <Attachments key={e.id} kind="employee" entityId={e.id} isLight={isLight} title={viewing ? "Documentos" : "Mis documentos"} hint={viewing ? undefined : "Tu contrato y certificados. Los sube quien lleva la nómina."} />}
