@@ -59,6 +59,15 @@ interface Settings {
   checkin_time: string;
   checkout_time: string;
   arrival_info: string;
+  sire_hotel_code?: string;
+  sire_city_code?: string;
+  sire_codes?: string;
+}
+interface SireMissing {
+  doc: string[];
+  country: string[];
+  place: string[];
+  setup?: boolean;
 }
 interface Data {
   from: string;
@@ -187,6 +196,24 @@ export default function GuestRegistryPanel({ isLight, refreshKey }: { isLight: b
     setTick((t) => t + 1);
   };
 
+  const [sire, setSire] = useState<SireMissing | null>(null);
+  const downloadSire = async () => {
+    if (!data) return;
+    setError(null);
+    const res = await fetch(`${getApiBase()}/api/guests/registry?format=sire&from=${data.from}&to=${data.today}`, { headers: { Authorization: `Bearer ${getStoredToken() || ""}` } });
+    if (!res.ok) {
+      const d = (await res.json().catch(() => ({}))) as { error?: string; missing?: SireMissing };
+      if (d.missing) return setSire(d.missing);
+      return setError(d.error || "No se pudo generar el archivo del SIRE.");
+    }
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `sire-${data.from}-a-${data.today}.txt`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  };
+
   const download = async () => {
     if (!data) return;
     const res = await fetch(`${getApiBase()}/api/guests/registry?format=csv&from=${data.from}&to=${data.today}`, { headers: { Authorization: `Bearer ${getStoredToken() || ""}` } });
@@ -283,11 +310,16 @@ export default function GuestRegistryPanel({ isLight, refreshKey }: { isLight: b
             <p className={`text-[11px] ${muted} max-w-xl`}>
               El registro sirve para la Tarjeta de Registro Hotelero (TRA) de todos los huéspedes y para el reporte SIRE de Migración Colombia de los extranjeros. Descárgalo y márcalos como reportados al subirlos.
             </p>
-            <button type="button" onClick={download} className={`${btn} border border-[#8D996E]/25`}><Download className="w-3.5 h-3.5" /> Descargar registro (CSV)</button>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={download} className={`${btn} border border-[#8D996E]/25`}><Download className="w-3.5 h-3.5" /> Descargar registro (CSV)</button>
+              <button type="button" onClick={() => void downloadSire()} title="Archivo de texto para el cargue masivo del SIRE (Alojamiento y hospedaje)" className={`${btn} border border-[#8D996E]/25`}><Download className="w-3.5 h-3.5" /> Archivo SIRE (TXT)</button>
+              <button type="button" onClick={() => setSire({ doc: [], country: [], place: [] })} className={`${btn} ${muted}`}>Códigos SIRE</button>
+            </div>
           </div>
         </div>
       )}
 
+      {sire && data && <SireCodes isLight={isLight} settings={data.settings} docTypes={data.docTypes} missing={sire} onClose={() => setSire(null)} onSaved={() => { setSire(null); setTick((t) => t + 1); void downloadSire(); }} />}
       {sel && (
         <div className="fixed inset-0 z-[120] flex items-start sm:items-center justify-center p-3 bg-black/60 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Detalle del huésped">
           <div className={`w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-2xl border p-5 space-y-4 ${isLight ? "bg-[#FBFAF6] border-[#1A2219]/10 text-[#1A2219]" : "bg-[#151D14] border-[#8D996E]/20 text-[#F5F2ED]"}`}>
@@ -381,6 +413,77 @@ export default function GuestRegistryPanel({ isLight, refreshKey }: { isLight: b
       )}
 
       {editing && <SettingsModal isLight={isLight} settings={data.settings} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); setTick((t) => t + 1); }} />}
+    </div>
+  );
+}
+
+function SireCodes({ isLight, settings, docTypes, missing, onClose, onSaved }: { isLight: boolean; settings: Settings; docTypes: Record<string, string>; missing: SireMissing; onClose: () => void; onSaved: () => void }) {
+  const parsed = (() => {
+    try {
+      return JSON.parse(settings.sire_codes || "{}") as { doc?: Record<string, string>; country?: Record<string, string>; place?: Record<string, string> };
+    } catch {
+      return {};
+    }
+  })();
+  const [hotel, setHotel] = useState(settings.sire_hotel_code || "");
+  const [city, setCity] = useState(settings.sire_city_code || "");
+  const [doc, setDoc] = useState<Record<string, string>>({ ...Object.fromEntries(missing.doc.map((k) => [k, ""])), ...(parsed.doc || {}) });
+  const [country, setCountry] = useState<Record<string, string>>({ ...Object.fromEntries(missing.country.map((k) => [k, ""])), ...(parsed.country || {}) });
+  const [place, setPlace] = useState<Record<string, string>>({ ...Object.fromEntries(missing.place.map((k) => [k, ""])), ...(parsed.place || {}) });
+  const [error, setError] = useState<string | null>(null);
+  const muted = isLight ? "text-[#1A2219]/60" : "text-[#F5F2ED]/55";
+  const field = `w-full rounded-lg border px-2.5 py-1.5 text-sm focus:outline-none ${isLight ? "bg-white border-[#1A2219]/15" : "bg-[#0F160E] border-[#8D996E]/25 [color-scheme:dark]"}`;
+  const save = async () => {
+    setError(null);
+    try {
+      await intranetFetch("/api/guests/settings", { method: "PUT", body: JSON.stringify({ sire_hotel_code: hotel, sire_city_code: city, sire_codes: { doc, country, place } }) });
+      onSaved();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  const table = (title: string, map: Record<string, string>, set: (m: Record<string, string>) => void, label: (k: string) => string, miss: string[]) =>
+    Object.keys(map).length > 0 && (
+      <div>
+        <p className="text-xs font-semibold mb-1">{title}</p>
+        <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+          {Object.entries(map).map(([k, v]) => (
+            <label key={k} className="contents">
+              <span className={`text-xs self-center ${miss.includes(k) ? "text-amber-500" : muted}`}>{label(k)}</span>
+              <input value={v} onChange={(e) => set({ ...map, [k]: e.target.value })} placeholder="Código SIRE" className={field} />
+            </label>
+          ))}
+        </div>
+      </div>
+    );
+  return (
+    <div className="fixed inset-0 z-[120] flex items-start sm:items-center justify-center p-3 bg-black/60 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Códigos del SIRE">
+      <div className={`w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl border p-5 space-y-4 ${isLight ? "bg-[#FBFAF6] border-[#1A2219]/10 text-[#1A2219]" : "bg-[#151D14] border-[#8D996E]/20 text-[#F5F2ED]"}`}>
+        <div>
+          <p className="text-base font-semibold">Códigos del SIRE</p>
+          <p className={`text-xs ${muted}`}>
+            El cargue masivo de Migración Colombia usa sus propios códigos. Cópialos una vez de las listas del portal SIRE (Cargar información › Alojamiento y hospedaje) y quedan guardados. En amarillo, los que faltan para generar el archivo.
+          </p>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block">
+            <span className={`block text-[11px] mb-1 ${muted}`}>Código del establecimiento</span>
+            <input value={hotel} onChange={(e) => setHotel(e.target.value)} className={field} />
+          </label>
+          <label className="block">
+            <span className={`block text-[11px] mb-1 ${muted}`}>Código de la ciudad del hospedaje</span>
+            <input value={city} onChange={(e) => setCity(e.target.value)} className={field} />
+          </label>
+        </div>
+        {table("Tipos de documento", doc, setDoc, (k) => docTypes[k] || k, missing.doc)}
+        {table("Países (nacionalidad y procedencia)", country, setCountry, (k) => k, missing.country)}
+        {table("Ciudades de procedencia y destino", place, setPlace, (k) => k, missing.place)}
+        {error && <p className="text-xs text-red-400">{error}</p>}
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="px-3 py-2 rounded-lg text-xs border border-[#8D996E]/30 cursor-pointer">Cancelar</button>
+          <button type="button" onClick={() => void save()} className="px-3 py-2 rounded-lg text-xs font-semibold bg-[#A45D41] text-[#F5F2ED] cursor-pointer">Guardar y generar</button>
+        </div>
+      </div>
     </div>
   );
 }
