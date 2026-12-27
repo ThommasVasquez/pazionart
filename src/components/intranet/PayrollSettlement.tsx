@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { FileText, Loader2, Printer } from "lucide-react";
 import { CONTRACT_TYPE_LABELS, formatCop, getTodayBogota, intranetFetch, type EmployeeRecord } from "@/lib/intranet";
 import type { Tone } from "./PayrollPeriods";
+import { LETTERHEAD_CSS, docNumberLine, letterheadFoot, letterheadTop, verificationBlock, type IssuedDoc } from "@/lib/letterhead";
 
 interface Settlement {
   employeeId: string;
@@ -23,6 +24,7 @@ interface Settlement {
   lines: Array<{ label: string; detail: string; amount: number }>;
   total: number;
   notes: string[];
+  issued?: IssuedDoc | null;
 }
 
 interface Certificate {
@@ -32,10 +34,11 @@ interface Certificate {
   employee: { fullName: string; documentType: string; documentNumber: string; contractType: string };
   values: Record<"salaries" | "fees" | "commissions" | "prestaciones" | "other" | "interests" | "severance" | "gross" | "health" | "pension" | "voluntary" | "withholding" | "tips", number>;
   issuedAt: string;
+  issued?: IssuedDoc | null;
 }
 
 const esc = (s: string) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
-const STYLE = `body{font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1A2219;margin:32px;font-size:13px;max-width:780px}
+const STYLE = `body{font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1A2219;margin:0;font-size:13px}
 h1{font-size:17px;margin:0}.sub{color:#5A6258;margin:2px 0 16px}table{width:100%;border-collapse:collapse;margin:10px 0}
 th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#5A6258;border-bottom:1px solid #ccc;padding:6px 0}
 td{padding:6px 0;border-bottom:1px solid #eee;vertical-align:top}.n{text-align:right;white-space:nowrap}.d{color:#777;font-size:11px}
@@ -44,9 +47,20 @@ td{padding:6px 0;border-bottom:1px solid #eee;vertical-align:top}.n{text-align:r
 .sign{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:56px}.sign div{border-top:1px solid #999;padding-top:6px;color:#5A6258;font-size:11px}
 h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#A45D41;margin:18px 0 4px}`;
 
-function printHtml(html: string) {
+/** Abre la ventana antes de esperar al servidor (si no, el navegador la bloquea) y luego escribe el documento. */
+async function printAsync(build: () => Promise<string>) {
   const w = window.open("", "_blank", "width=840,height=1000");
   if (!w) return;
+  w.document.write("<p style='font-family:sans-serif;color:#666;padding:24px'>Preparando el documento…</p>");
+  let html: string;
+  try {
+    html = await build();
+  } catch (e) {
+    w.close();
+    window.alert((e as Error).message);
+    return;
+  }
+  w.document.open();
   w.document.write(html);
   w.document.close();
   w.focus();
@@ -57,10 +71,11 @@ function fmt(iso: string) {
   return new Date(iso + "T12:00:00Z").toLocaleDateString("es-CO", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 }
 
-function settlementHtml(s: Settlement) {
+async function settlementHtml(s: Settlement) {
+  const verify = await verificationBlock(s.issued);
   const svc = [s.service.years && `${s.service.years} año(s)`, s.service.months && `${s.service.months} mes(es)`, `${s.service.days} día(s)`].filter(Boolean).join(", ");
-  return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Liquidación ${esc(s.fullName)}</title><style>${STYLE}</style></head><body>
-<h1>Pazionart · Liquidación de contrato de trabajo</h1><p class="sub">Fecha de retiro: ${fmt(s.date)} · ${esc(s.causeLabel)}</p>
+  return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Liquidación ${esc(s.fullName)}</title><style>${STYLE}${LETTERHEAD_CSS}</style></head><body>${letterheadTop()}<div class="lh-body">
+<h1>Liquidación de contrato de trabajo</h1>${docNumberLine(s.issued)}<p class="sub">Fecha de retiro: ${fmt(s.date)} · ${esc(s.causeLabel)}</p>
 <div class="grid"><div><b>Nombre</b>${esc(s.fullName)}</div><div><b>Documento</b>${esc(s.documentType)} ${esc(s.documentNumber || "—")}</div>
 <div><b>Cargo</b>${esc(s.jobTitle || "—")}</div><div><b>Contrato</b>${esc(CONTRACT_TYPE_LABELS[s.contractType])}</div>
 <div><b>Ingreso</b>${fmt(s.startDate)}</div><div><b>Tiempo de servicio</b>${esc(svc)}</div>
@@ -68,14 +83,15 @@ function settlementHtml(s: Settlement) {
 <table><tr><th>Concepto</th><th class="n">Valor</th></tr>${s.lines.map((l) => `<tr><td>${esc(l.label)}<div class="d">${esc(l.detail)}</div></td><td class="n">${formatCop(l.amount)}</td></tr>`).join("")}
 <tr class="tot"><td>Total liquidación</td><td class="n">${formatCop(s.total)}</td></tr></table>
 ${s.notes.map((n) => `<p class="note">${esc(n)}</p>`).join("")}
-<div class="sign"><div>Firma Pazionart</div><div>Recibí a satisfacción · ${esc(s.fullName)}</div></div></body></html>`;
+<div class="sign"><div>Firma Pazionart</div><div>Recibí a satisfacción · ${esc(s.fullName)}</div></div>${verify}</div>${letterheadFoot()}</body></html>`;
 }
 
-function certificateHtml(c: Certificate) {
+async function certificateHtml(c: Certificate) {
+  const verify = await verificationBlock(c.issued);
   const v = c.values;
   const row = (label: string, amount: number) => `<tr><td>${esc(label)}</td><td class="n">${formatCop(amount)}</td></tr>`;
-  return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Certificado ${c.year} ${esc(c.employee.fullName)}</title><style>${STYLE}</style></head><body>
-<h1>Certificado de ingresos y retenciones por rentas de trabajo y de pensiones</h1><p class="sub">Año gravable ${c.year} · Formulario 220</p>
+  return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Certificado ${c.year} ${esc(c.employee.fullName)}</title><style>${STYLE}${LETTERHEAD_CSS}</style></head><body>${letterheadTop({ legalName: c.employer.name, nit: c.employer.nit })}<div class="lh-body">
+<h1>Certificado de ingresos y retenciones por rentas de trabajo y de pensiones</h1>${docNumberLine(c.issued)}<p class="sub">Año gravable ${c.year} · Formulario 220</p>
 <h2>Retenedor</h2><div class="grid"><div><b>Razón social</b>${esc(c.employer.name || "____________________")}</div><div><b>NIT</b>${esc(c.employer.nit || "__________")}</div>
 <div><b>Ciudad</b>${esc(c.employer.city || "—")}</div></div>
 <h2>Trabajador</h2><div class="grid"><div><b>Nombre</b>${esc(c.employee.fullName)}</div><div><b>Documento</b>${esc(c.employee.documentType)} ${esc(c.employee.documentNumber || "—")}</div>
@@ -86,16 +102,14 @@ function certificateHtml(c: Certificate) {
 <tr class="tot"><td>Valor de la retención en la fuente</td><td class="n">${formatCop(v.withholding)}</td></tr></table>
 ${v.tips ? `<p class="note">Propinas recibidas y repartidas en el año, que no son salario (Ley 1935 de 2018): ${formatCop(v.tips)}.</p>` : ""}
 <p class="note">Calculado con ${c.periods} quincena(s) cerrada(s) y los pagos de prestaciones registrados en la intranet. La DIAN publica cada año el formato oficial del formulario 220: el contador lo valida y lo firma.</p>
-<div class="sign"><div>Firma del retenedor</div><div></div></div></body></html>`;
+<div class="sign"><div>Firma del retenedor</div><div></div></div>${verify}</div>${letterheadFoot()}</body></html>`;
 }
 
 export async function openCertificate(employeeId: string, year: string) {
-  try {
+  await printAsync(async () => {
     const d = await intranetFetch<{ certificate: Certificate }>(`/api/payroll/certificate/${employeeId}?year=${year}`);
-    printHtml(certificateHtml(d.certificate));
-  } catch (e) {
-    window.alert((e as Error).message);
-  }
+    return certificateHtml(d.certificate);
+  });
 }
 
 export function SettlementTab({ tone, employees }: { tone: Tone; employees: EmployeeRecord[] }) {
@@ -193,7 +207,12 @@ export function SettlementTab({ tone, employees }: { tone: Tone; employees: Empl
                 {n}
               </p>
             ))}
-            <button type="button" onClick={() => printHtml(settlementHtml(data))} className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#5B6D49] hover:bg-[#6c8057] text-[#F5F2ED] text-xs font-semibold cursor-pointer">
+            <button type="button" onClick={() =>
+                void printAsync(async () => {
+                  const d = await intranetFetch<{ settlement: Settlement }>(`/api/payroll/settlement/${empId}?date=${date}&cause=${cause}&issue=1`);
+                  return settlementHtml(d.settlement);
+                })
+              } className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#5B6D49] hover:bg-[#6c8057] text-[#F5F2ED] text-xs font-semibold cursor-pointer">
               <Printer className="w-4 h-4" /> Imprimir o guardar PDF
             </button>
           </>

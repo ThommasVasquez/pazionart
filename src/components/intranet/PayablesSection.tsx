@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Download, FileCheck2, FileSpreadsheet, FileText, FileUp, History, Loader2, Paperclip, Pencil, Plus, Repeat, RotateCw, Search, Trash2, Truck, X, Zap } from "lucide-react";
 import { formatCop, getApiBase, getStoredToken, intranetFetch } from "@/lib/intranet";
 import Attachments from "./Attachments";
+import { qrSvg } from "@/lib/letterhead";
 
 type Kind = "proveedor" | "servicio" | "otro";
 type Location = "restaurante" | "chalets" | "susurros" | "aroma" | "bruma" | "tienda" | "general";
@@ -1617,7 +1618,11 @@ async function openSupportDoc(id: string) {
     window.alert("No se pudo abrir el documento.");
     return;
   }
-  const url = URL.createObjectURL(new Blob([await res.text()], { type: "text/html" }));
+  let html = await res.text();
+  // El servidor deja el lugar del QR de verificación; aquí se dibuja.
+  const m = html.match(/<!--QR:([A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4})-->/);
+  if (m) html = html.replace(m[0], await qrSvg(m[1]).catch(() => ""));
+  const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
   if (win) win.location.href = url;
   else window.location.href = url;
   setTimeout(() => URL.revokeObjectURL(url), 120000);

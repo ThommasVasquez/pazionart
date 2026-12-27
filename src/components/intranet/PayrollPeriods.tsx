@@ -33,6 +33,7 @@ import {
 } from "@/lib/intranet";
 import Attachments, { useAttachmentCounts } from "./Attachments";
 import { openCertificate } from "./PayrollSettlement";
+import { LETTERHEAD_CSS, docNumberLine, letterheadFoot, letterheadTop, verificationBlock, type IssuedDoc } from "@/lib/letterhead";
 
 export interface Tone {
   isLight: boolean;
@@ -411,13 +412,14 @@ export function NoveltiesTab({ tone, employees }: { tone: Tone; employees: Emplo
 /* Desprendible                                                        */
 /* ------------------------------------------------------------------ */
 
-function payslipHtml(r: PayslipResult, data: PayrollPeriodData) {
+async function payslipHtml(r: PayslipResult, data: PayrollPeriodData, issued: IssuedDoc | null) {
+  const verify = await verificationBlock(issued);
   const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
   const row = (l: { label: string; detail: string; amount: number }) =>
     `<tr><td>${esc(l.label)}<div class="d">${esc(l.detail || "")}</div></td><td class="n">${formatCop(l.amount)}</td></tr>`;
   return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Desprendible ${esc(r.fullName)} ${data.periodId}</title>
 <style>
-body{font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1A2219;margin:32px;font-size:13px}
+body{font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1A2219;margin:0;font-size:13px}
 h1{font-size:18px;margin:0}.sub{color:#5A6258;margin:2px 0 18px}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 24px;margin-bottom:18px}.grid b{display:inline-block;min-width:110px;color:#5A6258;font-weight:500}
 table{width:100%;border-collapse:collapse;margin-bottom:14px}th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#5A6258;border-bottom:1px solid #ccc;padding:6px 0}
@@ -425,8 +427,9 @@ td{padding:6px 0;border-bottom:1px solid #eee;vertical-align:top}.n{text-align:r
 .tot td{font-weight:700;border-bottom:none}.net{font-size:16px;font-weight:700;display:flex;justify-content:space-between;border-top:2px solid #1A2219;padding-top:10px}
 .note{color:#777;font-size:11px;margin-top:16px}.draft{color:#A45D41;font-weight:700}
 .sign{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:56px}.sign div{border-top:1px solid #999;padding-top:6px;color:#5A6258;font-size:11px}
-</style></head><body>
-<h1>Pazionart · Desprendible de pago</h1>
+${LETTERHEAD_CSS}
+</style></head><body>${letterheadTop()}<div class="lh-body">
+<h1>Desprendible de pago</h1>${docNumberLine(issued)}
 <p class="sub">Quincena del ${fmtDate(data.start)} al ${fmtDate(data.end)}${data.closed ? "" : ' · <span class="draft">BORRADOR (quincena abierta)</span>'}</p>
 <div class="grid">
 <div><b>Nombre</b>${esc(r.fullName)}</div><div><b>Documento</b>${esc(r.documentType)} ${esc(r.documentNumber || "—")}</div>
@@ -441,14 +444,24 @@ ${r.contractType === "prestacion" ? "" : `<div><b>EPS</b>${esc(r.eps || "—")}<
 ${r.notes.map((n) => `<p class="note">${esc(n)}</p>`).join("")}
 <p class="note">Liquidación preparada en la intranet de Pazionart. La nómina electrónica oficial la reporta el contador ante la DIAN.</p>
 <div class="sign"><div>Firma Pazionart</div><div>Recibí conforme · ${esc(r.fullName)}</div></div>
-</body></html>`;
+${verify}</div>${letterheadFoot()}</body></html>`;
 }
 
 export function PayslipModal({ result, data, tone, onClose }: { result: PayslipResult; data: PayrollPeriodData; tone: Tone; onClose: () => void }) {
-  const print = () => {
+  const print = async () => {
     const w = window.open("", "_blank", "width=820,height=1000");
     if (!w) return;
-    w.document.write(payslipHtml(result, data));
+    w.document.write("<p style='font-family:sans-serif;color:#666;padding:24px'>Preparando el desprendible…</p>");
+    // Solo las quincenas cerradas llevan número y código de verificación.
+    let issued: IssuedDoc | null = null;
+    if (data.closed) {
+      issued = await intranetFetch<{ issued: IssuedDoc }>(`/api/payroll/periods/${data.periodId}/payslip/${result.employeeId}/issue`, { method: "POST" })
+        .then((d) => d.issued)
+        .catch(() => null);
+    }
+    const html = await payslipHtml(result, data, issued);
+    w.document.open();
+    w.document.write(html);
     w.document.close();
     w.focus();
     setTimeout(() => w.print(), 300);
@@ -513,7 +526,7 @@ export function PayslipModal({ result, data, tone, onClose }: { result: PayslipR
             <p className={`text-[11px] mt-1 ${tone.muted}`}>Costo total de esta quincena: {formatCop(result.totalEarnings + result.employer.total)} (sin provisión de prestaciones).</p>
           </div>
         )}
-        <button type="button" onClick={print} className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#5B6D49] hover:bg-[#6c8057] text-[#F5F2ED] text-xs font-semibold cursor-pointer">
+        <button type="button" onClick={() => void print()} className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#5B6D49] hover:bg-[#6c8057] text-[#F5F2ED] text-xs font-semibold cursor-pointer">
           <Printer className="w-4 h-4" /> Imprimir o guardar PDF
         </button>
       </div>
