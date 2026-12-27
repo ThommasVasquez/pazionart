@@ -27,7 +27,7 @@ import { SettlementTab } from "./PayrollSettlement";
 import { ElectronicPayrollTab } from "./PayrollElectronic";
 import { MyWorkCard } from "./MyWorkCard";
 import { MyWorkLife } from "./MyWorkLife";
-import { MyTalentPanel } from "./TalentSection";
+import { MyTalentPanel, MyCareerFromFicha } from "./TalentSection";
 import { TipsTab } from "./PayrollTips";
 import Attachments from "./Attachments";
 
@@ -651,6 +651,7 @@ function MyEmployeeRecord({ surface, muted, isLight, canViewAll = false }: { sur
         </div>
       )}
       {!viewing && e && <MyWorkLife tone={tone} />}
+      {!viewing && e && <MyCareerFromFicha isLight={isLight} />}
       {!viewing && e && (
         <div id="lo-mio" className="scroll-mt-4 space-y-2">
           <h2 className="text-xl">Capacitaciones, documentos y evaluaciones</h2>

@@ -4,6 +4,7 @@ import { handleDataProtection, runAutoBackup } from "./datos.js";
 import { handleSst, sstAttachmentLabel } from "./sst.js";
 import { handleFinance } from "./finance.js";
 import { handleTalent, talentDaily } from "./talent.js";
+import { handleCareer } from "./career.js";
 import { parseUbl, unzip, RETENTION_TABLE, suggestConcept } from "./einvoice.js";
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { value, configurable: true });
@@ -8715,6 +8716,21 @@ var worker_default = {
       } catch (err) {
         console.error(JSON.stringify({ event: "payroll_ne_error", message: String(err), stack: String(err?.stack || "").slice(0, 600) }));
         return json({ ok: false, error: "Error en la nómina electrónica." }, 500, cors);
+      }
+    }
+    if (url.pathname === "/api/career" || url.pathname.startsWith("/api/career/")) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        const notify = (actor, ids, n) => notifyUsers(env, actor, ids, n);
+        const notifyManagers = async (actor, n) => {
+          const rows = (await env.DB.prepare("SELECT * FROM users WHERE disabled = 0").all()).results || [];
+          return notifyUsers(env, actor, rows.map((r) => formatUser(r)).filter((u) => u.canManagePayroll && u.id !== actor.id).map((u) => u.id), n);
+        };
+        return await handleCareer(request, env, url, cors, authUser, { json, logAudit, makeId, todayBogotaIso, isIsoDate, notify, notifyManagers, payrollPeriodOf });
+      } catch (err) {
+        console.error(JSON.stringify({ event: "career_error", message: String(err), stack: String(err?.stack || "").slice(0, 600) }));
+        return json({ ok: false, error: "Error en la ficha laboral." }, 500, cors);
       }
     }
     if (url.pathname === "/api/talent" || url.pathname.startsWith("/api/talent/")) {
