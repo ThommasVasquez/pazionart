@@ -616,6 +616,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   training_created: "Capacitación registrada",
   training_signed: "Asistencia a capacitación firmada",
   training_settings: "Reglas de capacitación",
+  training_edited: "Capacitación editada",
   training_report: "Informe de capacitaciones",
   review_saved: "Evaluación de desempeño",
   review_signed: "Evaluación de desempeño firmada",
