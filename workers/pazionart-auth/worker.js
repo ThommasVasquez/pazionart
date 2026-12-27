@@ -1926,6 +1926,50 @@ function formatPayee(r) {
   };
 }
 __name(formatPayee, "formatPayee");
+// ---- Documentos emitidos: número consecutivo y código de verificación en línea (QR) ----
+var ISSUED_KINDS = { certificado: { prefix: "CIR", label: "Certificado de ingresos y retenciones" }, liquidacion: { prefix: "LIQ", label: "Liquidaci\xF3n de contrato de trabajo" }, desprendible: { prefix: "DES", label: "Desprendible de pago de n\xF3mina" }, soporte: { prefix: "", label: "Documento soporte en adquisiciones a no obligados a facturar" } };
+function verificationCode() {
+  const abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const b = crypto.getRandomValues(new Uint8Array(12));
+  const c = Array.from(b, (x) => abc[x % abc.length]).join("");
+  return c.slice(0, 4) + "-" + c.slice(4, 8) + "-" + c.slice(8, 12);
+}
+__name(verificationCode, "verificationCode");
+/**
+ * Registra un documento emitido. Si el mismo documento (ref) ya se emitió con el mismo contenido, devuelve ese;
+ * si cambió, el anterior queda «reemplazado» y se emite uno nuevo con el siguiente consecutivo.
+ */
+async function issueDocument(env, user, { kind, refKey, title, holderName, summary, values, number }) {
+  const hash = await sha256Hex(JSON.stringify(values));
+  const prev = await env.DB.prepare("SELECT * FROM issued_documents WHERE ref_key = ? AND status = 'vigente' ORDER BY issued_at DESC LIMIT 1").bind(refKey).first();
+  if (prev && prev.content_hash === hash) return { number: prev.number, code: prev.code, issuedAt: prev.issued_at, id: prev.id };
+  const year = todayBogotaIso().slice(0, 4);
+  const nowIso = new Date().toISOString();
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const max = await env.DB.prepare("SELECT MAX(consecutive) AS m FROM issued_documents WHERE kind = ? AND year = ?").bind(kind, year).first();
+    const n = (Number(max?.m) || 0) + 1;
+    const id = makeId("doc");
+    const num = number || ISSUED_KINDS[kind].prefix + "-" + year + "-" + String(n).padStart(5, "0");
+    const code = verificationCode();
+    try {
+      await env.DB.prepare("INSERT INTO issued_documents (id, kind, year, consecutive, number, code, ref_key, title, holder_name, summary_json, content_hash, status, issued_by, issued_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'vigente', ?, ?)").bind(id, kind, year, n, num, code, refKey, title, holderName || "", JSON.stringify(summary || []), hash, user.id, nowIso).run();
+    } catch (err) {
+      if (/UNIQUE/i.test(String(err))) continue;
+      throw err;
+    }
+    if (prev) await env.DB.prepare("UPDATE issued_documents SET status = 'reemplazado', replaced_by = ? WHERE id = ?").bind(id, prev.id).run();
+    await logAudit(env, user, { action: "document_issued", category: kind === "soporte" ? "payables" : "payroll", targetLabel: num + " \xB7 " + (holderName || title), details: ISSUED_KINDS[kind].label + (prev ? " \xB7 reemplaza " + prev.number : "") }).catch(() => {});
+    return { number: num, code, issuedAt: nowIso, id };
+  }
+  throw new Error("No se pudo asignar el consecutivo.");
+}
+__name(issueDocument, "issueDocument");
+function maskName(name) {
+  const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "";
+  return parts.map((p, i) => i === 0 ? p : p[0] + ".").join(" ");
+}
+__name(maskName, "maskName");
 // ---- Documento soporte a no obligados a facturar (Res. DIAN 000167 de 2021) ----
 var ID_TYPES = { CC: "C\xE9dula de ciudadan\xEDa", CE: "C\xE9dula de extranjer\xEDa", NIT: "NIT", PA: "Pasaporte", PPT: "Permiso por protecci\xF3n temporal", TI: "Tarjeta de identidad" };
 var DS_SETTING_KEYS = ["buyer_name", "buyer_nit", "buyer_address", "buyer_city", "ds_prefix", "ds_resolution", "ds_resolution_date", "ds_from", "ds_to", "ds_valid_until", "na_prefix"];
@@ -1939,7 +1983,12 @@ function formatSupportDoc(r) {
   };
 }
 __name(formatSupportDoc, "formatSupportDoc");
-function supportDocHtml(d, ref) {
+// Hoja membrete (copia de src/lib/letterhead.ts para los documentos que arma el servidor).
+var LH_LOGO_SVG = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1920 1080\"><path fill=\"#8D996E\" d=\"M1294.5,554.5c-15.3-30.8-48.3-60.6-76-80.3c-31.6-22.5-69.8-37.1-108.6-36.1c-49.7,1.3-95.8,27.8-132.7,61.1 c23.8,20.1,56.9,25.6,88.1,25s62.2-6.4,93.4-5.3C1207.9,520.5,1248.2,542.9,1294.5,554.5z\"/><path fill=\"#8D996E\" d=\"M625.5,554.5c15.3-30.8,48.3-60.6,76-80.3c31.6-22.5,69.8-37.1,108.6-36.1c49.7,1.3,95.8,27.8,132.7,61.1 c-23.8,20.1-56.9,25.6-88.1,25s-62.2-6.4-93.4-5.3C712.1,520.5,671.8,542.9,625.5,554.5z\"/><path fill=\"#8D996E\" d=\"M960,218.3c27.6-41.9,69-27.6,69-27.6c79.8,34.7,24.5,118.6,24.5,118.6c-25.2,44.3-88.7,186.9-88.7,186.9 L960,507l-4.8-10.8c0,0-63.5-142.6-88.7-186.9c0,0-55.3-83.9,24.5-118.6C891,190.7,932.4,176.3,960,218.3\"/><path fill=\"#A45D41\" d=\"M1026.3,426.2c0.4-0.9,27.1-2.1,30.2-2.8c10.5-2.2,20.7-5.6,30.4-10.1c19.9-9.2,37.8-23.1,51.4-40.3 c16.2-20.6,28.6-44,37.2-68.7c4.2-12.1,7.5-24.5,9.8-37c1.6-8.3,7.4-26.8,1.9-34.3c-5.8-8-21.6-4.1-29-0.5 c-8.1,3.9-14.8,10.2-21.1,16.5C1087.8,298.7,1056.6,363.1,1026.3,426.2z\"/><path fill=\"#A45D41\" d=\"M893.7,426.2c-0.4-0.9-27.1-2.1-30.2-2.8c-10.5-2.2-20.7-5.6-30.4-10.1c-19.9-9.2-37.8-23.1-51.4-40.3 c-16.2-20.6-28.6-44-37.2-68.7c-4.2-12.1-7.5-24.5-9.8-37c-1.6-8.3-7.4-26.8-1.9-34.3c5.8-8,21.6-4.1,29-0.5 c8.1,3.9,14.8,10.2,21.1,16.5C832.1,298.7,863.3,363.1,893.7,426.2z\"/><g><g><path fill=\"#212B20\" d=\"M12.4,636.7c0,0-4.5-14.6,15.8-23.1c0,0,17.4-6.2,49.5-10.7c0,0,86.1-18,146.9-100.8c0,0,5.6-14.1,27-6.2 c0,0,16.3,3.4,12.4,25.9c0,0-47.8,191.4-14.6,293.3c0,0,47.8,131.2-3.9,86.1c0,0-60.4-52-52.3-211.6c0,0,5.8-88.9,25.3-142.4 c0,0-56.9,61.9-149.7,91.2C68.7,638.4,15.8,654.7,12.4,636.7z\"/><path fill=\"#212B20\" d=\"M244,631c14.6-25.5,30.1-50.6,49.7-72.5c12.9-14.3,27.5-27.2,44-37.1c17-10.3,34.9-16.3,55-15.8 c9.1,0.2,18.2,2.1,26.2,6.4c9.9,5.3,17.8,14.1,23.2,24.1c12.8,23.5,12.3,52.3,5.3,78.2c-8.6,31.8-26.6,61-51.1,83 c-24.5,22-55.5,36.7-88.1,41.8c-7.9,1.2-15.9,1.9-23.7,0.1c-1.1-0.2-2.2-0.6-3-1.4c-1.7-1.7-1-4.7,0.7-6.3 c1.7-1.6,4.1-2.2,6.4-2.8c48.6-12.3,91-47.2,112.3-92.6c10-21.3,15.5-45.9,8.8-68.5c-6.7-22.6-28.1-41.7-51.5-40.1 c-17.7,1.2-32.7,13.1-46,24.9C286,575.5,260.9,600.6,244,631z\"/><path fill=\"#212B20\" d=\"M1003.3,663.2c-39,145.6-174.7,137.9-174.7,137.9c-57.6,9.1-117.5,24.6-166.5,57.6 c-12.4,8.3-24.1,17.9-33.9,29.2c-17.6,20.5-20.7,52.1-11.9,77.3c5,14.3,15.3,25.5,28.6,32.5c25,13.2,53,11.5,80.1,9.3 C884.9,994.1,878.2,823,878.2,823c-3.9-131.7-93.4-105.8-93.4-105.8c22.5-20.2,47.2-49.7,53.3-80.4c5.7-28.7-9.6-59.9-42.6-54.7 c-57.4,9-74.3,120-74.3,120c-3.2,22.8-8.7,47.3-22.2,66.5c-8.3,11.8-22.9,24.7-38.5,22.3c-8.6-1.3-11.8-8.3-15-15.6 c-10.2-23.4-13.6-49.2-14.6-74.6c-1-25.5,0.1-51-1.4-76.5c-0.6-10.2-1.8-20.8-7.2-29.5c-1.4-2.3-4.1-4.7-6.5-3.3 c-0.8,0.5-1.4,1.3-1.8,2.2c-2.9,5.5-3.9,11.7-5,17.8c-7.6,41.8-25.9,83.4-59.1,109.9c-4.9,3.9-10.2,7.5-16.2,9.1 c-6,1.6-13,0.8-17.7-3.3c-4-3.5-5.9-8.9-7.2-14.1c-4.4-17.8-4.2-37.2,3.6-53.8c8.2-17.5,24.1-30.6,42-37.9 c10.9-4.5,22.8-7.1,32.2-14.2c1.4-1,2.8-2.4,2.8-4.1c0-2.7-3.3-4-5.9-4.5c-30.2-5.1-62.4,6.1-83.9,27.9s-32.2,53.4-29.9,84 c1,13.7,4.7,27.4,12.6,38.5c8,11.1,20.7,19.3,34.4,19.6c10.1,0.2,19.9-3.7,28.4-9.1c26.8-17.1,41.4-47.6,54.5-76.6 c-1.2,21,0,42.5,6.6,62.4s19.1,38.5,37,49.7c5.7,3.6,12,6.4,18.7,6.8c18.8,1,35.7-15.9,45.6-30.3c11.7-17.1,18.8-37.1,23.8-57.1 c0,0,7.9-85.6,55.7-97.9c0,0,26.5-7.3,20.8,23.6c0,0-4.5,45-42.2,87.2c0,0,101.9,9.6,64.2,143.5c-0.5,1.6-1.1,3.2-1.6,4.8 c-10.4,29.6-24.8,58.9-44.6,83.3c-25.8,31.7-63.5,42-101.5,28.2c-14.9-5.4-26.2-15.8-29-32.5c-2.4-14.2,1.6-28.7,8-41.3 c31.5-62.5,99.8-88.5,164.2-103.1c0,0,126.3-2.8,188.6-141.6c0,0,10.5-15,9.8,1.5c0,0-7.1,107.3,29.1,115.4 c1.2,0.3,2.3,0.7,3.5,0.9c35.3,4.5,67.7-56.3,64-107.3c-1.3-18.2-3.7-33.7-11.7-50.5c-5.9-12.4-15.1-23-27.1-29.8 c-27.8-15.8-64.1-15-86.5,9.9c-13.6,15.2-22.5,35-22.9,55.4c-0.4,20.4,8,41.2,23.7,54.2c16.8,14,39.7,18.1,61.6,18.6 c22.8,0.5,46.3-2.8,65.7-14.6s33.8-33.8,31.8-56.5c-0.2-2.6-1.1-5.7-3.6-6.5c-1.8-0.5-3.7,0.4-5.2,1.4c-5.8,4-9.6,10.1-13.9,15.6 c-12.3,15.6-29.9,26.7-48.9,32.5s-39.4,6.3-59,2.6c-16.4-3.1-33.7-10.2-41.3-25.1c-5.5-10.8-4.8-23.8-1.8-35.6 c3.3-13,9.3-25.5,18.5-35.3c8.9-9.5,26.4-14.1,40-12.7c12.8,1.2,22.1,5.4,31.5,14.3c19,17.9,18.2,43.5,19.2,67.6 c1,25.7-1.5,50.4-12.7,73.9c-5.4,11.2-12,7.8-17.2,1.6c-8.8-10.5-7.5-29.2-6.9-41.8c0.8-18.2,8.9-78.2-24.7-76.5 c0,0-13.7-1.3-24.3,19.4L1003.3,663.2z\"/><path fill=\"#212B20\" d=\"M1684.4,806.5c-12,25.5-36,36.8-36,36.8c-132.8,48.8-159.3-98-159.3-98c-6.7-20-7.9-41.4-6.6-62.4 c-13,29-27.7,59.5-54.5,76.6c-8.5,5.4-18.3,9.4-28.4,9.1c-13.7-0.3-26.4-8.5-34.4-19.6s-11.6-24.9-12.6-38.5 c-2.3-30.6,8.4-62.2,29.9-84c21.5-21.8,53.7-33.1,83.9-27.9c2.7,0.5,6,1.8,5.9,4.5c0,1.7-1.4,3.1-2.8,4.1 c-9.4,7.1-21.3,9.7-32.2,14.2c-17.9,7.3-33.8,20.4-42,37.9c-7.8,16.6-8,36-3.6,53.8c1.3,5.2,3.1,10.6,7.2,14.1 c4.7,4.1,11.6,4.9,17.7,3.3c6-1.6,11.3-5.2,16.2-9.1c33.2-26.5,51.6-68,59.1-109.9c1.1-6.1,2-12.4,5-17.8c0.5-0.8,1-1.7,1.8-2.2 c2.3-1.3,5.1,1,6.5,3.3c5.4,8.7,6.6,19.3,7.2,29.5c1.6,25.5,0.4,51,1.4,76.5c1,25.5,4.4,51.3,14.6,74.6c0,0,52.4,104.7,137.2,34.2 c0,0,24.2-23.6,19.4-4.8L1684.4,806.5z\"/><path fill=\"#212B20\" d=\"M919.8,581.8c-12.6,7.5-20.4,23.6-24.9,36.9c-4.9,14.3-6.8,29.4-8,44.5c-1.4,18-1.6,36.3,1.1,54.2 c1.2,7.9,3,15.7,6.6,22.9c3.5,7.1,9,13.5,16.1,17.1c1.7,0.9,3.6,1.6,5.5,1.3c4.5-0.6,6.4-6,7.1-10.5c4.1-28.2-4.6-56.7-3.3-85.2 c1.1-23,8.7-45.3,19.3-65.7c1.6-3.1,3.4-6.4,3.7-9.9c0.4-3.5-1-7.5-4.2-9c-1.6-0.7-3.3-0.8-5.1-0.8 C928.5,577.8,923.9,579.3,919.8,581.8z\"/><path fill=\"#212B20\" d=\"M1165.3,611.7c0.1,3.8,0.5,7.6,1,11.4c6.3,53.3,22.4,106.5,54.2,149.7c3.6,4.9,8.3,10.2,14.4,10.2 c0.8,0,1.7-0.1,2.4-0.5c2.5-1.4,1.8-5.2,0.8-7.9c-11.5-31.5-11.4-67.1,0.2-98.5c5.7-15.5,15.8-31.3,31.7-35.6 c5.8-1.6,13.1-0.9,16.4,4c3.1,4.6,1.7,10.8,0.3,16.2c-9.9,39.1-9.6,81.8,7,118.5c6.9,15.4,17.3,30.1,32.4,37.7 c10.4,5.2,22.4,6.6,34,5.5c18.6-1.8,37.2-10.6,47.5-26.1c0.9-1.3,1.7-2.8,1.6-4.3c-0.3-2.8-3.7-4.4-6.5-3.8 c-2.8,0.6-5,2.6-7.3,4.3c-11.2,8.5-26.1,11.9-39.8,9c-13.7-2.9-26-11.9-32.9-24.2c-4.1-7.4-6.3-15.8-7.8-24.2 c-3.4-19.5-3.2-39.5-2.3-59.4c1.2-24.9,3.6-50.8-5.4-74c-2.4-6.2-5.9-12.4-11.5-16.1c-4-2.6-8.7-3.8-13.5-4.1 c-17.7-1.1-34.6,9.7-45.1,24s-15.6,31.9-19.6,49.2c-2.3-24.3-4.6-48.7-9.9-72.5c-1.6-7.2-3.7-14.7-9-19.8 c-13.9-13.3-30.1,5.3-32.7,18.9C1165.4,603.3,1165.2,607.5,1165.3,611.7z\"/><path fill=\"#212B20\" d=\"M1680.4,641c1.3-4.3,3.2-8.5,3.8-13c0.6-4.5-0.2-9.5-3.6-12.6c-2.7-2.4-6.6-3.1-10.3-2.9 c-7.8,0.5-15.1,4.7-20.6,10.3c-5.5,5.6-9.4,12.6-13,19.5c-18.5,36.3-29.1,78.6-18.6,118c1.6,6,3.7,11.9,5.4,17.9 c0.2,0.9,0.5,1.8,0.1,2.6c-0.4,0.8-1.2,1.3-2,1.5c-6.3,2.1-12.2-3.6-16.2-8.9c-32.2-43.3-48.3-96.9-54.8-150.5 c-0.9-7.5-1.6-15.1-0.4-22.6c2.3-14,18.2-33.6,32.9-20c6.1,5.6,8.2,14.2,9.9,22.3c4.6,23.1,6.9,46.5,9.2,69.9 c4.1-20.1,11.6-39.6,23.3-56.4s27.8-30.7,46.7-38.7c9.7-4.1,22-6.1,29.7,1.1c7.6,7.1,6.5,19.4,3.3,29.4 c-3.9,12.2-10,23.8-17.9,33.9c-0.9,1.2-2,2.4-3.4,2.9c-1.4,0.5-3.4-0.1-3.8-1.6C1680,642.6,1680.2,641.8,1680.4,641 C1680.4,641.1,1680.4,641.1,1680.4,641z\"/><path fill=\"#212B20\" d=\"M1772.8,386.8c-1.8,4.9-3,9.2-3.6,11.3c-6.4,19.7-10.2,40-13.8,60.3c-13.7,77-24.4,155.1-20.9,233.2 c1.5,33.8,5.7,67.9,17.7,99.6c7.8,20.5,21.9,42.1,43.6,44.9c16.4,2.1,32.1-7.3,44.5-18.2c26.2-23.1,44.6-54.9,51.5-89.1 c1.8-8.9,2.8-18.2,1.1-27.1c-0.5-2.6-2.1-5.7-4.7-5.4c-1.8,0.2-2.9,2-3.7,3.5c-16.6,31.2-29.1,66-55.6,89.4 c-4.5,3.9-9.7,7.7-15.6,7.8c-10.9,0.3-18.4-10.8-22.5-21c-11.7-29-14.7-60.8-15.8-92.1c-3-83.3,6.2-166.7,19.6-249 c2.8-17,5.7-34.1,5.4-51.3c-0.1-5.2-0.7-10.9-4.3-14.6C1785.2,358.5,1777.3,374.4,1772.8,386.8z\"/><path fill=\"#212B20\" d=\"M1908,474.2c0,0-8.4,94.6-161.5,40.5c0,0-228.2-126.8-264.9,21c0,0-6,25.5-17.3-14.3c0,0-12-64.5,54.8-86.3 c0,0,59.6-25.5,163.4,21c0,0,118.4,60.9,171.3,42.8c0,0,24,0,39.8-25.5C1893.5,473.4,1905.9,452.4,1908,474.2z\"/><path fill=\"#212B20\" d=\"M691.3,872.4c0,0-35.8,98.6,52.3,115.6C743.7,988,636.3,992.3,691.3,872.4z\"/><path fill=\"#212B20\" d=\"M343.8,530.9c0,0,91.5,41.5,9.6,165.3C353.4,696.2,412.6,593.7,343.8,530.9z\"/></g></g></svg>";
+var LH_SYMBOL_SVG = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1080 1080\"><path fill=\"#8D996E\" d=\"M1044.3,816c-23-46.4-72.8-91.4-114.6-121.1C882,661,824.5,639,766.1,640.5c-75,1.9-144.4,41.9-200,92.2 c35.9,30.4,85.7,38.5,132.8,37.6s93.8-9.6,140.8-8C913.7,764.8,974.5,798.5,1044.3,816z\"/><path fill=\"#8D996E\" d=\"M35.7,816c23-46.4,72.8-91.4,114.6-121.1C198,661,255.5,639,313.9,640.5c75,1.9,144.4,41.9,200,92.2 c-35.9,30.4-85.7,38.5-132.8,37.6s-93.8-9.6-140.8-8C166.3,764.8,105.5,798.5,35.7,816z\"/><path fill=\"#8D996E\" d=\"M540,309.1c41.5-63.2,104-41.5,104-41.5c120.3,52.4,36.9,178.8,36.9,178.8C643,513.3,547.2,728.2,547.2,728.2 l-7.2,16.3l-7.2-16.3c0,0-95.7-214.9-133.7-281.8c0,0-83.4-126.4,36.9-178.8C436,267.6,498.5,245.9,540,309.1\"/><path fill=\"#A45D41\" d=\"M639.9,622.6c0.6-1.3,40.8-3.2,45.5-4.2c15.8-3.3,31.2-8.5,45.8-15.2c30-13.9,57-34.8,77.5-60.8 c24.4-31,43.1-66.3,56-103.6c6.3-18.2,11.2-36.9,14.8-55.8c2.4-12.5,11.1-40.4,2.9-51.8c-8.7-12-32.6-6.2-43.7-0.7 c-12.2,5.9-22.3,15.3-31.9,24.9C732.7,430.5,685.6,527.5,639.9,622.6z\"/><path fill=\"#A45D41\" d=\"M440,622.6c-0.6-1.3-40.8-3.2-45.5-4.2c-15.8-3.3-31.2-8.5-45.8-15.2c-30-13.9-57-34.8-77.5-60.8 c-24.4-31-43.1-66.3-56-103.6c-6.3-18.2-11.2-36.9-14.8-55.8c-2.4-12.5-11.1-40.4-2.9-51.8c8.7-12,32.6-6.2,43.7-0.7 c12.2,5.9,22.3,15.3,31.9,24.9C347.2,430.5,394.3,527.5,440,622.6z\"/></svg>";
+var LH_CSS = "@page{size:A4;margin:14mm 16mm 22mm}html,body{-webkit-print-color-adjust:exact;print-color-adjust:exact}.lh-head{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-bottom:10px;border-bottom:2px solid #A45D41;margin-bottom:18px}.lh-head .lh-logo svg{height:64px;width:auto;display:block}.lh-head .lh-id{text-align:right;font-size:10.5px;line-height:1.45;color:#5A6258}.lh-head .lh-id b{display:block;color:#1A2219;font-size:12px}.lh-mark{position:fixed;left:50%;top:50%;width:62%;max-width:480px;transform:translate(-50%,-46%);opacity:.065;pointer-events:none;z-index:-1}.lh-mark svg{width:100%;height:auto;display:block}.lh-foot{position:fixed;left:0;right:0;bottom:0;border-top:1px solid #8D996E;padding-top:5px;font-size:9.5px;color:#5A6258;text-align:center}.lh-foot span{color:#A45D41}@media screen{.lh-foot{position:static;margin-top:28px}}";
+var LH_FOOT = '<footer class="lh-foot">Pazionart Chalets &amp; Restaurante <span>\xB7</span> Carrera 35 Este # 10-153, Santa Elena Central, Medell\xEDn, Antioquia <span>\xB7</span> +57 350 579 1093 <span>\xB7</span> pazionartchalets@gmail.com <span>\xB7</span> pazionart.com</footer>';
+function supportDocHtml(d, ref, issued) {
   const e = (v) => escapeHtml(v == null ? "" : String(v));
   const cop = (n) => "$ " + Math.round(Number(n) || 0).toLocaleString("es-CO");
   const isNote = d.kind === "nota";
@@ -1954,7 +2003,8 @@ table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border-bottom:1px
 td.r,th.r{text-align:right}.tot td{font-weight:700;border-bottom:none}.foot{margin-top:22px;font-size:11px;color:#555;line-height:1.5}
 .sign{margin-top:46px;display:grid;grid-template-columns:1fr 1fr;gap:40px}.sign div{border-top:1px solid #333;padding-top:4px;font-size:11px}
 .warn{background:#fff4e5;border:1px solid #f0c27a;border-radius:6px;padding:6px 10px;font-size:11px;margin-top:10px}
-@media print{.noprint{display:none}body{margin:0}}</style></head><body>
+.verify{display:flex;gap:12px;align-items:center;margin-top:18px;font-size:11px;color:#444;border:1px solid #ddd;border-radius:8px;padding:8px 10px}.verify .qr svg{width:84px;height:84px;display:block}
+@media print{.noprint{display:none}body{margin:0}}${LH_CSS}</style></head><body><div class="lh-mark" aria-hidden="true">${LH_SYMBOL_SVG}</div><header class="lh-head"><div class="lh-logo">${LH_LOGO_SVG}</div><div class="lh-id"><b>${e(d.buyer_name)}</b>NIT ${e(d.buyer_nit)}<br>${e(d.buyer_address || "Santa Elena, Medell\xEDn")}</div></header>
 <button class="noprint" onclick="print()" style="float:right;padding:6px 12px">Imprimir o guardar PDF</button>
 <h1>${e(title)}</h1><div class="num">N.\xBA ${e(d.number)}</div>
 ${d.resolution ? `<div style="font-size:11px;color:#555">${e(d.resolution)}</div>` : ""}
@@ -1974,8 +2024,9 @@ ${d.retention_cop ? `<tr><td colspan="2" class="r">Retenciones practicadas</td><
 <tr class="tot"><td colspan="2" class="r">Valor total de la operaci\xF3n</td><td class="r">${cop(d.total_cop)}</td></tr>
 </tbody></table>
 <div class="sign"><div>Firma de quien compra</div><div>Firma del vendedor o prestador</div></div>
+${issued ? `<div class="verify"><div class="qr"><!--QR:${e(issued.code)}--></div><div><b>Documento N.\xBA ${e(issued.number)}</b><br>C\xF3digo de verificaci\xF3n: <b>${e(issued.code)}</b><br>Verif\xEDcalo en pazionart.com/verificar escaneando el c\xF3digo QR.</div></div>` : ""}
 <div class="foot">Generado en la intranet de Pazionart el ${e(d.created_at.slice(0, 10))}. ${d.dian_status === "sin_transmitir" ? "Pendiente de transmitir electr\xF3nicamente a la DIAN." : ""}</div>
-</body></html>`;
+${LH_FOOT}</body></html>`;
 }
 __name(supportDocHtml, "supportDocHtml");
 // ---- Adjuntos de cualquier módulo: quién ve, quién sube y quién borra ----
@@ -7722,6 +7773,22 @@ var worker_default = {
     }
 
     // ---- Carta QR (pública) ----
+    // Verificación pública de documentos emitidos (el código va impreso y en el QR).
+    if (url.pathname === "/api/public/verify" && request.method === "GET") {
+      const code = String(url.searchParams.get("c") || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+      if (code.length !== 12) return json({ ok: false, error: "Escribe el c\xF3digo de 12 caracteres que aparece en el documento." }, 400, cors);
+      const pretty = code.slice(0, 4) + "-" + code.slice(4, 8) + "-" + code.slice(8);
+      const d = await env.DB.prepare("SELECT * FROM issued_documents WHERE code = ? LIMIT 1").bind(pretty).first();
+      if (!d) return json({ ok: false, error: "No encontramos un documento con ese c\xF3digo. Rev\xEDsalo o comun\xEDcate con Pazionart." }, 404, cors);
+      let status = d.status;
+      if (d.kind === "soporte" && d.ref_key.startsWith("ds:")) {
+        const ds = await env.DB.prepare("SELECT status FROM support_documents WHERE id = ?").bind(d.ref_key.slice(3)).first();
+        if (ds?.status === "anulado") status = "anulado";
+        else if (ds?.status === "ajustado") status = "ajustado";
+      }
+      const replacement = d.replaced_by ? await env.DB.prepare("SELECT number FROM issued_documents WHERE id = ?").bind(d.replaced_by).first() : null;
+      return json({ ok: true, document: { kind: d.kind, kindLabel: ISSUED_KINDS[d.kind]?.label || d.kind, number: d.number, code: d.code, title: d.title, holder: maskName(d.holder_name), issuedAt: d.issued_at, status, replacedBy: replacement?.number || null, summary: safeJsonParse(d.summary_json, []) || [] } }, 200, { ...cors, "Cache-Control": "no-store" });
+    }
     if (url.pathname === "/api/public/carta" || url.pathname.startsWith("/api/public/carta/")) {
       try {
         const nowIso = new Date().toISOString();
@@ -8723,6 +8790,7 @@ var worker_default = {
               buyer_address: [st.buyer_address, st.buyer_city].filter(Boolean).join(", "), description, subtotal_cop: subtotal, iva_cop: iva,
               retention_cop: retention, total_cop: subtotal + iva - retention, resolution: resolutionText(), status: "emitido", created_by: authUser.id, created_at: nowIso
             });
+            await issueDocument(env, authUser, { kind: "soporte", number: num.number, refKey: "ds:" + id, title: description, holderName: py.name, values: { id }, summary: [["Fecha", today], ["Vendedor", py.name], ["Total", subtotal + iva - retention]] });
             await logAudit(env, authUser, { action: "support_doc_issued", category: "payables", targetLabel: num.number + " \xB7 " + py.name, details: "$" + (subtotal + iva - retention).toLocaleString("es-CO") + (bill.issue_date && bill.issue_date !== today ? " \xB7 compra del " + bill.issue_date : "") });
             return json({ ok: true, id, number: num.number }, 201, cors);
           }
@@ -8732,7 +8800,10 @@ var worker_default = {
             if (!doc) return json({ ok: false, error: "Documento no encontrado." }, 404, cors);
             if (dsMatch[2] === "print" && request.method === "GET") {
               const ref = doc.ref_id ? await env.DB.prepare("SELECT * FROM support_documents WHERE id = ?").bind(doc.ref_id).first() : null;
-              return new Response(supportDocHtml(doc, ref), { status: 200, headers: { ...cors, "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" } });
+              let issuedDoc = await env.DB.prepare("SELECT number, code FROM issued_documents WHERE ref_key = ? ORDER BY issued_at DESC LIMIT 1").bind("ds:" + doc.id).first();
+              // Documentos creados antes de la verificación en línea: se les asigna código al imprimirlos.
+              if (!issuedDoc) issuedDoc = await issueDocument(env, authUser, { kind: "soporte", number: doc.number, refKey: "ds:" + doc.id, title: doc.description, holderName: doc.seller_name, values: { id: doc.id }, summary: [["Fecha", doc.issue_date], ["Vendedor", doc.seller_name], ["Total", doc.total_cop]] });
+              return new Response(supportDocHtml(doc, ref, issuedDoc), { status: 200, headers: { ...cors, "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" } });
             }
             if (dsMatch[2] === "adjust" && request.method === "POST") {
               if (doc.kind !== "ds") return json({ ok: false, error: "Una nota de ajuste no se ajusta: ajusta el documento original." }, 400, cors);
@@ -8764,6 +8835,7 @@ var worker_default = {
                 resolution: "", status: "emitido", adjust_type: type, reason, created_by: authUser.id, created_at: nowIso
               });
               await env.DB.prepare("UPDATE support_documents SET status = ? WHERE id = ?").bind(type === "anulacion" ? "anulado" : "ajustado", doc.id).run();
+              await issueDocument(env, authUser, { kind: "soporte", number: num.number, refKey: "ds:" + id, title: (type === "anulacion" ? "Anula " : "Corrige ") + doc.number + " \xB7 " + reason, holderName: doc.seller_name, values: { id }, summary: [["Fecha", today], ["Ajusta a", doc.number], ["Total", subtotal + iva - retention]] });
               // La corrección también deja la cuenta por pagar con el valor real, si aún no tiene pagos.
               if (type === "correccion" && doc.payable_id) await env.DB.prepare("UPDATE payables SET amount_cop = ?, subtotal_cop = ?, retention_cop = ?, updated_at = ? WHERE id = ? AND status = 'pendiente' AND NOT EXISTS (SELECT 1 FROM payable_payments WHERE payable_id = payables.id)").bind(subtotal + iva - retention, subtotal, retention, nowIso, doc.payable_id).run();
               await logAudit(env, authUser, { action: "support_doc_adjusted", category: "payables", targetLabel: num.number + " ajusta " + doc.number, details: (type === "anulacion" ? "Anulaci\xF3n" : "Correcci\xF3n a $" + (subtotal + iva - retention).toLocaleString("es-CO")) + " \xB7 " + reason });
@@ -9170,6 +9242,18 @@ var worker_default = {
           }
           return json({ ok: true }, 200, cors);
         }
+        // Número y código de verificación del desprendible de una quincena cerrada.
+        const slipMatch = url.pathname.match(/^\/api\/payroll\/periods\/(\d{4}-\d{2}-Q[12])\/payslip\/([A-Za-z0-9_-]+)\/issue$/);
+        if (slipMatch && request.method === "POST") {
+          const empId = slipMatch[2] === "me" ? myEmp?.id : slipMatch[2];
+          if (!empId || (!top && myEmp?.id !== empId)) return json({ ok: false, error: "No autorizado." }, 403, cors);
+          const row = await env.DB.prepare("SELECT results_json FROM payroll_periods WHERE id = ?").bind(slipMatch[1]).first();
+          if (!row) return json({ ok: false, error: "Solo los desprendibles de quincenas cerradas llevan c\xF3digo de verificaci\xF3n." }, 409, cors);
+          const r = (safeJsonParse(row.results_json, []) || []).find((x) => x.employeeId === empId);
+          if (!r) return json({ ok: false, error: "No hay desprendible de esa persona en la quincena." }, 404, cors);
+          const issued = await issueDocument(env, authUser, { kind: "desprendible", refKey: "des:" + empId + ":" + slipMatch[1], title: "Quincena " + slipMatch[1], holderName: r.fullName, values: { earnings: r.earnings, deductions: r.deductions, net: r.net }, summary: [["Quincena", slipMatch[1]], ["Total devengado", r.totalEarnings], ["Neto pagado", r.net]] });
+          return json({ ok: true, issued }, 200, cors);
+        }
         // Liquidación de contrato a una fecha de retiro (simulación: no cambia nada hasta que se pague).
         const settleMatch = url.pathname.match(/^\/api\/payroll\/settlement\/([A-Za-z0-9_-]+)$/);
         if (settleMatch && request.method === "GET") {
@@ -9222,7 +9306,9 @@ var worker_default = {
             "Las bases incluyen el promedio de lo variable de las quincenas cerradas. Revisa con el contador antes de pagar."
           ];
           if (!smmlv) notes.unshift("Falta el salario m\xEDnimo en Par\xE1metros.");
-          return json({ ok: true, settlement: { employeeId: emp.id, fullName: emp.full_name, documentType: emp.document_type, documentNumber: emp.document_number, jobTitle: emp.job_title, contractType: emp.contract_type, startDate: emp.start_date, endDate: emp.end_date || null, date, cause, causeLabel: CAUSES[cause], causes: CAUSES, monthlyPayCop: monthly, service: serviceBreakdown(emp.start_date, date), lines, total: lines.reduce((a, l) => a + l.amount, 0), notes } }, 200, cors);
+          const settleTotal = lines.reduce((a, l) => a + l.amount, 0);
+          const issued = url.searchParams.get("issue") === "1" ? await issueDocument(env, authUser, { kind: "liquidacion", refKey: "liq:" + emp.id + ":" + date, title: "Retiro el " + date + " \xB7 " + CAUSES[cause], holderName: emp.full_name, values: { cause, lines }, summary: [["Fecha de retiro", date], ["Motivo", CAUSES[cause]], ["Total liquidaci\xF3n", settleTotal]] }) : null;
+          return json({ ok: true, settlement: { issued, employeeId: emp.id, fullName: emp.full_name, documentType: emp.document_type, documentNumber: emp.document_number, jobTitle: emp.job_title, contractType: emp.contract_type, startDate: emp.start_date, endDate: emp.end_date || null, date, cause, causeLabel: CAUSES[cause], causes: CAUSES, monthlyPayCop: monthly, service: serviceBreakdown(emp.start_date, date), lines, total: lines.reduce((a, l) => a + l.amount, 0), notes } }, 200, cors);
         }
         // Certificado de ingresos y retenciones (formulario 220) de un año, con las quincenas cerradas.
         const certMatch = url.pathname.match(/^\/api\/payroll\/certificate\/([A-Za-z0-9_-]+)$/);
@@ -9259,7 +9345,10 @@ var worker_default = {
           const gross = t.salaries + t.commissions + t.fees + t.other + prestaciones + interests + severance;
           const st = Object.fromEntries(((await env.DB.prepare("SELECT key, value FROM payables_settings WHERE key IN ('buyer_name', 'buyer_nit', 'buyer_address', 'buyer_city')").all()).results || []).map((r) => [r.key, r.value]));
           await logAudit(env, authUser, { action: "payroll_certificate", category: "payroll", targetLabel: emp.full_name, details: "Certificado de ingresos y retenciones " + year }).catch(() => {});
+          const certValues = { salaries: t.salaries, fees: t.fees, commissions: t.commissions, prestaciones, other: t.other, interests, severance, gross, health: t.health, pension: t.pension, withholding: t.withholding, employer: st.buyer_nit || "" };
+          const issued = await issueDocument(env, authUser, { kind: "certificado", refKey: "cert:" + emp.id + ":" + year, title: "A\xF1o gravable " + year, holderName: emp.full_name, values: certValues, summary: [["A\xF1o gravable", year], ["Total ingresos brutos", gross], ["Retenci\xF3n en la fuente", t.withholding], ["Aportes a salud y pensi\xF3n", t.health + t.pension]] });
           return json({ ok: true, certificate: {
+            issued,
             year, periods: count, employer: { name: st.buyer_name || "", nit: st.buyer_nit || "", city: st.buyer_city || "", address: st.buyer_address || "" },
             employee: { fullName: emp.full_name, documentType: emp.document_type, documentNumber: emp.document_number, contractType: emp.contract_type },
             values: { salaries: t.salaries, fees: t.fees, commissions: t.commissions, prestaciones, other: t.other, interests, severance, gross, health: t.health, pension: t.pension, voluntary: 0, withholding: t.withholding, tips: t.tips },
