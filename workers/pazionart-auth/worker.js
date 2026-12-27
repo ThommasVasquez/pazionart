@@ -434,7 +434,54 @@ async function sendPushToSubscription(env, sub, payload, urgent) {
   return true;
 }
 __name(sendPushToSubscription, "sendPushToSubscription");
-// Envía al celular las notificaciones recién creadas (respetando las preferencias de cada persona).
+// Personas que ahora no deben recibir avisos en el celular: se marcaron «fuera de horario», están de vacaciones,
+// o trabajan por turnos y en este momento no están en uno (con turnos publicados alrededor de hoy).
+// Los mensajes, llamadas y notificaciones igual les llegan a la intranet; solo no suenan.
+async function quietUserIds(env, userIds) {
+  const ids = Array.from(new Set((userIds || []).filter(Boolean)));
+  const quiet = /* @__PURE__ */ new Set();
+  if (!ids.length) return quiet;
+  try {
+    const ph = ids.map(() => "?").join(",");
+    const today = todayBogotaIso();
+    const [users, emps] = await Promise.all([
+      env.DB.prepare("SELECT id, availability_json FROM users WHERE id IN (" + ph + ")").bind(...ids).all(),
+      env.DB.prepare("SELECT e.id, e.user_id, (SELECT MAX(COALESCE(n.date_to, n.date_from)) FROM payroll_novelties n WHERE n.employee_id = e.id AND n.type = 'vacaciones' AND n.status = 'aprobada' AND n.date_from <= ? AND COALESCE(n.date_to, n.date_from) >= ?) AS away FROM employee_records e WHERE e.status != 'retirado' AND e.user_id IN (" + ph + ")").bind(today, today, ...ids).all()
+    ]);
+    const shiftUsers = [];
+    for (const u of users.results || []) {
+      const a = parseAvailability(u.availability_json);
+      if (a.off) quiet.add(u.id);
+      else if (a.mode !== "siempre") shiftUsers.push(u.id);
+    }
+    const empByUser = /* @__PURE__ */ new Map();
+    for (const e of emps.results || []) {
+      if (e.away) quiet.add(e.user_id);
+      if (shiftUsers.includes(e.user_id) && !quiet.has(e.user_id)) empByUser.set(e.id, e.user_id);
+    }
+    if (empByUser.size) {
+      const eids = [...empByUser.keys()];
+      const rows = (await env.DB.prepare("SELECT employee_id, shift_date, start_time, end_time FROM staff_shifts WHERE shift_date BETWEEN ? AND ? AND employee_id IN (" + eids.map(() => "?").join(",") + ")").bind(addDaysIso(today, -7), addDaysIso(today, 7), ...eids).all()).results || [];
+      const now = Date.now();
+      const known = /* @__PURE__ */ new Set(), working = /* @__PURE__ */ new Set();
+      for (const r of rows) {
+        const uid = empByUser.get(r.employee_id);
+        known.add(uid);
+        const start = Date.parse(r.shift_date + "T" + r.start_time + ":00-05:00");
+        let end = Date.parse(r.shift_date + "T" + r.end_time + ":00-05:00");
+        if (!(start > 0) || !(end > 0)) continue;
+        if (end <= start) end += 864e5;
+        if (now >= start && now < end) working.add(uid);
+      }
+      for (const uid of known) if (!working.has(uid)) quiet.add(uid);
+    }
+  } catch (err) {
+    console.error(JSON.stringify({ event: "quiet_users_error", message: String(err) }));
+  }
+  return quiet;
+}
+__name(quietUserIds, "quietUserIds");
+// Envía al celular las notificaciones recién creadas (respetando las preferencias de cada persona y su horario).
 async function pushNotificationRows(env, rows) {
   if (!env.VAPID_PRIVATE_JWK || !env.VAPID_PUBLIC_KEY || !rows.length) return 0;
   const userIds = Array.from(new Set(rows.map((r) => r.user_id)));
@@ -446,6 +493,7 @@ async function pushNotificationRows(env, rows) {
     env.DB.prepare("SELECT user_id, COUNT(*) AS n FROM notifications WHERE read_at IS NULL AND created_at <= ? AND user_id IN (" + ph + ") GROUP BY user_id").bind(nowIso, ...userIds).all()
   ]);
   const prefsByUser = new Map((usersRes.results || []).map((u) => [u.id, safeJsonParse(u.notify_prefs_json, {}) || {}]));
+  const quiet = await quietUserIds(env, userIds);
   const unreadByUser = new Map((unreadRes.results || []).map((u) => [u.user_id, Number(u.n || 0)]));
   const subsByUser = /* @__PURE__ */ new Map();
   for (const s of subsRes.results || []) {
@@ -455,6 +503,7 @@ async function pushNotificationRows(env, rows) {
   const jobs = [];
   for (const r of rows) {
     const prefs = prefsByUser.get(r.user_id) || {};
+    if (quiet.has(r.user_id)) continue;
     if (!r.urgent && prefs[r.kind] === false) continue;
     const payload = {
       id: r.id,
@@ -4149,6 +4198,7 @@ async function chatPushMessage(env, actor, room, parent, msg, apiOrigin, mention
   ]);
   const muted = new Set((mutedRes.results || []).map((r) => r.user_id));
   const off = new Set((usersRes.results || []).filter((r) => (safeJsonParse(r.notify_prefs_json, {}) || {}).chat === false).map((r) => r.id));
+  for (const id of await quietUserIds(env, audience)) off.add(id);
   const key = await chatAckKey(env);
   const badge = await chatBadgeCounts(env, [...new Set((subsRes.results || []).map((s) => s.user_id))]).catch(() => /* @__PURE__ */ new Map());
   const where = room.direct_key ? "" : parent ? parent.title + " \u203A " + room.title : room.title;
@@ -4302,6 +4352,7 @@ async function chatPushReaction(env, actor, room, parent, msg, emoji) {
     env.DB.prepare("SELECT notify_prefs_json FROM users WHERE id = ? AND disabled = 0").bind(uid).first()
   ]);
   if (!user || member?.muted || (safeJsonParse(user.notify_prefs_json, {}) || {}).chat === false) return 0;
+  if ((await quietUserIds(env, [uid])).has(uid)) return 0;
   const where = room.direct_key ? "" : parent ? parent.title + " \u203A " + room.title : room.title;
   const payload = {
     id: "chat-" + room.id,

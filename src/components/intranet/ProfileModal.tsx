@@ -215,7 +215,7 @@ function AvailabilitySettings({ userId, isLight, onChanged }: { userId: string; 
       <label className="flex items-center justify-between gap-3 cursor-pointer">
         <span>
           <span className="block text-sm">Fuera de horario</span>
-          <span className={`block text-[11px] ${muted}`}>Tu aura se pone rosa y roja hasta que lo apagues.</span>
+          <span className={`block text-[11px] ${muted}`}>Tu aura se pone rosa y roja y el celular no te avisa de mensajes ni llamadas hasta que lo apagues (igual te llegan).</span>
         </span>
         <button
           type="button"
@@ -251,6 +251,7 @@ function AvailabilitySettings({ userId, isLight, onChanged }: { userId: string; 
             </button>
           ))}
         </div>
+        <span className={`block text-[10.5px] mt-1.5 ${muted}`}>{mode === "turnos" ? "Fuera de tus turnos y en vacaciones el celular no te avisa; los mensajes y llamadas quedan esperándote." : "Te avisa a toda hora, salvo si te marcas fuera de horario o estás de vacaciones."}</span>
       </div>
       {error && <p className="text-xs text-red-400">{error}</p>}
     </div>
