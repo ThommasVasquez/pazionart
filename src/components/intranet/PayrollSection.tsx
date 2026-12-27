@@ -22,7 +22,8 @@ import {
   type TeamMember,
 } from "@/lib/intranet";
 import { MyPayrollPanel, NoveltiesTab, PeriodTab, SettingsTab, type Tone } from "./PayrollPeriods";
-import { BenefitsTab, MyBenefitsCard } from "./PayrollBenefits";
+import { BenefitsTab } from "./PayrollBenefits";
+import { MyFichaExtras } from "./MyFichaExtras";
 import { SettlementTab } from "./PayrollSettlement";
 import { ElectronicPayrollTab } from "./PayrollElectronic";
 import { MyWorkCard } from "./MyWorkCard";
@@ -660,7 +661,7 @@ function MyEmployeeRecord({ surface, muted, isLight, canViewAll = false }: { sur
       )}
       {e && <Attachments key={e.id} kind="employee" entityId={e.id} isLight={isLight} title={viewing ? "Documentos" : "Mis documentos"} hint={viewing ? undefined : "Tu contrato y certificados. Los sube quien lleva la nómina."} />}
       {!viewing && e && <MyWorkCard tone={tone} />}
-      {!viewing && e && e.contractType !== "prestacion" && <MyBenefitsCard tone={tone} />}
+      {!viewing && e && <MyFichaExtras tone={tone} contractType={e.contractType} />}
       {!viewing && e && <MyPayrollPanel contractType={e.contractType} tone={tone} />}
     </div>
   );

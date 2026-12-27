@@ -5,6 +5,7 @@ import { handleSst, sstAttachmentLabel } from "./sst.js";
 import { handleFinance } from "./finance.js";
 import { handleTalent, talentDaily } from "./talent.js";
 import { handleCareer } from "./career.js";
+import { handleFicha, fichaDaily } from "./ficha.js";
 import { parseUbl, unzip, RETENTION_TABLE, suggestConcept } from "./einvoice.js";
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { value, configurable: true });
@@ -2126,7 +2127,8 @@ var ATTACHMENT_KINDS = {
   maintenance: { label: "Mantenimiento", module: "maintenance", category: "operations" },
   purchase: { label: "Compra de mercado", module: "restaurant", category: "operations" },
   compliance: { label: "Vencimiento legal", module: "compliance", category: "compliance" },
-  sst: { label: "SG-SST", module: "sst", category: "sst" }
+  sst: { label: "SG-SST", module: "sst", category: "sst" },
+  credential: { label: "Documento con vencimiento", module: "payroll", category: "payroll" }
 };
 var ATTACHMENT_MAX_BYTES = 15 * 1024 * 1024;
 /** Permiso general por tipo (sin mirar el registro): para contar adjuntos en listas. */
@@ -2134,6 +2136,7 @@ function attachmentKindAllowed(user, kind) {
   const def = ATTACHMENT_KINDS[kind];
   if (!def || (user.hiddenModules || []).includes(def.module)) return false;
   if (kind === "employee") return Boolean(user.canManagePayroll || user.canViewAllRecords);
+  if (kind === "credential") return Boolean(user.canManagePayroll);
   if (kind === "payee") return Boolean(user.canManagePayables);
   if (kind === "purchase" || kind === "compliance") return Boolean(user.canManageOperations);
   if (kind === "sst") return true;
@@ -2150,6 +2153,12 @@ async function attachmentAccess(env, user, kind, entityId) {
     if (!e) return null;
     const mgr = Boolean(user.canManagePayroll);
     return mgr || user.canViewAllRecords || e.user_id === user.id ? { view: true, edit: mgr, manage: mgr, label: e.full_name } : null;
+  }
+  if (kind === "credential") {
+    const c = await one("SELECT c.title, c.employee_name, e.user_id FROM employee_credentials c JOIN employee_records e ON e.id = c.employee_id WHERE c.id = ? AND c.archived = 0");
+    if (!c) return null;
+    const mgr = Boolean(user.canManagePayroll);
+    return mgr || c.user_id === user.id ? { view: true, edit: true, manage: mgr, label: c.employee_name + " \xB7 " + c.title } : null;
   }
   if (kind === "novelty") {
     const n = await one("SELECT n.id, n.type, e.user_id, e.full_name FROM payroll_novelties n JOIN employee_records e ON e.id = n.employee_id WHERE n.id = ?");
@@ -5796,6 +5805,7 @@ var worker_default = {
       ctx.waitUntil(remindPayables(env).catch((err) => console.error(JSON.stringify({ event: "payables_cron_error", message: String(err) }))));
       ctx.waitUntil(remindTurnovers(env).catch((err) => console.error(JSON.stringify({ event: "turnovers_cron_error", message: String(err) }))));
       ctx.waitUntil(talentDaily(env, { todayBogotaIso, notifyUsers, managerIds: async (e) => ((await e.DB.prepare("SELECT * FROM users WHERE disabled = 0").all()).results || []).map((r) => formatUser(r)).filter((u) => u.canManagePayroll).map((u) => u.id) }).then((r) => console.log(JSON.stringify({ event: "talent_daily", ...r }))).catch((err) => console.error(JSON.stringify({ event: "talent_cron_error", message: String(err) }))));
+      ctx.waitUntil(fichaDaily(env, { todayBogotaIso, notifyUsers, managerIds: async (e) => ((await e.DB.prepare("SELECT * FROM users WHERE disabled = 0").all()).results || []).map((r) => formatUser(r)).filter((u) => u.canManagePayroll).map((u) => u.id) }).then((r) => console.log(JSON.stringify({ event: "ficha_daily", ...r }))).catch((err) => console.error(JSON.stringify({ event: "ficha_cron_error", message: String(err) }))));
       ctx.waitUntil(remindCompliance(env).catch((err) => console.error(JSON.stringify({ event: "compliance_cron_error", message: String(err) }))));
       ctx.waitUntil(remindMaintenance(env).catch((err) => console.error(JSON.stringify({ event: "maintenance_cron_error", message: String(err) }))));
       ctx.waitUntil(remindLowStock(env).catch((err) => console.error(JSON.stringify({ event: "low_stock_cron_error", message: String(err) }))));
@@ -8730,6 +8740,21 @@ var worker_default = {
         return await handleCareer(request, env, url, cors, authUser, { json, logAudit, makeId, todayBogotaIso, isIsoDate, notify, notifyManagers, payrollPeriodOf });
       } catch (err) {
         console.error(JSON.stringify({ event: "career_error", message: String(err), stack: String(err?.stack || "").slice(0, 600) }));
+        return json({ ok: false, error: "Error en la ficha laboral." }, 500, cors);
+      }
+    }
+    if (url.pathname.startsWith("/api/ficha/")) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        const notify = (actor, ids, n) => notifyUsers(env, actor, ids, n);
+        const notifyManagers = async (actor, n) => {
+          const rows = (await env.DB.prepare("SELECT * FROM users WHERE disabled = 0").all()).results || [];
+          return notifyUsers(env, actor, rows.map((r) => formatUser(r)).filter((u) => u.canManagePayroll && u.id !== actor.id).map((u) => u.id), n);
+        };
+        return await handleFicha(request, env, url, cors, authUser, { json, logAudit, makeId, todayBogotaIso, isIsoDate, notify, notifyManagers, payrollPeriodOf, getPayrollSettings, noveltyTypes: NOVELTY_TYPES });
+      } catch (err) {
+        console.error(JSON.stringify({ event: "ficha_error", message: String(err), stack: String(err?.stack || "").slice(0, 600) }));
         return json({ ok: false, error: "Error en la ficha laboral." }, 500, cors);
       }
     }

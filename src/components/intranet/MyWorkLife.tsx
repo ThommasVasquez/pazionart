@@ -20,7 +20,7 @@ interface Life {
 }
 
 const fmt = (iso: string) => new Date(iso.slice(0, 10) + "T12:00:00Z").toLocaleDateString("es-CO", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-const ICON: Record<string, typeof Award> = { recognition: Heart, goal: Flag, start: Briefcase, anniversary: CalendarHeart, training: GraduationCap, doc: FileSignature, review: ClipboardCheck, exam: Stethoscope, delivery: HardHat, vacation: Palmtree, exit: LogOut, contract: FileText };
+const ICON: Record<string, typeof Award> = { recognition: Heart, goal: Flag, start: Briefcase, anniversary: CalendarHeart, training: GraduationCap, doc: FileSignature, review: ClipboardCheck, exam: Stethoscope, delivery: HardHat, vacation: Palmtree, exit: LogOut, contract: FileText, credential: BadgeCheck };
 
 const esc = (s: string) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
 const longDate = (iso: string) => new Date(iso + "T12:00:00Z").toLocaleDateString("es-CO", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
@@ -85,7 +85,8 @@ export function MyWorkLife({ tone }: { tone: Tone }) {
   if (life === undefined) return <Loader2 className="w-5 h-5 animate-spin text-[#8D996E]" />;
   if (!life) return null;
   const go = (t: Todo) => {
-    if (t.section === "sst") window.dispatchEvent(new CustomEvent("pz-go", { detail: { section: "sst" } }));
+    if (t.section?.startsWith("#")) document.getElementById(t.section.slice(1))?.scrollIntoView({ behavior: "smooth", block: "start" });
+    else if (t.section === "sst") window.dispatchEvent(new CustomEvent("pz-go", { detail: { section: "sst" } }));
     else if (t.section === "career") document.getElementById("carrera")?.scrollIntoView({ behavior: "smooth", block: "start" });
     else document.getElementById("lo-mio")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
