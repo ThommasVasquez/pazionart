@@ -127,6 +127,8 @@ const DEEP_LINK_SECTIONS: IntranetSectionId[] = [
   "accounting",
   "sst",
   "talent",
+  "payroll",
+  "myrecord",
   "payables",
   "platforms",
   "operations",
@@ -326,6 +328,11 @@ export default function IntranetShell() {
         setActiveSection("mail");
         setMobileNavOpen(false);
         window.dispatchEvent(new Event("pz-mail-compose"));
+        return;
+      }
+      if (d?.section && d.section !== "messages" && DEEP_LINK_SECTIONS.includes(d.section as IntranetSectionId)) {
+        setActiveSection(d.section as IntranetSectionId);
+        setMobileNavOpen(false);
         return;
       }
       if (d?.section !== "messages") return;
@@ -927,7 +934,7 @@ export default function IntranetShell() {
     { id: "shifts", label: "Turnos del equipo", icon: CalendarClock },
     { id: "maintenance", label: "Mantenimiento", icon: Wrench },
     { id: "sst", label: "Seguridad y salud (SST)", icon: HardHat },
-    { id: "talent", label: "Talento humano", icon: GraduationCap },
+    ...(user.canManagePayroll ? [{ id: "talent" as const, label: "Talento humano", icon: GraduationCap }] : []),
     { id: "library", label: "Manual corporativo", icon: FolderOpen },
     { id: "cena", label: "Cena: inscritos", icon: Sparkles },
     { id: "phones", label: "Números y WhatsApp", icon: Smartphone },
@@ -1353,7 +1360,7 @@ export default function IntranetShell() {
           {activeSection === "payables" && user.canManagePayables && <PayablesSection isLight={isLight} />}
           {activeSection === "accounting" && user.canManageAccounting && <AccountingSection isLight={isLight} />}
           {activeSection === "sst" && <SstSection isLight={isLight} canManage={Boolean(user.canManageSst)} />}
-          {activeSection === "talent" && <TalentSection isLight={isLight} canManage={Boolean(user.canManagePayroll)} />}
+          {activeSection === "talent" && user.canManagePayroll && <TalentSection isLight={isLight} canManage={Boolean(user.canManagePayroll)} />}
 
           {activeSection === "reports" && user.canViewReports && <ReportsSection isLight={isLight} />}
 
@@ -1368,10 +1375,11 @@ export default function IntranetShell() {
 
           {activeSection === "compliance" && user.canManageOperations && <ComplianceSection team={team} isLight={isLight} isOwner={Boolean(user.canManagePermissions)} />}
 
-          {activeSection === "payroll" && (
+          {/* Lo de cada persona (capacitaciones, documentos, evaluaciones) vive en su ficha laboral. */}
+          {(activeSection === "payroll" || (!user.canManagePayroll && (activeSection === "myrecord" || activeSection === "talent"))) && (
             <PayrollSection user={user} team={team} isLight={isLight} />
           )}
-          {activeSection === "myrecord" && <MyPayrollRecord isLight={isLight} canViewAll={Boolean(user.canViewAllRecords)} />}
+          {activeSection === "myrecord" && user.canManagePayroll && <MyPayrollRecord isLight={isLight} canViewAll={Boolean(user.canViewAllRecords)} />}
 
           {activeSection === "reservations" && (
             <ReservationsSection user={user} isLight={isLight} />
