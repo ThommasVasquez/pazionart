@@ -8,6 +8,12 @@ const CRITERIA = [
 ];
 const normDoc = (s) => String(s || "").replace(/\D/g, "");
 const MATERIAL_TYPES = { "application/pdf": "pdf", "video/mp4": "video", "video/webm": "video", "video/quicktime": "video", "image/jpeg": "imagen", "image/png": "imagen", "image/webp": "imagen" };
+/** Id de un video de YouTube, o null. */
+function youtubeId(u) {
+  const m = String(u || "").match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/)|youtu\.be\/)([\w-]{11})/i);
+  return m ? m[1] : null;
+}
+const isVideo = (m) => m.kind === "video" || m.kind === "youtube";
 /** Preguntas sin la respuesta correcta, para quien presenta la evaluación. */
 const publicQuiz = (q) => q.map((x) => ({ q: x.q, options: x.options }));
 /** Estado de una persona en una capacitación virtual: qué le falta para poder firmar. */
@@ -38,10 +44,10 @@ export async function handleTalent(request, env, url, cors, authUser, D) {
 
   // ---- Lo de cada persona ----
   if (p === "/api/talent/me" && request.method === "GET") {
-    const trainings = (await all("SELECT t.id, t.title, t.kind, t.training_date, t.hours, t.facilitator, t.content, t.modality, t.materials_json, t.quiz_json, t.pass_score, t.due_date, a.signed_at, a.viewed_json, a.score, a.attempts FROM training_attendance a JOIN trainings t ON t.id = a.training_id WHERE a.user_id = ? ORDER BY a.signed_at IS NOT NULL, t.training_date DESC LIMIT 80", authUser.id)).map((t) => {
+    const trainings = (await all("SELECT t.id, t.title, t.kind, t.training_date, t.hours, t.facilitator, t.content, t.modality, t.materials_json, t.quiz_json, t.pass_score, t.due_date, a.signed_at, a.viewed_json, a.score, a.attempts, a.restarts FROM training_attendance a JOIN trainings t ON t.id = a.training_id WHERE a.user_id = ? ORDER BY a.signed_at IS NOT NULL, t.training_date DESC LIMIT 80", authUser.id)).map((t) => {
       const v = virtualProgress(t, t);
-      const { materials_json, quiz_json, viewed_json, ...rest } = t;
-      return { ...rest, materials: v.materials.map((m) => ({ kind: m.kind, title: m.title, url: m.url || null, fileType: m.fileType || null })), quiz: publicQuiz(v.quiz), viewed: v.viewed, passed: v.passed, canSign: t.modality !== "virtual" || v.canSign };
+      const { materials_json, quiz_json, viewed_json, progress_json, ...rest } = t;
+      return { ...rest, materials: v.materials.map((m) => ({ kind: m.kind, title: m.title, url: m.url || null, fileType: m.fileType || null, videoId: m.videoId || null })), quiz: publicQuiz(v.quiz), viewed: v.viewed, passed: v.passed, canSign: t.modality !== "virtual" || v.canSign };
     });
     const reviews = await all("SELECT * FROM performance_reviews WHERE user_id = ? AND status != 'borrador' ORDER BY created_at DESC LIMIT 20", authUser.id);
     const docs = await all("SELECT id, kind, title, body, file_name, file_key IS NOT NULL AS has_file, content_hash, status, signed_at, issued_number, issued_code, due_date, created_by_name, created_at, reject_reason FROM sign_documents WHERE user_id = ? ORDER BY status = 'pendiente' DESC, created_at DESC LIMIT 60", authUser.id);
@@ -63,7 +69,7 @@ export async function handleTalent(request, env, url, cors, authUser, D) {
     return json({ ok: true }, 200, cors);
   }
   // Capacitación virtual: material, marcar visto y evaluación.
-  const tv = p.match(/^\/api\/talent\/trainings\/([a-z0-9_]+)\/(viewed|quiz|files\/(\d+))$/);
+  const tv = p.match(/^\/api\/talent\/trainings\/([a-z0-9_]+)\/(viewed|start|quiz|files\/(\d+))$/);
   if (tv) {
     const t = await env.DB.prepare("SELECT * FROM trainings WHERE id = ?").bind(tv[1]).first();
     if (!t) return json({ ok: false, error: "No existe esa capacitación." }, 404, cors);
@@ -78,10 +84,27 @@ export async function handleTalent(request, env, url, cors, authUser, D) {
       return new Response(obj.body, { status: 200, headers: { ...cors, "Content-Type": m.fileType || "application/octet-stream", "Content-Disposition": 'inline; filename="' + String(m.title).replace(/[^\w.\- ]/g, "_") + '"', "Cache-Control": "private, max-age=3600" } });
     }
     if (!a) return json({ ok: false, error: "No estás inscrito en esa capacitación." }, 403, cors);
+    const prevViewed = JSON.parse(a.viewed_json || "[]");
+    const idx = Number(body.index);
+    const inOrder = () => Number.isInteger(idx) && idx >= 0 && idx < materials.length && materials.slice(0, idx).every((_, j) => prevViewed.includes(j));
+    // Empezar (o reiniciar) un video: el servidor anota la hora para comprobar que se vio completo.
+    if (tv[2] === "start" && request.method === "POST") {
+      if (!inOrder()) return json({ ok: false, error: "Termina primero el material anterior." }, 400, cors);
+      if (!isVideo(materials[idx])) return json({ ok: false, error: "Ese material no es un video." }, 400, cors);
+      const duration = Math.max(1, Math.min(6 * 3600, Number(body.duration) || 0));
+      const prog = JSON.parse(a.progress_json || "{}");
+      const restart = prog.index === idx && !prevViewed.includes(idx);
+      await env.DB.prepare("UPDATE training_attendance SET progress_json = ?, restarts = restarts + ? WHERE training_id = ? AND employee_id = ?").bind(JSON.stringify({ index: idx, startedAt: Date.now(), duration, reason: str(body.reason, 60) }), restart ? 1 : 0, t.id, a.employee_id).run();
+      return json({ ok: true }, 200, cors);
+    }
     if (tv[2] === "viewed" && request.method === "POST") {
-      const i = Number(body.index);
-      if (!Number.isInteger(i) || i < 0 || i >= materials.length) return json({ ok: false, error: "Material inválido." }, 400, cors);
-      const viewed = Array.from(new Set([...JSON.parse(a.viewed_json || "[]"), i])).sort();
+      if (!inOrder()) return json({ ok: false, error: "Termina primero el material anterior." }, 400, cors);
+      if (isVideo(materials[idx]) && !prevViewed.includes(idx)) {
+        const prog = JSON.parse(a.progress_json || "{}");
+        if (prog.index !== idx || Date.now() - prog.startedAt < prog.duration * 1000 - 4000) return json({ ok: false, error: "El video debe verse completo, sin pausar ni adelantar. Empieza de nuevo." }, 400, cors);
+      }
+      const i = idx;
+      const viewed = Array.from(new Set([...prevViewed, i])).sort((x, y) => x - y);
       await env.DB.prepare("UPDATE training_attendance SET viewed_json = ? WHERE training_id = ? AND employee_id = ?").bind(JSON.stringify(viewed), t.id, a.employee_id).run();
       return json({ ok: true, viewed }, 200, cors);
     }
@@ -154,7 +177,7 @@ export async function handleTalent(request, env, url, cors, authUser, D) {
   if (p === "/api/talent" && request.method === "GET") {
     const [trainings, att, reviews, docs, emps] = await Promise.all([
       all("SELECT * FROM trainings ORDER BY training_date DESC LIMIT 200"),
-      all("SELECT training_id, employee_id, employee_name, signed_at, score, attempts, viewed_json FROM training_attendance"),
+      all("SELECT training_id, employee_id, employee_name, signed_at, score, attempts, viewed_json, restarts FROM training_attendance"),
       all("SELECT * FROM performance_reviews ORDER BY created_at DESC LIMIT 300"),
       all("SELECT id, batch_id, employee_id, employee_name, kind, title, file_name, status, signed_at, signed_ip, issued_number, issued_code, reject_reason, due_date, created_by_name, created_at FROM sign_documents ORDER BY created_at DESC LIMIT 500"),
       employees()
@@ -178,7 +201,7 @@ export async function handleTalent(request, env, url, cors, authUser, D) {
     const id = D.makeId("trn");
     const kind = TRAINING_KINDS[body.kind] ? body.kind : "capacitacion";
     const virtual = body.modality === "virtual";
-    const links = virtual ? (Array.isArray(body.links) ? body.links : []).map((l) => ({ kind: "enlace", title: str(l.title, 150) || "Enlace", url: str(l.url, 600) })).filter((l) => /^https:\/\//i.test(l.url)).slice(0, 20) : [];
+    const links = virtual ? (Array.isArray(body.links) ? body.links : []).map((l) => { const url = str(l.url, 600); const yt = youtubeId(url); return { kind: yt ? "youtube" : "enlace", title: str(l.title, 150) || (yt ? "Video" : "Enlace"), url, ...(yt ? { videoId: yt } : {}) }; }).filter((l) => /^https:\/\//i.test(l.url)).slice(0, 20) : [];
     const quiz = virtual ? (Array.isArray(body.quiz) ? body.quiz : []).map((q) => ({ q: str(q.q, 400), options: (Array.isArray(q.options) ? q.options : []).map((o) => str(o, 200)).filter(Boolean).slice(0, 6), answer: Number(q.answer) })).filter((q) => q.q && q.options.length >= 2 && Number.isInteger(q.answer) && q.answer >= 0 && q.answer < q.options.length).slice(0, 40) : [];
     if (virtual && !links.length && !body.willUpload) return json({ ok: false, error: "Agrega al menos un enlace o un archivo con el material." }, 400, cors);
     const passScore = Math.max(50, Math.min(100, Math.round(Number(body.passScore) || 80)));
