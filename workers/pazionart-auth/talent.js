@@ -1,0 +1,177 @@
+// Talento humano: inducción y capacitaciones, evaluaciones de desempeño y documentos con firma electrónica.
+
+const TRAINING_KINDS = { induccion: "Inducción", reinduccion: "Reinducción", capacitacion: "Capacitación", sst: "Capacitación en SST", manipulacion: "Manipulación de alimentos" };
+const DOC_KINDS = { contrato: "Contrato de trabajo", otrosi: "Otrosí", politica: "Política", reglamento: "Reglamento interno", carta: "Carta o memorando", acuerdo: "Acuerdo de confidencialidad", otro: "Otro documento" };
+const CRITERIA = [
+  ["calidad", "Calidad del trabajo"], ["servicio", "Servicio al huésped y al cliente"], ["equipo", "Trabajo en equipo"], ["puntualidad", "Puntualidad y cumplimiento"],
+  ["iniciativa", "Iniciativa y solución de problemas"], ["normas", "Cumplimiento de normas, higiene y SST"], ["comunicacion", "Comunicación"]
+];
+const normDoc = (s) => String(s || "").replace(/\D/g, "");
+
+export async function handleTalent(request, env, url, cors, authUser, D) {
+  const json = D.json;
+  const p = url.pathname;
+  const nowIso = new Date().toISOString();
+  const today = D.todayBogotaIso();
+  const mgr = Boolean(authUser.canManagePayroll);
+  const ip = String(request.headers.get("CF-Connecting-IP") || "").slice(0, 64);
+  const ua = String(request.headers.get("User-Agent") || "").slice(0, 200);
+  const str = (v, k = 500) => String(v ?? "").trim().slice(0, k);
+  const date = (v) => (D.isIsoDate(v) ? v : null);
+  const all = async (sql, ...b) => (await env.DB.prepare(sql).bind(...b).all()).results || [];
+  const audit = (action, label, details = "") => D.logAudit(env, authUser, { action, category: "payroll", targetLabel: label, details }).catch(() => {});
+  const isJson = (request.headers.get("Content-Type") || "").includes("json");
+  const body = request.method === "GET" || !isJson ? {} : await request.json().catch(() => ({}));
+  const me = await env.DB.prepare("SELECT id, full_name, document_number FROM employee_records WHERE user_id = ? AND status != 'retirado'").bind(authUser.id).first().catch(() => null);
+
+  // ---- Lo de cada persona ----
+  if (p === "/api/talent/me" && request.method === "GET") {
+    const trainings = await all("SELECT t.id, t.title, t.kind, t.training_date, t.hours, t.facilitator, t.content, a.signed_at FROM training_attendance a JOIN trainings t ON t.id = a.training_id WHERE a.user_id = ? ORDER BY t.training_date DESC LIMIT 60", authUser.id);
+    const reviews = await all("SELECT * FROM performance_reviews WHERE user_id = ? AND status != 'borrador' ORDER BY created_at DESC LIMIT 20", authUser.id);
+    const docs = await all("SELECT id, kind, title, body, file_name, file_key IS NOT NULL AS has_file, content_hash, status, signed_at, issued_number, issued_code, due_date, created_by_name, created_at, reject_reason FROM sign_documents WHERE user_id = ? ORDER BY status = 'pendiente' DESC, created_at DESC LIMIT 60", authUser.id);
+    return json({ ok: true, trainingKinds: TRAINING_KINDS, docKinds: DOC_KINDS, criteria: Object.fromEntries(CRITERIA), trainings, reviews: reviews.map((r) => ({ ...r, criteria: D.safeJsonParse(r.criteria_json, []) })), docs, manager: mgr, hasRecord: Boolean(me) }, 200, cors);
+  }
+  const tSign = p.match(/^\/api\/talent\/trainings\/([a-z0-9_]+)\/sign$/);
+  if (tSign && request.method === "POST") {
+    const a = await env.DB.prepare("SELECT a.*, t.title FROM training_attendance a JOIN trainings t ON t.id = a.training_id WHERE a.training_id = ? AND a.user_id = ?").bind(tSign[1], authUser.id).first();
+    if (!a) return json({ ok: false, error: "No estás en la lista de esa capacitación." }, 403, cors);
+    if (a.signed_at) return json({ ok: true }, 200, cors);
+    await env.DB.prepare("UPDATE training_attendance SET signed_at = ?, signed_ip = ?, comment = ? WHERE training_id = ? AND employee_id = ?").bind(nowIso, ip, str(body.comment, 500), a.training_id, a.employee_id).run();
+    await audit("training_signed", a.title, a.employee_name + " firmó la asistencia");
+    return json({ ok: true }, 200, cors);
+  }
+  const rSign = p.match(/^\/api\/talent\/reviews\/([a-z0-9_]+)\/sign$/);
+  if (rSign && request.method === "POST") {
+    const r = await env.DB.prepare("SELECT * FROM performance_reviews WHERE id = ? AND user_id = ?").bind(rSign[1], authUser.id).first();
+    if (!r || r.status === "borrador") return json({ ok: false, error: "Esa evaluación no es tuya." }, 403, cors);
+    if (r.employee_signed_at) return json({ ok: false, error: "Ya la firmaste." }, 409, cors);
+    await env.DB.prepare("UPDATE performance_reviews SET employee_comment = ?, employee_signed_at = ?, status = 'firmada', updated_at = ? WHERE id = ?").bind(str(body.comment, 2000), nowIso, nowIso, r.id).run();
+    await audit("review_signed", r.employee_name + " · " + r.period_label, "Comentario: " + str(body.comment, 150));
+    await D.notifyManagers(authUser, { kind: "payroll", title: r.employee_name + " firmó su evaluación de desempeño", body: r.period_label + (body.comment ? " · «" + str(body.comment, 120) + "»" : ""), section: "talent", refId: r.id }).catch(() => {});
+    return json({ ok: true }, 200, cors);
+  }
+  const dM = p.match(/^\/api\/talent\/documents\/([a-z0-9_]+)\/(sign|reject|file)$/);
+  if (dM) {
+    const d = await env.DB.prepare("SELECT * FROM sign_documents WHERE id = ?").bind(dM[1]).first();
+    if (!d || (d.user_id !== authUser.id && !mgr)) return json({ ok: false, error: "Ese documento no es tuyo." }, 403, cors);
+    if (dM[2] === "file" && request.method === "GET") {
+      if (!d.file_key) return json({ ok: false, error: "No tiene archivo." }, 404, cors);
+      const obj = await env.FILES.get(d.file_key);
+      if (!obj) return json({ ok: false, error: "No se encontró el archivo." }, 404, cors);
+      return new Response(obj.body, { status: 200, headers: { ...cors, "Content-Type": "application/pdf", "Content-Disposition": 'inline; filename="' + (d.file_name || "documento.pdf").replace(/[^\w.\- ]/g, "_") + '"', "Cache-Control": "no-store" } });
+    }
+    if (request.method !== "POST") return json({ ok: false, error: "Método no permitido." }, 405, cors);
+    if (d.user_id !== authUser.id) return json({ ok: false, error: "Solo la persona puede firmar o rechazar su documento." }, 403, cors);
+    if (d.status !== "pendiente") return json({ ok: false, error: "Ese documento ya fue " + d.status + "." }, 409, cors);
+    if (dM[2] === "reject") {
+      const reason = str(body.reason, 500);
+      if (reason.length < 5) return json({ ok: false, error: "Cuéntanos por qué no lo firmas." }, 400, cors);
+      await env.DB.prepare("UPDATE sign_documents SET status = 'rechazado', reject_reason = ?, updated_at = ? WHERE id = ?").bind(reason, nowIso, d.id).run();
+      await audit("document_rejected", d.title + " · " + d.employee_name, reason);
+      await D.notifyManagers(authUser, { kind: "payroll", urgent: false, title: d.employee_name + " no firmó «" + d.title + "»", body: reason, section: "talent", refId: d.id }).catch(() => {});
+      return json({ ok: true }, 200, cors);
+    }
+    // Firma: la persona confirma con su número de documento que leyó y acepta exactamente este contenido.
+    if (!body.accept) return json({ ok: false, error: "Marca que leíste y aceptas el documento." }, 400, cors);
+    if (!d.employee_doc || normDoc(body.document) !== normDoc(d.employee_doc)) return json({ ok: false, error: "El número de documento no coincide con tu ficha laboral." }, 400, cors);
+    if (String(body.contentHash || "") !== d.content_hash) return json({ ok: false, error: "El documento cambió mientras lo leías. Ábrelo de nuevo." }, 409, cors);
+    const evidence = await D.sha256Hex([d.id, d.content_hash, authUser.id, authUser.email || "", nowIso, ip, ua].join("|"));
+    const issued = await D.issueDocument(env, authUser, { kind: "firma", refKey: "firma:" + d.id, title: d.title, holderName: d.employee_name, summary: [["Documento", DOC_KINDS[d.kind] || d.kind], ["Firmado", new Date(nowIso).toLocaleString("es-CO", { timeZone: "America/Bogota", dateStyle: "medium", timeStyle: "short" })], ["Huella del contenido", d.content_hash.slice(0, 16) + "…"]], values: { id: d.id, hash: d.content_hash, evidence } });
+    await env.DB.prepare("UPDATE sign_documents SET status = 'firmado', signed_at = ?, signed_ip = ?, signed_ua = ?, evidence_hash = ?, issued_number = ?, issued_code = ?, updated_at = ? WHERE id = ?").bind(nowIso, ip, ua, evidence, issued.number, issued.code, nowIso, d.id).run();
+    await audit("document_signed", d.title + " · " + d.employee_name, issued.number + " · IP " + ip);
+    return json({ ok: true, number: issued.number, code: issued.code }, 200, cors);
+  }
+
+  if (!mgr) return json({ ok: false, error: "Solo quien administra la nómina." }, 403, cors);
+  const employees = async () => (await all("SELECT id, user_id, full_name, document_number, area, job_title FROM employee_records WHERE status != 'retirado' ORDER BY full_name"));
+
+  if (p === "/api/talent" && request.method === "GET") {
+    const [trainings, att, reviews, docs, emps] = await Promise.all([
+      all("SELECT * FROM trainings ORDER BY training_date DESC LIMIT 200"),
+      all("SELECT training_id, employee_id, employee_name, signed_at FROM training_attendance"),
+      all("SELECT * FROM performance_reviews ORDER BY created_at DESC LIMIT 300"),
+      all("SELECT id, batch_id, employee_id, employee_name, kind, title, file_name, status, signed_at, signed_ip, issued_number, issued_code, reject_reason, due_date, created_by_name, created_at FROM sign_documents ORDER BY created_at DESC LIMIT 500"),
+      employees()
+    ]);
+    const byT = {};
+    for (const a of att) (byT[a.training_id] ||= []).push(a);
+    // Quién no tiene inducción registrada.
+    const inducted = new Set(att.filter((a) => trainings.find((t) => t.id === a.training_id && t.kind === "induccion")).map((a) => a.employee_id));
+    return json({
+      ok: true, today, trainingKinds: TRAINING_KINDS, docKinds: DOC_KINDS, criteria: CRITERIA.map(([key, label]) => ({ key, label })),
+      trainings: trainings.map((t) => ({ ...t, attendees: byT[t.id] || [] })), reviews: reviews.map((r) => ({ ...r, criteria: D.safeJsonParse(r.criteria_json, []) })), docs,
+      employees: emps.map((e) => ({ id: e.id, name: e.full_name, area: e.area, jobTitle: e.job_title, hasUser: Boolean(e.user_id), hasDoc: Boolean(e.document_number) })),
+      withoutInduction: emps.filter((e) => !inducted.has(e.id)).map((e) => e.full_name)
+    }, 200, cors);
+  }
+  if (p === "/api/talent/trainings" && request.method === "POST") {
+    const title = str(body.title, 200), td = date(body.trainingDate);
+    const ids = Array.isArray(body.employeeIds) ? body.employeeIds.map(String).slice(0, 200) : [];
+    if (!title || !td || !ids.length) return json({ ok: false, error: "Completa tema, fecha y quiénes asistieron." }, 400, cors);
+    const emps = (await employees()).filter((e) => ids.includes(e.id));
+    const id = D.makeId("trn");
+    const kind = TRAINING_KINDS[body.kind] ? body.kind : "capacitacion";
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO trainings (id, title, kind, training_date, hours, facilitator, content, created_by_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(id, title, kind, td, Math.max(0.25, Math.min(200, Number(body.hours) || 1)), str(body.facilitator, 120), str(body.content, 3000), authUser.name, nowIso),
+      ...emps.map((e) => env.DB.prepare("INSERT INTO training_attendance (training_id, employee_id, employee_name, user_id) VALUES (?, ?, ?, ?)").bind(id, e.id, e.full_name, e.user_id || null))
+    ]);
+    await audit("training_created", title, TRAINING_KINDS[kind] + " · " + emps.length + " personas");
+    const users = emps.map((e) => e.user_id).filter(Boolean);
+    if (users.length) await D.notify(authUser, users, { kind: "payroll", title: "Firma tu asistencia: " + title, body: TRAINING_KINDS[kind] + " del " + td, section: "talent", refId: id }).catch(() => {});
+    return json({ ok: true, id }, 200, cors);
+  }
+  if (p === "/api/talent/reviews" && request.method === "POST") {
+    const e = (await employees()).find((x) => x.id === body.employeeId);
+    if (!e) return json({ ok: false, error: "Elige la persona." }, 400, cors);
+    const crit = CRITERIA.map(([key, label]) => {
+      const c = (Array.isArray(body.criteria) ? body.criteria : []).find((x) => x.key === key) || {};
+      return { key, label, score: Math.max(1, Math.min(5, Math.round(Number(c.score) || 3))), comment: str(c.comment, 300) };
+    });
+    const overall = Math.round((crit.reduce((a, c) => a + c.score, 0) / crit.length) * 10) / 10;
+    const status = body.send ? "enviada" : "borrador";
+    const fields = [str(body.periodLabel, 60) || today.slice(0, 4), JSON.stringify(crit), overall, str(body.strengths, 2000), str(body.improvements, 2000), str(body.goals, 2000), status, nowIso];
+    let id = body.id;
+    if (id) {
+      const r = await env.DB.prepare("SELECT status FROM performance_reviews WHERE id = ?").bind(id).first();
+      if (!r) return json({ ok: false, error: "No existe." }, 404, cors);
+      if (r.status !== "borrador") return json({ ok: false, error: "Ya se envió: no se puede cambiar." }, 409, cors);
+      await env.DB.prepare("UPDATE performance_reviews SET period_label = ?, criteria_json = ?, overall = ?, strengths = ?, improvements = ?, goals = ?, status = ?, updated_at = ? WHERE id = ?").bind(...fields, id).run();
+    } else {
+      id = D.makeId("rev");
+      await env.DB.prepare("INSERT INTO performance_reviews (id, employee_id, employee_name, user_id, reviewer_name, period_label, criteria_json, overall, strengths, improvements, goals, status, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .bind(id, e.id, e.full_name, e.user_id || null, authUser.name, ...fields, nowIso).run();
+    }
+    await audit("review_saved", e.full_name + " · " + fields[0], (status === "enviada" ? "Enviada" : "Borrador") + " · " + overall + "/5");
+    if (status === "enviada" && e.user_id) await D.notify(authUser, [e.user_id], { kind: "payroll", title: "Tu evaluación de desempeño está lista", body: fields[0] + " · revísala, comenta y fírmala", section: "talent", refId: id }).catch(() => {});
+    return json({ ok: true, id }, 200, cors);
+  }
+  // Documento para firmar: texto escrito aquí o PDF subido; a una persona o a varias (cada una firma el suyo).
+  if (p === "/api/talent/documents" && request.method === "POST") {
+    let meta = body, pdf = null;
+    if (!isJson) {
+      meta = D.safeJsonParse(decodeURIComponent(url.searchParams.get("meta") || "{}"), {}) || {};
+      const buf = new Uint8Array(await request.arrayBuffer());
+      if (buf.length > 12 * 1024 * 1024) return json({ ok: false, error: "El PDF pasa de 12 MB." }, 413, cors);
+      if (!(buf[0] === 0x25 && buf[1] === 0x50 && buf[2] === 0x44 && buf[3] === 0x46)) return json({ ok: false, error: "Sube el documento en PDF." }, 400, cors);
+      pdf = buf;
+    }
+    const title = str(meta.title, 200), text = str(meta.body, 60000);
+    const kind = DOC_KINDS[meta.kind] ? meta.kind : "otro";
+    const ids = Array.isArray(meta.employeeIds) ? meta.employeeIds.map(String).slice(0, 200) : [];
+    if (!title || (!pdf && text.length < 20) || !ids.length) return json({ ok: false, error: "Completa título, contenido (o PDF) y a quién va." }, 400, cors);
+    const emps = (await employees()).filter((e) => ids.includes(e.id));
+    const noUser = emps.filter((e) => !e.user_id || !e.document_number).map((e) => e.full_name);
+    if (noUser.length) return json({ ok: false, error: "Sin cuenta en la intranet o sin número de documento en la ficha: " + noUser.join(", ") + "." }, 400, cors);
+    const batch = D.makeId("sdb");
+    const hash = pdf ? Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", pdf)), (b) => b.toString(16).padStart(2, "0")).join("") : await D.sha256Hex(title + "\n" + text);
+    let fileKey = null;
+    if (pdf) { fileKey = "talent/docs/" + batch + ".pdf"; await env.FILES.put(fileKey, pdf, { httpMetadata: { contentType: "application/pdf" } }); }
+    const due = date(meta.dueDate);
+    await env.DB.batch(emps.map((e) => env.DB.prepare("INSERT INTO sign_documents (id, batch_id, employee_id, employee_name, employee_doc, user_id, kind, title, body, file_key, file_name, content_hash, due_date, created_by_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(D.makeId("sdoc"), batch, e.id, e.full_name, e.document_number, e.user_id, kind, title, pdf ? "" : text, fileKey, pdf ? str(meta.fileName, 120) || "documento.pdf" : null, hash, due, authUser.name, nowIso, nowIso)));
+    await audit("document_sent", title, DOC_KINDS[kind] + " · " + emps.length + " personas · huella " + hash.slice(0, 12));
+    await D.notify(authUser, emps.map((e) => e.user_id), { kind: "payroll", urgent: kind === "contrato" || kind === "otrosi", title: "Tienes un documento para firmar: " + title, body: DOC_KINDS[kind] + (due ? " · antes del " + due : ""), section: "talent", refId: batch }).catch(() => {});
+    return json({ ok: true, batch, count: emps.length }, 200, cors);
+  }
+  return json({ ok: false, error: "Ruta no encontrada." }, 404, cors);
+}

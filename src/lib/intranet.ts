@@ -613,6 +613,13 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   bank_reconciled: "Conciliación bancaria",
   asset_created: "Activo fijo agregado",
   asset_disposed: "Activo fijo dado de baja",
+  training_created: "Capacitación registrada",
+  training_signed: "Asistencia a capacitación firmada",
+  review_saved: "Evaluación de desempeño",
+  review_signed: "Evaluación de desempeño firmada",
+  document_sent: "Documento enviado a firma",
+  document_signed: "Documento firmado electrónicamente",
+  document_rejected: "Documento no firmado",
   sst_reported: "Reporte de SST",
   sst_delivery_ack: "Entrega de dotación o EPP confirmada",
   sst_plan: "Plan anual de SST",
@@ -1181,6 +1188,21 @@ export interface DailyMenuResponse {
   config: DailyMenuConfig;
   todayMenu: DailyMenuSlot | null;
   menus: DailyMenuSlot[];
+}
+
+/** Abre un archivo protegido de la API (PDF, imagen) en una pestaña nueva. */
+export async function openAuthedFile(path: string): Promise<void> {
+  const token = getStoredToken();
+  if (!token) throw new Error("Sesión no disponible.");
+  const w = window.open("", "_blank");
+  const res = await fetch(`${getApiBase()}${path}`, { headers: { Authorization: `Bearer ${token}` } });
+  if (!res.ok) {
+    w?.close();
+    throw new Error("No se pudo abrir el archivo.");
+  }
+  const url = URL.createObjectURL(await res.blob());
+  if (w) w.location.href = url;
+  else window.location.href = url;
 }
 
 export async function fetchDailyMenuImageBlobUrl(menuId: string): Promise<string> {
