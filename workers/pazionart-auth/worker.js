@@ -3,7 +3,7 @@ import { handlePayrollNe } from "./payroll_ne.js";
 import { handleDataProtection, runAutoBackup } from "./datos.js";
 import { handleSst, sstAttachmentLabel } from "./sst.js";
 import { handleFinance } from "./finance.js";
-import { handleTalent } from "./talent.js";
+import { handleTalent, talentDaily } from "./talent.js";
 import { parseUbl, unzip, RETENTION_TABLE, suggestConcept } from "./einvoice.js";
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { value, configurable: true });
@@ -2015,7 +2015,7 @@ function formatPayee(r) {
 }
 __name(formatPayee, "formatPayee");
 // ---- Documentos emitidos: número consecutivo y código de verificación en línea (QR) ----
-var ISSUED_KINDS = { firma: { prefix: "FIR", label: "Constancia de firma electrónica" }, certificado: { prefix: "CIR", label: "Certificado de ingresos y retenciones" }, liquidacion: { prefix: "LIQ", label: "Liquidaci\xF3n de contrato de trabajo" }, desprendible: { prefix: "DES", label: "Desprendible de pago de n\xF3mina" }, soporte: { prefix: "", label: "Documento soporte en adquisiciones a no obligados a facturar" } };
+var ISSUED_KINDS = { capacitacion: { prefix: "CAP", label: "Certificado de capacitación" }, firma: { prefix: "FIR", label: "Constancia de firma electrónica" }, certificado: { prefix: "CIR", label: "Certificado de ingresos y retenciones" }, liquidacion: { prefix: "LIQ", label: "Liquidaci\xF3n de contrato de trabajo" }, desprendible: { prefix: "DES", label: "Desprendible de pago de n\xF3mina" }, soporte: { prefix: "", label: "Documento soporte en adquisiciones a no obligados a facturar" } };
 function verificationCode() {
   const abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const b = crypto.getRandomValues(new Uint8Array(12));
@@ -5794,6 +5794,7 @@ var worker_default = {
     if (sched.getUTCHours() === 13 && sched.getUTCMinutes() < 5) {
       ctx.waitUntil(remindPayables(env).catch((err) => console.error(JSON.stringify({ event: "payables_cron_error", message: String(err) }))));
       ctx.waitUntil(remindTurnovers(env).catch((err) => console.error(JSON.stringify({ event: "turnovers_cron_error", message: String(err) }))));
+      ctx.waitUntil(talentDaily(env, { todayBogotaIso, notifyUsers, managerIds: async (e) => ((await e.DB.prepare("SELECT * FROM users WHERE disabled = 0").all()).results || []).map((r) => formatUser(r)).filter((u) => u.canManagePayroll).map((u) => u.id) }).then((r) => console.log(JSON.stringify({ event: "talent_daily", ...r }))).catch((err) => console.error(JSON.stringify({ event: "talent_cron_error", message: String(err) }))));
       ctx.waitUntil(remindCompliance(env).catch((err) => console.error(JSON.stringify({ event: "compliance_cron_error", message: String(err) }))));
       ctx.waitUntil(remindMaintenance(env).catch((err) => console.error(JSON.stringify({ event: "maintenance_cron_error", message: String(err) }))));
       ctx.waitUntil(remindLowStock(env).catch((err) => console.error(JSON.stringify({ event: "low_stock_cron_error", message: String(err) }))));
@@ -8701,7 +8702,7 @@ var worker_default = {
           const rows = (await env.DB.prepare("SELECT * FROM users WHERE disabled = 0").all()).results || [];
           return notifyUsers(env, actor, rows.map((r) => formatUser(r)).filter((u) => u.canManagePayroll).map((u) => u.id), n);
         };
-        return await handleTalent(request, env, url, cors, authUser, { json, logAudit, makeId, todayBogotaIso, isIsoDate, safeJsonParse, sha256Hex, issueDocument, notify, notifyManagers });
+        return await handleTalent(request, env, url, cors, authUser, { json, logAudit, makeId, todayBogotaIso, isIsoDate, safeJsonParse, sha256Hex, issueDocument, notify, notifyManagers, buildXlsx });
       } catch (err) {
         console.error(JSON.stringify({ event: "talent_error", message: String(err), stack: String(err?.stack || "").slice(0, 600) }));
         return json({ ok: false, error: "Error en talento humano." }, 500, cors);

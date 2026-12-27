@@ -615,6 +615,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   asset_disposed: "Activo fijo dado de baja",
   training_created: "Capacitación registrada",
   training_signed: "Asistencia a capacitación firmada",
+  training_settings: "Reglas de capacitación",
+  training_report: "Informe de capacitaciones",
   review_saved: "Evaluación de desempeño",
   review_signed: "Evaluación de desempeño firmada",
   document_sent: "Documento enviado a firma",
