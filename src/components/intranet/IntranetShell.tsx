@@ -121,6 +121,7 @@ const DEEP_LINK_SECTIONS: IntranetSectionId[] = [
   "maintenance",
   "compliance",
   "accounting",
+  "payables",
   "platforms",
   "operations",
   "reservations",

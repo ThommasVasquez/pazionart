@@ -46,6 +46,40 @@ interface Payable {
   payeeInvoicing: "" | "obligado" | "no_obligado";
   dsId: string | null;
   dsNumber: string | null;
+  cufe?: string | null;
+  hasEinvoice?: boolean;
+  einvoice?: { number: string; issueDate: string; supplierNit: string; supplierName: string; subtotal: number; iva: number; inc: number; total: number; docType: string } | null;
+  radian?: { status: "sin_eventos" | "acuse" | "recibida" | "aceptada" | "aceptada_tacita" | "reclamada"; events: Array<{ event: string; code: string; label: string; at: string; by: string; reason: string }>; next: string[]; tacitOn: string | null } | null;
+}
+interface EinvoiceDraft {
+  invoice: {
+    docType: string;
+    number: string;
+    cufe: string;
+    issueDate: string;
+    dueDate: string;
+    supplier: { name: string; nit: string; dv: string; email: string; city: string; address: string };
+    customer: { name: string; nit: string };
+    subtotal: number;
+    payable: number;
+    taxes: { iva: number; inc: number; ica: number; other: number };
+    withholding: { renta: number; iva: number; ica: number };
+    lines: Array<{ description: string; qty: number; total: number }>;
+  };
+  xmlKey: string;
+  pdfKey: string | null;
+  pdfName: string | null;
+  duplicate: { id: string; label: string } | null;
+  payee: Payee | null;
+  last: { classification: string; company: Company; location: Location; kind: Kind } | null;
+  warnings: string[];
+}
+interface RetentionRow {
+  key: string;
+  label: string;
+  minUvt: number;
+  rate: number;
+  rateNoDecl: number;
 }
 
 interface ImportRow {
@@ -95,6 +129,7 @@ type Company = "restaurante" | "chalets" | "tienda" | "casinew" | "fundacion" | 
 
 interface Payee {
   id: string;
+  declarante?: boolean;
   nit: string;
   name: string;
   email: string;
@@ -268,9 +303,88 @@ function ErrorBox({ text }: { text: string | null }) {
 
 const primaryBtn = "inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] text-xs font-semibold cursor-pointer disabled:opacity-50";
 
+function retentionConcept(classification: string, concept: string) {
+  const c = classification.toLowerCase();
+  const t = concept.toLowerCase();
+  if (/transporte|flete|acarreo/.test(t)) return "transporte";
+  if (c.startsWith("arrendamiento")) return "arrendamiento";
+  if (c.startsWith("honorarios")) return c.endsWith("pj") ? "honorarios_pj" : "honorarios_pn";
+  if (c.startsWith("servicios")) return "servicios";
+  if (c.startsWith("compra")) return /legumbre|verdura|fruta|huevo|leche|papa|campesin|finca/.test(t) ? "agricolas" : "compras";
+  return null;
+}
+
+function einvoiceToBill(d: EinvoiceDraft, today: string): Partial<Payable> {
+  const inv = d.invoice;
+  const ret = inv.withholding.renta + inv.withholding.iva + inv.withholding.ica;
+  return {
+    kind: d.last?.kind || "proveedor",
+    location: d.last?.location || "general",
+    company: d.last?.company,
+    classification: d.last?.classification || "",
+    payeeName: d.payee?.name || inv.supplier.name,
+    payeeId: d.payee?.id || null,
+    nit: d.payee?.nit || (inv.supplier.nit + (inv.supplier.dv ? "-" + inv.supplier.dv : "")),
+    concept: inv.lines[0]?.description?.slice(0, 120) || "",
+    invoiceRef: inv.number,
+    issueDate: inv.issueDate || today,
+    dueDate: inv.dueDate || inv.issueDate || today,
+    // El impuesto al consumo de la factura no es descontable: va como mayor valor de la compra.
+    subtotalCop: inv.subtotal + inv.taxes.inc,
+    ivaCop: inv.taxes.iva || null,
+    retentionCop: ret || null,
+    amountCop: inv.payable - ret,
+    bankAccount: d.payee ? [d.payee.bankAccount, d.payee.accountType, d.payee.bankName].filter(Boolean).join(" · ") : "",
+    appliesRetention: Boolean(d.payee?.retention || ret),
+  };
+}
+
+const RADIAN_LABEL: Record<string, string> = { sin_eventos: "RADIAN: sin eventos", acuse: "Acuse enviado", recibida: "Bien o servicio recibido", aceptada: "Aceptada", aceptada_tacita: "Aceptada tácitamente", reclamada: "Reclamada" };
+const RADIAN_ACTION: Record<string, string> = { acuse: "Acuse de recibo", recibo: "Recibí el bien o servicio", aceptacion: "Aceptar", reclamo: "Reclamar" };
+
+function RadianChip({ p, tone, onDone }: { p: Payable; tone: Tone; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const r = p.radian;
+  if (!r) return null;
+  const send = async (event: string) => {
+    let reason = "";
+    if (event === "reclamo") {
+      reason = window.prompt("Motivo del reclamo (documento con inconsistencias, mercancía no entregada total o parcialmente, o servicio no prestado):") || "";
+      if (!reason.trim()) return;
+    }
+    setBusy(true);
+    try {
+      await intranetFetch(`/api/payables/${p.id}/radian`, { method: "POST", body: JSON.stringify({ event, reason }) });
+      onDone();
+    } catch (e) {
+      window.alert((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const ok = r.status === "aceptada" || r.status === "aceptada_tacita";
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5 mt-1">
+      <span
+        title={r.events.map((e) => `${e.code} ${e.label} · ${e.by} · ${e.at.slice(0, 10)}${e.reason ? " · " + e.reason : ""}`).join("\n") || "Sin eventos registrados"}
+        className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${ok ? "bg-emerald-500/15 text-emerald-500" : r.status === "reclamada" ? "bg-red-500/15 text-red-400" : "bg-[#8D996E]/15 text-[#8D996E]"}`}
+      >
+        {RADIAN_LABEL[r.status]}
+        {r.status === "recibida" && r.tacitOn ? ` · tácita el ${fmtDate(r.tacitOn)}` : ""}
+      </span>
+      {r.next.map((ev) => (
+        <button key={ev} type="button" disabled={busy} onClick={() => void send(ev)} className={`text-[10px] px-1.5 py-0.5 rounded border border-[#8D996E]/30 cursor-pointer disabled:opacity-50 ${ev === "reclamo" ? "text-red-400" : tone.muted}`}>
+          {RADIAN_ACTION[ev]}
+        </button>
+      ))}
+    </span>
+  );
+}
+
 function BillForm({
   tone,
   bill,
+  draft = null,
   suppliers,
   payees,
   today,
@@ -279,32 +393,34 @@ function BillForm({
 }: {
   tone: Tone;
   bill: Payable | null;
+  draft?: EinvoiceDraft | null;
   suppliers: PayablesData["suppliers"];
   payees: Payee[];
   today: string;
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const src: Partial<Payable> | null = bill || (draft ? einvoiceToBill(draft, today) : null);
   const f = useField(tone);
-  const [kind, setKind] = useState<Kind>(bill?.kind || "proveedor");
-  const [location, setLocation] = useState<Location>(bill?.location || "restaurante");
-  const [payeeName, setPayeeName] = useState(bill?.payeeName || "");
-  const [concept, setConcept] = useState(bill?.concept || "");
-  const [invoiceRef, setInvoiceRef] = useState(bill?.invoiceRef || "");
-  const [issueDate, setIssueDate] = useState(bill?.issueDate || today);
-  const [dueDate, setDueDate] = useState(bill?.dueDate || "");
-  const [amount, setAmount] = useState(bill ? String(bill.amountCop) : "");
-  const [notes, setNotes] = useState(bill?.notes || "");
-  const [company, setCompany] = useState<Company>(bill?.company || "restaurante");
-  const [companyTouched, setCompanyTouched] = useState(Boolean(bill));
-  const [classification, setClassification] = useState(bill?.classification || "");
-  const [nit, setNit] = useState(bill?.nit || "");
-  const [bankAccount, setBankAccount] = useState(bill?.bankAccount || "");
-  const [paymentRef, setPaymentRef] = useState(bill?.paymentRef || "");
-  const [appliesRetention, setAppliesRetention] = useState(bill?.appliesRetention || false);
-  const [subtotal, setSubtotal] = useState(bill?.subtotalCop != null ? String(bill.subtotalCop) : "");
-  const [iva, setIva] = useState(bill?.ivaCop ? String(bill.ivaCop) : "");
-  const [retention, setRetention] = useState(bill?.retentionCop ? String(bill.retentionCop) : "");
+  const [kind, setKind] = useState<Kind>(src?.kind || "proveedor");
+  const [location, setLocation] = useState<Location>(src?.location || "restaurante");
+  const [payeeName, setPayeeName] = useState(src?.payeeName || "");
+  const [concept, setConcept] = useState(src?.concept || "");
+  const [invoiceRef, setInvoiceRef] = useState(src?.invoiceRef || "");
+  const [issueDate, setIssueDate] = useState(src?.issueDate || today);
+  const [dueDate, setDueDate] = useState(src?.dueDate || "");
+  const [amount, setAmount] = useState(src?.amountCop ? String(src.amountCop) : "");
+  const [notes, setNotes] = useState(src?.notes || "");
+  const [company, setCompany] = useState<Company>(src?.company || "restaurante");
+  const [companyTouched, setCompanyTouched] = useState(Boolean(bill || src?.company));
+  const [classification, setClassification] = useState(src?.classification || "");
+  const [nit, setNit] = useState(src?.nit || "");
+  const [bankAccount, setBankAccount] = useState(src?.bankAccount || "");
+  const [paymentRef, setPaymentRef] = useState(src?.paymentRef || "");
+  const [appliesRetention, setAppliesRetention] = useState(src?.appliesRetention || false);
+  const [subtotal, setSubtotal] = useState(src?.subtotalCop != null ? String(src.subtotalCop) : "");
+  const [iva, setIva] = useState(src?.ivaCop ? String(src.ivaCop) : "");
+  const [retention, setRetention] = useState(src?.retentionCop ? String(src.retentionCop) : "");
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -318,6 +434,33 @@ function BillForm({
     if (!nit) setNit(y.nit);
     if (!bankAccount) setBankAccount([y.bankAccount, y.accountType, y.bankName].filter(Boolean).join(" · "));
     setAppliesRetention(y.retention);
+  };
+  const [retHint, setRetHint] = useState<string | null>(null);
+  // Retención sugerida por concepto, base mínima en UVT y si el proveedor declara renta (tabla en Contabilidad › Parámetros).
+  const suggestRetention = async () => {
+    try {
+      const d = await intranetFetch<{ uvt: number; table: RetentionRow[] }>("/api/payables/retention-table");
+      const key = retentionConcept(classification, concept);
+      const row = d.table.find((r) => r.key === key);
+      const base = subtotal.trim() ? toNum(subtotal) : Math.max(0, toNum(amount) - toNum(iva));
+      if (!row) return setRetHint("Elige una clasificación (compra, servicios, arrendamiento u honorarios) para calcularla.");
+      if (!d.uvt) return setRetHint("Falta el valor de la UVT en Nómina › Parámetros.");
+      const min = row.minUvt * d.uvt;
+      const declarante = payee?.declarante !== false;
+      const pct = declarante ? row.rate : row.rateNoDecl;
+      if (base < min) {
+        setRetention("0");
+        recalc(subtotal, iva, "0");
+        return setRetHint(`${row.label}: la base ${formatCop(base)} no llega al mínimo de ${row.minUvt} UVT (${formatCop(min)}). Sin retención.`);
+      }
+      const v = Math.round((base * pct) / 100);
+      setRetention(String(v));
+      setAppliesRetention(true);
+      recalc(subtotal, iva, String(v));
+      setRetHint(`${row.label}: ${pct} % de ${formatCop(base)}${declarante ? "" : " (no declarante)"} = ${formatCop(v)}.`);
+    } catch (e) {
+      setRetHint((e as Error).message);
+    }
   };
   // Con subtotal, el total es subtotal + IVA − retenciones (como en la Programación de pago).
   const recalc = (sub: string, i: string, r: string) => {
@@ -350,6 +493,7 @@ function BillForm({
         amountCop: Number(amount.replace(/\D/g, "")),
         notes,
         supplierId: supplier?.id || bill?.supplierId || null,
+        einvoice: !bill && draft ? { xmlKey: draft.xmlKey, pdfKey: draft.pdfKey, pdfName: draft.pdfName } : undefined,
       });
       let id = bill?.id;
       if (bill) await intranetFetch(`/api/payables/${bill.id}`, { method: "PATCH", body });
@@ -363,7 +507,18 @@ function BillForm({
   };
 
   return (
-    <Modal title={bill ? "Editar cuenta" : "Registrar factura o cuenta"} subtitle={bill?.estimated ? "Valor estimado del mes: pon el valor real cuando llegue el recibo." : undefined} onClose={onClose} tone={tone}>
+    <Modal
+      title={bill ? "Editar cuenta" : draft ? `Factura electrónica ${draft.invoice.number}` : "Registrar factura o cuenta"}
+      subtitle={bill?.estimated ? "Valor estimado del mes: pon el valor real cuando llegue el recibo." : draft ? `CUFE ${draft.invoice.cufe.slice(0, 24)}… · leída del XML; revisa empresa, clasificación y vencimiento.` : undefined}
+      onClose={onClose}
+      tone={tone}
+    >
+      {draft?.warnings.map((w) => (
+        <p key={w} className="text-[11px] text-amber-500">{w}</p>
+      ))}
+      {draft && draft.invoice.lines.length > 0 && (
+        <p className={`text-[11px] ${tone.muted}`}>{draft.invoice.lines.slice(0, 4).map((l) => l.description).filter(Boolean).join(" · ")}</p>
+      )}
       <div className="grid grid-cols-2 gap-3">
         <label className="block">
           {f.label("Tipo")}
@@ -481,7 +636,12 @@ function BillForm({
           />
         </label>
         <label className="block">
-          {f.label("Retenciones")}
+          <span className="flex items-center justify-between">
+            {f.label("Retenciones")}
+            <button type="button" onClick={() => void suggestRetention()} className="text-[10.5px] text-[#A45D41] font-semibold cursor-pointer hover:underline mb-1">
+              Calcular
+            </button>
+          </span>
           <input
             inputMode="numeric"
             value={retention}
@@ -501,6 +661,7 @@ function BillForm({
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={appliesRetention} onChange={(e) => setAppliesRetention(e.target.checked)} /> Aplica retención en la fuente
       </label>
+      {retHint && <p className={`text-[11px] ${tone.muted}`}>{retHint}</p>}
       <div className="grid grid-cols-2 gap-3">
         <label className="block">
           {f.label("N.º de factura")}
@@ -520,7 +681,7 @@ function BillForm({
         </label>
       </div>
       <label className="block">
-        {f.label(bill?.hasFile ? `Factura adjunta: ${bill.fileName || "archivo"} (sube otra para reemplazarla)` : "Foto o PDF de la factura (opcional)")}
+        {f.label(bill?.hasFile ? `Factura adjunta: ${bill.fileName || "archivo"} (sube otra para reemplazarla)` : draft ? `Se guardan el XML y ${draft.pdfName ? "el PDF del ZIP" : "su lectura"}; puedes agregar otro archivo` : "Foto o PDF de la factura (opcional)")}
         <input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(e) => setFile(e.target.files?.[0] || null)} className={`${f.cls} file:mr-3 file:border-0 file:bg-transparent file:text-[#A45D41] file:font-semibold`} />
       </label>
       <label className="block">
@@ -1037,6 +1198,7 @@ function PayeeForm({ tone, payee, onClose, onSaved }: { tone: Tone; payee: Payee
   const [draft, setDraft] = useState<Record<string, string>>(() => Object.fromEntries(PAYEE_FIELDS.map(({ k }) => [k, String(payee?.[k] ?? "")])));
   const [notes, setNotes] = useState(payee?.notes || "");
   const [retention, setRetention] = useState(payee?.retention || false);
+  const [declarante, setDeclarante] = useState(payee?.declarante !== false);
   const [active, setActive] = useState(payee ? payee.active : true);
   const [invoicing, setInvoicing] = useState<Payee["invoicing"]>(payee?.invoicing || "");
   const [idType, setIdType] = useState(payee?.idType || "");
@@ -1047,7 +1209,7 @@ function PayeeForm({ tone, payee, onClose, onSaved }: { tone: Tone; payee: Payee
     setBusy(true);
     setError(null);
     try {
-      const body = JSON.stringify({ ...draft, notes, retention, active, invoicing, idType });
+      const body = JSON.stringify({ ...draft, notes, retention, active, invoicing, idType, declarante });
       if (payee) await intranetFetch(`/api/payables/payees/${payee.id}`, { method: "PATCH", body });
       else await intranetFetch("/api/payables/payees", { method: "POST", body });
       onSaved();
@@ -1094,6 +1256,9 @@ function PayeeForm({ tone, payee, onClose, onSaved }: { tone: Tone; payee: Payee
       )}
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={retention} onChange={(e) => setRetention(e.target.checked)} /> Obligado a aplicar retención en la fuente
+      </label>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={declarante} onChange={(e) => setDeclarante(e.target.checked)} /> Declara renta (si no, la retención usa la tarifa de no declarantes)
       </label>
       {payee && (
         <label className="flex items-center gap-2 text-sm">
@@ -1910,6 +2075,27 @@ export default function PayablesSection({ isLight }: { isLight: boolean }) {
   const [tick, setTick] = useState(0);
   const [editing, setEditing] = useState<Payable | "new" | null>(null);
   const [paying, setPaying] = useState<Payable | null>(null);
+  const [draft, setDraft] = useState<EinvoiceDraft | null>(null);
+  const [reading, setReading] = useState(false);
+  const readEinvoice = async (file: File) => {
+    setReading(true);
+    setError(null);
+    try {
+      const res = await fetch(`${getApiBase()}/api/payables/einvoice?name=${encodeURIComponent(file.name)}`, { method: "POST", headers: { Authorization: `Bearer ${getStoredToken() || ""}` }, body: file });
+      const d = (await res.json().catch(() => ({}))) as EinvoiceDraft & { ok?: boolean; error?: string };
+      if (!res.ok || !d.ok) throw new Error(d.error || "No se pudo leer la factura.");
+      if (d.duplicate) {
+        window.alert(`Esa factura ya está registrada: ${d.duplicate.label}.`);
+        return;
+      }
+      setDraft(d);
+      setEditing("new");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setReading(false);
+    }
+  };
 
   useEffect(() => {
     if (tab === "servicios" || tab === "proveedores" || tab === "soporte" || tab === "archivos") return;
@@ -1977,7 +2163,13 @@ export default function PayablesSection({ isLight }: { isLight: boolean }) {
             <FileUp className="w-4 h-4" /> Importar
           </button>
           {(tab === "abiertas" || tab === "pagadas") && (
-            <button type="button" onClick={() => setEditing("new")} className={`${primaryBtn} py-2.5 whitespace-nowrap`}>
+            <label title="Sube el ZIP o el XML de la factura electrónica que llegó al correo: se llenan los datos y se guarda el CUFE" className={`inline-flex items-center gap-2 px-3 py-2.5 rounded-xl border border-[#8D996E]/30 text-xs font-semibold cursor-pointer ${tone.muted}`}>
+              {reading ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileCheck2 className="w-4 h-4" />} Factura electrónica
+              <input type="file" accept=".zip,.xml,application/zip,application/xml,text/xml" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void readEinvoice(f); }} />
+            </label>
+          )}
+          {(tab === "abiertas" || tab === "pagadas") && (
+            <button type="button" onClick={() => { setDraft(null); setEditing("new"); }} className={`${primaryBtn} py-2.5 whitespace-nowrap`}>
               <Plus className="w-4 h-4" /> Registrar factura
             </button>
           )}
@@ -2080,6 +2272,7 @@ export default function PayablesSection({ isLight }: { isLight: boolean }) {
                         {[p.concept, COMPANIES[p.company], p.classification, p.invoiceRef && `Fact. ${p.invoiceRef}`, p.nit && `NIT ${p.nit}`, p.source === "compra" && "desde compras de mercado"].filter(Boolean).join(" · ")}
                       </p>
                       <p className={`text-[11px] ${due.cls}`}>{p.status === "pagada" && p.lastPaidAt ? `Pagada el ${fmtDate(p.lastPaidAt)}` : due.text}</p>
+                      {p.radian && <RadianChip p={p} tone={tone} onDone={() => setTick((t) => t + 1)} />}
                     </div>
                     <div className="text-right">
                       <p className="text-sm font-semibold tabular-nums">{formatCop(p.status === "pendiente" ? p.balanceCop : p.amountCop)}</p>
@@ -2133,7 +2326,7 @@ export default function PayablesSection({ isLight }: { isLight: boolean }) {
       )}
 
       {editing && data && (
-        <BillForm tone={tone} bill={editing === "new" ? null : editing} suppliers={data.suppliers} payees={data.payees || []} today={data.today} onClose={() => setEditing(null)} onSaved={refresh} />
+        <BillForm tone={tone} bill={editing === "new" ? null : editing} draft={editing === "new" ? draft : null} suppliers={data.suppliers} payees={data.payees || []} today={data.today} onClose={() => { setEditing(null); setDraft(null); }} onSaved={() => { setDraft(null); refresh(); }} />
       )}
       {importing && (
         <ImportModal
