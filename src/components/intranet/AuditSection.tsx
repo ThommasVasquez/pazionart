@@ -25,6 +25,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   reservations: "Reservas",
   payroll: "Nómina",
   payables: "Cuentas por pagar",
+  accounting: "Contabilidad",
   compliance: "Vencimientos legales",
   reports: "Reportes",
   library: "Manual corporativo",
