@@ -7,6 +7,18 @@ const CRITERIA = [
   ["iniciativa", "Iniciativa y solución de problemas"], ["normas", "Cumplimiento de normas, higiene y SST"], ["comunicacion", "Comunicación"]
 ];
 const normDoc = (s) => String(s || "").replace(/\D/g, "");
+const MATERIAL_TYPES = { "application/pdf": "pdf", "video/mp4": "video", "video/webm": "video", "video/quicktime": "video", "image/jpeg": "imagen", "image/png": "imagen", "image/webp": "imagen" };
+/** Preguntas sin la respuesta correcta, para quien presenta la evaluación. */
+const publicQuiz = (q) => q.map((x) => ({ q: x.q, options: x.options }));
+/** Estado de una persona en una capacitación virtual: qué le falta para poder firmar. */
+function virtualProgress(t, a) {
+  const materials = JSON.parse(t.materials_json || "[]");
+  const quiz = JSON.parse(t.quiz_json || "[]");
+  const viewed = JSON.parse(a.viewed_json || "[]");
+  const allViewed = materials.every((_, i) => viewed.includes(i));
+  const passed = !quiz.length || (a.score != null && a.score >= t.pass_score);
+  return { materials, quiz, viewed, allViewed, passed, canSign: allViewed && passed };
+}
 
 export async function handleTalent(request, env, url, cors, authUser, D) {
   const json = D.json;
@@ -26,7 +38,11 @@ export async function handleTalent(request, env, url, cors, authUser, D) {
 
   // ---- Lo de cada persona ----
   if (p === "/api/talent/me" && request.method === "GET") {
-    const trainings = await all("SELECT t.id, t.title, t.kind, t.training_date, t.hours, t.facilitator, t.content, a.signed_at FROM training_attendance a JOIN trainings t ON t.id = a.training_id WHERE a.user_id = ? ORDER BY t.training_date DESC LIMIT 60", authUser.id);
+    const trainings = (await all("SELECT t.id, t.title, t.kind, t.training_date, t.hours, t.facilitator, t.content, t.modality, t.materials_json, t.quiz_json, t.pass_score, t.due_date, a.signed_at, a.viewed_json, a.score, a.attempts FROM training_attendance a JOIN trainings t ON t.id = a.training_id WHERE a.user_id = ? ORDER BY a.signed_at IS NOT NULL, t.training_date DESC LIMIT 80", authUser.id)).map((t) => {
+      const v = virtualProgress(t, t);
+      const { materials_json, quiz_json, viewed_json, ...rest } = t;
+      return { ...rest, materials: v.materials.map((m) => ({ kind: m.kind, title: m.title, url: m.url || null, fileType: m.fileType || null })), quiz: publicQuiz(v.quiz), viewed: v.viewed, passed: v.passed, canSign: t.modality !== "virtual" || v.canSign };
+    });
     const reviews = await all("SELECT * FROM performance_reviews WHERE user_id = ? AND status != 'borrador' ORDER BY created_at DESC LIMIT 20", authUser.id);
     const docs = await all("SELECT id, kind, title, body, file_name, file_key IS NOT NULL AS has_file, content_hash, status, signed_at, issued_number, issued_code, due_date, created_by_name, created_at, reject_reason FROM sign_documents WHERE user_id = ? ORDER BY status = 'pendiente' DESC, created_at DESC LIMIT 60", authUser.id);
     return json({ ok: true, trainingKinds: TRAINING_KINDS, docKinds: DOC_KINDS, criteria: Object.fromEntries(CRITERIA), trainings, reviews: reviews.map((r) => ({ ...r, criteria: D.safeJsonParse(r.criteria_json, []) })), docs, manager: mgr, hasRecord: Boolean(me) }, 200, cors);
@@ -36,9 +52,52 @@ export async function handleTalent(request, env, url, cors, authUser, D) {
     const a = await env.DB.prepare("SELECT a.*, t.title FROM training_attendance a JOIN trainings t ON t.id = a.training_id WHERE a.training_id = ? AND a.user_id = ?").bind(tSign[1], authUser.id).first();
     if (!a) return json({ ok: false, error: "No estás en la lista de esa capacitación." }, 403, cors);
     if (a.signed_at) return json({ ok: true }, 200, cors);
+    const t = await env.DB.prepare("SELECT * FROM trainings WHERE id = ?").bind(a.training_id).first();
+    if (t.modality === "virtual") {
+      const v = virtualProgress(t, a);
+      if (!v.allViewed) return json({ ok: false, error: "Primero revisa todo el material." }, 400, cors);
+      if (!v.passed) return json({ ok: false, error: "Primero aprueba la evaluación." }, 400, cors);
+    }
     await env.DB.prepare("UPDATE training_attendance SET signed_at = ?, signed_ip = ?, comment = ? WHERE training_id = ? AND employee_id = ?").bind(nowIso, ip, str(body.comment, 500), a.training_id, a.employee_id).run();
-    await audit("training_signed", a.title, a.employee_name + " firmó la asistencia");
+    await audit("training_signed", a.title, a.employee_name + (t.modality === "virtual" ? " terminó la capacitación virtual" + (a.score != null ? " (" + a.score + "%)" : "") : " firmó la asistencia"));
     return json({ ok: true }, 200, cors);
+  }
+  // Capacitación virtual: material, marcar visto y evaluación.
+  const tv = p.match(/^\/api\/talent\/trainings\/([a-z0-9_]+)\/(viewed|quiz|files\/(\d+))$/);
+  if (tv) {
+    const t = await env.DB.prepare("SELECT * FROM trainings WHERE id = ?").bind(tv[1]).first();
+    if (!t) return json({ ok: false, error: "No existe esa capacitación." }, 404, cors);
+    const a = await env.DB.prepare("SELECT * FROM training_attendance WHERE training_id = ? AND user_id = ?").bind(t.id, authUser.id).first();
+    if (!a && !mgr) return json({ ok: false, error: "No estás inscrito en esa capacitación." }, 403, cors);
+    const materials = JSON.parse(t.materials_json || "[]");
+    if (tv[3] !== undefined && request.method === "GET") {
+      const m = materials[Number(tv[3])];
+      if (!m?.key) return json({ ok: false, error: "No existe ese archivo." }, 404, cors);
+      const obj = await env.FILES.get(m.key);
+      if (!obj) return json({ ok: false, error: "No se encontró el archivo." }, 404, cors);
+      return new Response(obj.body, { status: 200, headers: { ...cors, "Content-Type": m.fileType || "application/octet-stream", "Content-Disposition": 'inline; filename="' + String(m.title).replace(/[^\w.\- ]/g, "_") + '"', "Cache-Control": "private, max-age=3600" } });
+    }
+    if (!a) return json({ ok: false, error: "No estás inscrito en esa capacitación." }, 403, cors);
+    if (tv[2] === "viewed" && request.method === "POST") {
+      const i = Number(body.index);
+      if (!Number.isInteger(i) || i < 0 || i >= materials.length) return json({ ok: false, error: "Material inválido." }, 400, cors);
+      const viewed = Array.from(new Set([...JSON.parse(a.viewed_json || "[]"), i])).sort();
+      await env.DB.prepare("UPDATE training_attendance SET viewed_json = ? WHERE training_id = ? AND employee_id = ?").bind(JSON.stringify(viewed), t.id, a.employee_id).run();
+      return json({ ok: true, viewed }, 200, cors);
+    }
+    if (tv[2] === "quiz" && request.method === "POST") {
+      const quiz = JSON.parse(t.quiz_json || "[]");
+      if (!quiz.length) return json({ ok: false, error: "Esta capacitación no tiene evaluación." }, 400, cors);
+      if (a.signed_at) return json({ ok: false, error: "Ya la terminaste." }, 409, cors);
+      if (!virtualProgress(t, a).allViewed) return json({ ok: false, error: "Primero revisa todo el material." }, 400, cors);
+      const answers = Array.isArray(body.answers) ? body.answers : [];
+      const right = quiz.filter((q, i) => Number(answers[i]) === q.answer).length;
+      const score = Math.round((right / quiz.length) * 100);
+      const best = Math.max(score, a.score ?? 0);
+      await env.DB.prepare("UPDATE training_attendance SET score = ?, attempts = attempts + 1 WHERE training_id = ? AND employee_id = ?").bind(best, t.id, a.employee_id).run();
+      return json({ ok: true, score, right, total: quiz.length, passed: score >= t.pass_score, passScore: t.pass_score }, 200, cors);
+    }
+    return json({ ok: false, error: "Método no permitido." }, 405, cors);
   }
   const rSign = p.match(/^\/api\/talent\/reviews\/([a-z0-9_]+)\/sign$/);
   if (rSign && request.method === "POST") {
@@ -83,12 +142,19 @@ export async function handleTalent(request, env, url, cors, authUser, D) {
   }
 
   if (!mgr) return json({ ok: false, error: "Solo quien administra la nómina." }, 403, cors);
+  async function notifyTraining(id, only) {
+    const t = await env.DB.prepare("SELECT * FROM trainings WHERE id = ?").bind(id).first();
+    const users = only || (await all("SELECT user_id FROM training_attendance WHERE training_id = ? AND user_id IS NOT NULL AND signed_at IS NULL", id)).map((r) => r.user_id);
+    if (!users.length) return;
+    const virtual = t.modality === "virtual";
+    await D.notify(authUser, users, { kind: "payroll", title: (virtual ? "Capacitación virtual: " : "Firma tu asistencia: ") + t.title, body: virtual ? "Mira el material" + (JSON.parse(t.quiz_json || "[]").length ? ", presenta la evaluación" : "") + " y firma" + (t.due_date ? " antes del " + t.due_date : "") : TRAINING_KINDS[t.kind] + " del " + t.training_date, section: "talent", refId: id }).catch(() => {});
+  }
   const employees = async () => (await all("SELECT id, user_id, full_name, document_number, area, job_title FROM employee_records WHERE status != 'retirado' ORDER BY full_name"));
 
   if (p === "/api/talent" && request.method === "GET") {
     const [trainings, att, reviews, docs, emps] = await Promise.all([
       all("SELECT * FROM trainings ORDER BY training_date DESC LIMIT 200"),
-      all("SELECT training_id, employee_id, employee_name, signed_at FROM training_attendance"),
+      all("SELECT training_id, employee_id, employee_name, signed_at, score, attempts, viewed_json FROM training_attendance"),
       all("SELECT * FROM performance_reviews ORDER BY created_at DESC LIMIT 300"),
       all("SELECT id, batch_id, employee_id, employee_name, kind, title, file_name, status, signed_at, signed_ip, issued_number, issued_code, reject_reason, due_date, created_by_name, created_at FROM sign_documents ORDER BY created_at DESC LIMIT 500"),
       employees()
@@ -96,10 +162,10 @@ export async function handleTalent(request, env, url, cors, authUser, D) {
     const byT = {};
     for (const a of att) (byT[a.training_id] ||= []).push(a);
     // Quién no tiene inducción registrada.
-    const inducted = new Set(att.filter((a) => trainings.find((t) => t.id === a.training_id && t.kind === "induccion")).map((a) => a.employee_id));
+    const inducted = new Set(att.filter((a) => trainings.find((t) => t.id === a.training_id && t.kind === "induccion" && (t.modality !== "virtual" || a.signed_at))).map((a) => a.employee_id));
     return json({
       ok: true, today, trainingKinds: TRAINING_KINDS, docKinds: DOC_KINDS, criteria: CRITERIA.map(([key, label]) => ({ key, label })),
-      trainings: trainings.map((t) => ({ ...t, attendees: byT[t.id] || [] })), reviews: reviews.map((r) => ({ ...r, criteria: D.safeJsonParse(r.criteria_json, []) })), docs,
+      trainings: trainings.map((t) => ({ ...t, materials: JSON.parse(t.materials_json || "[]").map((m) => ({ kind: m.kind, title: m.title, url: m.url || null, fileType: m.fileType || null })), quiz: JSON.parse(t.quiz_json || "[]"), attendees: (byT[t.id] || []).map((a) => ({ ...a, viewed: JSON.parse(a.viewed_json || "[]").length })) })), reviews: reviews.map((r) => ({ ...r, criteria: D.safeJsonParse(r.criteria_json, []) })), docs,
       employees: emps.map((e) => ({ id: e.id, name: e.full_name, area: e.area, jobTitle: e.job_title, hasUser: Boolean(e.user_id), hasDoc: Boolean(e.document_number) })),
       withoutInduction: emps.filter((e) => !inducted.has(e.id)).map((e) => e.full_name)
     }, 200, cors);
@@ -111,14 +177,50 @@ export async function handleTalent(request, env, url, cors, authUser, D) {
     const emps = (await employees()).filter((e) => ids.includes(e.id));
     const id = D.makeId("trn");
     const kind = TRAINING_KINDS[body.kind] ? body.kind : "capacitacion";
+    const virtual = body.modality === "virtual";
+    const links = virtual ? (Array.isArray(body.links) ? body.links : []).map((l) => ({ kind: "enlace", title: str(l.title, 150) || "Enlace", url: str(l.url, 600) })).filter((l) => /^https:\/\//i.test(l.url)).slice(0, 20) : [];
+    const quiz = virtual ? (Array.isArray(body.quiz) ? body.quiz : []).map((q) => ({ q: str(q.q, 400), options: (Array.isArray(q.options) ? q.options : []).map((o) => str(o, 200)).filter(Boolean).slice(0, 6), answer: Number(q.answer) })).filter((q) => q.q && q.options.length >= 2 && Number.isInteger(q.answer) && q.answer >= 0 && q.answer < q.options.length).slice(0, 40) : [];
+    if (virtual && !links.length && !body.willUpload) return json({ ok: false, error: "Agrega al menos un enlace o un archivo con el material." }, 400, cors);
+    const passScore = Math.max(50, Math.min(100, Math.round(Number(body.passScore) || 80)));
     await env.DB.batch([
-      env.DB.prepare("INSERT INTO trainings (id, title, kind, training_date, hours, facilitator, content, created_by_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(id, title, kind, td, Math.max(0.25, Math.min(200, Number(body.hours) || 1)), str(body.facilitator, 120), str(body.content, 3000), authUser.name, nowIso),
+      env.DB.prepare("INSERT INTO trainings (id, title, kind, training_date, hours, facilitator, content, modality, materials_json, quiz_json, pass_score, due_date, created_by_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(id, title, kind, td, Math.max(0.25, Math.min(200, Number(body.hours) || 1)), str(body.facilitator, 120), str(body.content, 3000), virtual ? "virtual" : "presencial", JSON.stringify(links), JSON.stringify(quiz), passScore, virtual ? date(body.dueDate) : null, authUser.name, nowIso),
       ...emps.map((e) => env.DB.prepare("INSERT INTO training_attendance (training_id, employee_id, employee_name, user_id) VALUES (?, ?, ?, ?)").bind(id, e.id, e.full_name, e.user_id || null))
     ]);
-    await audit("training_created", title, TRAINING_KINDS[kind] + " · " + emps.length + " personas");
-    const users = emps.map((e) => e.user_id).filter(Boolean);
-    if (users.length) await D.notify(authUser, users, { kind: "payroll", title: "Firma tu asistencia: " + title, body: TRAINING_KINDS[kind] + " del " + td, section: "talent", refId: id }).catch(() => {});
+    await audit("training_created", title, TRAINING_KINDS[kind] + (virtual ? " virtual" : "") + " · " + emps.length + " personas" + (quiz.length ? " · evaluación de " + quiz.length + " preguntas" : ""));
+    // Las virtuales con archivos avisan cuando termina la subida (POST …/publish).
+    if (!(virtual && body.willUpload)) await notifyTraining(id);
     return json({ ok: true, id }, 200, cors);
+  }
+  const tm = p.match(/^\/api\/talent\/trainings\/([a-z0-9_]+)\/(files|publish|attendees)$/);
+  if (tm && request.method === "POST") {
+    const t = await env.DB.prepare("SELECT * FROM trainings WHERE id = ?").bind(tm[1]).first();
+    if (!t) return json({ ok: false, error: "No existe esa capacitación." }, 404, cors);
+    if (tm[2] === "files") {
+      const type = (request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+      if (!MATERIAL_TYPES[type]) return json({ ok: false, error: "Sube PDF, video (MP4, WebM o MOV) o imagen." }, 400, cors);
+      const buf = await request.arrayBuffer();
+      if (buf.byteLength > 95 * 1024 * 1024) return json({ ok: false, error: "El archivo pasa de 95 MB. Para videos largos, súbelo a YouTube o Drive y pega el enlace." }, 413, cors);
+      const materials = JSON.parse(t.materials_json || "[]");
+      if (materials.length >= 20) return json({ ok: false, error: "Máximo 20 materiales." }, 400, cors);
+      const key = "talent/trainings/" + t.id + "/" + D.makeId("mat");
+      await env.FILES.put(key, buf, { httpMetadata: { contentType: type } });
+      materials.push({ kind: MATERIAL_TYPES[type], title: str(url.searchParams.get("name"), 150) || "Material", key, fileType: type });
+      await env.DB.prepare("UPDATE trainings SET materials_json = ? WHERE id = ?").bind(JSON.stringify(materials), t.id).run();
+      return json({ ok: true, count: materials.length }, 200, cors);
+    }
+    if (tm[2] === "publish") {
+      await notifyTraining(t.id);
+      return json({ ok: true }, 200, cors);
+    }
+    // Agregar personas (p. ej. quien acaba de entrar, a la inducción virtual ya armada).
+    const ids = Array.isArray(body.employeeIds) ? body.employeeIds.map(String) : [];
+    const have = new Set((await all("SELECT employee_id FROM training_attendance WHERE training_id = ?", t.id)).map((r) => r.employee_id));
+    const emps = (await employees()).filter((e) => ids.includes(e.id) && !have.has(e.id));
+    if (!emps.length) return json({ ok: false, error: "Esas personas ya están inscritas." }, 400, cors);
+    await env.DB.batch(emps.map((e) => env.DB.prepare("INSERT INTO training_attendance (training_id, employee_id, employee_name, user_id) VALUES (?, ?, ?, ?)").bind(t.id, e.id, e.full_name, e.user_id || null)));
+    await audit("training_created", t.title, "Se agregaron " + emps.map((e) => e.full_name).join(", "));
+    await notifyTraining(t.id, emps.map((e) => e.user_id).filter(Boolean));
+    return json({ ok: true, added: emps.length }, 200, cors);
   }
   if (p === "/api/talent/reviews" && request.method === "POST") {
     const e = (await employees()).find((x) => x.id === body.employeeId);
