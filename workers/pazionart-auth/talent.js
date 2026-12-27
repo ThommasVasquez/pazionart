@@ -410,6 +410,60 @@ export async function handleTalent(request, env, url, cors, authUser, D) {
     if (!(virtual && body.willUpload)) await notifyTraining(id);
     return json({ ok: true, id }, 200, cors);
   }
+  // Editar una capacitación ya creada (como al crearla). El material que se conserva guarda lo que cada quien ya vio.
+  const em = p.match(/^\/api\/talent\/trainings\/([a-z0-9_]+)\/edit$/);
+  if (em && request.method === "POST") {
+    const t = await env.DB.prepare("SELECT * FROM trainings WHERE id = ?").bind(em[1]).first();
+    if (!t) return json({ ok: false, error: "No existe esa capacitación." }, 404, cors);
+    const title = str(body.title, 200), td = date(body.trainingDate);
+    if (!title || !td) return json({ ok: false, error: "Completa tema y fecha." }, 400, cors);
+    const virtual = t.modality === "virtual";
+    const kind = TRAINING_KINDS[body.kind] ? body.kind : t.kind;
+    const old = parse(t.materials_json, []);
+    const sameId = (m) => m.key || m.url;
+    let materials = old;
+    if (virtual) {
+      materials = (Array.isArray(body.materials) ? body.materials : []).map((m) => {
+        if (Number.isInteger(m.ref) && old[m.ref]) {
+          const o = old[m.ref];
+          return { ...o, title: str(m.title, 150) || o.title, ...(o.kind === "video" || o.kind === "youtube" ? { checkpoints: cleanCheckpoints(m.checkpoints) } : {}) };
+        }
+        const url = str(m.url, 600);
+        if (!/^https:\/\//i.test(url)) return null;
+        const yt = youtubeId(url);
+        return { kind: yt ? "youtube" : "enlace", title: str(m.title, 150) || (yt ? "Video" : "Enlace"), url, ...(yt ? { videoId: yt, checkpoints: cleanCheckpoints(m.checkpoints) } : {}) };
+      }).filter(Boolean).filter((m, i, arr) => arr.findIndex((x) => sameId(x) === sameId(m)) === i).slice(0, 20);
+      if (!materials.length && !body.willUpload) return json({ ok: false, error: "Deja al menos un material." }, 400, cors);
+    }
+    const quiz = virtual ? (Array.isArray(body.quiz) ? body.quiz : []).map((q) => ({ q: str(q.q, 400), options: (Array.isArray(q.options) ? q.options : []).map((o) => str(o, 200)).filter(Boolean).slice(0, 6), answer: Number(q.answer) })).filter((q) => q.q && q.options.length >= 2 && Number.isInteger(q.answer) && q.answer >= 0 && q.answer < q.options.length).slice(0, 100) : [];
+    const n = (v, lo, hi, d) => Math.max(lo, Math.min(hi, Math.round(Number(v) || d)));
+    const required = virtual ? cleanRequired(body.required) : cleanRequired({});
+    const reqOn = required.all || required.areas.length || required.jobTitles.length;
+    const dueDays = n(body.dueDays, 1, 365, t.due_days || 30);
+    const validity = [0, 3, 6, 12, 18, 24, 36].includes(Number(body.validityMonths)) ? Number(body.validityMonths) : t.validity_months;
+    const quizSize = Number(body.quizSize) > 0 && Number(body.quizSize) < quiz.length ? Math.round(Number(body.quizSize)) : 0;
+    const removed = old.filter((m) => m.key && !materials.some((x) => x.key === m.key));
+    const stmts = [env.DB.prepare("UPDATE trainings SET title = ?, kind = ?, training_date = ?, hours = ?, facilitator = ?, content = ?, materials_json = ?, quiz_json = ?, pass_score = ?, validity_months = ?, due_days = ?, required_json = ?, quiz_size = ?, shuffle = ?, max_attempts = ?, time_limit_min = ?, survey = ? WHERE id = ?")
+      .bind(title, kind, td, Math.max(0.25, Math.min(200, Number(body.hours) || 1)), str(body.facilitator, 120), str(body.content, 3000), JSON.stringify(materials), JSON.stringify(quiz), n(body.passScore, 50, 100, 80), validity, dueDays, JSON.stringify(required), quizSize, body.shuffle === false ? 0 : 1, n(body.maxAttempts, 0, 20, 0), n(body.timeLimitMin, 0, 240, 0), body.survey === false ? 0 : 1, t.id)];
+    // Lo ya visto se conserva si ese material sigue; el video a medias empieza de nuevo.
+    if (virtual) {
+      for (const a of await all("SELECT employee_id, viewed_json FROM training_attendance WHERE training_id = ? AND signed_at IS NULL", t.id)) {
+        const seen = new Set(parse(a.viewed_json, []).map((i) => old[i] && sameId(old[i])).filter(Boolean));
+        const viewed = materials.map((m, i) => (seen.has(sameId(m)) ? i : -1)).filter((i) => i >= 0);
+        stmts.push(env.DB.prepare("UPDATE training_attendance SET viewed_json = ?, progress_json = '{}', quiz_session_json = '{}' WHERE training_id = ? AND employee_id = ?").bind(JSON.stringify(viewed), t.id, a.employee_id));
+      }
+    }
+    const ids = Array.isArray(body.employeeIds) ? body.employeeIds.map(String).slice(0, 200) : [];
+    const have = new Set((await all("SELECT employee_id FROM training_attendance WHERE training_id = ?", t.id)).map((r) => r.employee_id));
+    const nt = { required_json: JSON.stringify(required), archived: t.archived };
+    const add = (await employees()).filter((e) => !have.has(e.id) && (ids.includes(e.id) || (reqOn && requiredFor(nt, e))));
+    stmts.push(...add.map((e) => enrollStmt(t.id, e, virtual ? addDaysIso(today, dueDays) : null)));
+    await env.DB.batch(stmts);
+    for (const m of removed) await env.FILES.delete(m.key).catch(() => {});
+    if (add.length) await notifyTraining(t.id, add.map((e) => e.user_id).filter(Boolean));
+    await audit("training_edited", title, materials.length + " materiales" + (removed.length ? " · " + removed.length + " archivos quitados" : "") + (add.length ? " · " + add.length + " personas inscritas" : ""));
+    return json({ ok: true, id: t.id, added: add.length }, 200, cors);
+  }
   const tm = p.match(/^\/api\/talent\/trainings\/([a-z0-9_]+)\/(files|publish|attendees|settings|reset)$/);
   if (tm && request.method === "POST") {
     const t = await env.DB.prepare("SELECT * FROM trainings WHERE id = ?").bind(tm[1]).first();
