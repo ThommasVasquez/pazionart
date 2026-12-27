@@ -26,7 +26,7 @@ export const PUC = {
   "3": "Patrimonio", "31": "Capital social", "3105": "Capital", "310505": "Capital", "36": "Resultados del ejercicio", "3605": "Utilidad del ejercicio", "360505": "Utilidad del ejercicio",
   "3610": "Pérdida del ejercicio", "361005": "Pérdida del ejercicio", "37": "Resultados de ejercicios anteriores", "3705": "Utilidades acumuladas", "370505": "Utilidades acumuladas",
   "4": "Ingresos", "41": "Ingresos operacionales", "4135": "Comercio al por mayor y al por menor", "413595": "Ventas de la tienda",
-  "4140": "Hoteles y restaurantes", "414005": "Alojamiento en chalets", "414010": "Restaurante", "4175": "Devoluciones en ventas", "417595": "Devoluciones y descuentos",
+  "4140": "Hoteles y restaurantes", "414005": "Alojamiento en chalets", "414006": "Alojamiento exento de IVA (huéspedes extranjeros)", "414010": "Restaurante", "4175": "Devoluciones en ventas", "417595": "Devoluciones y descuentos",
   "42": "Ingresos no operacionales", "4210": "Financieros", "421005": "Intereses", "4295": "Diversos", "429595": "Otros ingresos",
   "5": "Gastos", "51": "Gastos operacionales de administración", "5105": "Gastos de personal", "510506": "Sueldos", "510515": "Horas extras y recargos",
   "510518": "Comisiones", "510527": "Auxilio de transporte", "510530": "Cesantías", "510533": "Intereses sobre cesantías", "510536": "Prima de servicios",
@@ -46,7 +46,8 @@ export const VOUCHER_TYPES = {
 };
 export const ACC_DEFAULTS = {
   start_period: "2026-12", regime: "ordinario", iva_responsable: "1", iva_rate: "19", inc_responsable: "1", inc_rate: "8",
-  niif_group: "2", ica_alojamiento: "10", ica_restaurante: "10", ica_comercio: "7", fontur_rate: "2.5", provisions: "1"
+  niif_group: "2", ica_alojamiento: "10", ica_restaurante: "10", ica_comercio: "7", fontur_rate: "2.5", provisions: "1",
+  iva_period: "bimestral", ica_avisos: "0", fontur_restaurant: "0", taxpayer: "juridica", renta_rate: "35"
 };
 const CONSUMER = { id: "222222222222", name: "Consumidor final" };
 const nature = (code) => (/^[2-4]/.test(code) ? "C" : "D");
@@ -227,7 +228,7 @@ export async function buildExpected(D, env, period) {
     const third = guestThird(r.guest_name, guests);
     const d = r.check_out || r.check_in;
     const lines = [{ account: "130505", debit: total, cost_center: "chalets", description: r.space_name + " " + r.check_in + " a " + d, ...third },
-      { account: "414005", credit: base, cost_center: "chalets", description: "Alojamiento " + r.space_name + (foreign ? " · exento de IVA (huéspedes extranjeros)" : ""), ...third }];
+      { account: foreign && ivaOn ? "414006" : "414005", credit: base, cost_center: "chalets", description: "Alojamiento " + r.space_name + (foreign && ivaOn ? " · exento de IVA (art. 481 lit. d E.T.)" : ""), ...third }];
     if (total - base) lines.push({ account: "240805", credit: total - base, cost_center: "chalets", description: "IVA generado " + ivaRate + " %", ...third });
     out.push({ key: "res:" + r.id, type: "FA", date: d, description: "Alojamiento " + r.space_name + " · " + r.guest_name, lines });
   }
@@ -437,6 +438,199 @@ export async function statements(env, period) {
   };
 }
 
+
+// ---- Impuestos: borradores calculados desde la contabilidad ----
+// Saldo neto por cuenta (créditos − débitos) entre dos fechas; prefix filtra por inicio del código.
+async function movementBy(env, from, to) {
+  const rows = (await env.DB.prepare("SELECT e.account_code AS code, SUM(e.debit) AS d, SUM(e.credit) AS c FROM acc_entries e JOIN acc_vouchers v ON v.id = e.voucher_id WHERE v.date BETWEEN ? AND ? GROUP BY e.account_code").bind(from, to).all()).results || [];
+  const m = {};
+  for (const r of rows) m[r.code] = { d: n(r.d), c: n(r.c) };
+  const credit = (re) => Object.entries(m).filter(([k]) => re.test(k)).reduce((a, [, v]) => a + v.c - v.d, 0);
+  const debit = (re) => -credit(re);
+  return { credit, debit };
+}
+export const TAX_KINDS = {
+  iva: { label: "IVA (formulario 300)", period: "bimestral o cuatrimestral" },
+  inc: { label: "Impuesto nacional al consumo (formulario 310)", period: "bimestral" },
+  ret: { label: "Retenciones en la fuente (formulario 350)", period: "mensual" },
+  ica: { label: "Industria y comercio de Medellín", period: "anual con anticipos" },
+  fontur: { label: "Contribución parafiscal al turismo (Fontur)", period: "trimestral" },
+  renta: { label: "Resumen para la declaración de renta", period: "anual" }
+};
+export async function taxDraft(env, kind, fromP, toP) {
+  const st = await getAccSettings(env);
+  const from = fromP + "-01", to = periodEnd(toP);
+  const mv = await movementBy(env, from, to);
+  const ivaRate = Number(st.iva_rate) || 19, incRate = Number(st.inc_rate) || 8;
+  const lines = [];
+  const notes = [];
+  const add = (label, value, opts = {}) => lines.push({ label, value: R(value), ...opts });
+  if (kind === "iva") {
+    const gravAloj = mv.credit(/^414005/), gravShop = mv.credit(/^413595/), exento = mv.credit(/^414006/);
+    const generated = mv.credit(/^240805/), descontable = mv.debit(/^240810/), retenido = mv.debit(/^135517/);
+    add("Ingresos por alojamiento gravados al " + ivaRate + " %", gravAloj);
+    add("Ingresos de la tienda gravados al " + ivaRate + " %", gravShop);
+    add("Ingresos exentos: alojamiento a extranjeros no residentes (art. 481 lit. d E.T.)", exento);
+    add("Ingresos excluidos o no gravados (restaurante, con impuesto al consumo)", mv.credit(/^414010/));
+    add("Total ingresos brutos del periodo", gravAloj + gravShop + exento + mv.credit(/^414010/), { strong: true });
+    add("IVA generado", generated, { strong: true });
+    add("IVA descontable en compras y servicios", descontable);
+    add("Retenciones de IVA que le practicaron", retenido);
+    const saldo = generated - descontable - retenido;
+    add(saldo >= 0 ? "Saldo a pagar" : "Saldo a favor", Math.abs(saldo), { total: true });
+    if (st.regime === "simple" || st.iva_responsable !== "1") notes.push("Los parámetros dicen que no es responsable de IVA: si es así, no se presenta.");
+    notes.push("Periodicidad " + st.iva_period + " según los ingresos brutos del año anterior (art. 600 E.T.).");
+    if (exento) notes.push("Para la exención a extranjeros se conserva copia del pasaporte y del sello o registro migratorio de cada huésped (Decreto 297 de 2016).");
+  } else if (kind === "inc") {
+    const base = mv.credit(/^414010/), tax = mv.credit(/^249505/);
+    add("Ventas del restaurante (base gravable)", base);
+    add("Impuesto nacional al consumo generado al " + incRate + " %", tax, { strong: true });
+    add("Saldo a pagar", tax, { total: true });
+    notes.push("El impuesto al consumo no es descontable y se declara bimestralmente (art. 512-1 E.T.).");
+    if (st.regime === "simple") notes.push("En el SIMPLE, el restaurante no es responsable del impuesto al consumo (art. 915 E.T.).");
+  } else if (kind === "ret") {
+    const CONCEPTS = [["236505", "Rentas de trabajo (salarios)"], ["236515", "Honorarios"], ["236525", "Servicios"], ["236530", "Arrendamientos"], ["236540", "Compras"], ["236701", "Retención de IVA (ReteIVA)"], ["236801", "Retención de ICA (ReteICA, se declara al municipio)"]];
+    // Base de cada concepto: lo que se causó en los mismos comprobantes que tienen la retención.
+    const rows = (await env.DB.prepare("SELECT e.voucher_id, e.account_code AS code, e.third_id, SUM(e.debit) AS d, SUM(e.credit) AS c FROM acc_entries e JOIN acc_vouchers v ON v.id = e.voucher_id WHERE v.date BETWEEN ? AND ? GROUP BY e.voucher_id, e.account_code, e.third_id").bind(from, to).all()).results || [];
+    const byV = {};
+    for (const r of rows) (byV[r.voucher_id + "|" + r.third_id] ||= []).push(r);
+    const acc = {};
+    for (const list of Object.values(byV)) {
+      const base = list.filter((r) => /^(1[45]|5|6)/.test(r.code) && !/^1355/.test(r.code)).reduce((a, r) => a + n(r.d) - n(r.c), 0);
+      for (const r of list) {
+        const k = CONCEPTS.find(([code]) => r.code.startsWith(code));
+        if (!k) continue;
+        if (!(n(r.c) > n(r.d))) continue; // un débito a la retención es su pago a la DIAN, no una retención practicada
+        const x = acc[k[0]] ||= { base: 0, value: 0 };
+        x.value += n(r.c) - n(r.d);
+        x.base += base;
+      }
+    }
+    let total = 0;
+    for (const [code, label] of CONCEPTS) {
+      const x = acc[code];
+      if (!x || !x.value) continue;
+      add(label, x.value, { base: x.base });
+      if (code !== "236801") total += x.value;
+    }
+    add("Total retenciones a declarar a la DIAN", total, { total: true });
+    notes.push("La base sale de lo causado en el mismo comprobante. Revisa que los pagos de retenciones a la DIAN no se mezclen: aparecen como débito en la misma cuenta.");
+    notes.push("Se declara cada mes, aunque no haya retenciones no se presenta en ceros (art. 606 E.T.).");
+  } else if (kind === "ica") {
+    const aloj = mv.credit(/^41400[56]/), rest = mv.credit(/^414010/), shop = mv.credit(/^413595/), other = mv.credit(/^42/);
+    const ta = Number(st.ica_alojamiento) || 0, tr = Number(st.ica_restaurante) || 0, tc = Number(st.ica_comercio) || 0;
+    add("Alojamiento · tarifa " + ta + " por mil", aloj * ta / 1000, { base: aloj });
+    add("Restaurante · tarifa " + tr + " por mil", rest * tr / 1000, { base: rest });
+    add("Tienda · tarifa " + tc + " por mil", shop * tc / 1000, { base: shop });
+    if (other) add("Ingresos no operacionales (revisar si son gravados)", 0, { base: other });
+    const ica = (aloj * ta + rest * tr + shop * tc) / 1000;
+    add("Impuesto de industria y comercio", ica, { strong: true });
+    if (st.ica_avisos === "1") add("Avisos y tableros (15 % del ICA)", ica * 0.15);
+    add("Retenciones de ICA que le practicaron", mv.debit(/^135518/));
+    add("Total a pagar", ica * (st.ica_avisos === "1" ? 1.15 : 1) - mv.debit(/^135518/), { total: true });
+    notes.push("Las tarifas por actividad son las del Acuerdo municipal vigente de Medellín: confírmalas con el contador en Parámetros. La sobretasa bomberil y los anticipos se agregan en el formulario oficial.");
+  } else if (kind === "fontur") {
+    const aloj = mv.credit(/^41400[56]/), rest = st.fontur_restaurant === "1" ? mv.credit(/^414010/) : 0;
+    const rate = Number(st.fontur_rate) || 2.5;
+    add("Ingresos operacionales de alojamiento", aloj);
+    if (st.fontur_restaurant === "1") add("Ingresos del restaurante (prestador turístico gastronómico)", rest);
+    add("Contribución a " + rate + " por mil", (aloj + rest) * rate / 1000, { total: true });
+    notes.push("Ley 1101 de 2006, art. 3: se liquida sobre los ingresos operacionales vinculados a la actividad turística y se declara trimestralmente a Fontur.");
+  } else if (kind === "renta") {
+    const income = mv.credit(/^4/), devol = mv.debit(/^4175/);
+    const costs = mv.debit(/^[67]/), expenses = mv.debit(/^5/) - mv.debit(/^54/);
+    const net = income - costs - expenses;
+    add("Ingresos brutos", income + devol);
+    add("Devoluciones, rebajas y descuentos", devol);
+    add("Costos", costs);
+    add("Gastos (administración, ventas y no operacionales)", expenses);
+    add(net >= 0 ? "Renta líquida antes de ajustes fiscales" : "Pérdida líquida antes de ajustes fiscales", Math.abs(net), { strong: true });
+    const bal = await balances(env, { to });
+    const sumF = (re) => bal.filter((r) => re.test(r.code)).reduce((a, r) => a + r.final, 0);
+    add("Patrimonio bruto (activos al cierre)", sumF(/^1/));
+    add("Deudas (pasivos al cierre)", -sumF(/^2/));
+    add("Patrimonio líquido", sumF(/^1/) + sumF(/^2/), { strong: true });
+    if (st.taxpayer === "juridica" && net > 0) add("Impuesto de renta estimado a la tarifa general del " + (Number(st.renta_rate) || 35) + " %", net * (Number(st.renta_rate) || 35) / 100, { total: true });
+    add("Retenciones en la fuente que le practicaron (anticipos)", mv.debit(/^135515/));
+    notes.push("Es un resumen contable: la depuración fiscal (gastos no deducibles, rentas exentas, descuentos, anticipo y tasa mínima de tributación) la hace el contador en el formulario " + (st.taxpayer === "juridica" ? "110" : "210") + ".");
+    if (st.regime === "simple") notes.push("En el SIMPLE se presenta la declaración anual del régimen (formulario 260) y sus anticipos bimestrales (2593), no el 110.");
+  } else return null;
+  return { kind, label: TAX_KINDS[kind].label, from: fromP, to: toP, lines, notes, settings: { regime: st.regime, iva_period: st.iva_period, taxpayer: st.taxpayer } };
+}
+
+// Información exógena (medios magnéticos): formatos por tercero desde la contabilidad del año.
+const EXO_1001 = [[/^510(506|515|518|527|595)/, "5001", "Salarios y demás pagos laborales"], [/^5110/, "5002", "Honorarios"], [/^5135|^5145/, "5004", "Servicios"], [/^5120/, "5005", "Arrendamientos"], [/^1405|^1435/, "5007", "Compras de activos movibles (inventarios)"], [/^15/, "5008", "Compras de activos fijos"], [/^5105(72|75|78)/, "5010", "Aportes parafiscales"], [/^510569/, "5011", "Aportes a seguridad social en salud"], [/^5105(68|70)/, "5012", "Aportes a pensión y riesgos laborales"], [/^5[13]/, "5016", "Otros costos y deducciones"]];
+export async function buildExogena(D, env, year) {
+  const from = year + "-01-01", to = year + "-12-31";
+  const rows = (await env.DB.prepare("SELECT e.voucher_id, e.account_code AS code, e.third_id, e.third_name, SUM(e.debit) AS d, SUM(e.credit) AS c FROM acc_entries e JOIN acc_vouchers v ON v.id = e.voucher_id WHERE v.date BETWEEN ? AND ? GROUP BY e.voucher_id, e.account_code, e.third_id, e.third_name").bind(from, to).all()).results || [];
+  const payees = (await env.DB.prepare("SELECT nit, name, id_type, address, city FROM payees").all().catch(() => ({ results: [] }))).results || [];
+  const pmap = Object.fromEntries(payees.filter((p) => p.nit).map((p) => [String(p.nit).replace(/[^\d]/g, "").slice(0, 10), p]));
+  const third = (id, name) => {
+    const clean = String(id || "").replace(/[^\d-]/g, "");
+    const [num, dv] = clean.includes("-") ? clean.split("-") : [clean, ""];
+    const p = pmap[num.slice(0, 10)];
+    return { type: p?.id_type || (num.length >= 9 && /^[89]/.test(num) ? "31" : "13"), num: num || "222222222", dv: dv || "", name: p?.name || name || "Cuantías menores", address: p?.address || "", city: p?.city || "" };
+  };
+  const key = (t) => t.num + "|" + t.name;
+  // 1001: pagos o abonos en cuenta y retenciones practicadas, por concepto y tercero.
+  const byVT = {};
+  for (const r of rows) (byVT[r.voucher_id + "|" + r.third_id + "|" + r.third_name] ||= []).push(r);
+  const f1001 = {};
+  for (const list of Object.values(byVT)) {
+    const t = third(list[0].third_id, list[0].third_name);
+    const ret = list.filter((r) => /^2365/.test(r.code)).reduce((a, r) => a + n(r.c) - n(r.d), 0);
+    const reteiva = list.filter((r) => /^2367/.test(r.code)).reduce((a, r) => a + n(r.c) - n(r.d), 0);
+    let retAssigned = false;
+    for (const r of list) {
+      const c = EXO_1001.find(([re]) => re.test(r.code));
+      if (!c || !(n(r.d) - n(r.c) > 0)) continue;
+      const x = f1001[c[1] + "|" + key(t)] ||= { concept: c[1], conceptLabel: c[2], t, ded: 0, ret: 0, reteiva: 0 };
+      x.ded += n(r.d) - n(r.c);
+      if (!retAssigned) { x.ret += ret; x.reteiva += reteiva; retAssigned = true; }
+    }
+  }
+  // 1005 IVA descontable y 1006 IVA generado, por tercero.
+  const ivaBy = (re, sign) => {
+    const out = {};
+    for (const r of rows) {
+      if (!re.test(r.code)) continue;
+      const t = third(r.third_id, r.third_name);
+      const x = out[key(t)] ||= { t, value: 0 };
+      x.value += sign * (n(r.d) - n(r.c));
+    }
+    return Object.values(out).filter((x) => x.value);
+  };
+  // 1007 ingresos recibidos por tercero.
+  const f1007 = {};
+  for (const r of rows) {
+    if (!/^4/.test(r.code)) continue;
+    const t = third(r.third_id, r.third_name);
+    const x = f1007[key(t)] ||= { t, value: 0, devol: 0 };
+    if (/^4175/.test(r.code)) x.devol += n(r.d) - n(r.c); else x.value += n(r.c) - n(r.d);
+  }
+  // 1008 cuentas por cobrar y 1009 cuentas por pagar al 31 de diciembre.
+  const saldos = (await env.DB.prepare("SELECT e.account_code AS code, e.third_id, e.third_name, SUM(e.debit - e.credit) AS s FROM acc_entries e JOIN acc_vouchers v ON v.id = e.voucher_id WHERE v.date <= ? AND (e.account_code LIKE '13%' OR e.account_code LIKE '2%') GROUP BY e.account_code, e.third_id, e.third_name").bind(to).all()).results || [];
+  const f1008 = [], f1009 = [];
+  for (const r of saldos) {
+    const s = n(r.s);
+    if (!s) continue;
+    const t = third(r.third_id, r.third_name);
+    if (/^13/.test(r.code) && s > 0) f1008.push({ t, code: r.code, value: s });
+    if (/^2/.test(r.code) && s < 0 && !/^24|^2365|^2367|^2368/.test(r.code)) f1009.push({ t, code: r.code, value: -s });
+  }
+  const tcols = [{ h: "Tipo doc.", w: 7 }, { h: "Número", w: 14 }, { h: "DV", w: 4 }, { h: "Nombre o razón social", w: 32 }, { h: "Dirección", w: 22 }, { h: "Ciudad", w: 12 }];
+  const trow = (t) => [t.type, t.num, t.dv, t.name, t.address, t.city];
+  return [
+    { name: "1001 Pagos", heading: "Formato 1001 · Pagos o abonos en cuenta y retenciones practicadas · " + year, tab: "A45D41", total: true, columns: [{ h: "Concepto", w: 8 }, { h: "Descripción", w: 26 }, ...tcols, { h: "Pago deducible", w: 15, money: true }, { h: "Retención en la fuente", w: 15, money: true }, { h: "ReteIVA", w: 13, money: true }],
+      rows: Object.values(f1001).sort((a, b) => a.concept.localeCompare(b.concept) || b.ded - a.ded).map((x) => [x.concept, x.conceptLabel, ...trow(x.t), x.ded, x.ret, x.reteiva]) },
+    { name: "1005 IVA descontable", heading: "Formato 1005 · IVA descontable · " + year, tab: "5B6D49", total: true, columns: [...tcols, { h: "IVA descontable", w: 15, money: true }], rows: ivaBy(/^240810/, 1).map((x) => [...trow(x.t), x.value]) },
+    { name: "1006 IVA generado", heading: "Formato 1006 · IVA generado · " + year, tab: "5B6D49", total: true, columns: [...tcols, { h: "IVA generado", w: 15, money: true }], rows: ivaBy(/^240805/, -1).map((x) => [...trow(x.t), x.value]) },
+    { name: "1007 Ingresos", heading: "Formato 1007 · Ingresos recibidos · " + year, tab: "8D996E", total: true, columns: [{ h: "Concepto", w: 8 }, ...tcols, { h: "Ingresos brutos", w: 15, money: true }, { h: "Devoluciones", w: 13, money: true }], rows: Object.values(f1007).map((x) => ["4001", ...trow(x.t), x.value, x.devol]) },
+    { name: "1008 Por cobrar", heading: "Formato 1008 · Saldos de cuentas por cobrar al 31 de diciembre de " + year, tab: "8D996E", total: true, columns: [{ h: "Concepto", w: 8 }, ...tcols, { h: "Saldo", w: 15, money: true }], rows: f1008.map((x) => ["1315", ...trow(x.t), x.value]) },
+    { name: "1009 Por pagar", heading: "Formato 1009 · Saldos de cuentas por pagar al 31 de diciembre de " + year, tab: "8D996E", total: true, columns: [{ h: "Concepto", w: 8 }, { h: "Cuenta", w: 9 }, ...tcols, { h: "Saldo", w: 15, money: true }], rows: f1009.map((x) => [/^25/.test(x.code) ? "2203" : /^2205/.test(x.code) ? "2201" : "2206", x.code, ...trow(x.t), x.value]) }
+  ];
+}
+
 // ---- API ----
 export async function handleAccounting(request, env, url, cors, authUser, D) {
   const json = D.json;
@@ -619,6 +813,8 @@ export async function handleAccounting(request, env, url, cors, authUser, D) {
       let v = String(body[k]).trim().slice(0, 40);
       if (k === "start_period" && !isPeriod(v)) return json({ ok: false, error: "Mes de inicio inválido." }, 400, cors);
       if (k === "regime" && !["ordinario", "simple"].includes(v)) return json({ ok: false, error: "Régimen inválido." }, 400, cors);
+      if (k === "iva_period" && !["bimestral", "cuatrimestral"].includes(v)) return json({ ok: false, error: "Periodo de IVA inválido." }, 400, cors);
+      if (k === "taxpayer" && !["juridica", "natural"].includes(v)) return json({ ok: false, error: "Tipo de contribuyente inválido." }, 400, cors);
       if (/rate|^ica_/.test(k) && !(Number(v) >= 0 && Number(v) < 100)) return json({ ok: false, error: "Tarifa inválida: " + k }, 400, cors);
       if (v !== cur[k]) { changes.push(k + ": " + cur[k] + " → " + v); stmts.push(env.DB.prepare("INSERT INTO acc_settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at").bind(k, v, authUser.name, nowIso)); }
     }
@@ -660,6 +856,25 @@ export async function handleAccounting(request, env, url, cors, authUser, D) {
     const bytes = D.buildXlsx(sheets, { title: "Pazionart · Libros contables " + from + (to !== from ? " a " + to : ""), subtitle: "Libros contables · " + from + " a " + to + " · generado el " + today + " · Los estados financieros los certifican el representante legal y el contador" });
     await D.logAudit(env, authUser, { action: "accounting_export", category: "accounting", targetLabel: "Libros " + from + " a " + to, details: diary.length + " asientos" }).catch(() => {});
     return new Response(bytes, { status: 200, headers: { ...cors, "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": 'attachment; filename="libros-' + from + (to !== from ? "-a-" + to : "") + '.xlsx"', "Cache-Control": "no-store" } });
+  }
+  const taxM = p.match(/^\/api\/accounting\/taxes\/(iva|inc|ret|ica|fontur|renta)$/);
+  if (taxM && request.method === "GET") {
+    const from = isPeriod(url.searchParams.get("from")) ? url.searchParams.get("from") : today.slice(0, 7);
+    const to = isPeriod(url.searchParams.get("to")) ? url.searchParams.get("to") : from;
+    if (to < from) return json({ ok: false, error: "El periodo termina antes de empezar." }, 400, cors);
+    const draft = await taxDraft(env, taxM[1], from, to);
+    const open = (await env.DB.prepare("SELECT COUNT(*) AS c FROM acc_periods WHERE status = 'cerrado' AND period BETWEEN ? AND ?").bind(from, to).first())?.c || 0;
+    const months = (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5)) - Number(from.slice(5)) + 1;
+    if (open < months) draft.notes.unshift("Hay meses sin cerrar en este periodo: las cifras pueden cambiar.");
+    return json({ ok: true, draft }, 200, cors);
+  }
+  if (p === "/api/accounting/exogena" && request.method === "GET") {
+    const year = String(url.searchParams.get("year") || "");
+    if (!/^\d{4}$/.test(year)) return json({ ok: false, error: "Año inválido." }, 400, cors);
+    const sheets = await buildExogena(D, env, year);
+    const bytes = D.buildXlsx(sheets, { title: "Pazionart · Información exógena " + year, subtitle: "Borrador de medios magnéticos " + year + " · validar conceptos, cuantías mínimas y formatos con la resolución anual de la DIAN" });
+    await D.logAudit(env, authUser, { action: "accounting_exogena_export", category: "accounting", targetLabel: "Exógena " + year, details: sheets.map((x) => x.name + ": " + x.rows.length).join(", ") }).catch(() => {});
+    return new Response(bytes, { status: 200, headers: { ...cors, "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": 'attachment; filename="exogena-' + year + '.xlsx"', "Cache-Control": "no-store" } });
   }
   return json({ ok: false, error: "Ruta no encontrada." }, 404, cors);
 }
