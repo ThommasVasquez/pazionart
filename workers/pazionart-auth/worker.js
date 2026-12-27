@@ -1,6 +1,6 @@
 import { handleAccounting } from "./accounting.js";
 import { handlePayrollNe } from "./payroll_ne.js";
-import { handleDataProtection } from "./datos.js";
+import { handleDataProtection, runAutoBackup } from "./datos.js";
 import { handleSst, sstAttachmentLabel } from "./sst.js";
 import { handleFinance } from "./finance.js";
 import { handleTalent } from "./talent.js";
@@ -5218,6 +5218,19 @@ function formatCompliance(r, today) {
   };
 }
 __name(formatCompliance, "formatCompliance");
+/** Si hace más de una semana que Sergio no baja una copia, se lo recuerda (la automática queda en la misma nube). */
+async function remindBackupDownload(env) {
+  const last = await env.DB.prepare("SELECT value FROM app_settings WHERE key = 'backup_last_download'").first().catch(() => null);
+  if (last?.value && Date.now() - Date.parse(last.value) < 6.5 * 864e5) return;
+  const owner = ((await env.DB.prepare("SELECT id, email, role FROM users WHERE disabled = 0").all()).results || []).find((u) => isPermissionsOwner(u));
+  if (!owner) return;
+  await notifyUsers(env, { id: "backup", name: "Copias de seguridad" }, [owner.id], {
+    kind: "system", title: "Baja la copia de seguridad de la semana",
+    body: last?.value ? "La última que descargaste fue el " + String(last.value).slice(0, 10) + ". Guárdala en un disco o una nube distinta." : "Aún no has descargado ninguna. Guárdala en un disco o una nube distinta.",
+    section: "compliance"
+  });
+}
+__name(remindBackupDownload, "remindBackupDownload");
 /** Recordatorio diario: 30 (o lo configurado), 15, 7 y 1 día antes; vencidos, una vez por semana. */
 async function remindCompliance(env) {
   const today = todayBogotaIso();
@@ -5786,6 +5799,13 @@ var worker_default = {
       ctx.waitUntil(remindLowStock(env).catch((err) => console.error(JSON.stringify({ event: "low_stock_cron_error", message: String(err) }))));
       ctx.waitUntil(cleanupSecurityLogs(env).catch((err) => console.error(JSON.stringify({ event: "security_cleanup_error", message: String(err) }))));
       ctx.waitUntil(cleanupAssistantFiles(env).catch((err) => console.error(JSON.stringify({ event: "assistant_cleanup_error", message: String(err) }))));
+    }
+    // 2 a. m. en Colombia: copia de seguridad automática. Los lunes a las 8 a. m., recordarle a Sergio bajar una copia fuera de la nube.
+    if (sched.getUTCHours() === 7 && sched.getUTCMinutes() < 5) {
+      ctx.waitUntil(runAutoBackup(env, { todayBogotaIso, zipStore }).then((r) => console.log(JSON.stringify({ event: "auto_backup", ...r }))).catch((err) => console.error(JSON.stringify({ event: "auto_backup_error", message: String(err) }))));
+    }
+    if (sched.getUTCHours() === 13 && sched.getUTCMinutes() < 5 && sched.getUTCDay() === 1) {
+      ctx.waitUntil(remindBackupDownload(env).catch((err) => console.error(JSON.stringify({ event: "backup_reminder_error", message: String(err) }))));
     }
     if (new Date(event.scheduledTime).getUTCMinutes() % 15 === 0) {
       ctx.waitUntil(syncAllIcalFeeds(env).catch((err) => console.error(JSON.stringify({ event: "ical_cron_error", message: String(err) }))));

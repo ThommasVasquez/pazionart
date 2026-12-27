@@ -11,6 +11,58 @@ const KINDS = {
 // Tablas que no van en la copia: sesiones, accesos pendientes y suscripciones del navegador (se regeneran solas).
 const BACKUP_SKIP = new Set(["sessions", "pending_logins", "push_subscriptions", "chat_typing", "sqlite_sequence", "_cf_KV", "d1_migrations"]);
 
+const BACKUP_PREFIX = "backups/";
+const KEEP_DAILY = 14;
+const KEEP_MONTHLY = 24;
+
+/** Arma el zip con todas las tablas (JSON comprimido), la estructura y un inventario de archivos subidos. */
+async function buildBackup(env, D, byName) {
+  const nowIso = new Date().toISOString();
+  const tables = ((await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all()).results || []).map((r) => r.name).filter((n) => !BACKUP_SKIP.has(n) && !n.startsWith("sqlite_"));
+  const files = [];
+  const counts = {};
+  const enc = new TextEncoder();
+  for (const t of tables) {
+    const rows = [];
+    for (let off = 0; ; off += 5000) {
+      const r = (await env.DB.prepare(`SELECT * FROM "${t}" LIMIT 5000 OFFSET ${off}`).all()).results || [];
+      rows.push(...r);
+      if (r.length < 5000) break;
+    }
+    counts[t] = rows.length;
+    files.push({ name: t + ".json.gz", data: await gzip(enc.encode(JSON.stringify(rows))) });
+  }
+  // Inventario de archivos subidos (sin su contenido), para saber qué hay que recuperar si se pierde el almacenamiento.
+  const inventory = [];
+  let cursor;
+  for (let i = 0; i < 40; i++) {
+    const l = await env.FILES.list({ cursor, limit: 1000 });
+    for (const o of l.objects) if (!o.key.startsWith(BACKUP_PREFIX)) inventory.push({ key: o.key, size: o.size, uploaded: o.uploaded });
+    if (!l.truncated) break;
+    cursor = l.cursor;
+  }
+  files.push({ name: "archivos-subidos.json.gz", data: await gzip(enc.encode(JSON.stringify(inventory))) });
+  const schema = ((await env.DB.prepare("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'").all()).results || []).map((r) => r.sql + ";").join("\n\n");
+  const rows = Object.values(counts).reduce((a, b) => a + b, 0);
+  files.unshift({ name: "LEEME.txt", data: enc.encode(`Copia de seguridad de la intranet de Pazionart\nGenerada: ${nowIso} por ${byName}\n\nCada tabla está en un archivo .json.gz (JSON comprimido). schema.sql tiene la estructura.\nNo incluye los archivos subidos (fotos, PDF): archivos-subidos.json.gz es la lista de los ${inventory.length} que hay en el almacenamiento.\nContiene datos personales y contables: guárdala cifrada y fuera de la oficina. Los libros y soportes se conservan 10 años (C. Co. art. 60).\n\nFilas por tabla:\n${Object.entries(counts).map(([k, v]) => k + ": " + v).join("\n")}\n`) }, { name: "schema.sql", data: enc.encode(schema) });
+  return { zip: D.zipStore(files), tables: tables.length, rows, files: inventory.length };
+}
+
+/** Copia nocturna: diaria (se guardan 14) y, el día 1, mensual (se guardan 24). */
+export async function runAutoBackup(env, D, byName = "Copia automática") {
+  const today = D.todayBogotaIso();
+  const b = await buildBackup(env, D, byName);
+  const meta = { httpMetadata: { contentType: "application/zip" }, customMetadata: { tables: String(b.tables), rows: String(b.rows) } };
+  await env.FILES.put(BACKUP_PREFIX + "diaria/" + today + ".zip", b.zip, meta);
+  if (today.endsWith("-01")) await env.FILES.put(BACKUP_PREFIX + "mensual/" + today.slice(0, 7) + ".zip", b.zip, meta);
+  for (const [kind, keep] of [["diaria", KEEP_DAILY], ["mensual", KEEP_MONTHLY]]) {
+    const l = await env.FILES.list({ prefix: BACKUP_PREFIX + kind + "/", limit: 500 });
+    const old = l.objects.map((o) => o.key).sort().reverse().slice(keep);
+    if (old.length) await env.FILES.delete(old);
+  }
+  return { date: today, size: b.zip.length, tables: b.tables, rows: b.rows };
+}
+
 async function gzip(bytes) {
   const s = new Blob([bytes]).stream().pipeThrough(new CompressionStream("gzip"));
   return new Uint8Array(await new Response(s).arrayBuffer());
@@ -24,24 +76,34 @@ export async function handleDataProtection(request, env, url, cors, authUser, D)
 
   if (p === "/api/data-protection/backup" && request.method === "GET") {
     if (!authUser.canManagePermissions) return json({ ok: false, error: "Solo Sergio descarga la copia de seguridad." }, 403, cors);
-    const tables = ((await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all()).results || []).map((r) => r.name).filter((n) => !BACKUP_SKIP.has(n) && !n.startsWith("sqlite_"));
-    const files = [];
-    const counts = {};
-    const enc = new TextEncoder();
-    for (const t of tables) {
-      const rows = [];
-      for (let off = 0; ; off += 5000) {
-        const r = (await env.DB.prepare(`SELECT * FROM "${t}" LIMIT 5000 OFFSET ${off}`).all()).results || [];
-        rows.push(...r);
-        if (r.length < 5000) break;
-      }
-      counts[t] = rows.length;
-      files.push({ name: t + ".json.gz", data: await gzip(enc.encode(JSON.stringify(rows))) });
+    const b = await buildBackup(env, D, authUser.name);
+    await D.logAudit(env, authUser, { action: "database_backup", category: "security", targetLabel: "Copia de seguridad", details: b.tables + " tablas, " + b.rows + " filas" }).catch(() => {});
+    await env.DB.prepare("INSERT INTO app_settings (key, value, updated_at) VALUES ('backup_last_download', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").bind(nowIso, nowIso).run().catch(() => {});
+    return new Response(b.zip, { status: 200, headers: { ...cors, "Content-Type": "application/zip", "Content-Disposition": 'attachment; filename="pazionart-respaldo-' + today + '.zip"', "Cache-Control": "no-store" } });
+  }
+  // Copias automáticas guardadas cada noche en el almacenamiento de archivos.
+  if (p === "/api/data-protection/backups" || p.startsWith("/api/data-protection/backups/")) {
+    if (!authUser.canManagePermissions) return json({ ok: false, error: "Solo Sergio ve las copias de seguridad." }, 403, cors);
+    if (p === "/api/data-protection/backups" && request.method === "GET") {
+      const list = await env.FILES.list({ prefix: BACKUP_PREFIX, limit: 200 });
+      const items = list.objects.map((o) => ({ name: o.key.slice(BACKUP_PREFIX.length), size: o.size, uploaded: o.uploaded, kind: o.key.includes("/mensual/") ? "mensual" : "diaria" })).sort((a, b) => (a.name < b.name ? 1 : -1));
+      const last = await env.DB.prepare("SELECT value FROM app_settings WHERE key = 'backup_last_download'").first().catch(() => null);
+      return json({ ok: true, items, lastDownload: last?.value || null, keepDaily: KEEP_DAILY, keepMonthly: KEEP_MONTHLY }, 200, cors);
     }
-    const schema = ((await env.DB.prepare("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'").all()).results || []).map((r) => r.sql + ";").join("\n\n");
-    files.unshift({ name: "LEEME.txt", data: enc.encode(`Copia de seguridad de la intranet de Pazionart\nGenerada: ${nowIso} por ${authUser.name}\n\nCada tabla está en un archivo .json.gz (JSON comprimido). schema.sql tiene la estructura.\nNo incluye los archivos subidos (fotos, PDF): esos están en el almacenamiento de archivos.\nContiene datos personales y contables: guárdala cifrada y fuera de la oficina. Los libros y soportes se conservan 10 años (C. Co. art. 60).\n\nFilas por tabla:\n${Object.entries(counts).map(([k, v]) => k + ": " + v).join("\n")}\n`) }, { name: "schema.sql", data: enc.encode(schema) });
-    await D.logAudit(env, authUser, { action: "database_backup", category: "security", targetLabel: "Copia de seguridad", details: tables.length + " tablas, " + Object.values(counts).reduce((a, b) => a + b, 0) + " filas" }).catch(() => {});
-    return new Response(D.zipStore(files), { status: 200, headers: { ...cors, "Content-Type": "application/zip", "Content-Disposition": 'attachment; filename="pazionart-respaldo-' + today + '.zip"', "Cache-Control": "no-store" } });
+    if (p === "/api/data-protection/backups/run" && request.method === "POST") {
+      const r = await runAutoBackup(env, D, authUser.name);
+      await D.logAudit(env, authUser, { action: "database_backup", category: "security", targetLabel: "Copia automática hecha a mano", details: r.tables + " tablas, " + r.rows + " filas" }).catch(() => {});
+      return json({ ok: true, ...r }, 200, cors);
+    }
+    const name = decodeURIComponent(p.slice("/api/data-protection/backups/".length));
+    if (request.method === "GET" && /^(diaria|mensual)\/[\d-]+\.zip$/.test(name)) {
+      const obj = await env.FILES.get(BACKUP_PREFIX + name);
+      if (!obj) return json({ ok: false, error: "No existe esa copia." }, 404, cors);
+      await D.logAudit(env, authUser, { action: "database_backup", category: "security", targetLabel: "Copia descargada", details: name }).catch(() => {});
+      await env.DB.prepare("INSERT INTO app_settings (key, value, updated_at) VALUES ('backup_last_download', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").bind(nowIso, nowIso).run().catch(() => {});
+      return new Response(obj.body, { status: 200, headers: { ...cors, "Content-Type": "application/zip", "Content-Disposition": 'attachment; filename="pazionart-respaldo-' + name.replace("/", "-") + '"', "Cache-Control": "no-store" } });
+    }
+    return json({ ok: false, error: "Ruta no encontrada." }, 404, cors);
   }
 
   if (!authUser.canManageOperations) return json({ ok: false, error: "No autorizado." }, 403, cors);
