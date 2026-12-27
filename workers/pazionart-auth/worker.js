@@ -6561,7 +6561,7 @@ var worker_default = {
             env.DB.prepare("SELECT * FROM chat_members WHERE user_id = ?").bind(authUser.id),
             env.DB.prepare("SELECT room_id, read_seq FROM chat_shadow WHERE user_id = ?").bind(authUser.id),
             env.DB.prepare("SELECT m.room_id, m.user_id FROM chat_members m JOIN chat_rooms r ON r.id = m.room_id WHERE m.is_member = 1 AND r.visibility = 'private' AND r.archived = 0"),
-            env.DB.prepare("SELECT m.room_id, m.user_id, m.kind, m.text, m.file_name, m.duration_ms, m.created_at, m.deleted_at FROM chat_rooms r JOIN chat_messages m ON m.room_id = r.id AND m.seq = r.last_seq WHERE r.archived = 0"),
+            env.DB.prepare("SELECT m.id, m.seq, m.room_id, m.user_id, m.kind, m.text, m.file_name, m.duration_ms, m.created_at, m.deleted_at FROM chat_rooms r JOIN chat_messages m ON m.room_id = r.id AND m.seq = r.last_seq WHERE r.archived = 0"),
             env.DB.prepare("SELECT id, name, avatar_url, job_title FROM users WHERE disabled = 0 ORDER BY name COLLATE NOCASE"),
             env.DB.prepare("SELECT version, accepted_at FROM chat_terms WHERE user_id = ? ORDER BY version DESC LIMIT 1").bind(authUser.id),
             env.DB.prepare("SELECT cm.room_id, COUNT(*) AS n FROM chat_mentions cm LEFT JOIN chat_members m ON m.room_id = cm.room_id AND m.user_id = cm.user_id WHERE cm.user_id = ? AND cm.seq > COALESCE(m.read_seq, 0) GROUP BY cm.room_id").bind(authUser.id)
@@ -6603,6 +6603,30 @@ var worker_default = {
             });
           }
           if (marks.length) await env.DB.batch(marks);
+          // Palomitas del último mensaje en la lista, cuando lo envié yo (enviado, entregado o leído).
+          const mineLast = out.filter((o) => o.last && o.last.userId === authUser.id && o.last.kind !== "deleted" && !lastBy.get(o.id)?.deleted_at);
+          if (mineLast.length) {
+            const ids = mineLast.map((o) => o.id);
+            const ph = ids.map(() => "?").join(",");
+            const curs = /* @__PURE__ */ new Map();
+            for (const c of (await env.DB.prepare("SELECT room_id, user_id, delivered_seq, read_seq FROM chat_members WHERE room_id IN (" + ph + ")").bind(...ids).all()).results || []) curs.set(c.room_id + "|" + c.user_id, c);
+            const voiceIds = mineLast.map((o) => lastBy.get(o.id)).filter((m) => m?.kind === "voice").map((m) => m.id);
+            const heard = /* @__PURE__ */ new Set();
+            if (voiceIds.length) for (const h of (await env.DB.prepare("SELECT message_id, user_id FROM chat_heard WHERE message_id IN (" + voiceIds.map(() => "?").join(",") + ")").bind(...voiceIds).all()).results || []) heard.add(h.message_id + "|" + h.user_id);
+            const active = new Set((peopleRes.results || []).map((x) => x.id));
+            for (const o of mineLast) {
+              const r = byId.get(o.id);
+              const parent = r.parent_id ? byId.get(r.parent_id) : null;
+              const scope = r.visibility === "private" ? r.id : parent && parent.visibility === "private" ? parent.id : null;
+              const aud = (scope ? (membersBy.get(scope) || []).filter((x) => active.has(x)) : Array.from(active)).filter((x) => x !== authUser.id);
+              const m = lastBy.get(o.id);
+              if (!aud.length) { o.last.receipt = { s: "sent", r: 0, t: 0 }; continue; }
+              const c = (u) => curs.get(o.id + "|" + u);
+              const delivered = aud.filter((u) => Number(c(u)?.delivered_seq || 0) >= m.seq || Number(c(u)?.read_seq || 0) >= m.seq).length;
+              const read = m.kind === "voice" ? aud.filter((u) => heard.has(m.id + "|" + u)).length : aud.filter((u) => Number(c(u)?.read_seq || 0) >= m.seq).length;
+              o.last.receipt = { s: read === aud.length ? "read" : delivered === aud.length ? "delivered" : "sent", r: read, t: aud.length };
+            }
+          }
           const people = (peopleRes.results || []).map((p) => ({ id: p.id, name: p.name, avatarUrl: p.avatar_url || null, jobTitle: p.job_title || "" }));
           // Reuniones en curso que esta persona puede ver (para el aviso en la pestaña Reuniones).
           const liveRow = await env.DB.prepare(

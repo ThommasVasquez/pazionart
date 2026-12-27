@@ -66,6 +66,8 @@ import {
   type ChatRoom,
   type ChatSearchHit,
   type ChatTyping,
+  chatDraft,
+  saveChatDraft,
 } from "@/lib/chat";
 import { ChatModal, ForwardDialog, MessageInfoDialog, ReactionsDialog } from "./ChatDialogs";
 import ImageAnnotator from "./ImageAnnotator";
@@ -351,7 +353,7 @@ export default function ChatThread({
   const [error, setError] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [older, setOlder] = useState(false);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => chatDraft(meId, room.id));
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [staged, setStaged] = useState<File[]>([]);
   const [action, setAction] = useState<ChatMessage | null>(null);
@@ -757,7 +759,7 @@ export default function ChatThread({
       if (!body && m.kind === "text") return;
       setEditing(null);
       setMq(null);
-      setText("");
+      setText(chatDraft(meId, room.id));
       requestAnimationFrame(() => autosize(inputRef.current));
       if (body !== m.text) void saveEdit(m, body);
       return;
@@ -768,6 +770,7 @@ export default function ChatThread({
     const files = staged;
     setMq(null);
     setText("");
+    saveChatDraft(meId, room.id, "");
     setReplyTo(null);
     setStaged([]);
     requestAnimationFrame(() => autosize(inputRef.current));
@@ -1217,7 +1220,7 @@ export default function ChatThread({
                 type="button"
                 onClick={() => {
                   setEditing(null);
-                  setText("");
+                  setText(chatDraft(meId, room.id));
                 }}
                 className={`p-1.5 rounded-lg cursor-pointer ${t.hover}`}
                 aria-label="Cancelar edición"
@@ -1318,6 +1321,7 @@ export default function ChatThread({
                 value={text}
                 onChange={(e) => {
                   setText(e.target.value);
+                  if (!editing) saveChatDraft(meId, room.id, e.target.value);
                   autosize(e.target);
                   detectMention(e.target);
                   sendTyping(e.target.value.trim() && !editing ? "text" : "");

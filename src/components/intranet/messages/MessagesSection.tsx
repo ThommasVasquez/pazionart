@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bell, BellOff, ChevronDown, EyeOff, GitBranch, Globe2, Loader2, Lock, MailOpen, MessageSquareDot, MessagesSquare, Pin, PinOff, Plus, Search, ShieldCheck, Video } from "lucide-react";
+import { Bell, BellOff, Check, CheckCheck, ChevronDown, EyeOff, GitBranch, Globe2, Loader2, Lock, MailOpen, MessageSquareDot, MessagesSquare, Pin, PinOff, Plus, Search, ShieldCheck, Video } from "lucide-react";
 import type { PazionartUser, TeamMember } from "@/lib/intranet";
-import { chatApi, chatListTime, chatPeerId, chatRoomTitle, chatTypingText, type ChatRoom, type ChatRoomsResponse } from "@/lib/chat";
+import { chatApi, chatDrafts, chatListTime, chatPeerId, chatRoomTitle, chatTypingText, type ChatRoom, type ChatRoomsResponse } from "@/lib/chat";
 import { UserAvatar } from "../ProfileModal";
 import ChatThread from "./ChatThread";
 import { ChatModal, NewChatDialog, NewRoomDialog, RoomSettingsDialog } from "./ChatDialogs";
@@ -139,6 +139,16 @@ export default function MessagesSection({
     const scope = active.visibility === "private" ? active.members : parent?.visibility === "private" ? parent.members : null;
     return people.filter((p) => p.id !== user.id && (!scope || scope.includes(p.id)));
   }, [active, rooms, people, user.id]);
+  const [drafts, setDrafts] = useState<Record<string, string>>(() => (typeof window === "undefined" ? {} : chatDrafts(user.id)));
+  useEffect(() => {
+    const on = () => setDrafts(chatDrafts(user.id));
+    window.addEventListener("pz-chat-draft", on);
+    window.addEventListener("storage", on);
+    return () => {
+      window.removeEventListener("pz-chat-draft", on);
+      window.removeEventListener("storage", on);
+    };
+  }, [user.id]);
   const nameOf = (id: string) => (id === user.id ? "Tú" : people.find((p) => p.id === id)?.name.split(" ")[0] || "Alguien");
 
   // Árbol: conversaciones con sus ramas debajo; lo más reciente arriba.
@@ -214,6 +224,8 @@ export default function MessagesSection({
     const last = r.last;
     const marked = !isActive && !unread && Boolean(r.markedUnread);
     const typingNow = chatTypingText(r.typing, Boolean(r.direct), (id) => personById.get(id)?.name || "Alguien");
+    const draft = isActive ? "" : drafts[r.id]?.trim() || "";
+    const rc = !typingNow && !draft && last && last.userId === user.id && last.kind !== "system" ? last.receipt : undefined;
     return (
       <div key={r.id} className="group relative">
       <button
@@ -259,8 +271,14 @@ export default function MessagesSection({
           </span>
           <span className="flex items-center gap-1.5 mt-0.5">
             <span className={`flex-1 truncate text-xs ${typingNow ? `${t.accent} font-medium` : t.muted}`}>
+              {rc && (rc.s === "sent" ? <Check className="inline w-3.5 h-3.5 mr-0.5 -mt-0.5" aria-label="Enviado" /> : <CheckCheck className={`inline w-3.5 h-3.5 mr-0.5 -mt-0.5 ${rc.s === "read" ? "text-[#53BDEB]" : ""}`} aria-label={rc.s === "read" ? "Leído" : "Entregado"} />)}
               {typingNow ||
-                (last
+                (draft ? (
+                  <>
+                    <span className="text-[#A45D41] font-medium">Borrador: </span>
+                    {draft.replace(/\s+/g, " ")}
+                  </>
+                ) : last
                   ? last.kind === "system" || (r.direct && last.userId !== user.id && r.access !== "hidden")
                     ? last.text
                     : `${nameOf(last.userId)}: ${last.text}`

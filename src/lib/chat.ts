@@ -42,7 +42,39 @@ export interface ChatRoom {
   markedUnread?: boolean;
   /** Quienes están escribiendo o grabando ahora. */
   typing?: ChatTyping[];
-  last?: { userId: string; kind: string; text: string; at: string } | null;
+  last?: { userId: string; kind: string; text: string; at: string; receipt?: ChatReceipt } | null;
+}
+
+// Borradores: lo que se escribió y no se envió, por persona y conversación (solo en este equipo).
+const draftKey = (meId: string, roomId: string) => `pz-chat-draft:${meId}:${roomId}`;
+export function chatDraft(meId: string, roomId: string): string {
+  try {
+    return localStorage.getItem(draftKey(meId, roomId)) || "";
+  } catch {
+    return "";
+  }
+}
+export function saveChatDraft(meId: string, roomId: string, text: string) {
+  try {
+    if (text.trim()) localStorage.setItem(draftKey(meId, roomId), text);
+    else localStorage.removeItem(draftKey(meId, roomId));
+  } catch {
+    /* sin almacenamiento */
+  }
+  window.dispatchEvent(new CustomEvent("pz-chat-draft"));
+}
+export function chatDrafts(meId: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  try {
+    const pre = `pz-chat-draft:${meId}:`;
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k?.startsWith(pre)) out[k.slice(pre.length)] = localStorage.getItem(k) || "";
+    }
+  } catch {
+    /* sin almacenamiento */
+  }
+  return out;
 }
 
 export interface ChatTyping {
