@@ -226,7 +226,8 @@ export async function handleTalent(request, env, url, cors, authUser, D) {
       if (isVideo(materials[idx]) && !prevViewed.includes(idx)) {
         if (prog.index !== idx || Date.now() - prog.startedAt < prog.duration * 1000 - 4000) return json({ ok: false, error: "El video debe verse completo, sin pausar ni adelantar. Empieza de nuevo." }, 400, cors);
         const cps = materials[idx].checkpoints || [];
-        if (cps.some((_, k) => !(prog.cps || []).includes(k))) return json({ ok: false, error: "Faltan preguntas del video por responder. Empieza de nuevo." }, 400, cors);
+        // Una pregunta puesta después del final del video nunca aparece: no se exige.
+        if (cps.some((c, k) => Number(c.at) < Number(prog.duration) - 1 && !(prog.cps || []).includes(k))) return json({ ok: false, error: "Faltan preguntas del video por responder. Empieza de nuevo." }, 400, cors);
       }
       const viewed = Array.from(new Set([...prevViewed, idx])).sort((x, y) => x - y);
       await setA("viewed_json = ?", JSON.stringify(viewed));

@@ -484,7 +484,7 @@ export function TrainingsTab({ data, tone, field, refresh }: { data: TrainingsDa
   const [ids, setIds] = useState<string[]>([]);
   const [required, setRequired] = useState({ all: false, areas: [] as string[], jobTitles: [] as string[] });
   const [links, setLinks] = useState<Array<{ title: string; url: string; cps: CpDraft[] }>>([]);
-  const [files, setFiles] = useState<Array<{ file: File; cps: CpDraft[] }>>([]);
+  const [files, setFiles] = useState<Array<{ file: File; cps: CpDraft[]; duration?: number }>>([]);
   const [quiz, setQuiz] = useState<QuizQ[]>([]);
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState<string | null>(null);
@@ -496,6 +496,10 @@ export function TrainingsTab({ data, tone, field, refresh }: { data: TrainingsDa
   const reqOn = required.all || required.areas.length > 0 || required.jobTitles.length > 0;
   const save = async () => {
     setErr(null);
+    for (const x of files) {
+      const late = x.duration ? cpOut(x.cps).find((c) => c.at >= x.duration! - 1) : null;
+      if (late) return setErr(`La pregunta en ${toMmss(late.at)} de «${x.file.name}» queda después del final del video (dura ${toMmss(Math.floor(x.duration!))}).`);
+    }
     setBusy("Guardando…");
     try {
       const r = await intranetFetch<{ id: string }>("/api/talent/trainings", {
@@ -662,7 +666,7 @@ export function TrainingsTab({ data, tone, field, refresh }: { data: TrainingsDa
               ))}
               {files.map((x, i) => (
                 <div key={i} className="space-y-1">
-                  <p className="text-xs">{x.file.name} · {(x.file.size / 1048576).toFixed(1)} MB <button type="button" onClick={() => setFiles(files.filter((_, j) => j !== i))} className={`underline cursor-pointer ${tone.muted}`}>quitar</button></p>
+                  <p className="text-xs">{x.file.name} · {(x.file.size / 1048576).toFixed(1)} MB{x.duration ? ` · ${toMmss(Math.floor(x.duration))}` : ""} <button type="button" onClick={() => setFiles(files.filter((_, j) => j !== i))} className={`underline cursor-pointer ${tone.muted}`}>quitar</button></p>
                   {x.file.type.startsWith("video/") && <CheckpointEditor value={x.cps} onChange={(cps) => setFiles(files.map((y, j) => (j === i ? { ...y, cps } : y)))} tone={tone} field={field} />}
                 </div>
               ))}
@@ -670,7 +674,16 @@ export function TrainingsTab({ data, tone, field, refresh }: { data: TrainingsDa
                 <button type="button" onClick={() => setLinks([...links, { title: "", url: "", cps: [] }])} className={outline}><Plus className="w-4 h-4" /> Enlace (YouTube…)</button>
                 <label className={outline}>
                   <Upload className="w-4 h-4" /> Archivo (PDF, video, imagen)
-                  <input type="file" multiple accept="application/pdf,video/mp4,video/webm,video/quicktime,image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => { const list = Array.from(e.target.files || []); e.target.value = ""; setFiles([...files, ...list.map((file) => ({ file, cps: [] }))]); }} />
+                  <input type="file" multiple accept="application/pdf,video/mp4,video/webm,video/quicktime,image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => { const list = Array.from(e.target.files || []); e.target.value = ""; setFiles((prev) => [...prev, ...list.map((file) => ({ file, cps: [] }))]);
+                    list.filter((file) => file.type.startsWith("video/")).forEach((file) => {
+                      const v = document.createElement("video");
+                      v.preload = "metadata";
+                      v.src = URL.createObjectURL(file);
+                      v.onloadedmetadata = () => {
+                        URL.revokeObjectURL(v.src);
+                        setFiles((prev) => prev.map((y) => (y.file === file ? { ...y, duration: v.duration } : y)));
+                      };
+                    }); }} />
                 </label>
               </div>
               <p className={`text-[11px] ${tone.muted}`}>Los videos no se pueden pausar ni adelantar: si se pausan, empiezan de nuevo. Puedes poner preguntas que detienen el video en un minuto dado; si la persona falla, el video vuelve a empezar.</p>
