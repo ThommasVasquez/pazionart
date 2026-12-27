@@ -6,6 +6,7 @@ import { intranetFetch, openAuthedFile } from "@/lib/intranet";
 import { Field, Modal, People, fmt, fmtTime, outline, primary, type Employee, type Row, type Tone } from "./talentUi";
 import { ComplianceTab, MyTrainings, TrainingsTab, type ComplianceRow, type MgrTraining, type MyTraining } from "./TrainingsPanel";
 import { CareerAdmin } from "./CareerAdmin";
+import { CredentialsAdmin } from "./FichaAdmin";
 import { MyCareerPanel } from "./MyCareerPanel";
 
 interface Criterion {
@@ -48,6 +49,7 @@ const TABS = [
   { id: "evaluaciones", label: "Evaluaciones de desempeño" },
   { id: "firmas", label: "Contratos y firmas" },
   { id: "carrera", label: "Solicitudes y carrera" },
+  { id: "vencimientos", label: "Documentos y vencimientos" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 const STATUS_CLS: Record<string, string> = { pendiente: "bg-amber-500/15 text-amber-500", firmado: "bg-emerald-500/15 text-emerald-500", rechazado: "bg-red-500/15 text-red-400", borrador: "bg-[#8D996E]/15", enviada: "bg-amber-500/15 text-amber-500", firmada: "bg-emerald-500/15 text-emerald-500" };
@@ -461,6 +463,7 @@ export default function TalentSection({ isLight, canManage }: { isLight: boolean
       {data && tab === "cumplimiento" && <ComplianceTab data={data} tone={tone} />}
       {data && tab === "evaluaciones" && <ReviewsTab data={data} tone={tone} field={field} refresh={refresh} />}
       {tab === "carrera" && canManage && <CareerAdmin tone={tone} field={field} />}
+      {tab === "vencimientos" && canManage && <CredentialsAdmin tone={tone} field={field} />}
       {data && tab === "firmas" && <DocsTab data={data} tone={tone} field={field} refresh={refresh} />}
     </div>
   );

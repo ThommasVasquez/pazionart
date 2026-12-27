@@ -137,7 +137,7 @@ export async function handleTalent(request, env, url, cors, authUser, D) {
   if (p === "/api/talent/me/life" && request.method === "GET") {
     const e = await env.DB.prepare("SELECT * FROM employee_records WHERE user_id = ? ORDER BY CASE status WHEN 'activo' THEN 0 ELSE 1 END LIMIT 1").bind(authUser.id).first();
     if (!e) return json({ ok: true, life: null }, 200, cors);
-    const [att, comps, docs, reviews, exams, deliveries, vac, recs, reqs, goals] = await Promise.all([
+    const [att, comps, docs, reviews, exams, deliveries, vac, recs, reqs, goals, creds] = await Promise.all([
       all("SELECT a.training_id, a.signed_at, a.due_date, a.expires_on, a.cert_code, a.score, t.title, t.modality, t.archived, t.validity_months FROM training_attendance a JOIN trainings t ON t.id = a.training_id WHERE a.employee_id = ?", e.id),
       all("SELECT c.completed_at, c.score, c.hours, c.expires_on, c.cert_number, c.cert_code, t.title FROM training_completions c JOIN trainings t ON t.id = c.training_id WHERE c.employee_id = ? ORDER BY c.completed_at DESC LIMIT 200", e.id),
       all("SELECT id, kind, title, status, signed_at, issued_number, issued_code, due_date, created_at FROM sign_documents WHERE employee_id = ? AND status != 'anulado' ORDER BY created_at DESC LIMIT 100", e.id),
@@ -148,6 +148,7 @@ export async function handleTalent(request, env, url, cors, authUser, D) {
       all("SELECT from_name, source, value, message, created_at FROM recognitions WHERE employee_id = ? ORDER BY created_at DESC LIMIT 100", e.id).catch(() => []),
       all("SELECT kind, status, created_at, decided_at FROM employee_requests WHERE employee_id = ? ORDER BY created_at DESC LIMIT 100", e.id).catch(() => []),
       all("SELECT title, due_date, status, progress, updated_at FROM career_goals WHERE employee_id = ?", e.id).catch(() => []),
+      all("SELECT title, expires_on FROM employee_credentials WHERE employee_id = ? AND archived = 0 AND expires_on IS NOT NULL", e.id).catch(() => []),
     ]);
     const todo = [];
     for (const a of att) {
@@ -158,9 +159,10 @@ export async function handleTalent(request, env, url, cors, authUser, D) {
     }
     for (const d of docs) if (d.status === "pendiente") todo.push({ kind: "doc", urgent: Boolean(d.due_date && d.due_date < today), date: d.due_date, title: "Firmar: " + d.title, section: "mine" });
     for (const r of reviews) if (r.status === "enviada" && !r.employee_signed_at) todo.push({ kind: "review", urgent: false, date: null, title: "Revisar y firmar tu evaluación " + r.period_label, section: "mine" });
-    for (const d of deliveries) if (!d.ack_at) todo.push({ kind: "delivery", urgent: false, date: d.delivered_on, title: "Confirmar que recibiste: " + d.items, section: "sst" });
+    for (const d of deliveries) if (!d.ack_at) todo.push({ kind: "delivery", urgent: false, date: d.delivered_on, title: "Confirmar que recibiste: " + d.items, section: "#dotacion" });
     const lastExam = exams[0];
-    if (lastExam?.next_due && daysBetween(today, lastExam.next_due) <= 45) todo.push({ kind: "exam", urgent: lastExam.next_due < today, date: lastExam.next_due, title: "Examen médico periódico", section: null });
+    if (lastExam?.next_due && daysBetween(today, lastExam.next_due) <= 45) todo.push({ kind: "exam", urgent: lastExam.next_due < today, date: lastExam.next_due, title: "Examen médico periódico", section: "#vencimientos" });
+    for (const c of creds) if (daysBetween(today, c.expires_on) <= 30) todo.push({ kind: "credential", urgent: c.expires_on < today, date: c.expires_on, title: (c.expires_on < today ? "Se venció: " : "Renovar: ") + c.title, section: "#vencimientos" });
     if (e.end_date && e.status !== "retirado" && daysBetween(today, e.end_date) <= 45 && e.end_date >= today) todo.push({ kind: "contract", urgent: false, date: e.end_date, title: "Tu contrato vence: habla con Dirección", section: null });
     todo.sort((x, y) => Number(y.urgent) - Number(x.urgent) || String(x.date || "9999").localeCompare(String(y.date || "9999")));
     const events = [{ date: e.start_date, kind: "start", title: "Ingresaste a Pazionart", detail: [e.job_title, e.area].filter(Boolean).join(" · ") }];
