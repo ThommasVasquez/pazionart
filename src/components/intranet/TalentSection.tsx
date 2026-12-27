@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { CheckCircle2, FileSignature, Loader2, Plus, Upload } from "lucide-react";
+import { StrictFileVideo, StrictYouTube } from "./StrictVideo";
 import { getApiBase, getStoredToken, getTodayBogota, intranetFetch, openAuthedFile } from "@/lib/intranet";
 
 interface Tone {
@@ -19,10 +20,11 @@ interface Criterion {
 }
 type Review = Row & { criteria: Criterion[] };
 interface Material {
-  kind: "enlace" | "pdf" | "video" | "imagen";
+  kind: "enlace" | "youtube" | "pdf" | "video" | "imagen";
   title: string;
   url: string | null;
   fileType: string | null;
+  videoId?: string | null;
 }
 type MyTraining = Row & { materials: Material[]; quiz: Array<{ q: string; options: string[] }>; viewed: number[]; passed: boolean; canSign: boolean };
 interface MgrData {
@@ -190,35 +192,50 @@ function ReviewView({ r, tone }: { r: Review; tone: Tone }) {
 
 function VirtualTraining({ t, tone, onClose }: { t: MyTraining; tone: Tone; onClose: () => void }) {
   const [viewed, setViewed] = useState<number[]>(t.viewed);
-  const [video, setVideo] = useState<{ i: number; url: string } | null>(null);
+  const [videos, setVideos] = useState<Record<number, string>>({});
+  const [current, setCurrent] = useState<number | null>(null);
   const [answers, setAnswers] = useState<number[]>(t.quiz.map(() => -1));
   const [result, setResult] = useState<{ score: number; right: number; total: number; passed: boolean; passScore: number } | null>(null);
   const [passed, setPassed] = useState(t.passed);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const allViewed = t.materials.every((_, i) => viewed.includes(i));
+  const unlocked = (i: number) => t.materials.slice(0, i).every((_, j) => viewed.includes(j));
   const mark = async (i: number) => {
     if (viewed.includes(i)) return;
     try {
       const r = await intranetFetch<{ viewed: number[] }>(`/api/talent/trainings/${t.id}/viewed`, { method: "POST", body: JSON.stringify({ index: i }) });
       setViewed(r.viewed);
+      setCurrent(null);
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
+  const start = async (i: number, duration: number, reason?: string) => {
+    try {
+      await intranetFetch(`/api/talent/trainings/${t.id}/start`, { method: "POST", body: JSON.stringify({ index: i, duration, reason }) });
     } catch (e) {
       setErr((e as Error).message);
     }
   };
   const openMaterial = async (m: Material, i: number) => {
     setErr(null);
+    if (!unlocked(i)) return setErr("Termina primero el material anterior.");
     try {
-      if (m.kind === "enlace" && m.url) window.open(m.url, "_blank", "noopener");
-      else if (m.kind === "video") {
+      if (m.kind === "youtube") return setCurrent(i);
+      if (m.kind === "video") {
+        setCurrent(i);
+        if (videos[i]) return;
         setBusy(true);
         const res = await fetch(`${getApiBase()}/api/talent/trainings/${t.id}/files/${i}`, { headers: { Authorization: `Bearer ${getStoredToken() || ""}` } });
         if (!res.ok) throw new Error("No se pudo cargar el video.");
-        if (video) URL.revokeObjectURL(video.url);
-        setVideo({ i, url: URL.createObjectURL(await res.blob()) });
+        const url = URL.createObjectURL(await res.blob());
+        setVideos((v) => ({ ...v, [i]: url }));
         setBusy(false);
         return;
-      } else await openAuthedFile(`/api/talent/trainings/${t.id}/files/${i}`);
+      }
+      if (m.kind === "enlace" && m.url) window.open(m.url, "_blank", "noopener");
+      else await openAuthedFile(`/api/talent/trainings/${t.id}/files/${i}`);
       await mark(i);
     } catch (e) {
       setBusy(false);
@@ -244,32 +261,41 @@ function VirtualTraining({ t, tone, onClose }: { t: MyTraining; tone: Tone; onCl
     }
   };
   const close = () => {
-    if (video) URL.revokeObjectURL(video.url);
+    Object.values(videos).forEach((u) => URL.revokeObjectURL(u));
     onClose();
   };
+  const LABEL: Record<string, string> = { enlace: "Abrir enlace", youtube: "Ver video", video: "Ver video", pdf: "Abrir PDF", imagen: "Ver imagen" };
   return (
     <Modal title={String(t.title)} tone={tone} onClose={close}>
       {t.content && <p className="text-sm whitespace-pre-wrap">{String(t.content)}</p>}
-      <p className="text-sm font-semibold">1. Material ({viewed.length}/{t.materials.length})</p>
+      <p className="text-sm font-semibold">1. Material en orden ({viewed.length}/{t.materials.length})</p>
       <div className="space-y-1.5">
-        {t.materials.map((m, i) => (
-          <div key={i} className="space-y-1.5">
-            <button type="button" onClick={() => void openMaterial(m, i)} className={`w-full text-left flex items-center gap-2 p-2 rounded-lg border cursor-pointer text-xs ${viewed.includes(i) ? "border-emerald-500/40" : "border-[#8D996E]/25"}`}>
-              {viewed.includes(i) ? <CheckCircle2 className="w-4 h-4 text-emerald-500" /> : <span className="w-4 h-4 rounded-full border border-[#8D996E]/50" />}
-              <span className="flex-1">{m.title}</span>
-              <span className={tone.muted}>{m.kind === "enlace" ? "Abrir enlace" : m.kind === "video" ? "Ver video" : m.kind === "pdf" ? "Abrir PDF" : "Ver imagen"}</span>
-            </button>
-            {video?.i === i && (
-              <video src={video.url} controls autoPlay playsInline className="w-full rounded-lg bg-black" onEnded={() => void mark(i)} onTimeUpdate={(e) => { const v = e.currentTarget; if (v.duration && v.currentTime / v.duration > 0.9) void mark(i); }} />
-            )}
-          </div>
-        ))}
-        {busy && <Loader2 className="w-4 h-4 animate-spin text-[#8D996E]" />}
+        {t.materials.map((m, i) => {
+          const locked = !unlocked(i);
+          const isVid = m.kind === "video" || m.kind === "youtube";
+          return (
+            <div key={i} className="space-y-1.5">
+              <button type="button" disabled={locked} onClick={() => void openMaterial(m, i)} className={`w-full text-left flex items-center gap-2 p-2 rounded-lg border text-xs ${locked ? "opacity-40" : "cursor-pointer"} ${viewed.includes(i) ? "border-emerald-500/40" : current === i ? "border-[#A45D41]" : "border-[#8D996E]/25"}`}>
+                {viewed.includes(i) ? <CheckCircle2 className="w-4 h-4 text-emerald-500" /> : <span className="w-4 h-4 rounded-full border border-[#8D996E]/50 text-[10px] leading-[14px] text-center">{i + 1}</span>}
+                <span className="flex-1">{m.title}</span>
+                <span className={tone.muted}>{locked ? "Bloqueado" : viewed.includes(i) ? "Visto" : LABEL[m.kind]}</span>
+              </button>
+              {current === i && isVid && !viewed.includes(i) && (
+                m.kind === "youtube" && m.videoId ? (
+                  <StrictYouTube videoId={m.videoId} muted={tone.muted} onStart={(d, r) => start(i, d, r)} onDone={() => void mark(i)} />
+                ) : videos[i] ? (
+                  <StrictFileVideo src={videos[i]} muted={tone.muted} onStart={(d, r) => start(i, d, r)} onDone={() => void mark(i)} />
+                ) : null
+              )}
+            </div>
+          );
+        })}
+        {busy && <p className={`text-xs inline-flex items-center gap-2 ${tone.muted}`}><Loader2 className="w-4 h-4 animate-spin text-[#8D996E]" /> Cargando el video…</p>}
       </div>
       {t.quiz.length > 0 && (
         <>
           <p className={`text-sm font-semibold ${allViewed ? "" : "opacity-50"}`}>2. Evaluación {passed && <span className="text-emerald-500">· aprobada</span>}</p>
-          {!allViewed && <p className={`text-xs ${tone.muted}`}>Se habilita cuando revises todo el material{t.materials.some((m) => m.kind === "video") ? " (los videos, casi hasta el final)" : ""}.</p>}
+          {!allViewed && <p className={`text-xs ${tone.muted}`}>Se habilita cuando termines todo el material.</p>}
           {allViewed && !passed && (
             <div className="space-y-3">
               {t.quiz.map((q, i) => (
@@ -531,7 +557,7 @@ function TrainingsTab({ data, tone, field, refresh }: { data: MgrData; tone: Ton
               {t.content && <p className="whitespace-pre-wrap">{String(t.content)}</p>}
               {isV && <p className={tone.muted}>Material: {t.materials.map((m) => m.title).join(" · ") || "—"}{t.quiz.length ? ` · evaluación de ${t.quiz.length} preguntas, mínimo ${t.pass_score}%` : " · sin evaluación"}</p>}
               <p className={tone.muted}>
-                {t.attendees.map((a) => `${a.employee_name}${a.signed_at ? ` ✓${a.score != null ? ` ${a.score}%` : ""}` : isV ? ` (${a.viewed}/${t.materials.length} vistos${Number(a.attempts) ? `, ${a.attempts} intentos, mejor ${a.score}%` : ""})` : " (pendiente)"}`).join(" · ")}
+                {t.attendees.map((a) => `${a.employee_name}${a.signed_at ? ` ✓${a.score != null ? ` ${a.score}%` : ""}` : isV ? ` (${a.viewed}/${t.materials.length} vistos${Number(a.attempts) ? `, ${a.attempts} intentos, mejor ${a.score}%` : ""}${Number(a.restarts) ? `, ${a.restarts} reinicios` : ""})` : " (pendiente)"}`).join(" · ")}
               </p>
               <button type="button" onClick={() => { setAdding(String(t.id)); setAddIds([]); }} className={`underline cursor-pointer ${tone.muted}`}>Agregar personas</button>
             </div>
@@ -549,7 +575,7 @@ function TrainingsTab({ data, tone, field, refresh }: { data: MgrData; tone: Ton
           <div className="flex gap-2 text-xs">
             {(["presencial", "virtual"] as const).map((m) => (
               <button key={m} type="button" onClick={() => setF({ ...f, modality: m })} className={`px-3 py-1.5 rounded-full border cursor-pointer ${f.modality === m ? "border-[#8D996E] bg-[#8D996E]/20" : "border-[#8D996E]/20"}`}>
-                {m === "presencial" ? "Presencial (ya se dictó)" : "Virtual (cada uno a su ritmo)"}
+                {m === "presencial" ? "Presencial (ya se dictó)" : "Virtual (videos y material)"}
               </button>
             ))}
           </div>
@@ -590,7 +616,7 @@ function TrainingsTab({ data, tone, field, refresh }: { data: MgrData; tone: Ton
               {quiz.length > 0 && (
                 <Field label="Puntaje mínimo para aprobar (%)" muted={tone.muted}><input inputMode="numeric" value={f.passScore} onChange={(e) => setF({ ...f, passScore: e.target.value })} className={`${field} !w-28`} /></Field>
               )}
-              <p className={`text-[11px] ${tone.muted}`}>Cada persona abre todo el material, presenta la evaluación (puede repetirla) y firma al terminar. Para una clase en vivo por video, usa Reuniones y regístrala como presencial.</p>
+              <p className={`text-[11px] ${tone.muted}`}>El material se ve en orden. Los videos subidos o de YouTube no se pueden pausar ni adelantar: si se pausan, empiezan de nuevo. Al final presenta la evaluación (puede repetirla) y firma. Para una clase en vivo por video, usa Reuniones y regístrala como presencial.</p>
             </div>
           )}
           <p className={`text-[11px] ${tone.muted}`}>{virtual ? "Quiénes deben hacerla (les llega una notificación):" : "Asistentes: a cada uno le llega una notificación para firmar su asistencia."}</p>
