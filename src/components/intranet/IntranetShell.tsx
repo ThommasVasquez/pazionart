@@ -36,6 +36,7 @@ import {
   Wallet,
   IdCard,
   Receipt,
+  Landmark,
   ChartColumn,
   Banknote,
   BedDouble,
@@ -72,6 +73,7 @@ import { canManageSignage } from "@/lib/signage";
 import OverviewSection, { type IntranetSectionId } from "./OverviewSection";
 import PayrollSection, { MyPayrollRecord } from "./PayrollSection";
 import PayablesSection from "./PayablesSection";
+import AccountingSection from "./AccountingSection";
 import ReportsSection from "./ReportsSection";
 import CashSection from "./CashSection";
 import TurnoversSection from "./TurnoversSection";
@@ -118,6 +120,7 @@ const DEEP_LINK_SECTIONS: IntranetSectionId[] = [
   "shifts",
   "maintenance",
   "compliance",
+  "accounting",
   "platforms",
   "operations",
   "reservations",
@@ -140,7 +143,7 @@ const NAV_GROUPS: Array<{ id: string; label: string; items: IntranetSectionId[] 
   { id: "operacion", label: "Operación", items: ["operations", "shifts", "reservations", "turnovers", "maintenance"] },
   { id: "restaurante", label: "Restaurante y tienda", items: ["restaurant", "shop", "cash"] },
   { id: "recursos", label: "Recursos y comunidad", items: ["library", "cena"] },
-  { id: "admin", label: "Administración", items: ["reports", "payroll", "myrecord", "payables", "compliance", "audit", "users", "permissions"] },
+  { id: "admin", label: "Administración", items: ["reports", "accounting", "payroll", "myrecord", "payables", "compliance", "audit", "users", "permissions"] },
 ];
 
 export default function IntranetShell() {
@@ -937,6 +940,9 @@ export default function IntranetShell() {
     ...(user.canManagePayables
       ? [{ id: "payables" as const, label: "Cuentas por pagar", icon: Receipt }]
       : []),
+    ...(user.canManageAccounting
+      ? [{ id: "accounting" as const, label: "Contabilidad", icon: Landmark }]
+      : []),
     ...(user.canManageOperations
       ? [{ id: "compliance" as const, label: "Vencimientos legales", icon: ShieldCheck }]
       : []),
@@ -1336,6 +1342,7 @@ export default function IntranetShell() {
           )}
 
           {activeSection === "payables" && user.canManagePayables && <PayablesSection isLight={isLight} />}
+          {activeSection === "accounting" && user.canManageAccounting && <AccountingSection isLight={isLight} />}
 
           {activeSection === "reports" && user.canViewReports && <ReportsSection isLight={isLight} />}
 

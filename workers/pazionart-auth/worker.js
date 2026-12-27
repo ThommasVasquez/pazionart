@@ -1,3 +1,4 @@
+import { handleAccounting } from "./accounting.js";
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { value, configurable: true });
 
@@ -145,6 +146,7 @@ var PERMISSION_CAPS = {
   canManagePayroll: "N\xF3mina de todo el equipo",
   canViewAllRecords: "Ver la ficha laboral de todos (solo lectura)",
   canManagePayables: "Cuentas por pagar",
+  canManageAccounting: "Contabilidad e impuestos",
   canViewReports: "Reportes y presupuesto",
   canViewFullAudit: "Bit\xE1cora completa",
   canViewTeamAudit: "Bit\xE1cora operativa del equipo",
@@ -185,6 +187,7 @@ function roleCaps(row) {
     canManagePayroll: seesAll,
     canViewAllRecords: isTop || RECORDS_VIEWER_EMAILS.includes(email),
     canManagePayables: seesAll,
+    canManageAccounting: seesAll,
     canViewReports: seesAll,
     canViewFullAudit: seesAll,
     canViewTeamAudit: isAdminOrSuper,
@@ -236,6 +239,7 @@ function formatUser(row, fallbackLastLoginIso = null) {
     canManagePayroll: caps.canManagePayroll,
     canViewAllRecords: caps.canViewAllRecords,
     canManagePayables: caps.canManagePayables,
+    canManageAccounting: caps.canManageAccounting,
     canViewReports: caps.canViewReports,
     canManageSignage: caps.canManageSignage,
     canApproveDevices: isDeviceApprover(row),
@@ -8490,6 +8494,16 @@ var worker_default = {
       } catch (err) {
         console.error(JSON.stringify({ event: "attachments_error", message: String(err) }));
         return json({ ok: false, error: "Error con los archivos." }, 500, cors);
+      }
+    }
+    if (url.pathname.startsWith("/api/accounting/")) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        return await handleAccounting(request, env, url, cors, authUser, { json, logAudit, makeId, todayBogotaIso, addDaysIso, isIsoDate, safeJsonParse, buildXlsx, sha256Hex, payrollPeriodRange, bogotaUtcBounds });
+      } catch (err) {
+        console.error(JSON.stringify({ event: "accounting_error", message: String(err), stack: String(err?.stack || "").slice(0, 600) }));
+        return json({ ok: false, error: "Error en contabilidad: " + String(err?.message || err) }, 500, cors);
       }
     }
     if (url.pathname.startsWith("/api/payables")) {

@@ -27,6 +27,7 @@ export interface PazionartUser {
   /** Ver la ficha laboral de todos en solo lectura (Sergio la da o la quita en Permisos). */
   canViewAllRecords?: boolean;
   canManagePayables?: boolean;
+  canManageAccounting?: boolean;
   canViewReports?: boolean;
   /** Solo Sergio: autoriza dispositivos y ve la actividad de todo el equipo. */
   canApproveDevices?: boolean;
@@ -593,6 +594,15 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   payee_created: "Proveedor creado",
   payee_updated: "Proveedor actualizado",
   payables_export: "Excel de programación de pago",
+  accounting_sync: "Mes contabilizado",
+  accounting_period_closed: "Mes contable cerrado",
+  accounting_period_reopened: "Mes contable reabierto",
+  accounting_voucher_created: "Comprobante de ajuste contabilizado",
+  accounting_voucher_annulled: "Comprobante anulado",
+  accounting_account_created: "Cuenta contable creada",
+  accounting_account_updated: "Cuenta contable modificada",
+  accounting_settings_updated: "Parámetros contables cambiados",
+  accounting_export: "Libros contables descargados",
   payable_payment_deleted: "Pago anulado",
   payable_voided: "Cuenta por pagar anulada",
   payable_restored: "Cuenta por pagar restaurada",
