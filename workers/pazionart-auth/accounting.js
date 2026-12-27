@@ -1,3 +1,4 @@
+import { buildFinanceExpected, assetByPayable, FINANCE_PUC } from "./finance.js";
 // Contabilidad por partida doble de Pazionart: plan de cuentas basado en el PUC, comprobantes automáticos
 // desde ventas, reservas, compras, pagos y nómina; comprobantes de ajuste; cierres de mes; libros y estados financieros.
 // Regla de oro (C. Co. arts. 56 y 57): un comprobante contabilizado no se edita ni se borra; se anula con otro.
@@ -40,6 +41,7 @@ export const PUC = {
   "6": "Costos de ventas", "61": "Costo de ventas", "6135": "Comercio al por mayor y al por menor", "613595": "Costo de ventas de la tienda",
   "6140": "Hoteles y restaurantes", "614010": "Costo de ventas del restaurante"
 };
+Object.assign(PUC, FINANCE_PUC);
 export const COST_CENTERS = { chalets: "Chalets", restaurante: "Restaurante", tienda: "Tienda", fundacion: "Fundación", casinew: "Casi New", personal: "Personal", general: "General" };
 export const VOUCHER_TYPES = {
   VT: "Ventas del día", FA: "Alojamiento", RC: "Recibo de caja", CC: "Compra o gasto", CE: "Comprobante de egreso", NM: "Nómina", AJ: "Ajuste contable", AN: "Anulación"
@@ -244,8 +246,11 @@ export async function buildExpected(D, env, period) {
 
   // Compras y gastos (cuentas por pagar), en la fecha de la factura.
   const payables = await all("SELECT * FROM payables WHERE status != 'anulada' AND COALESCE(issue_date, substr(datetime(created_at, '-5 hours'), 1, 10)) BETWEEN ? AND ?", from, to);
+  const assetAcc = await assetByPayable(env);
   for (const p of payables) {
     const a = payableAccounts(p, st);
+    // Compra de un activo fijo: va a propiedades, planta y equipo, no al gasto.
+    if (assetAcc.has(p.id)) a.expense = assetAcc.get(p.id);
     const total = n(p.amount_cop), iva = n(p.iva_cop), ret = n(p.retention_cop);
     const third = { third_id: String(p.nit || "").replace(/[^\d-]/g, ""), third_name: p.payee_name };
     const lines = [];
@@ -353,6 +358,7 @@ export async function buildExpected(D, env, period) {
       { account: "281505", debit: n(t.total_cop), cost_center: "restaurante", description: "Propinas repartidas al equipo" },
       { account: "110505", credit: n(t.total_cop), cost_center: "restaurante", description: "Entrega en efectivo" }] });
   }
+  out.push(...await buildFinanceExpected(D, env, period, from, to));
   return out.filter((v) => v.date && v.date.slice(0, 7) === period);
 }
 const CONSUMER_T = { third_id: CONSUMER.id, third_name: CONSUMER.name };

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Ban, BookOpen, ChevronDown, ChevronRight, Download, Loader2, Lock, Plus, Printer, RefreshCw, Search, Trash2, Unlock, X } from "lucide-react";
 import { formatCop, getApiBase, getStoredToken, getTodayBogota, intranetFetch } from "@/lib/intranet";
 import { LETTERHEAD_CSS, letterheadFoot, letterheadTop } from "@/lib/letterhead";
+import { AssetsTab, BankTab, ReceivablesTab } from "./FinanceTabs";
 
 interface Tone {
   isLight: boolean;
@@ -103,6 +104,9 @@ const TABS = [
   { id: "libros", label: "Libros" },
   { id: "estados", label: "Estados financieros" },
   { id: "impuestos", label: "Impuestos" },
+  { id: "cartera", label: "Cartera" },
+  { id: "bancos", label: "Bancos" },
+  { id: "activos", label: "Activos fijos" },
   { id: "cuentas", label: "Plan de cuentas" },
   { id: "parametros", label: "Parámetros" },
 ] as const;
@@ -176,6 +180,9 @@ export default function AccountingSection({ isLight }: { isLight: boolean }) {
       {tab === "estados" && <StatementsTab tone={tone} period={period} />}
       {tab === "impuestos" && <TaxesTab tone={tone} period={period} field={field} />}
       {tab === "cuentas" && <AccountsTab tone={tone} field={field} />}
+      {tab === "cartera" && <ReceivablesTab tone={tone} field={field} />}
+      {tab === "bancos" && <BankTab tone={tone} field={field} period={period} />}
+      {tab === "activos" && <AssetsTab tone={tone} field={field} />}
       {tab === "parametros" && (
         <div className="space-y-5">
           <SettingsTab tone={tone} field={field} />
