@@ -137,7 +137,7 @@ export async function handleTalent(request, env, url, cors, authUser, D) {
   if (p === "/api/talent/me/life" && request.method === "GET") {
     const e = await env.DB.prepare("SELECT * FROM employee_records WHERE user_id = ? ORDER BY CASE status WHEN 'activo' THEN 0 ELSE 1 END LIMIT 1").bind(authUser.id).first();
     if (!e) return json({ ok: true, life: null }, 200, cors);
-    const [att, comps, docs, reviews, exams, deliveries, vac] = await Promise.all([
+    const [att, comps, docs, reviews, exams, deliveries, vac, recs, reqs, goals] = await Promise.all([
       all("SELECT a.training_id, a.signed_at, a.due_date, a.expires_on, a.cert_code, a.score, t.title, t.modality, t.archived, t.validity_months FROM training_attendance a JOIN trainings t ON t.id = a.training_id WHERE a.employee_id = ?", e.id),
       all("SELECT c.completed_at, c.score, c.hours, c.expires_on, c.cert_number, c.cert_code, t.title FROM training_completions c JOIN trainings t ON t.id = c.training_id WHERE c.employee_id = ? ORDER BY c.completed_at DESC LIMIT 200", e.id),
       all("SELECT id, kind, title, status, signed_at, issued_number, issued_code, due_date, created_at FROM sign_documents WHERE employee_id = ? AND status != 'anulado' ORDER BY created_at DESC LIMIT 100", e.id),
@@ -145,6 +145,9 @@ export async function handleTalent(request, env, url, cors, authUser, D) {
       all("SELECT kind, exam_date, result, next_due FROM sst_exams WHERE employee_id = ? ORDER BY exam_date DESC LIMIT 30", e.id).catch(() => []),
       all("SELECT id, kind, delivered_on, items, ack_at FROM sst_deliveries WHERE employee_id = ? ORDER BY delivered_on DESC LIMIT 50", e.id).catch(() => []),
       all("SELECT date_from, date_to, quantity FROM payroll_novelties WHERE employee_id = ? AND type = 'vacaciones' AND status = 'aprobada' ORDER BY date_from DESC LIMIT 30", e.id).catch(() => []),
+      all("SELECT from_name, source, value, message, created_at FROM recognitions WHERE employee_id = ? ORDER BY created_at DESC LIMIT 100", e.id).catch(() => []),
+      all("SELECT kind, status, created_at, decided_at FROM employee_requests WHERE employee_id = ? ORDER BY created_at DESC LIMIT 100", e.id).catch(() => []),
+      all("SELECT title, due_date, status, progress, updated_at FROM career_goals WHERE employee_id = ?", e.id).catch(() => []),
     ]);
     const todo = [];
     for (const a of att) {
@@ -172,8 +175,12 @@ export async function handleTalent(request, env, url, cors, authUser, D) {
     for (const x of exams) events.push({ date: x.exam_date, kind: "exam", title: "Examen médico " + x.kind, detail: x.result === "apto" ? "Apto" : x.result === "apto_restricciones" ? "Apto con recomendaciones" : x.result });
     for (const d of deliveries) events.push({ date: d.delivered_on, kind: "delivery", title: d.kind === "dotacion" ? "Recibiste dotación" : "Recibiste elementos de protección", detail: d.items });
     for (const v of vac) events.push({ date: v.date_from, kind: "vacation", title: "Vacaciones", detail: v.quantity + " días" + (v.date_to ? " hasta " + v.date_to : "") });
-    if (e.exit_date && e.status === "retirado") events.push({ date: e.exit_date, kind: "exit", title: "Terminó tu vínculo", detail: e.exit_reason || "" });
+    for (const r of recs) events.push({ date: r.created_at.slice(0, 10), kind: "recognition", title: "Reconocimiento: " + r.value, detail: "«" + r.message + "» — " + r.from_name });
+    for (const g of goals) if (g.status === "lograda") events.push({ date: g.updated_at.slice(0, 10), kind: "goal", title: "Lograste tu meta", detail: g.title });
+    for (const g of goals) if (g.status === "en_curso" && g.due_date && daysBetween(today, g.due_date) <= 21) todo.push({ kind: "goal", urgent: g.due_date < today, date: g.due_date, title: "Meta: " + g.title + " (" + g.progress + "%)", section: "career" });
+        if (e.exit_date && e.status === "retirado") events.push({ date: e.exit_date, kind: "exit", title: "Terminó tu vínculo", detail: e.exit_reason || "" });
     events.sort((x, y) => y.date.localeCompare(x.date));
+    todo.sort((x, y) => Number(y.urgent) - Number(x.urgent) || String(x.date || "9999").localeCompare(String(y.date || "9999")));
     const certs = comps.filter((c) => c.cert_code).map((c) => ({ title: c.title, number: c.cert_number, code: c.cert_code, date: c.completed_at.slice(0, 10), expiresOn: c.expires_on, vigente: !c.expires_on || c.expires_on >= today }));
     // Solo el certificado más reciente de cada capacitación cuenta como vigente.
     const seenT = new Set();
@@ -184,7 +191,7 @@ export async function handleTalent(request, env, url, cors, authUser, D) {
       today, todo: todo.slice(0, 30), events: events.slice(0, 300), certs,
       docs: docs.map((d) => ({ id: d.id, kind: DOC_KINDS[d.kind] || d.kind, title: d.title, status: d.status, signedAt: d.signed_at, number: d.issued_number, code: d.issued_code })),
       reviews: reviews.map((r) => ({ id: r.id, period: r.period_label, overall: r.overall, reviewer: r.reviewer_name, status: r.status, signedAt: r.employee_signed_at, date: r.created_at.slice(0, 10) })),
-      stats: { trainings: comps.length, hours: totalHours, certsValid: certs.filter((c) => c.vigente).length, lastReview: signedReviews[0]?.overall ?? null, docsSigned: docs.filter((d) => d.signed_at).length },
+      stats: { recognitions: recs.length, goalsDone: goals.filter((g) => g.status === "lograda").length, goalsOpen: goals.filter((g) => g.status === "en_curso").length, requestsPending: reqs.filter((r) => r.status === "pendiente").length, trainings: comps.length, hours: totalHours, certsValid: certs.filter((c) => c.vigente).length, lastReview: signedReviews[0]?.overall ?? null, docsSigned: docs.filter((d) => d.signed_at).length },
       employment: { status: e.status, startDate: e.start_date, endDate: e.end_date, contractType: e.contract_type, jobTitle: e.job_title, area: e.area }
     } }, 200, cors);
   }

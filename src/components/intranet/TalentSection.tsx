@@ -5,6 +5,8 @@ import { FileSignature, Loader2, Plus, Upload } from "lucide-react";
 import { intranetFetch, openAuthedFile } from "@/lib/intranet";
 import { Field, Modal, People, fmt, fmtTime, outline, primary, type Employee, type Row, type Tone } from "./talentUi";
 import { ComplianceTab, MyTrainings, TrainingsTab, type ComplianceRow, type MgrTraining, type MyTraining } from "./TrainingsPanel";
+import { CareerAdmin } from "./CareerAdmin";
+import { MyCareerPanel } from "./MyCareerPanel";
 
 interface Criterion {
   key: string;
@@ -45,6 +47,7 @@ const TABS = [
   { id: "cumplimiento", label: "Cumplimiento" },
   { id: "evaluaciones", label: "Evaluaciones de desempeño" },
   { id: "firmas", label: "Contratos y firmas" },
+  { id: "carrera", label: "Solicitudes y carrera" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 const STATUS_CLS: Record<string, string> = { pendiente: "bg-amber-500/15 text-amber-500", firmado: "bg-emerald-500/15 text-emerald-500", rechazado: "bg-red-500/15 text-red-400", borrador: "bg-[#8D996E]/15", enviada: "bg-amber-500/15 text-amber-500", firmada: "bg-emerald-500/15 text-emerald-500" };
@@ -133,6 +136,12 @@ function ReviewView({ r, tone }: { r: Review; tone: Tone }) {
       ))}
     </div>
   );
+}
+
+/** Solicitudes, plan de carrera y reconocimientos, en la ficha laboral. */
+export function MyCareerFromFicha({ isLight }: { isLight: boolean }) {
+  const tone = talentTone(isLight);
+  return <MyCareerPanel tone={tone} field={talentField(isLight, tone)} />;
 }
 
 /** Lo de cada persona: va en su ficha laboral. */
@@ -451,6 +460,7 @@ export default function TalentSection({ isLight, canManage }: { isLight: boolean
       {data && tab === "capacitaciones" && <TrainingsTab data={data} tone={tone} field={field} refresh={refresh} />}
       {data && tab === "cumplimiento" && <ComplianceTab data={data} tone={tone} />}
       {data && tab === "evaluaciones" && <ReviewsTab data={data} tone={tone} field={field} refresh={refresh} />}
+      {tab === "carrera" && canManage && <CareerAdmin tone={tone} field={field} />}
       {data && tab === "firmas" && <DocsTab data={data} tone={tone} field={field} refresh={refresh} />}
     </div>
   );

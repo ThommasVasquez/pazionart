@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Award, BadgeCheck, CalendarHeart, ChevronDown, ClipboardCheck, FileSignature, FileText, GraduationCap, HardHat, Loader2, Palmtree, Stethoscope, Briefcase, LogOut, Sparkles, AlertTriangle } from "lucide-react";
+import { Flag, Heart, Award, BadgeCheck, CalendarHeart, ChevronDown, ClipboardCheck, FileSignature, FileText, GraduationCap, HardHat, Loader2, Palmtree, Stethoscope, Briefcase, LogOut, Sparkles, AlertTriangle } from "lucide-react";
 import { intranetFetch } from "@/lib/intranet";
 import { LETTERHEAD_CSS, docNumberLine, letterheadFoot, letterheadTop, verificationBlock } from "@/lib/letterhead";
 import { printTrainingCertificate } from "./trainingCertificate";
+import { openCertificate } from "./PayrollSettlement";
 import type { Tone } from "./PayrollPeriods";
 
 interface Todo { kind: string; urgent: boolean; date: string | null; title: string; section: string | null }
@@ -14,11 +15,12 @@ interface Life {
   todo: Todo[];
   events: LifeEvent[];
   certs: Array<{ title: string; number: string; code: string; date: string; expiresOn: string | null; vigente: boolean }>;
-  stats: { trainings: number; hours: number; certsValid: number; lastReview: number | null; docsSigned: number };
+  employment: { status: string; startDate: string; contractType: string };
+  stats: { recognitions: number; goalsDone: number; goalsOpen: number; requestsPending: number; trainings: number; hours: number; certsValid: number; lastReview: number | null; docsSigned: number };
 }
 
 const fmt = (iso: string) => new Date(iso.slice(0, 10) + "T12:00:00Z").toLocaleDateString("es-CO", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-const ICON: Record<string, typeof Award> = { start: Briefcase, anniversary: CalendarHeart, training: GraduationCap, doc: FileSignature, review: ClipboardCheck, exam: Stethoscope, delivery: HardHat, vacation: Palmtree, exit: LogOut, contract: FileText };
+const ICON: Record<string, typeof Award> = { recognition: Heart, goal: Flag, start: Briefcase, anniversary: CalendarHeart, training: GraduationCap, doc: FileSignature, review: ClipboardCheck, exam: Stethoscope, delivery: HardHat, vacation: Palmtree, exit: LogOut, contract: FileText };
 
 const esc = (s: string) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
 const longDate = (iso: string) => new Date(iso + "T12:00:00Z").toLocaleDateString("es-CO", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
@@ -84,18 +86,22 @@ export function MyWorkLife({ tone }: { tone: Tone }) {
   if (!life) return null;
   const go = (t: Todo) => {
     if (t.section === "sst") window.dispatchEvent(new CustomEvent("pz-go", { detail: { section: "sst" } }));
+    else if (t.section === "career") document.getElementById("carrera")?.scrollIntoView({ behavior: "smooth", block: "start" });
     else document.getElementById("lo-mio")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   const tile = `rounded-2xl border p-3 ${tone.surface}`;
+  const thisYear = Number(life.today.slice(0, 4));
+  const incomeYears = Array.from({ length: Math.max(0, thisYear - Number(life.employment.startDate.slice(0, 4))) }, (_, i) => String(thisYear - 1 - i)).slice(0, 6);
   const events = all ? life.events : life.events.slice(0, 8);
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         {[
           ["Capacitaciones terminadas", String(life.stats.trainings), `${life.stats.hours.toLocaleString("es-CO")} h de formación`],
           ["Certificados vigentes", String(life.stats.certsValid), "con QR verificable"],
           ["Última evaluación", life.stats.lastReview != null ? `${life.stats.lastReview.toFixed(1)} / 5` : "—", "de desempeño"],
           ["Documentos firmados", String(life.stats.docsSigned), "contratos, otrosíes y políticas"],
+          ["Reconocimientos", String(life.stats.recognitions), `${life.stats.goalsDone} metas logradas · ${life.stats.goalsOpen} en curso`],
         ].map(([l, v, s]) => (
           <div key={l} className={tile}>
             <p className={`text-[11px] ${tone.muted}`}>{l}</p>
@@ -129,6 +135,14 @@ export function MyWorkLife({ tone }: { tone: Tone }) {
           <button type="button" onClick={() => void printWorkCertificate(false)} className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] text-xs font-semibold cursor-pointer"><FileText className="w-4 h-4" /> Certificado laboral</button>
           <button type="button" onClick={() => void printWorkCertificate(true)} className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-[#8D996E]/30 text-xs font-semibold cursor-pointer"><FileText className="w-4 h-4" /> Con salario</button>
         </div>
+        {life.employment.contractType !== "prestacion" && incomeYears.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className={tone.muted}>Ingresos y retenciones:</span>
+            {incomeYears.map((y) => (
+              <button key={y} type="button" onClick={() => void openCertificate("me", y)} className="px-2.5 py-1 rounded-full border border-[#8D996E]/30 cursor-pointer">{y}</button>
+            ))}
+          </div>
+        )}
         <p className={`text-[11px] ${tone.muted}`}>Sale al instante en la hoja membrete, con número y QR para que el banco o quien lo reciba lo verifique.</p>
         {life.certs.length > 0 && (
           <div className="divide-y divide-[#8D996E]/10">
