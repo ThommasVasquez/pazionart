@@ -28,6 +28,7 @@ export interface PazionartUser {
   canViewAllRecords?: boolean;
   canManagePayables?: boolean;
   canManageAccounting?: boolean;
+  canManageSst?: boolean;
   canViewReports?: boolean;
   /** Solo Sergio: autoriza dispositivos y ve la actividad de todo el equipo. */
   canApproveDevices?: boolean;
@@ -605,6 +606,15 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   accounting_export: "Libros contables descargados",
   accounting_exogena_export: "Información exógena descargada",
   einvoice_read: "Factura electrónica leída",
+  sst_reported: "Reporte de SST",
+  sst_delivery_ack: "Entrega de dotación o EPP confirmada",
+  sst_plan: "Plan anual de SST",
+  sst_risk: "Matriz de peligros",
+  sst_incident: "Seguimiento de accidente o incidente",
+  sst_exam: "Examen médico ocupacional",
+  sst_delivery: "Entrega de dotación o EPP",
+  sst_meeting: "Acta de comité",
+  sst_standard: "Estándar mínimo de SST",
   data_request_created: "Solicitud de datos personales registrada",
   data_request_extended: "Plazo de solicitud de datos prorrogado",
   data_request_responded: "Solicitud de datos personales respondida",

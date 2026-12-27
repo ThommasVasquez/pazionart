@@ -68,6 +68,7 @@ export type IntranetSectionId =
   | "myrecord"
   | "payables"
   | "accounting"
+  | "sst"
   | "reports"
   | "cash"
   | "turnovers"
