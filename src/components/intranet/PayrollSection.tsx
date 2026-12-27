@@ -24,6 +24,7 @@ import {
 import { MyPayrollPanel, NoveltiesTab, PeriodTab, SettingsTab, type Tone } from "./PayrollPeriods";
 import { BenefitsTab, MyBenefitsCard } from "./PayrollBenefits";
 import { SettlementTab } from "./PayrollSettlement";
+import { ElectronicPayrollTab } from "./PayrollElectronic";
 import { MyWorkCard } from "./MyWorkCard";
 import { TipsTab } from "./PayrollTips";
 import Attachments from "./Attachments";
@@ -35,6 +36,7 @@ const TABS = [
   { id: "prestaciones", label: "Prestaciones" },
   { id: "propinas", label: "Propinas" },
   { id: "retiros", label: "Liquidación y certificados" },
+  { id: "electronica", label: "Nómina electrónica" },
   { id: "parametros", label: "Parámetros" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
@@ -205,6 +207,7 @@ function PayrollManager({
       {tab === "prestaciones" && <BenefitsTab tone={tone} />}
       {tab === "propinas" && <TipsTab tone={tone} />}
       {tab === "retiros" && <SettlementTab tone={tone} employees={employees || []} />}
+      {tab === "electronica" && <ElectronicPayrollTab tone={tone} />}
       {tab === "parametros" && <SettingsTab tone={tone} />}
 
       {tab === "fichas" && (<>

@@ -1,4 +1,5 @@
 import { handleAccounting } from "./accounting.js";
+import { handlePayrollNe } from "./payroll_ne.js";
 import { parseUbl, unzip, RETENTION_TABLE, suggestConcept } from "./einvoice.js";
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { value, configurable: true });
@@ -8519,6 +8520,16 @@ var worker_default = {
       } catch (err) {
         console.error(JSON.stringify({ event: "attachments_error", message: String(err) }));
         return json({ ok: false, error: "Error con los archivos." }, 500, cors);
+      }
+    }
+    if (url.pathname.startsWith("/api/payroll-ne/")) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        return await handlePayrollNe(request, env, url, cors, authUser, { json, logAudit, makeId, safeJsonParse, buildXlsx, sha256Hex, payrollPeriodRange, getPayrollSettings, zipStore });
+      } catch (err) {
+        console.error(JSON.stringify({ event: "payroll_ne_error", message: String(err), stack: String(err?.stack || "").slice(0, 600) }));
+        return json({ ok: false, error: "Error en la nómina electrónica." }, 500, cors);
       }
     }
     if (url.pathname.startsWith("/api/accounting/")) {
