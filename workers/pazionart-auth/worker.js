@@ -1,5 +1,6 @@
 import { handleAccounting } from "./accounting.js";
 import { handlePayrollNe } from "./payroll_ne.js";
+import { handleDataProtection } from "./datos.js";
 import { parseUbl, unzip, RETENTION_TABLE, suggestConcept } from "./einvoice.js";
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { value, configurable: true });
@@ -1928,7 +1929,7 @@ var RADIAN_EVENTS = { acuse: { code: "030", label: "Acuse de recibo de la factur
 function businessDaysAfter(iso, days) {
   const d = new Date(iso.slice(0, 10) + "T12:00:00Z");
   let left = days;
-  while (left > 0) { d.setUTCDate(d.getUTCDate() + 1); const w = d.getUTCDay(); if (w !== 0 && w !== 6) left--; }
+  while (left > 0) { d.setUTCDate(d.getUTCDate() + 1); const w = d.getUTCDay(); if (w !== 0 && w !== 6 && !holidayName(d.toISOString().slice(0, 10))) left--; }
   return d.toISOString().slice(0, 10);
 }
 __name(businessDaysAfter, "businessDaysAfter");
@@ -5350,7 +5351,7 @@ var GUEST_DOC_TYPES = { CC: "C\xE9dula de ciudadan\xEDa", CE: "C\xE9dula de extr
 var GUEST_TRIP_REASONS = ["vacaciones", "negocios", "visita_familiar", "evento", "salud", "otro"];
 var GUEST_TRANSPORTS = ["carro_propio", "carro_alquilado", "taxi_app", "bus", "moto", "avion", "otro"];
 var GUEST_RATING_KEYS = ["limpieza", "atencion", "comodidad", "ubicacion", "restaurante"];
-var GUEST_SETTING_KEYS = ["review_google", "review_tripadvisor", "checkin_time", "checkout_time", "arrival_info"];
+var GUEST_SETTING_KEYS = ["review_google", "review_tripadvisor", "checkin_time", "checkout_time", "arrival_info", "sire_hotel_code", "sire_city_code", "sire_codes"];
 async function guestPortalToken(env, reservationId) {
   const row = await env.DB.prepare("SELECT token FROM guest_portal WHERE reservation_id = ?").bind(reservationId).first();
   if (row) return row.token;
@@ -5367,7 +5368,7 @@ function guestPortalUrl(token) {
 __name(guestPortalUrl, "guestPortalUrl");
 async function guestSettings(env) {
   const rows = (await env.DB.prepare("SELECT key, value FROM guest_settings").all().catch(() => ({ results: [] }))).results || [];
-  const out = { review_google: "", review_tripadvisor: "", checkin_time: "15:00", checkout_time: "12:00", arrival_info: "" };
+  const out = { review_google: "", review_tripadvisor: "", checkin_time: "15:00", checkout_time: "12:00", arrival_info: "", sire_hotel_code: "", sire_city_code: "", sire_codes: "{}" };
   for (const r of rows) if (GUEST_SETTING_KEYS.includes(r.key)) out[r.key] = r.value;
   return out;
 }
@@ -5396,6 +5397,12 @@ function guestStage(r, today) {
   return "antes";
 }
 __name(guestStage, "guestStage");
+function sireCodes(raw) {
+  const o = typeof raw === "string" ? safeJsonParse(raw, {}) || {} : raw || {};
+  const pick = (m, keyFn) => Object.fromEntries(Object.entries(m && typeof m === "object" ? m : {}).map(([k, v]) => [keyFn(k), String(v || "").replace(/[^\dA-Za-z]/g, "").slice(0, 10)]).filter(([k, v]) => k && v).slice(0, 400));
+  return { doc: pick(o.doc, (k) => String(k).toUpperCase().slice(0, 4)), country: pick(o.country, (k) => String(k).toUpperCase().slice(0, 2)), place: pick(o.place, (k) => plainLower(k).slice(0, 60)) };
+}
+__name(sireCodes, "sireCodes");
 function formatCheckin(c) {
   if (!c) return null;
   return {
@@ -8078,6 +8085,42 @@ var worker_default = {
             checkin: x.completed_at ? formatCheckin(x) : null,
             survey: x.score ? formatSurvey({ score: x.score, ratings_json: x.ratings_json, comment: x.comment, recommend: x.recommend, created_at: x.survey_at, followed_up_at: x.followed_up_at, followed_up_by_name: x.followed_up_by_name, follow_up_note: x.follow_up_note }) : null
           }));
+          if (url.searchParams.get("format") === "sire") {
+            // Cargue masivo de Migración Colombia (Alojamiento y hospedaje): texto plano separado por tabuladores, sin encabezado,
+            // una fila por extranjero y movimiento (E al entrar, S al salir), con los códigos del SIRE que se guardan en Configuración.
+            const st = await guestSettings(env);
+            const codes = sireCodes(st.sire_codes);
+            const missing = { doc: new Set(), country: new Set(), place: new Set() };
+            if (!st.sire_hotel_code || !st.sire_city_code) return json({ ok: false, error: "Falta el código del establecimiento o de la ciudad en el SIRE (Configuración del registro).", missing: { doc: [], country: [], place: [], setup: true } }, 409, cors);
+            const dmy = (iso) => iso ? iso.slice(8, 10) + "/" + iso.slice(5, 7) + "/" + iso.slice(0, 4) : "";
+            const clean = (t) => String(t || "").replace(/[\t\r\n]+/g, " ").trim().toUpperCase();
+            const lines = [];
+            let people = 0;
+            for (const it of items) {
+              if (!it.checkin) continue;
+              const moves = [["E", it.checkIn], ["S", it.checkOut]].filter(([, d]) => d >= from && d <= to && d <= today);
+              if (!moves.length) continue;
+              for (const g of it.checkin.guests) {
+                if (!g.nationality || g.nationality === "CO") continue;
+                people++;
+                const doc = codes.doc[g.docType], nat = codes.country[g.nationality];
+                const originKey = plainLower(it.checkin.originCity || g.residenceCity || "");
+                const destKey = plainLower(it.checkin.nextDestination || "");
+                const origin = codes.place[originKey] || codes.country[g.residenceCountry || g.nationality];
+                const dest = codes.place[destKey] || (destKey ? null : codes.place["medellin"]);
+                if (!doc) missing.doc.add(g.docType);
+                if (!nat) missing.country.add(g.nationality);
+                if (!origin) originKey ? missing.place.add(it.checkin.originCity || g.residenceCity) : missing.country.add(g.residenceCountry || g.nationality);
+                if (!dest) missing.place.add(it.checkin.nextDestination || "Medellín");
+                const [first] = String(g.lastName || "").trim().split(/\s+/);
+                for (const [mv, d] of moves) lines.push([st.sire_hotel_code, st.sire_city_code, doc, clean(g.docNumber), nat, clean(first), clean(g.firstName), mv, dmy(d), origin, dest, dmy(g.birthDate)].join("\t"));
+              }
+            }
+            if (missing.doc.size || missing.country.size || missing.place.size) return json({ ok: false, error: "Faltan códigos del SIRE para generar el archivo.", missing: { doc: [...missing.doc], country: [...missing.country], place: [...missing.place] } }, 409, cors);
+            if (!lines.length) return json({ ok: false, error: "No hay extranjeros con entrada o salida en esas fechas." }, 404, cors);
+            await logAudit(env, authUser, { action: "guest_registry_exported", category: "reservations", targetLabel: "SIRE " + from + " a " + to, details: people + " extranjeros, " + lines.length + " movimientos" });
+            return new Response(lines.join("\r\n") + "\r\n", { status: 200, headers: { ...cors, "Content-Type": "text/plain; charset=utf-8", "Content-Disposition": 'attachment; filename="sire-' + from + "-a-" + to + '.txt"', "Cache-Control": "no-store" } });
+          }
           if (url.searchParams.get("format") === "csv") {
             const head = ["Chalet", "Entrada", "Salida", "Titular de la reserva", "Persona", "Nombres", "Apellidos", "Tipo de documento", "N\xFAmero de documento", "Nacionalidad", "Fecha de nacimiento", "Ciudad de residencia", "Pa\xEDs de residencia", "Extranjero", "Procedencia", "Destino siguiente", "Motivo de viaje", "Transporte", "Placa", "Tel\xE9fono", "Correo", "Reportado SIRE", "Reportado TRA"];
             const lines = [head.map(csvCell).join(";")];
@@ -8118,7 +8161,7 @@ var worker_default = {
           const body = await request.json().catch(() => null) || {};
           for (const k of GUEST_SETTING_KEYS) {
             if (body[k] === void 0) continue;
-            let v = cleanText(body[k], k === "arrival_info" ? 2000 : 300);
+            let v = k === "sire_codes" ? JSON.stringify(sireCodes(body[k])) : cleanText(body[k], k === "arrival_info" ? 2000 : 300);
             if (k.startsWith("review_") && v && !/^https:\/\/[^\s]+$/.test(v)) return json({ ok: false, error: "El enlace de rese\xF1as debe empezar con https://" }, 400, cors);
             if (k.endsWith("_time") && v && !/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) return json({ ok: false, error: "Hora no v\xE1lida." }, 400, cors);
             await env.DB.prepare("INSERT OR REPLACE INTO guest_settings (key, value, updated_at) VALUES (?, ?, ?)").bind(k, v, nowIso).run();
@@ -8520,6 +8563,16 @@ var worker_default = {
       } catch (err) {
         console.error(JSON.stringify({ event: "attachments_error", message: String(err) }));
         return json({ ok: false, error: "Error con los archivos." }, 500, cors);
+      }
+    }
+    if (url.pathname === "/api/data-protection" || url.pathname.startsWith("/api/data-protection/")) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        return await handleDataProtection(request, env, url, cors, authUser, { json, logAudit, makeId, todayBogotaIso, isIsoDate, safeJsonParse, businessDaysAfter, zipStore });
+      } catch (err) {
+        console.error(JSON.stringify({ event: "data_protection_error", message: String(err), stack: String(err?.stack || "").slice(0, 600) }));
+        return json({ ok: false, error: "Error en datos personales." }, 500, cors);
       }
     }
     if (url.pathname.startsWith("/api/payroll-ne/")) {

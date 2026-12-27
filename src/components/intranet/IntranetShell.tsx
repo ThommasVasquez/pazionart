@@ -1356,7 +1356,7 @@ export default function IntranetShell() {
           {activeSection === "maintenance" && <MaintenanceSection team={team} isLight={isLight} />}
           {activeSection === "mail" && <MailSection isLight={isLight} />}
 
-          {activeSection === "compliance" && user.canManageOperations && <ComplianceSection team={team} isLight={isLight} />}
+          {activeSection === "compliance" && user.canManageOperations && <ComplianceSection team={team} isLight={isLight} isOwner={Boolean(user.canManagePermissions)} />}
 
           {activeSection === "payroll" && (
             <PayrollSection user={user} team={team} isLight={isLight} />

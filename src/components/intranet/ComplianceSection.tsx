@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Archive, CalendarCheck, FileText, Loader2, Plus, RefreshCw, Upload, X } from "lucide-react";
 import { getApiBase, getStoredToken, intranetFetch, type TeamMember } from "@/lib/intranet";
 import Attachments from "./Attachments";
+import DataProtectionPanel from "./DataProtectionPanel";
 
 type State = "vencido" | "por_vencer" | "vigente" | "sin_fecha";
 
@@ -355,7 +356,7 @@ function Suggestions({ data, isLight, onClose, onSaved }: { data: Data; isLight:
   );
 }
 
-export default function ComplianceSection({ team, isLight }: { team: TeamMember[]; isLight: boolean }) {
+export default function ComplianceSection({ team, isLight, isOwner = false }: { team: TeamMember[]; isLight: boolean; isOwner?: boolean }) {
   const [data, setData] = useState<Data | null>(null);
   const [archived, setArchived] = useState(false);
   const [tick, setTick] = useState(0);
@@ -506,6 +507,8 @@ export default function ComplianceSection({ team, isLight }: { team: TeamMember[
           )}
         </>
       )}
+
+      <DataProtectionPanel isLight={isLight} isOwner={isOwner} />
 
       {editing && data && <ItemForm item={editing === "new" ? null : editing} data={data} team={team} isLight={isLight} onClose={() => setEditing(null)} onSaved={refresh} />}
       {renewing && data && <RenewForm item={renewing} data={data} isLight={isLight} onClose={() => setRenewing(null)} onSaved={refresh} />}
