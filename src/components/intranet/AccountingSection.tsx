@@ -11,7 +11,16 @@ interface Tone {
   muted: string;
   field: string;
 }
-type Settings = Record<"start_period" | "regime" | "iva_responsable" | "iva_rate" | "inc_responsable" | "inc_rate" | "niif_group" | "ica_alojamiento" | "ica_restaurante" | "ica_comercio" | "fontur_rate" | "provisions", string>;
+type Settings = Record<"start_period" | "regime" | "iva_responsable" | "iva_rate" | "inc_responsable" | "inc_rate" | "niif_group" | "ica_alojamiento" | "ica_restaurante" | "ica_comercio" | "fontur_rate" | "provisions" | "iva_period" | "ica_avisos" | "fontur_restaurant" | "taxpayer" | "renta_rate", string>;
+interface TaxDraft {
+  kind: string;
+  label: string;
+  from: string;
+  to: string;
+  lines: Array<{ label: string; value: number; base?: number; strong?: boolean; total?: boolean }>;
+  notes: string[];
+  settings: { regime: string; iva_period: string; taxpayer: string };
+}
 interface Overview {
   period: string;
   settings: Settings;
@@ -93,6 +102,7 @@ const TABS = [
   { id: "comprobantes", label: "Comprobantes" },
   { id: "libros", label: "Libros" },
   { id: "estados", label: "Estados financieros" },
+  { id: "impuestos", label: "Impuestos" },
   { id: "cuentas", label: "Plan de cuentas" },
   { id: "parametros", label: "Parámetros" },
 ] as const;
@@ -164,6 +174,7 @@ export default function AccountingSection({ isLight }: { isLight: boolean }) {
       {tab === "comprobantes" && <VouchersTab tone={tone} period={period} field={field} />}
       {tab === "libros" && <BooksTab tone={tone} period={period} field={field} />}
       {tab === "estados" && <StatementsTab tone={tone} period={period} />}
+      {tab === "impuestos" && <TaxesTab tone={tone} period={period} field={field} />}
       {tab === "cuentas" && <AccountsTab tone={tone} field={field} />}
       {tab === "parametros" && <SettingsTab tone={tone} field={field} />}
     </div>
@@ -810,6 +821,153 @@ function StatementsTab({ tone, period }: { tone: Tone; period: string }) {
   );
 }
 
+const TAX_OPTIONS: Array<{ id: string; label: string; months: number | "iva" }> = [
+  { id: "iva", label: "IVA · formulario 300", months: "iva" },
+  { id: "inc", label: "Impuesto al consumo · formulario 310", months: 2 },
+  { id: "ret", label: "Retenciones en la fuente · formulario 350", months: 1 },
+  { id: "fontur", label: "Contribución parafiscal al turismo (Fontur)", months: 3 },
+  { id: "ica", label: "Industria y comercio de Medellín", months: 12 },
+  { id: "renta", label: "Resumen para la declaración de renta", months: 12 },
+];
+const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+
+function taxHtml(d: TaxDraft) {
+  const hasBase = d.lines.some((l) => l.base !== undefined);
+  const rows = d.lines
+    .map((l) => `<tr class="${l.total ? "tot" : l.strong ? "sub" : ""}"><td>${esc(l.label)}</td>${hasBase ? `<td class="n">${l.base !== undefined ? formatCop(l.base) : ""}</td>` : ""}<td class="n">${formatCop(l.value)}</td></tr>`)
+    .join("");
+  return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>${esc(d.label)} ${d.from}</title><style>body{font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1A2219;margin:0;font-size:12.5px}
+h1{font-size:16px;margin:0 0 2px}.s{color:#5A6258;margin:0 0 14px}table{width:100%;border-collapse:collapse}th{text-align:left;font-size:10.5px;text-transform:uppercase;color:#5A6258;border-bottom:1px solid #ccc;padding:5px 0}td{padding:6px 0;border-bottom:1px solid #eee}.n{text-align:right;white-space:nowrap}
+tr.sub td{font-weight:700}tr.tot td{font-weight:800;font-size:14px;border-bottom:2px solid #1A2219}.note{color:#666;font-size:11px;margin:6px 0}${LETTERHEAD_CSS}</style></head><body>${letterheadTop()}<div class="lh-body">
+<h1>Borrador · ${esc(d.label)}</h1><p class="s">Periodo ${esc(d.from)}${d.to !== d.from ? " a " + esc(d.to) : ""} · calculado desde la contabilidad de la intranet</p>
+<table><tr><th>Concepto</th>${hasBase ? '<th class="n">Base</th>' : ""}<th class="n">Valor</th></tr>${rows}</table>
+${d.notes.map((n) => `<p class="note">${esc(n)}</p>`).join("")}<p class="note">Este borrador no reemplaza el formulario oficial: el contador lo revisa, lo diligencia en el portal correspondiente y lo firma.</p></div>${letterheadFoot()}</body></html>`;
+}
+
+function TaxesTab({ tone, period, field }: { tone: Tone; period: string; field: string }) {
+  const [kind, setKind] = useState("iva");
+  const [ivaPeriod, setIvaPeriod] = useState<"bimestral" | "cuatrimestral">("bimestral");
+  const year = Number(period.slice(0, 4));
+  const [y, setY] = useState(year);
+  const opt = TAX_OPTIONS.find((o) => o.id === kind)!;
+  const months = opt.months === "iva" ? (ivaPeriod === "cuatrimestral" ? 4 : 2) : opt.months;
+  const slots = Array.from({ length: 12 / months }, (_, i) => i * months + 1);
+  const currentSlot = slots.filter((m) => m <= Number(period.slice(5))).pop() || 1;
+  const [slot, setSlot] = useState(currentSlot);
+  const startM = slots.includes(slot) ? slot : slots[0];
+  const from = `${y}-${String(startM).padStart(2, "0")}`;
+  const to = `${y}-${String(startM + months - 1).padStart(2, "0")}`;
+  const [draft, setDraft] = useState<TaxDraft | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [exoYear, setExoYear] = useState(year);
+  useEffect(() => {
+    let active = true;
+    intranetFetch<{ draft: TaxDraft }>(`/api/accounting/taxes/${kind}?from=${from}&to=${to}`)
+      .then((d) => {
+        if (!active) return;
+        setDraft(d.draft);
+        setError(null);
+        if (d.draft.settings.iva_period === "cuatrimestral" || d.draft.settings.iva_period === "bimestral") setIvaPeriod(d.draft.settings.iva_period);
+      })
+      .catch((e: Error) => active && setError(e.message));
+    return () => {
+      active = false;
+    };
+  }, [kind, from, to]);
+  const print = () => {
+    if (!draft) return;
+    const w = window.open("", "_blank", "width=860,height=1000");
+    if (!w) return;
+    w.document.write(taxHtml(draft));
+    w.document.close();
+    w.focus();
+    setTimeout(() => w.print(), 300);
+  };
+  const hasBase = draft?.lines.some((l) => l.base !== undefined);
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="block">
+          <span className={`block text-[11px] mb-1 ${tone.muted}`}>Declaración</span>
+          <select value={kind} onChange={(e) => setKind(e.target.value)} className={field}>
+            {TAX_OPTIONS.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className={`block text-[11px] mb-1 ${tone.muted}`}>Año</span>
+          <select value={y} onChange={(e) => setY(Number(e.target.value))} className={field}>
+            {[year, year - 1, year - 2].map((v) => (
+              <option key={v} value={v}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </label>
+        {months < 12 && (
+          <label className="block">
+            <span className={`block text-[11px] mb-1 ${tone.muted}`}>Periodo</span>
+            <select value={startM} onChange={(e) => setSlot(Number(e.target.value))} className={field}>
+              {slots.map((m) => (
+                <option key={m} value={m}>
+                  {months === 1 ? MONTHS[m - 1] : `${MONTHS[m - 1]}–${MONTHS[m + months - 2]}`}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <button type="button" onClick={print} disabled={!draft} className={`${primary} ml-auto`}>
+          <Printer className="w-4 h-4" /> Imprimir borrador
+        </button>
+      </div>
+      <Err msg={error} />
+      {draft && (
+        <div className={`rounded-2xl border p-4 ${tone.surface}`}>
+          <p className="text-sm font-semibold mb-2">
+            {draft.label} · {draft.from}
+            {draft.to !== draft.from ? ` a ${draft.to}` : ""}
+          </p>
+          <div className="divide-y divide-[#8D996E]/12">
+            {draft.lines.map((l) => (
+              <div key={l.label} className={`flex items-center gap-3 py-1.5 text-sm ${l.strong ? "font-semibold" : ""} ${l.total ? "font-bold text-base" : ""}`}>
+                <span className="flex-1">{l.label}</span>
+                {hasBase && <span className={`tabular-nums text-xs w-32 text-right ${tone.muted}`}>{l.base !== undefined ? `base ${formatCop(l.base)}` : ""}</span>}
+                <span className="tabular-nums w-36 text-right">{formatCop(l.value)}</span>
+              </div>
+            ))}
+          </div>
+          {draft.notes.map((n) => (
+            <p key={n} className={`text-[11px] mt-2 ${tone.muted}`}>
+              {n}
+            </p>
+          ))}
+        </div>
+      )}
+      <div className={`rounded-2xl border p-4 space-y-3 ${tone.surface}`}>
+        <p className="text-sm font-semibold">Información exógena (medios magnéticos)</p>
+        <p className={`text-xs ${tone.muted}`}>
+          Formatos 1001 (pagos y retenciones), 1005 y 1006 (IVA), 1007 (ingresos), 1008 (por cobrar) y 1009 (por pagar), por tercero, desde la contabilidad del año. El formato 2276 de rentas de trabajo sale de los certificados de ingresos y retenciones de Nómina.
+        </p>
+        <div className="flex flex-wrap items-end gap-2">
+          <select value={exoYear} onChange={(e) => setExoYear(Number(e.target.value))} className={field}>
+            {[year, year - 1, year - 2].map((v) => (
+              <option key={v} value={v}>
+                {v}
+              </option>
+            ))}
+          </select>
+          <button type="button" onClick={() => void download(`/api/accounting/exogena?year=${exoYear}`, `exogena-${exoYear}.xlsx`)} className={outline}>
+            <Download className="w-4 h-4" /> Descargar exógena
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function AccountsTab({ tone, field }: { tone: Tone; field: string }) {
   const { accounts, reload } = useAccounts();
   const [q, setQ] = useState("");
@@ -945,6 +1103,21 @@ function SettingsTab({ tone, field }: { tone: Tone; field: string }) {
           </select>
         ) })}
         {F({ k: "provisions", label: "Provisionar prestaciones en cada quincena", hint: "Cesantías 8,33 %, intereses 1 %, prima 8,33 % y vacaciones 4,17 %.", children: yesNo("provisions") })}
+        {F({ k: "iva_period", label: "Periodicidad del IVA", hint: "Bimestral si los ingresos del año anterior superaron 92.000 UVT; si no, cuatrimestral.", children: (
+          <select value={s.iva_period} onChange={(e) => set("iva_period", e.target.value)} className={`${field} w-full`}>
+            <option value="bimestral">Bimestral</option>
+            <option value="cuatrimestral">Cuatrimestral</option>
+          </select>
+        ) })}
+        {F({ k: "ica_avisos", label: "Liquida avisos y tableros (15 % del ICA)", children: yesNo("ica_avisos") })}
+        {F({ k: "fontur_restaurant", label: "Incluir el restaurante en la contribución a Fontur", hint: "Solo si el restaurante está en el RNT como prestador turístico.", children: yesNo("fontur_restaurant") })}
+        {F({ k: "taxpayer", label: "Contribuyente", children: (
+          <select value={s.taxpayer} onChange={(e) => set("taxpayer", e.target.value)} className={`${field} w-full`}>
+            <option value="juridica">Persona jurídica (formulario 110)</option>
+            <option value="natural">Persona natural (formulario 210)</option>
+          </select>
+        ) })}
+        {F({ k: "renta_rate", label: "Tarifa de renta (%)", hint: "Tarifa general de sociedades: 35 %." })}
       </div>
       <Err msg={error} />
       <div className="flex items-center gap-3">

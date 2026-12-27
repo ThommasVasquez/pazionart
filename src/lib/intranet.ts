@@ -603,6 +603,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   accounting_account_updated: "Cuenta contable modificada",
   accounting_settings_updated: "Parámetros contables cambiados",
   accounting_export: "Libros contables descargados",
+  accounting_exogena_export: "Información exógena descargada",
   payable_payment_deleted: "Pago anulado",
   payable_voided: "Cuenta por pagar anulada",
   payable_restored: "Cuenta por pagar restaurada",
