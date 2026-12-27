@@ -1,4 +1,5 @@
 import { handleAccounting } from "./accounting.js";
+import { parseUbl, unzip, RETENTION_TABLE, suggestConcept } from "./einvoice.js";
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { value, configurable: true });
 
@@ -1916,17 +1917,41 @@ function formatPayable(r) {
     appliesRetention: Boolean(r.applies_retention), subtotalCop: r.subtotal_cop ?? null, ivaCop: r.iva_cop ?? null, retentionCop: r.retention_cop ?? null,
     bankAccount: r.bank_account || "", paymentRef: r.payment_ref || "", lastPaidAt: r.last_paid || null,
     importId: r.import_id || null, importName: r.import_name || null,
-    payeeInvoicing: r.payee_invoicing || "", dsId: r.ds_id || null, dsNumber: r.ds_number || null
+    payeeInvoicing: r.payee_invoicing || "", dsId: r.ds_id || null, dsNumber: r.ds_number || null,
+    cufe: r.cufe || null, hasEinvoice: Boolean(r.einvoice_key), einvoice: safeJsonParse(r.einvoice_json, null), radian: radianState(r)
   };
 }
 __name(formatPayable, "formatPayable");
+// Eventos RADIAN del comprador (Res. DIAN 000085 de 2022): 030 acuse, 032 recibo del bien o servicio, 033 aceptación expresa, 031 reclamo.
+var RADIAN_EVENTS = { acuse: { code: "030", label: "Acuse de recibo de la factura" }, recibo: { code: "032", label: "Recibo del bien o prestación del servicio" }, aceptacion: { code: "033", label: "Aceptación expresa" }, reclamo: { code: "031", label: "Reclamo de la factura" } };
+function businessDaysAfter(iso, days) {
+  const d = new Date(iso.slice(0, 10) + "T12:00:00Z");
+  let left = days;
+  while (left > 0) { d.setUTCDate(d.getUTCDate() + 1); const w = d.getUTCDay(); if (w !== 0 && w !== 6) left--; }
+  return d.toISOString().slice(0, 10);
+}
+__name(businessDaysAfter, "businessDaysAfter");
+function radianState(r) {
+  if (!r.cufe) return null;
+  const events = safeJsonParse(r.radian_json, []) || [];
+  const has = (k) => events.some((e) => e.event === k);
+  const recibo = events.find((e) => e.event === "recibo");
+  let status = "sin_eventos";
+  if (has("reclamo")) status = "reclamada";
+  else if (has("aceptacion")) status = "aceptada";
+  else if (recibo) status = todayBogotaIso() > businessDaysAfter(recibo.at, 3) ? "aceptada_tacita" : "recibida";
+  else if (has("acuse")) status = "acuse";
+  const next = status === "sin_eventos" ? ["acuse"] : status === "acuse" ? ["recibo"] : status === "recibida" ? ["aceptacion", "reclamo"] : [];
+  return { status, events, next, tacitOn: recibo ? businessDaysAfter(recibo.at, 3) : null };
+}
+__name(radianState, "radianState");
 function formatPayee(r) {
   return {
     id: r.id, nit: r.nit, name: r.name, email: r.email, products: r.products, category: r.category, retention: Boolean(r.retention),
     contactName: r.contact_name, contactPhone: r.contact_phone, contactEmail: r.contact_email, billingName: r.billing_name, billingPhone: r.billing_phone,
     billingEmail: r.billing_email, deliveryDays: r.delivery_days, paymentTerms: r.payment_terms, bankAccount: r.bank_account, accountType: r.account_type,
     bankName: r.bank_name, notes: r.notes, active: Boolean(r.active), billCount: Number(r.bill_count) || 0,
-    invoicing: r.invoicing || "", idType: r.id_type || "", address: r.address || "", city: r.city || ""
+    invoicing: r.invoicing || "", idType: r.id_type || "", address: r.address || "", city: r.city || "", declarante: r.declarante !== 0
   };
 }
 __name(formatPayee, "formatPayee");
@@ -8588,6 +8613,23 @@ var worker_default = {
           if (parsed.error) return json({ ok: false, error: parsed.error }, 400, cors);
           const d = parsed.data;
           const id = makeId("pay");
+          const ei = body?.einvoice;
+          if (ei && typeof ei === "object") {
+            const xmlKey = String(ei.xmlKey || "");
+            if (!/^einvoices\/[a-z0-9_]+\.xml$/.test(xmlKey)) return json({ ok: false, error: "Factura electrónica inválida." }, 400, cors);
+            const stored = await env.FILES.get(xmlKey);
+            if (!stored) return json({ ok: false, error: "Sube de nuevo la factura electrónica." }, 400, cors);
+            const inv = parseUbl(await stored.text());
+            if (!inv.cufe) return json({ ok: false, error: "La factura no trae CUFE." }, 400, cors);
+            const dup = await env.DB.prepare("SELECT id FROM payables WHERE cufe = ? AND status != 'anulada'").bind(inv.cufe).first();
+            if (dup) return json({ ok: false, error: "Esa factura electrónica ya está registrada." }, 409, cors);
+            d.cufe = inv.cufe;
+            d.einvoice_key = xmlKey;
+            d.einvoice_json = JSON.stringify({ number: inv.number, issueDate: inv.issueDate, supplierNit: inv.supplier.nit, supplierName: inv.supplier.name, subtotal: inv.subtotal, iva: inv.taxes.iva, inc: inv.taxes.inc, total: inv.payable, docType: inv.docType });
+            const pdfKey = String(ei.pdfKey || "");
+            if (/^einvoices\/[a-z0-9_]+\.pdf$/.test(pdfKey)) { d.file_key = pdfKey; d.file_name = String(ei.pdfName || "factura.pdf").slice(0, 160); }
+            else { d.file_key = xmlKey; d.file_name = (inv.number || "factura") + ".xml"; }
+          }
           const cols = Object.keys(d);
           await env.DB.prepare("INSERT INTO payables (id, " + cols.join(", ") + ", status, source, created_by, created_at, updated_at) VALUES (?, " + cols.map(() => "?").join(", ") + ", 'pendiente', 'manual', ?, ?, ?)").bind(id, ...cols.map((c) => d[c]), authUser.id, nowIso, nowIso).run();
           await logAudit(env, authUser, { action: "payable_created", category: "payables", targetLabel: d.payee_name, details: (d.concept || d.kind) + " \xB7 vence " + d.due_date });
@@ -8721,6 +8763,75 @@ var worker_default = {
           }
         }
         // ---- Documento soporte a no obligados a facturar y notas de ajuste ----
+        // ---- Factura electrónica del proveedor: se lee el XML (o el ZIP que llega por correo) para llenar la cuenta ----
+        if (url.pathname === "/api/payables/einvoice" && request.method === "POST") {
+          const buf = new Uint8Array(await request.arrayBuffer());
+          if (!buf.length || buf.length > 20 * 1024 * 1024) return json({ ok: false, error: "Sube el ZIP o el XML de la factura (máximo 20 MB)." }, 400, cors);
+          let xmlText = null, pdf = null;
+          const fname = String(url.searchParams.get("name") || "factura").slice(0, 160);
+          if (buf[0] === 0x50 && buf[1] === 0x4b) {
+            const files = await unzip(buf);
+            const xmlF = files.find((f) => /\.xml$/i.test(f.name));
+            if (!xmlF) return json({ ok: false, error: "El ZIP no trae el XML de la factura." }, 400, cors);
+            xmlText = new TextDecoder().decode(xmlF.data);
+            const pdfF = files.find((f) => /\.pdf$/i.test(f.name));
+            if (pdfF) pdf = pdfF;
+          } else xmlText = new TextDecoder().decode(buf);
+          let inv;
+          try { inv = parseUbl(xmlText); } catch (err) { return json({ ok: false, error: String(err.message || err) }, 400, cors); }
+          if (!inv.cufe) return json({ ok: false, error: "La factura no trae CUFE: no parece validada por la DIAN." }, 400, cors);
+          const warnings = [];
+          if (inv.docType !== "Invoice") warnings.push(inv.docType === "CreditNote" ? "Es una nota crédito: registra el valor como descuento de la factura original." : "Es una nota débito.");
+          const st = Object.fromEntries((((await env.DB.prepare("SELECT key, value FROM payables_settings").all().catch(() => ({ results: [] }))).results) || []).map((r) => [r.key, r.value]));
+          const ourNit = String(st.buyer_nit || "").replace(/\D/g, "").slice(0, 9);
+          const custNit = String(inv.customer.nit || "").replace(/\D/g, "").slice(0, 9);
+          if (ourNit && custNit && ourNit !== custNit) warnings.push("La factura está a nombre de otro NIT (" + inv.customer.nit + " · " + inv.customer.name + "), no de Pazionart: no es deducible para Pazionart.");
+          const dup = await env.DB.prepare("SELECT id, payee_name, amount_cop FROM payables WHERE cufe = ? AND status != 'anulada'").bind(inv.cufe).first();
+          const supNit = String(inv.supplier.nit || "").replace(/\D/g, "");
+          const payee = supNit ? await env.DB.prepare("SELECT * FROM payees WHERE replace(replace(replace(nit, '.', ''), '-', ''), ' ', '') LIKE ? LIMIT 1").bind(supNit + "%").first() : null;
+          const lastBill = payee ? await env.DB.prepare("SELECT classification, company, location, kind FROM payables WHERE payee_id = ? ORDER BY created_at DESC LIMIT 1").bind(payee.id).first() : null;
+          const id = makeId("einv");
+          const xmlKey = "einvoices/" + id + ".xml";
+          await env.FILES.put(xmlKey, xmlText, { httpMetadata: { contentType: "application/xml" } });
+          let pdfKey = null;
+          if (pdf) { pdfKey = "einvoices/" + id + ".pdf"; await env.FILES.put(pdfKey, pdf.data, { httpMetadata: { contentType: "application/pdf" } }); }
+          await logAudit(env, authUser, { action: "einvoice_read", category: "payables", targetLabel: (inv.supplier.name || "") + " · " + inv.number, details: "CUFE " + inv.cufe.slice(0, 16) + "… · " + fname });
+          return json({ ok: true, invoice: inv, xmlKey, pdfKey, pdfName: pdf?.name || null, duplicate: dup ? { id: dup.id, label: dup.payee_name + " · " + dup.amount_cop } : null, payee: payee ? formatPayee(payee) : null, last: lastBill || null, warnings }, 200, cors);
+        }
+        const radianM = url.pathname.match(/^\/api\/payables\/([a-z0-9_]+)\/radian$/);
+        if (radianM && request.method === "POST") {
+          const body = await request.json().catch(() => ({}));
+          const r = await env.DB.prepare("SELECT * FROM payables WHERE id = ?").bind(radianM[1]).first();
+          if (!r || !r.cufe) return json({ ok: false, error: "Esa cuenta no tiene factura electrónica." }, 404, cors);
+          const state = radianState(r);
+          const ev = String(body.event || "");
+          if (!RADIAN_EVENTS[ev]) return json({ ok: false, error: "Evento inválido." }, 400, cors);
+          if (!state.next.includes(ev)) return json({ ok: false, error: state.status === "aceptada_tacita" ? "La factura ya quedó aceptada tácitamente (pasaron 3 días hábiles desde el recibo)." : "Ese evento no sigue en el orden: acuse, recibo y luego aceptación o reclamo." }, 409, cors);
+          const reason = String(body.reason || "").trim().slice(0, 300);
+          if (ev === "reclamo" && reason.length < 5) return json({ ok: false, error: "Escribe el motivo del reclamo." }, 400, cors);
+          const events = [...state.events, { event: ev, code: RADIAN_EVENTS[ev].code, label: RADIAN_EVENTS[ev].label, at: nowIso, by: authUser.name, reason, transmitted: false }];
+          await env.DB.prepare("UPDATE payables SET radian_json = ?, updated_at = ? WHERE id = ?").bind(JSON.stringify(events), nowIso, r.id).run();
+          await logAudit(env, authUser, { action: "radian_event", category: "payables", targetLabel: r.payee_name + " · " + (safeJsonParse(r.einvoice_json, {})?.number || r.invoice_ref || ""), details: RADIAN_EVENTS[ev].code + " " + RADIAN_EVENTS[ev].label + (reason ? " · " + reason : "") });
+          return json({ ok: true, radian: radianState({ ...r, radian_json: JSON.stringify(events) }) }, 200, cors);
+        }
+        if (url.pathname === "/api/payables/retention-table" && (request.method === "GET" || request.method === "PUT")) {
+          const cfg = await getPayrollSettings(env);
+          const row = await env.DB.prepare("SELECT value FROM acc_settings WHERE key = 'retention_table'").first().catch(() => null);
+          let table = safeJsonParse(row?.value, null) || RETENTION_TABLE;
+          if (request.method === "PUT") {
+            const body = await request.json().catch(() => ({}));
+            const incoming = Array.isArray(body.table) ? body.table : [];
+            const clean = RETENTION_TABLE.map((d) => {
+              const x = incoming.find((i) => i?.key === d.key) || d;
+              const v = (k) => { const n = Number(x[k]); return n >= 0 && n < 1000 ? n : d[k]; };
+              return { ...d, minUvt: v("minUvt"), rate: v("rate"), rateNoDecl: v("rateNoDecl") };
+            });
+            await env.DB.prepare("INSERT INTO acc_settings (key, value, updated_by, updated_at) VALUES ('retention_table', ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at").bind(JSON.stringify(clean), authUser.name, nowIso).run();
+            await logAudit(env, authUser, { action: "retention_table_updated", category: "payables", targetLabel: "Tabla de retención en la fuente", details: clean.map((c) => c.key + " " + c.minUvt + " UVT " + c.rate + "%").join(", ").slice(0, 380) });
+            table = clean;
+          }
+          return json({ ok: true, uvt: Number(cfg.uvt) || 0, table }, 200, cors);
+        }
         if (url.pathname.startsWith("/api/payables/support-docs")) {
           const settingsRows = (await env.DB.prepare("SELECT key, value FROM payables_settings").all()).results || [];
           const st = Object.fromEntries(settingsRows.map((r) => [r.key, r.value]));
@@ -8871,6 +8982,7 @@ var worker_default = {
           for (const [k, [col, max]] of Object.entries(map)) if (body[k] !== void 0) d[col] = String(body[k] ?? "").trim().slice(0, max);
           if (body.retention !== void 0) d.retention = body.retention ? 1 : 0;
           if (body.active !== void 0) d.active = body.active ? 1 : 0;
+          if (body.declarante !== void 0) d.declarante = body.declarante ? 1 : 0;
           if (body.invoicing !== void 0) { if (!["", "obligado", "no_obligado"].includes(body.invoicing)) return json({ ok: false, error: "Indica si factura o no." }, 400, cors); d.invoicing = body.invoicing; }
           if (body.idType !== void 0) { if (body.idType && !ID_TYPES[body.idType]) return json({ ok: false, error: "Tipo de documento no v\xE1lido." }, 400, cors); d.id_type = body.idType || ""; }
           if (d.name !== void 0 && !d.name) return json({ ok: false, error: "Indica el nombre del proveedor." }, 400, cors);

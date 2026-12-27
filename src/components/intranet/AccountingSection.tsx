@@ -176,7 +176,12 @@ export default function AccountingSection({ isLight }: { isLight: boolean }) {
       {tab === "estados" && <StatementsTab tone={tone} period={period} />}
       {tab === "impuestos" && <TaxesTab tone={tone} period={period} field={field} />}
       {tab === "cuentas" && <AccountsTab tone={tone} field={field} />}
-      {tab === "parametros" && <SettingsTab tone={tone} field={field} />}
+      {tab === "parametros" && (
+        <div className="space-y-5">
+          <SettingsTab tone={tone} field={field} />
+          <RetentionTableCard tone={tone} field={field} />
+        </div>
+      )}
     </div>
   );
 }
@@ -1130,3 +1135,88 @@ function SettingsTab({ tone, field }: { tone: Tone; field: string }) {
   );
 }
 
+interface RetentionRow {
+  key: string;
+  label: string;
+  minUvt: number;
+  rate: number;
+  rateNoDecl: number;
+}
+
+function RetentionTableCard({ tone, field }: { tone: Tone; field: string }) {
+  const [rows, setRows] = useState<RetentionRow[] | null>(null);
+  const [uvt, setUvt] = useState(0);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    intranetFetch<{ uvt: number; table: RetentionRow[] }>("/api/payables/retention-table")
+      .then((d) => {
+        if (!active) return;
+        setRows(d.table);
+        setUvt(d.uvt);
+      })
+      .catch((e: Error) => active && setError(e.message));
+    return () => {
+      active = false;
+    };
+  }, []);
+  if (!rows) return error ? <Err msg={error} /> : null;
+  const set = (i: number, k: "minUvt" | "rate" | "rateNoDecl", v: string) => {
+    setMsg(null);
+    setRows(rows.map((r, j) => (j === i ? { ...r, [k]: Number(v.replace(",", ".")) || 0 } : r)));
+  };
+  const save = async () => {
+    setError(null);
+    try {
+      const d = await intranetFetch<{ table: RetentionRow[] }>("/api/payables/retention-table", { method: "PUT", body: JSON.stringify({ table: rows }) });
+      setRows(d.table);
+      setMsg("Guardada.");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  const cell = `${field} !px-2 !py-1 text-xs w-20 text-right`;
+  return (
+    <div className={`rounded-2xl border p-4 space-y-3 max-w-3xl ${tone.surface}`}>
+      <div>
+        <p className="text-sm font-semibold">Retención en la fuente en compras</p>
+        <p className={`text-xs ${tone.muted}`}>
+          Cuentas por pagar la usa para calcular la retención de cada factura (botón «Calcular»). Vienen las bases del Decreto 1625 de 2016; el Decreto 572 de 2025, que las bajaba a 10 UVT en compras y 2 UVT en servicios, estuvo suspendido en 2026. Confirma con el contador cuál rige. UVT actual: {uvt ? formatCop(uvt) : "sin definir (Nómina › Parámetros)"}.
+        </p>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs min-w-[560px]">
+          <thead className={tone.muted}>
+            <tr>
+              <th className="text-left font-medium py-1">Concepto</th>
+              <th className="text-right font-medium">Base mínima (UVT)</th>
+              <th className="text-right font-medium">Declarante (%)</th>
+              <th className="text-right font-medium">No declarante (%)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={r.key} className="border-t border-[#8D996E]/10">
+                <td className="py-1">
+                  {r.label}
+                  {uvt && r.minUvt ? <span className={`block text-[10.5px] ${tone.muted}`}>desde {formatCop(r.minUvt * uvt)}</span> : null}
+                </td>
+                <td className="text-right"><input value={r.minUvt} onChange={(e) => set(i, "minUvt", e.target.value)} className={cell} /></td>
+                <td className="text-right"><input value={r.rate} onChange={(e) => set(i, "rate", e.target.value)} className={cell} /></td>
+                <td className="text-right"><input value={r.rateNoDecl} onChange={(e) => set(i, "rateNoDecl", e.target.value)} className={cell} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Err msg={error} />
+      <div className="flex items-center gap-3">
+        <button type="button" onClick={() => void save()} className={primary}>
+          Guardar tabla
+        </button>
+        {msg && <span className="text-xs text-emerald-500">{msg}</span>}
+      </div>
+    </div>
+  );
+}
