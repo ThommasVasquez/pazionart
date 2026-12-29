@@ -383,6 +383,7 @@ export default function ChatThread({
   const [annotate, setAnnotate] = useState<{ m: ChatMessage; src: string } | null>(null);
   const [infoMsg, setInfoMsg] = useState<ChatMessage | null>(null);
   const [newBelow, setNewBelow] = useState(0);
+  const [scrolledUp, setScrolledUp] = useState(false);
   const [flash, setFlash] = useState<number | null>(null);
   const [typing, setTyping] = useState<ChatTyping[]>([]);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -439,6 +440,7 @@ export default function ChatThread({
     const el = listRef.current;
     if (el) el.scrollTo({ top: el.scrollHeight, behavior: smooth ? "smooth" : "auto" });
     setNewBelow(0);
+    setScrolledUp(false);
   };
 
   const apply = useCallback((r: ChatMessagesResponse, mode: "initial" | "after" | "before") => {
@@ -507,12 +509,19 @@ export default function ChatThread({
         activity.current = Date.now();
         setLoading(false);
         onRead();
+        // Abre en los últimos mensajes y se mantiene abajo mientras terminan de
+        // cargar imágenes y audios; sin esto, en el móvil la vista se iba al inicio.
+        stick.current = true;
+        const pinBottom = () => { if (stick.current) toBottom(); };
         requestAnimationFrame(() => {
-          const el = listRef.current;
-          const mark = el?.querySelector<HTMLElement>("[data-unread-mark]");
-          if (el && mark) el.scrollTop = Math.max(0, mark.offsetTop - 80);
-          else toBottom();
+          pinBottom();
+          requestAnimationFrame(pinBottom);
+          listRef.current?.querySelectorAll("img").forEach((img) => {
+            if (!img.complete) img.addEventListener("load", pinBottom, { once: true });
+          });
         });
+        window.setTimeout(pinBottom, 150);
+        window.setTimeout(pinBottom, 400);
       } catch (err) {
         if (alive) {
           setError(err instanceof Error ? err.message : "No se pudo abrir la conversación.");
@@ -629,6 +638,7 @@ export default function ChatThread({
 
   const onScroll = () => {
     stick.current = atBottom();
+    setScrolledUp(!stick.current);
     if (stick.current && newBelow) setNewBelow(0);
     const el = listRef.current;
     if (el && el.scrollTop < 120) void loadOlder();
@@ -1167,13 +1177,16 @@ export default function ChatThread({
           )}
           {rendered}
         </div>
-        {newBelow > 0 && (
+        {(newBelow > 0 || scrolledUp) && (
           <button
             type="button"
             onClick={() => toBottom(true)}
-            className={`absolute bottom-3 left-1/2 -translate-x-1/2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold shadow-lg cursor-pointer ${t.primary}`}
+            aria-label="Ir al último mensaje"
+            title="Ir al último mensaje"
+            className={`absolute bottom-3 left-1/2 -translate-x-1/2 inline-flex items-center gap-1.5 ${newBelow > 0 ? "px-3" : "px-2.5"} py-1.5 rounded-full text-xs font-semibold shadow-lg cursor-pointer ${t.primary}`}
           >
-            <ArrowDown className="w-3.5 h-3.5" /> {newBelow} {newBelow === 1 ? "nuevo" : "nuevos"}
+            <ArrowDown className="w-3.5 h-3.5" />
+            {newBelow > 0 && <span>{newBelow} {newBelow === 1 ? "nuevo" : "nuevos"}</span>}
           </button>
         )}
       </div>

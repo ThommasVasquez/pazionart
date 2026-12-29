@@ -25,9 +25,9 @@ import {
   Mail,
   Megaphone,
   Menu,
+  ClipboardList,
   Share2,
   Smartphone,
-  Sparkles,
   Store,
   Users,
   UtensilsCrossed,
@@ -940,7 +940,7 @@ export default function IntranetShell() {
     { id: "escnna", label: "Prevención ESCNNA", icon: ShieldAlert },
     ...(user.canManagePayroll ? [{ id: "talent" as const, label: "Talento humano", icon: GraduationCap }] : []),
     { id: "library", label: "Manual corporativo", icon: FolderOpen },
-    { id: "cena", label: "Cena: inscritos", icon: Sparkles },
+    { id: "cena", label: "Formularios", icon: ClipboardList },
     { id: "phones", label: "Números y WhatsApp", icon: Smartphone },
     { id: "mail", label: "Correo", icon: MailOpen },
     ...(canManageSignage(user)
@@ -988,18 +988,26 @@ export default function IntranetShell() {
     (item) => !NAV_GROUPS.some((group) => group.items.includes(item.id))
   );
 
-  const NOTIFICATION_SECTIONS: IntranetSectionId[] = ["announcements", "operations", "content"];
   const openNotification = (n: NotificationItem) => {
     void notif.markRead([n.id]);
     const section = n.section as IntranetSectionId;
     // Un pedido de chalet abre directo «Tomar pedido» para llevarlo y cobrarlo.
     if (n.kind === "chalet_order") sessionStorage.setItem("pz_rest_tab", "pedido");
-    if (NOTIFICATION_SECTIONS.includes(section)) handleSelectSection(section);
     // Llamada o acta: Mensajes › Reuniones, con esa reunión abierta.
     if (section === "meetings") {
       if (n.ref_id) sessionStorage.setItem("pz_meeting_open", n.ref_id);
       handleSelectSection("meetings");
       if (n.ref_id) window.dispatchEvent(new CustomEvent("pz-meeting-open", { detail: n.ref_id }));
+      return;
+    }
+    // Un aviso de chat abre su conversación.
+    if (section === "messages" && n.ref_id) {
+      sessionStorage.setItem("pz_chat_room", n.ref_id);
+      window.dispatchEvent(new CustomEvent("pz-chat-open", { detail: n.ref_id }));
+    }
+    // Lleva a la sección de la notificación: cualquiera de enlace directo o que el usuario tenga en su menú.
+    if (section && (DEEP_LINK_SECTIONS.includes(section) || navById.has(section))) {
+      handleSelectSection(section);
     }
   };
 

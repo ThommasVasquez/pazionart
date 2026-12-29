@@ -151,10 +151,10 @@ export default function CenaSection({ isLight }: CenaSectionProps) {
       <div className={`rounded-2xl border p-4 sm:p-5 ${surface}`}>
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
-            <h2 className="text-lg font-semibold">Inscritos · Cena bajo las estrellas</h2>
+            <h2 className="text-lg font-semibold">Formularios</h2>
             <p className={`text-xs sm:text-sm ${muted}`}>
-              Registros de pazionart.com y elarcadelaalianza.org. Solo visible para el equipo;
-              cada consulta queda en la bitácora.
+              Cena bajo las estrellas · registros de pazionart.com y elarcadelaalianza.org.
+              Solo visible para el equipo; cada consulta queda en la bitácora.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
