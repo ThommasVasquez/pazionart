@@ -2,6 +2,7 @@ import { handleAccounting } from "./accounting.js";
 import { handlePayrollNe } from "./payroll_ne.js";
 import { handleDataProtection, runAutoBackup } from "./datos.js";
 import { handleSst, sstAttachmentLabel } from "./sst.js";
+import { handleEscnna, escnnaAttachmentLabel } from "./escnna.js";
 import { handleFinance } from "./finance.js";
 import { handleTalent, talentDaily } from "./talent.js";
 import { parseUbl, unzip, RETENTION_TABLE, suggestConcept } from "./einvoice.js";
@@ -142,7 +143,8 @@ var PERMISSION_MODULES = {
   mail: { label: "Correo", prefixes: ["/api/mail"] },
   assistant: { label: "Asistente Apaziona", prefixes: ["/api/assistant"] },
   sst: { label: "SG-SST (reportar y ver entregas)", prefixes: ["/api/sst"] },
-  talent: { label: "Talento humano (capacitaciones, evaluaciones y firmas)", prefixes: ["/api/talent"] }
+  talent: { label: "Talento humano (capacitaciones, evaluaciones y firmas)", prefixes: ["/api/talent"] },
+  escnna: { label: "Prevenci\xF3n ESCNNA", prefixes: ["/api/escnna"] }
 };
 // Lo que cada persona puede administrar (además de ver).
 var PERMISSION_CAPS = {
@@ -156,6 +158,7 @@ var PERMISSION_CAPS = {
   canManagePayables: "Cuentas por pagar",
   canManageAccounting: "Contabilidad e impuestos",
   canManageSst: "Seguridad y salud en el trabajo (SG-SST)",
+  canManageEscnna: "Prevenci\xF3n de ESCNNA: c\xF3digo de conducta, firmas y casos",
   canViewReports: "Reportes y presupuesto",
   canViewFullAudit: "Bit\xE1cora completa",
   canViewTeamAudit: "Bit\xE1cora operativa del equipo",
@@ -198,6 +201,7 @@ function roleCaps(row) {
     canManagePayables: seesAll,
     canManageAccounting: seesAll,
     canManageSst: isAdminOrSuper,
+    canManageEscnna: isAdminOrSuper,
     canViewReports: seesAll,
     canViewFullAudit: seesAll,
     canViewTeamAudit: isAdminOrSuper,
@@ -251,6 +255,7 @@ function formatUser(row, fallbackLastLoginIso = null) {
     canManagePayables: caps.canManagePayables,
     canManageAccounting: caps.canManageAccounting,
     canManageSst: caps.canManageSst,
+    canManageEscnna: caps.canManageEscnna,
     canViewReports: caps.canViewReports,
     canManageSignage: caps.canManageSignage,
     canApproveDevices: isDeviceApprover(row),
@@ -2125,7 +2130,8 @@ var ATTACHMENT_KINDS = {
   maintenance: { label: "Mantenimiento", module: "maintenance", category: "operations" },
   purchase: { label: "Compra de mercado", module: "restaurant", category: "operations" },
   compliance: { label: "Vencimiento legal", module: "compliance", category: "compliance" },
-  sst: { label: "SG-SST", module: "sst", category: "sst" }
+  sst: { label: "SG-SST", module: "sst", category: "sst" },
+  escnna: { label: "Prevenci\xF3n ESCNNA", module: "escnna", category: "escnna" }
 };
 var ATTACHMENT_MAX_BYTES = 15 * 1024 * 1024;
 /** Permiso general por tipo (sin mirar el registro): para contar adjuntos en listas. */
@@ -2136,6 +2142,7 @@ function attachmentKindAllowed(user, kind) {
   if (kind === "payee") return Boolean(user.canManagePayables);
   if (kind === "purchase" || kind === "compliance") return Boolean(user.canManageOperations);
   if (kind === "sst") return true;
+  if (kind === "escnna") return true;
   return true;
 }
 __name(attachmentKindAllowed, "attachmentKindAllowed");
@@ -2177,6 +2184,17 @@ async function attachmentAccess(env, user, kind, entityId) {
     // Quien reportó puede subir y ver las fotos de su propio reporte.
     if (entityId.startsWith("sstinc_")) {
       const own = await one("SELECT reported_by_id FROM sst_incidents WHERE id = ?");
+      if (own?.reported_by_id === user.id) return { view: true, edit: true, manage: false, label };
+    }
+    return null;
+  }
+  if (kind === "escnna") {
+    const label = await escnnaAttachmentLabel(env, entityId);
+    if (!label) return null;
+    if (user.canManageEscnna) return { view: true, edit: true, manage: true, label };
+    // Quien reportó un caso puede adjuntar y ver su propia evidencia.
+    if (entityId.startsWith("escncase_")) {
+      const own = await one("SELECT reported_by_id FROM escnna_cases WHERE id = ?");
       if (own?.reported_by_id === user.id) return { view: true, edit: true, manage: false, label };
     }
     return null;
@@ -8695,6 +8713,21 @@ var worker_default = {
       } catch (err) {
         console.error(JSON.stringify({ event: "sst_error", message: String(err), stack: String(err?.stack || "").slice(0, 600) }));
         return json({ ok: false, error: "Error en el SG-SST." }, 500, cors);
+      }
+    }
+    if (url.pathname === "/api/escnna" || url.pathname.startsWith("/api/escnna/")) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        const notify = (actor, ids, n) => notifyUsers(env, actor, ids, n);
+        const notifyEscnnaManagers = async (actor, n) => {
+          const rows = (await env.DB.prepare("SELECT * FROM users WHERE disabled = 0").all()).results || [];
+          return notifyUsers(env, actor, rows.map((r) => formatUser(r)).filter((u) => u.canManageEscnna).map((u) => u.id), n);
+        };
+        return await handleEscnna(request, env, url, cors, authUser, { json, logAudit, makeId, todayBogotaIso, addDaysIso, isIsoDate, notify, notifyEscnnaManagers });
+      } catch (err) {
+        console.error(JSON.stringify({ event: "escnna_error", message: String(err), stack: String(err?.stack || "").slice(0, 600) }));
+        return json({ ok: false, error: "Error en prevenci\xF3n de ESCNNA." }, 500, cors);
       }
     }
     if (url.pathname === "/api/data-protection" || url.pathname.startsWith("/api/data-protection/")) {

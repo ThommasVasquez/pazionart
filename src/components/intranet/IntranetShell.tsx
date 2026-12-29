@@ -43,6 +43,7 @@ import {
   Banknote,
   BedDouble,
   CalendarClock,
+  ShieldAlert,
   ShieldCheck,
   Wrench,
   MailOpen,
@@ -77,6 +78,7 @@ import PayrollSection, { MyPayrollRecord } from "./PayrollSection";
 import PayablesSection from "./PayablesSection";
 import AccountingSection from "./AccountingSection";
 import SstSection from "./SstSection";
+import EscnnaSection from "./EscnnaSection";
 import TalentSection from "./TalentSection";
 import ReportsSection from "./ReportsSection";
 import CashSection from "./CashSection";
@@ -126,6 +128,7 @@ const DEEP_LINK_SECTIONS: IntranetSectionId[] = [
   "compliance",
   "accounting",
   "sst",
+  "escnna",
   "talent",
   "payables",
   "platforms",
@@ -147,7 +150,7 @@ const clampSidebar = (w: number) => Math.round(Math.min(SIDEBAR_MAX, Math.max(SI
 const NAV_GROUPS: Array<{ id: string; label: string; items: IntranetSectionId[] }> = [
   { id: "comunicacion", label: "Comunicación", items: ["messages", "announcements", "mail", "phones"] },
   { id: "redes", label: "Redes y contenido", items: ["content", "platforms", "signage"] },
-  { id: "operacion", label: "Operación", items: ["operations", "shifts", "reservations", "turnovers", "maintenance", "sst"] },
+  { id: "operacion", label: "Operación", items: ["operations", "shifts", "reservations", "turnovers", "maintenance", "sst", "escnna"] },
   { id: "restaurante", label: "Restaurante y tienda", items: ["restaurant", "shop", "cash"] },
   { id: "recursos", label: "Recursos y comunidad", items: ["library", "cena"] },
   { id: "admin", label: "Administración", items: ["reports", "accounting", "payroll", "myrecord", "talent", "payables", "compliance", "audit", "users", "permissions"] },
@@ -927,6 +930,7 @@ export default function IntranetShell() {
     { id: "shifts", label: "Turnos del equipo", icon: CalendarClock },
     { id: "maintenance", label: "Mantenimiento", icon: Wrench },
     { id: "sst", label: "Seguridad y salud (SST)", icon: HardHat },
+    { id: "escnna", label: "Prevención ESCNNA", icon: ShieldAlert },
     { id: "talent", label: "Talento humano", icon: GraduationCap },
     { id: "library", label: "Manual corporativo", icon: FolderOpen },
     { id: "cena", label: "Cena: inscritos", icon: Sparkles },
@@ -1353,6 +1357,7 @@ export default function IntranetShell() {
           {activeSection === "payables" && user.canManagePayables && <PayablesSection isLight={isLight} />}
           {activeSection === "accounting" && user.canManageAccounting && <AccountingSection isLight={isLight} />}
           {activeSection === "sst" && <SstSection isLight={isLight} canManage={Boolean(user.canManageSst)} />}
+          {activeSection === "escnna" && <EscnnaSection isLight={isLight} canManage={Boolean(user.canManageEscnna)} />}
           {activeSection === "talent" && <TalentSection isLight={isLight} canManage={Boolean(user.canManagePayroll)} />}
 
           {activeSection === "reports" && user.canViewReports && <ReportsSection isLight={isLight} />}

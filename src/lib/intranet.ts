@@ -29,6 +29,7 @@ export interface PazionartUser {
   canManagePayables?: boolean;
   canManageAccounting?: boolean;
   canManageSst?: boolean;
+  canManageEscnna?: boolean;
   canViewReports?: boolean;
   /** Solo Sergio: autoriza dispositivos y ve la actividad de todo el equipo. */
   canApproveDevices?: boolean;

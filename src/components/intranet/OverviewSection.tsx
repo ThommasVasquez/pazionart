@@ -69,6 +69,7 @@ export type IntranetSectionId =
   | "payables"
   | "accounting"
   | "sst"
+  | "escnna"
   | "talent"
   | "reports"
   | "cash"
