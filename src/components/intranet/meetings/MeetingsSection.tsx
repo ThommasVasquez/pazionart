@@ -3,24 +3,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
+  CalendarClock,
   Check,
   CheckSquare,
   ClipboardList,
+  Clock,
   Copy,
   Download,
   FileText,
   Gavel,
   Loader2,
   PhoneCall,
+  Play,
   Plus,
   RefreshCw,
   Search,
   Sparkles,
   Users,
   Video,
+  X,
 } from "lucide-react";
 import type { PazionartUser } from "@/lib/intranet";
-import { actaText, joinMeeting, meetingsApi, type Meeting, type MeetingDetail, type MeetingKind, type MeetingsResponse } from "@/lib/meetings";
+import { actaText, joinMeeting, meetingsApi, type AgendaItem, type Meeting, type MeetingDetail, type MeetingKind, type MeetingsResponse } from "@/lib/meetings";
 import { UserAvatar } from "../ProfileModal";
 import { ChatModal } from "../messages/ChatDialogs";
 import { chatTheme } from "../messages/theme";
@@ -92,7 +96,18 @@ export default function MeetingsSection({ user, isLight }: { user: PazionartUser
   const byId = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
   const nameOf = (id: string) => (id === user.id ? "Tú" : byId.get(id)?.name || "Alguien");
   const live = (data?.meetings || []).filter((m) => m.open);
-  const past = (data?.meetings || []).filter((m) => !m.open);
+  const scheduled = (data?.meetings || []).filter((m) => m.status === "scheduled");
+  const past = (data?.meetings || []).filter((m) => !m.open && m.status !== "scheduled");
+
+  const startScheduled = async (id: string) => {
+    try {
+      await meetingsApi.start(id);
+      await refresh();
+      joinMeeting(id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo iniciar la reunión.");
+    }
+  };
 
   // Va dentro del recuadro de Mensajes (pestaña Reuniones); las normas ya se aceptaron allí.
   const frame = `rounded-2xl border ${t.line}`;
@@ -182,6 +197,37 @@ export default function MeetingsSection({ user, isLight }: { user: PazionartUser
         </section>
       )}
 
+      {scheduled.length > 0 && (
+        <section className={`${frame} p-4`}>
+          <p className={`px-1 pb-3 text-[11px] font-semibold uppercase tracking-wide ${t.muted}`}>Programadas</p>
+          <ul className="space-y-2">
+            {scheduled.map((m) => (
+              <li key={m.id} className={`flex flex-wrap items-center gap-3 p-3 rounded-xl ${t.sub}`}>
+                <span className="w-10 h-10 rounded-xl flex items-center justify-center bg-[#8D996E]/20 text-[#8D996E]">
+                  <CalendarClock className="w-5 h-5" />
+                </span>
+                <div className="flex-1 min-w-0">
+                  <p className="truncate text-sm font-semibold">{m.title}</p>
+                  <p className={`text-[11px] ${t.muted}`}>
+                    {m.scheduledAt ? when(m.scheduledAt) : "Sin fecha"}
+                    {m.plannedMinutes ? ` · ${m.plannedMinutes} min` : " · tiempo libre"}
+                    {m.agenda.length ? ` · ${m.agenda.length} ${m.agenda.length === 1 ? "punto" : "puntos"}` : ""}
+                    {` · ${m.invited ? `${m.invited.length + 1} invitados` : "Todo el equipo"}`}
+                  </p>
+                </div>
+                {m.canManage ? (
+                  <button type="button" onClick={() => void startScheduled(m.id)} className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold cursor-pointer ${t.primary}`}>
+                    <Play className="w-4 h-4" /> Iniciar
+                  </button>
+                ) : (
+                  <span className={`text-[11px] ${t.muted}`}>Te avisaremos cuando empiece</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {data && (
         <section className={`${frame} p-4`}>
           <p className={`px-1 pb-3 text-[11px] font-semibold uppercase tracking-wide ${t.muted}`}>Actas y reuniones anteriores</p>
@@ -220,10 +266,10 @@ export default function MeetingsSection({ user, isLight }: { user: PazionartUser
           people={people.filter((p) => p.id !== user.id)}
           isLight={isLight}
           onClose={() => setCreating(false)}
-          onCreated={(id) => {
+          onCreated={(id, isScheduled) => {
             setCreating(false);
             void refresh();
-            joinMeeting(id);
+            if (!isScheduled) joinMeeting(id);
           }}
         />
       )}
@@ -255,7 +301,7 @@ function NewMeetingDialog({
   people: MeetingsResponse["people"];
   isLight: boolean;
   onClose: () => void;
-  onCreated: (id: string) => void;
+  onCreated: (id: string, scheduled: boolean) => void;
 }) {
   const t = chatTheme(isLight);
   const [title, setTitle] = useState("");
@@ -265,20 +311,46 @@ function NewMeetingDialog({
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [scheduleLater, setScheduleLater] = useState(false);
+  const [scheduledAt, setScheduledAt] = useState("");
+  const [freeTime, setFreeTime] = useState(false);
+  const [plannedMin, setPlannedMin] = useState("30");
+  const [agenda, setAgenda] = useState<AgendaItem[]>([]);
+  const [aiBusy, setAiBusy] = useState(false);
   const shown = people.filter((p) => !q.trim() || `${p.name} ${p.jobTitle}`.toLowerCase().includes(q.trim().toLowerCase()));
   const toggle = (id: string) => setPicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+  const plannedMinutes = freeTime ? null : Number(plannedMin) > 0 ? Math.round(Number(plannedMin)) : null;
+  const cleanAgenda = agenda.map((a) => ({ title: a.title.trim(), minutes: Number(a.minutes) > 0 ? Math.round(Number(a.minutes)) : 0 })).filter((a) => a.title);
+  const suggestAgenda = async () => {
+    setAiBusy(true);
+    setError(null);
+    try {
+      const r = await meetingsApi.agendaSuggest({ title: title.trim(), notes: agenda.map((a) => a.title).filter(Boolean).join("; "), plannedMinutes });
+      setAgenda(r.agenda.map((a) => ({ title: a.title, minutes: a.minutes || 0 })));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "La IA no pudo sugerir el orden del día.");
+    } finally {
+      setAiBusy(false);
+    }
+  };
   const create = async () => {
     setBusy(true);
     setError(null);
     try {
-      const r = await meetingsApi.create({ title: title.trim(), kind, invite: everyone ? null : picked });
-      onCreated(r.id);
+      const schedIso = scheduleLater && scheduledAt ? new Date(scheduledAt).toISOString() : null;
+      if (scheduleLater && (!schedIso || Date.parse(schedIso) <= Date.now() + 3e4)) {
+        setError("Elige una fecha y hora futura para programar la reunión.");
+        setBusy(false);
+        return;
+      }
+      const r = await meetingsApi.create({ title: title.trim(), kind, invite: everyone ? null : picked, scheduledAt: schedIso, plannedMinutes, agenda: cleanAgenda });
+      onCreated(r.id, Boolean(r.scheduled));
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo abrir la reunión.");
       setBusy(false);
     }
   };
-  const can = everyone || picked.length > 0;
+  const can = (everyone || picked.length > 0) && (!scheduleLater || Boolean(scheduledAt));
   return (
     <ChatModal
       title="Nueva reunión"
@@ -289,7 +361,7 @@ function NewMeetingDialog({
         <div className="flex items-center gap-2">
           <p className={`flex-1 text-xs ${t.muted}`}>{everyone ? "Se avisará a todo el equipo" : picked.length ? `${picked.length} invitados` : "Elige a quién invitar"}</p>
           <button type="button" disabled={!can || busy} onClick={() => void create()} className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold cursor-pointer disabled:opacity-50 ${t.primary}`}>
-            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Video className="w-4 h-4" />} Abrir y entrar
+            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : scheduleLater ? <CalendarClock className="w-4 h-4" /> : <Video className="w-4 h-4" />} {scheduleLater ? "Programar" : "Abrir y entrar"}
           </button>
         </div>
       }
@@ -324,6 +396,91 @@ function NewMeetingDialog({
           </button>
         ))}
       </div>
+
+      <p className="mt-4 mb-1.5 text-xs font-semibold">¿Cuándo?</p>
+      <div className="grid grid-cols-2 gap-2">
+        {(
+          [
+            [false, "Ahora"],
+            [true, "Programar"],
+          ] as const
+        ).map(([later, label]) => (
+          <button
+            key={label}
+            type="button"
+            onClick={() => setScheduleLater(later)}
+            className={`px-3 py-2.5 rounded-xl border text-sm cursor-pointer ${scheduleLater === later ? `${t.active} border-[#8D996E]/50 font-semibold` : `${t.line} ${t.hover}`}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {scheduleLater && (
+        <input
+          type="datetime-local"
+          value={scheduledAt}
+          onChange={(e) => setScheduledAt(e.target.value)}
+          className={`mt-2 w-full px-3 py-2 rounded-xl border text-sm outline-none ${t.input}`}
+        />
+      )}
+
+      <p className="mt-4 mb-1.5 text-xs font-semibold">Duración estimada</p>
+      <div className="flex items-center gap-2">
+        <div className={`flex items-center gap-2 px-3 py-2 rounded-xl border ${t.input} ${freeTime ? "opacity-40" : ""}`}>
+          <Clock className={`w-4 h-4 ${t.muted}`} />
+          <input type="number" min={1} max={600} value={plannedMin} disabled={freeTime} onChange={(e) => setPlannedMin(e.target.value)} className="w-14 bg-transparent outline-none text-sm" />
+          <span className={`text-xs ${t.muted}`}>min</span>
+        </div>
+        <button
+          type="button"
+          onClick={() => setFreeTime((v) => !v)}
+          aria-pressed={freeTime}
+          className={`px-3 py-2 rounded-xl border text-sm cursor-pointer ${freeTime ? `${t.active} border-[#8D996E]/50 font-semibold` : `${t.line} ${t.hover}`}`}
+        >
+          Tiempo libre
+        </button>
+      </div>
+
+      <div className="mt-4 flex items-center gap-2">
+        <p className="flex-1 text-xs font-semibold">Orden del día</p>
+        <button
+          type="button"
+          onClick={() => void suggestAgenda()}
+          disabled={aiBusy}
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer disabled:opacity-50 ${t.line} ${t.hover}`}
+        >
+          {aiBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />} Sugerir con IA
+        </button>
+      </div>
+      <div className="mt-2 space-y-2">
+        {agenda.map((a, i) => (
+          <div key={i} className="flex items-center gap-2">
+            <span className={`text-xs w-4 text-right ${t.muted}`}>{i + 1}</span>
+            <input
+              value={a.title}
+              onChange={(e) => setAgenda((cur) => cur.map((x, j) => (j === i ? { ...x, title: e.target.value } : x)))}
+              placeholder="Punto a tratar"
+              className={`flex-1 px-3 py-1.5 rounded-lg border text-sm outline-none ${t.input}`}
+            />
+            <input
+              type="number"
+              min={0}
+              max={240}
+              value={a.minutes || ""}
+              onChange={(e) => setAgenda((cur) => cur.map((x, j) => (j === i ? { ...x, minutes: Number(e.target.value) || 0 } : x)))}
+              placeholder="min"
+              className={`w-14 px-2 py-1.5 rounded-lg border text-sm outline-none ${t.input}`}
+            />
+            <button type="button" onClick={() => setAgenda((cur) => cur.filter((_, j) => j !== i))} className={`p-1.5 rounded-lg cursor-pointer ${t.hover}`} aria-label="Quitar punto">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        ))}
+        <button type="button" onClick={() => setAgenda((cur) => [...cur, { title: "", minutes: 0 }])} className={`inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer ${t.muted}`}>
+          <Plus className="w-3.5 h-3.5" /> Agregar punto
+        </button>
+      </div>
+
       <p className="mt-4 mb-1.5 text-xs font-semibold">Invitar</p>
       <button
         type="button"

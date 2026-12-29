@@ -4781,8 +4781,34 @@ async function meetingWebhook(env, ev) {
   }
 }
 __name(meetingWebhook, "meetingWebhook");
+// Orden del día: limpia y acota los puntos (título + minutos) que vienen del cliente o de la IA.
+function normalizeAgenda(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((x) => ({
+    title: cleanText(x?.title, 160),
+    minutes: Number.isFinite(+x?.minutes) && +x.minutes > 0 ? Math.min(240, Math.round(+x.minutes)) : 0
+  })).filter((x) => x.title).slice(0, 30);
+}
+__name(normalizeAgenda, "normalizeAgenda");
+
 // Cada 5 minutos: actas que quedaron a medias y reuniones cuyo aviso de fin o transcripción no llegó.
 async function meetingSweep(env) {
+  // Recordatorio de reuniones programadas cuya hora ya llegó (una sola vez por reunión).
+  try {
+    const due = (await env.DB.prepare(
+      "SELECT * FROM meetings WHERE status = 'scheduled' AND reminded_at IS NULL AND scheduled_at IS NOT NULL AND scheduled_at <= ? LIMIT 5"
+    ).bind(new Date(Date.now() + 5 * 6e4).toISOString()).all()).results || [];
+    for (const m of due) {
+      const invited = m.invited ? safeJsonParse(m.invited, []) || [] : null;
+      const targets = invited || ((await env.DB.prepare("SELECT id FROM users WHERE disabled = 0").all()).results || []).map((u) => u.id);
+      await notifyUsers(env, { id: "", name: "Pazionart" }, [m.created_by, ...targets], {
+        kind: "meeting", title: "Reuni\xF3n programada: " + m.title, body: "Es hora. \xC1brela desde Reuniones.", section: "meetings", refId: m.id
+      }).catch(() => 0);
+      await env.DB.prepare("UPDATE meetings SET reminded_at = ? WHERE id = ?").bind(new Date().toISOString(), m.id).run();
+    }
+  } catch (err) {
+    console.error(JSON.stringify({ event: "meeting_reminder_error", message: String(err?.message || err) }));
+  }
   if (!rtkConfigured(env)) return;
   const now = Date.now();
   const iso = /* @__PURE__ */ __name((ms) => new Date(now - ms).toISOString(), "iso");
@@ -6284,6 +6310,9 @@ var worker_default = {
             startedAt: m.started_at,
             liveAt: m.live_at || null,
             endedAt: m.ended_at || null,
+            scheduledAt: m.scheduled_at || null,
+            plannedMinutes: m.planned_minutes ?? null,
+            agenda: safeJsonParse(m.agenda_json, []) || [],
             people: people.filter((p) => p.meeting_id === m.id).map((p) => ({ userId: p.user_id, joinedAt: p.joined_at || null, leftAt: p.left_at || null })),
             resumen: acta?.resumen || null,
             actaError: m.status === "failed" ? m.acta_error || "No se pudo redactar el acta." : null,
@@ -6340,6 +6369,23 @@ var worker_default = {
           }
           if (!title) title = kind === "audio" ? "Llamada del equipo" : "Reuni\xF3n del equipo";
           if (invited && !invited.length) return json({ ok: false, error: "Invita al menos a una persona." }, 400, cors);
+          const plannedMinutes = Number.isFinite(+body.plannedMinutes) && +body.plannedMinutes > 0 ? Math.min(600, Math.round(+body.plannedMinutes)) : null;
+          const agenda = normalizeAgenda(body.agenda);
+          const agendaJson = agenda.length ? JSON.stringify(agenda) : null;
+          const schedMs = Date.parse(String(body.scheduledAt || ""));
+          const scheduledAt = !room && Number.isFinite(schedMs) && schedMs > Date.now() + 6e4 ? new Date(schedMs).toISOString() : null;
+          if (scheduledAt) {
+            // Reuni\xF3n programada para m\xE1s tarde: a\xFAn no se crea la sala de video; se abre al iniciarla.
+            const id2 = makeId("mtg");
+            await env.DB.prepare("INSERT INTO meetings (id, title, kind, created_by, invited, status, started_at, scheduled_at, planned_minutes, agenda_json, updated_at) VALUES (?, ?, ?, ?, ?, 'scheduled', ?, ?, ?, ?, ?)").bind(id2, title, kind, authUser.id, invited ? JSON.stringify(invited) : null, nowIso, scheduledAt, plannedMinutes, agendaJson, nowIso).run();
+            const targets2 = invited || ((await env.DB.prepare("SELECT id FROM users WHERE disabled = 0").all()).results || []).map((u) => u.id);
+            const who2 = authUser.name || "Alguien";
+            const when2 = new Date(Date.parse(scheduledAt) - 5 * 36e5).toISOString().slice(0, 16).replace("T", " ");
+            const job2 = notifyUsers(env, authUser, targets2, { kind: "meeting", title: who2 + " program\xF3 una reuni\xF3n", body: "\xAB" + title + "\xBB \xB7 " + when2 + " (hora Colombia)", section: "meetings", refId: id2 });
+            if (env.__ctx?.waitUntil) env.__ctx.waitUntil(job2.catch(() => 0));
+            await logAudit(env, authUser, { action: "meeting_schedule", category: "messages", targetLabel: title, details: "Program\xF3 una reuni\xF3n" });
+            return json({ ok: true, id: id2, scheduled: true }, 201, cors);
+          }
           const cfg = await rtkSetup(env, url.origin);
           const created = await rtkCall(env, "/" + cfg.app_id + "/meetings", {
             method: "POST",
@@ -6358,7 +6404,7 @@ var worker_default = {
           if (!rtkId) return json({ ok: false, error: "El servicio de video no cre\xF3 la sala." }, 502, cors);
           const id = makeId("mtg");
           const stmts = [
-            env.DB.prepare("INSERT INTO meetings (id, title, kind, chat_room_id, created_by, rtk_meeting_id, invited, status, started_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?)").bind(id, title, kind, room?.id || null, authUser.id, rtkId, invited ? JSON.stringify(invited) : null, nowIso, nowIso)
+            env.DB.prepare("INSERT INTO meetings (id, title, kind, chat_room_id, created_by, rtk_meeting_id, invited, status, started_at, planned_minutes, agenda_json, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?, ?, ?)").bind(id, title, kind, room?.id || null, authUser.id, rtkId, invited ? JSON.stringify(invited) : null, nowIso, plannedMinutes, agendaJson, nowIso)
           ];
           if (room) stmts.push(...chatInsertStmts(env, room.id, authUser.id, { kind: "call", text: kind === "audio" ? "Llamada" : "Videollamada", meetingId: id }, nowIso));
           const res = await env.DB.batch(stmts);
@@ -6375,7 +6421,27 @@ var worker_default = {
           return json({ ok: true, id }, 201, cors);
         }
 
-        const mm = url.pathname.match(/^\/api\/meetings\/(mtg_[A-Za-z0-9]{4,40})(\/join|\/end|\/acta)?$/);
+        if (url.pathname === "/api/meetings/agenda-suggest" && request.method === "POST") {
+          if (!termsOk) return termsError();
+          const body = await request.json().catch(() => ({})) || {};
+          const sgTitle = String(body.title || "").replace(/\s+/g, " ").trim().slice(0, 160);
+          const sgNotes = String(body.notes || "").replace(/\s+/g, " ").trim().slice(0, 1200);
+          const sgPlanned = Number.isFinite(+body.plannedMinutes) && +body.plannedMinutes > 0 ? Math.min(600, Math.round(+body.plannedMinutes)) : null;
+          if (!sgTitle && !sgNotes) return json({ ok: false, error: "Escribe el tema de la reuni\xF3n para sugerir el orden del d\xEDa." }, 400, cors);
+          const sgPrompt = "Reuni\xF3n: \xAB" + (sgTitle || "sin t\xEDtulo") + "\xBB." + (sgNotes ? "\nContexto y puntos a tratar: " + sgNotes : "") + "\nDuraci\xF3n total " + (sgPlanned ? "de unos " + sgPlanned + " minutos." : "no definida (repartir en tiempos razonables).") + "\nArma un orden del d\xEDa claro y accionable para una empresa (puede ser el hotel/restaurante Pazionart u otra), en espa\xF1ol de Colombia. Entre 3 y 7 puntos, cada uno con un tiempo en minutos." + (sgPlanned ? " La suma de los minutos debe acercarse a " + sgPlanned + "." : "") + '\nDevuelve solo un objeto JSON con esta forma: {"agenda":[{"title":"...","minutes":10}]}.';
+          const sgOut = await geminiGenerate(env, {
+            systemInstruction: { parts: [{ text: "Eres un asistente que arma \xF3rdenes del d\xEDa de reuniones claros, breves y accionables. No inventes temas que no encajen con lo que se te da." }] },
+            contents: [{ role: "user", parts: [{ text: sgPrompt }] }],
+            generationConfig: { responseMimeType: "application/json", maxOutputTokens: 2048, thinkingConfig: { thinkingLevel: "low" } }
+          }, "meeting_agenda_error");
+          const sgParsed = safeJsonParse(sgOut.replace(/^```(?:json)?\s*|\s*```$/g, ""), null);
+          const sgAgenda = normalizeAgenda(sgParsed?.agenda);
+          if (!sgAgenda.length) return json({ ok: false, error: "La IA no pudo armar el orden del d\xEDa. Intenta de nuevo." }, 502, cors);
+          await logAudit(env, authUser, { action: "meeting_agenda_suggest", category: "messages", targetLabel: sgTitle, details: "IA sugiri\xF3 " + sgAgenda.length + " puntos" });
+          return json({ ok: true, agenda: sgAgenda }, 200, cors);
+        }
+
+        const mm = url.pathname.match(/^\/api\/meetings\/(mtg_[A-Za-z0-9]{4,40})(\/join|\/end|\/acta|\/start)?$/);
         if (!mm) return json({ ok: false, error: "Ruta no encontrada." }, 404, cors);
         const found = await load(mm[1]);
         if (!found) return json({ ok: false, error: "No encontr\xE9 esa reuni\xF3n." }, 404, cors);
@@ -6385,6 +6451,36 @@ var worker_default = {
         if (!sub && request.method === "GET") {
           const lines = m.status === "waiting" || m.status === "live" ? [] : await meetingTranscript(env, m.id);
           return json({ ok: true, meeting: { ...out(m, people), acta: safeJsonParse(m.acta_json, null), transcript: lines.slice(0, 5e3) } }, 200, cors);
+        }
+
+        if (sub === "/start" && request.method === "POST") {
+          if (m.created_by !== authUser.id && !oversight) return json({ ok: false, error: "Solo quien program\xF3 la reuni\xF3n o Direcci\xF3n pueden iniciarla." }, 403, cors);
+          if (m.status !== "scheduled") return json({ ok: false, error: "Esta reuni\xF3n ya est\xE1 abierta." }, 409, cors);
+          if (!rtkConfigured(env)) return notReady();
+          if (!termsOk) return termsError();
+          const cfgS = await rtkSetup(env, url.origin);
+          const createdS = await rtkCall(env, "/" + cfgS.app_id + "/meetings", {
+            method: "POST",
+            body: JSON.stringify({
+              title: m.title,
+              record_on_start: false,
+              live_stream_on_start: false,
+              persist_chat: false,
+              transcribe_on_end: true,
+              summarize_on_end: false,
+              session_keep_alive_time_in_secs: 120,
+              ai_config: { transcription: { keywords: ["Pazionart", "chalet", "chalets"], profanity_filter: false } }
+            })
+          });
+          const rtkIdS = createdS.data?.id;
+          if (!rtkIdS) return json({ ok: false, error: "El servicio de video no cre\xF3 la sala." }, 502, cors);
+          await env.DB.prepare("UPDATE meetings SET status = 'waiting', rtk_meeting_id = ?, started_at = ?, updated_at = ? WHERE id = ?").bind(rtkIdS, nowIso, nowIso, m.id).run();
+          const invitedS = invitedOf(m);
+          const targetsS = invitedS || ((await env.DB.prepare("SELECT id FROM users WHERE disabled = 0").all()).results || []).map((u) => u.id);
+          const whoS = authUser.name || "Alguien";
+          const jobS = notifyUsers(env, authUser, targetsS, { kind: "meeting", urgent: true, title: whoS + " abri\xF3 \xAB" + m.title + "\xBB", body: "La reuni\xF3n programada ya est\xE1 abierta \xB7 Toca para entrar.", section: "meetings", refId: m.id });
+          if (env.__ctx?.waitUntil) env.__ctx.waitUntil(jobS.catch(() => 0));
+          return json({ ok: true }, 200, cors);
         }
 
         if (sub === "/join" && request.method === "POST") {
@@ -6416,7 +6512,7 @@ var worker_default = {
           }
           if (!token) return json({ ok: false, error: "El servicio de video no dio acceso. Intenta de nuevo." }, 502, cors);
           await env.DB.prepare("INSERT INTO meeting_people (meeting_id, user_id, rtk_participant_id) VALUES (?, ?, ?) ON CONFLICT(meeting_id, user_id) DO UPDATE SET rtk_participant_id = excluded.rtk_participant_id").bind(m.id, authUser.id, pid).run();
-          return json({ ok: true, token, kind: m.kind, title: m.title, host }, 200, cors);
+          return json({ ok: true, token, kind: m.kind, title: m.title, host, agenda: safeJsonParse(m.agenda_json, []) || [], plannedMinutes: m.planned_minutes ?? null }, 200, cors);
         }
 
         if (sub === "/end" && request.method === "POST") {

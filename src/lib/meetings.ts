@@ -2,8 +2,14 @@ import { intranetFetch } from "./intranet";
 import type { ChatPerson, ChatTerms } from "./chat";
 
 export type MeetingKind = "video" | "audio";
-/** waiting: abierta sin nadie · live: en curso · processing/transcribed: preparando el acta · done: acta lista · empty: sin conversación · failed: no se pudo redactar. */
-export type MeetingStatus = "waiting" | "live" | "processing" | "transcribed" | "done" | "empty" | "failed";
+/** scheduled: programada para más tarde (sin sala aún) · waiting: abierta sin nadie · live: en curso · processing/transcribed: preparando el acta · done: acta lista · empty: sin conversación · failed: no se pudo redactar. */
+export type MeetingStatus = "scheduled" | "waiting" | "live" | "processing" | "transcribed" | "done" | "empty" | "failed";
+
+/** Un punto del orden del día: tema y minutos que se le dan. */
+export interface AgendaItem {
+  title: string;
+  minutes: number;
+}
 
 export interface MeetingPerson {
   userId: string;
@@ -25,6 +31,12 @@ export interface Meeting {
   startedAt: string;
   liveAt: string | null;
   endedAt: string | null;
+  /** Programada para más tarde (ISO) o null. */
+  scheduledAt: string | null;
+  /** Duración estimada en minutos, o null = tiempo libre. */
+  plannedMinutes: number | null;
+  /** Orden del día. */
+  agenda: AgendaItem[];
   people: MeetingPerson[];
   resumen: string | null;
   actaError: string | null;
@@ -64,10 +76,22 @@ export interface MeetingsResponse {
 export const meetingsApi = {
   list: () => intranetFetch<MeetingsResponse>("/api/meetings"),
   get: (id: string) => intranetFetch<{ meeting: MeetingDetail }>(`/api/meetings/${encodeURIComponent(id)}`),
-  create: (body: { title?: string; kind: MeetingKind; invite?: string[] | null; roomId?: string }) =>
-    intranetFetch<{ id: string }>("/api/meetings", { method: "POST", body: JSON.stringify(body) }),
+  create: (body: {
+    title?: string;
+    kind: MeetingKind;
+    invite?: string[] | null;
+    roomId?: string;
+    scheduledAt?: string | null;
+    plannedMinutes?: number | null;
+    agenda?: AgendaItem[];
+  }) => intranetFetch<{ id: string; scheduled?: boolean }>("/api/meetings", { method: "POST", body: JSON.stringify(body) }),
+  /** Orden del día sugerido por la IA (Gemini). */
+  agendaSuggest: (body: { title?: string; notes?: string; plannedMinutes?: number | null }) =>
+    intranetFetch<{ agenda: AgendaItem[] }>("/api/meetings/agenda-suggest", { method: "POST", body: JSON.stringify(body) }),
+  /** Inicia una reunión programada: abre la sala para entrar. */
+  start: (id: string) => intranetFetch<{ ok: boolean }>(`/api/meetings/${encodeURIComponent(id)}/start`, { method: "POST" }),
   join: (id: string) =>
-    intranetFetch<{ token: string; kind: MeetingKind; title: string; host: boolean }>(`/api/meetings/${encodeURIComponent(id)}/join`, { method: "POST" }),
+    intranetFetch<{ token: string; kind: MeetingKind; title: string; host: boolean; agenda: AgendaItem[]; plannedMinutes: number | null }>(`/api/meetings/${encodeURIComponent(id)}/join`, { method: "POST" }),
   end: (id: string) => intranetFetch<{ status: MeetingStatus }>(`/api/meetings/${encodeURIComponent(id)}/end`, { method: "POST" }),
   acta: (id: string) => intranetFetch<{ acta: MeetingActa | null }>(`/api/meetings/${encodeURIComponent(id)}/acta`, { method: "POST" }),
 };

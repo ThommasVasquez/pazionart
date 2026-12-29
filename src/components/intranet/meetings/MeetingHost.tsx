@@ -2,9 +2,10 @@
 
 import { Suspense, lazy, useEffect, useState } from "react";
 import { Loader2, Phone, Sparkles, Video, X } from "lucide-react";
-import { meetingsApi, type MeetingKind } from "@/lib/meetings";
+import { meetingsApi, type AgendaItem, type MeetingKind } from "@/lib/meetings";
 import { ChatModal } from "../messages/ChatDialogs";
 import { chatTheme } from "../messages/theme";
+import MeetingCopilot from "./MeetingCopilot";
 
 const MeetingRoom = lazy(() => import("./MeetingRoom"));
 
@@ -17,7 +18,7 @@ export default function MeetingHost({ isLight, onOpenMeeting }: { isLight: boole
   const [ask, setAsk] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ text: string; ended: boolean } | null>(null);
-  const [active, setActive] = useState<{ id: string; token: string; kind: MeetingKind; title: string } | null>(null);
+  const [active, setActive] = useState<{ id: string; token: string; kind: MeetingKind; title: string; agenda: AgendaItem[]; plannedMinutes: number | null } | null>(null);
 
   useEffect(() => {
     const onJoin = (e: Event) => {
@@ -46,7 +47,7 @@ export default function MeetingHost({ isLight, onOpenMeeting }: { isLight: boole
     setError(null);
     try {
       const r = await meetingsApi.join(ask);
-      setActive({ id: ask, token: r.token, kind: r.kind, title: r.title });
+      setActive({ id: ask, token: r.token, kind: r.kind, title: r.title, agenda: r.agenda || [], plannedMinutes: r.plannedMinutes ?? null });
       setAsk(null);
     } catch (err) {
       const text = err instanceof Error ? err.message : "No se pudo entrar a la reunión.";
@@ -123,6 +124,7 @@ export default function MeetingHost({ isLight, onOpenMeeting }: { isLight: boole
             >
               <MeetingRoom token={active.token} kind={active.kind} onLeft={leave} />
             </Suspense>
+            <MeetingCopilot agenda={active.agenda} plannedMinutes={active.plannedMinutes} />
           </div>
         </div>
       )}
