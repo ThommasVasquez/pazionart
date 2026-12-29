@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, Download, FileText, History, Image as ImageIcon, Loader2, Paperclip, Trash2 } from "lucide-react";
 import { getApiBase, getStoredToken, intranetFetch } from "@/lib/intranet";
 
-export type AttachmentKind = "employee" | "novelty" | "payee" | "maintenance" | "purchase" | "compliance" | "sst" | "escnna";
+export type AttachmentKind = "employee" | "novelty" | "payee" | "maintenance" | "purchase" | "compliance" | "sst" | "credential" | "escnna";
 
 interface Attachment {
   id: string;

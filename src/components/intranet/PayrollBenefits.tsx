@@ -268,21 +268,59 @@ export function MyBenefitsCard({ tone }: { tone: Tone }) {
   const { data } = useBenefits(0, true);
   const e = data?.employees[0];
   if (!e) return null;
+  const tile = `rounded-2xl border p-4 ${tone.surface}`;
+  const label = `text-[11px] uppercase tracking-wider ${tone.muted}`;
+  const small = `text-[11px] ${tone.muted}`;
+  const prev = e.previousYear;
   return (
     <div className="space-y-2">
       <p className="text-sm font-semibold">Mis prestaciones a hoy</p>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className={`rounded-2xl border p-4 ${tone.surface}`}>
-          <p className={`text-[11px] uppercase tracking-wider ${tone.muted}`}>Prima {semesterLabel(e.prima.period)}</p>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className={tile}>
+          <p className={label}>Prima {semesterLabel(e.prima.period)}</p>
           <p className="text-lg font-semibold mt-1 tabular-nums">{formatCop(e.prima.paid ? e.prima.paid.amount_cop : e.prima.accrued)}</p>
-          <p className={`text-[11px] ${tone.muted}`}>{e.prima.paid ? `Pagada el ${fmtDate(e.prima.paid.paid_at)}` : `Se paga antes del ${fmtDate(e.prima.due)}`}</p>
+          <p className={small}>{e.prima.paid ? `Pagada el ${fmtDate(e.prima.paid.paid_at)}` : `Se paga antes del ${fmtDate(e.prima.due)} · al cierre del semestre ${formatCop(e.prima.projected)}`}</p>
         </div>
-        <div className={`rounded-2xl border p-4 ${tone.surface}`}>
-          <p className={`text-[11px] uppercase tracking-wider ${tone.muted}`}>Cesantías {e.cesantias.period}</p>
+        <div className={tile}>
+          <p className={label}>Cesantías {e.cesantias.period}</p>
           <p className="text-lg font-semibold mt-1 tabular-nums">{formatCop(e.cesantias.accrued)}</p>
-          <p className={`text-[11px] ${tone.muted}`}>Se consignan a tu fondo antes del {fmtDate(e.cesantias.due)}</p>
+          <p className={small}>
+            Se consignan {e.severanceFund ? `a ${e.severanceFund}` : "a tu fondo"} antes del {fmtDate(e.cesantias.due)} · al cierre del año {formatCop(e.cesantias.projected)}
+          </p>
+        </div>
+        <div className={tile}>
+          <p className={label}>Intereses a las cesantías</p>
+          <p className="text-lg font-semibold mt-1 tabular-nums">{formatCop(e.intereses.paid ? e.intereses.paid.amount_cop : e.intereses.accrued)}</p>
+          <p className={small}>{e.intereses.paid ? `Pagados el ${fmtDate(e.intereses.paid.paid_at)}` : `12 % al año · te los pagan a ti antes del ${fmtDate(e.intereses.due)}`}</p>
+        </div>
+        <div className={tile}>
+          <p className={label}>Vacaciones pendientes</p>
+          <p className="text-lg font-semibold mt-1 tabular-nums">{formatCop(e.vacaciones.value)}</p>
+          <p className={small}>Lo que valen hoy tus {e.vacaciones.pending.toLocaleString("es-CO")} días sin tomar. Se pagan cuando las disfrutas.</p>
         </div>
       </div>
+      {prev && (
+        <div className={`${tile} text-sm space-y-1`}>
+          <p className={label}>Año {prev.period}</p>
+          <p className="flex justify-between gap-3">
+            <span>Cesantías · {formatCop(prev.cesantias)}</span>
+            {prev.cesantiasPaid ? (
+              <span className="text-[11px] text-emerald-500 inline-flex items-center gap-1"><CheckCircle2 className="w-3.5 h-3.5" /> Consignadas el {fmtDate(prev.cesantiasPaid.paid_at)}</span>
+            ) : (
+              <span className="text-[11px] text-[#E2B862]">Por consignar antes del {fmtDate(prev.cesantiasDue)}</span>
+            )}
+          </p>
+          <p className="flex justify-between gap-3">
+            <span>Intereses · {formatCop(prev.intereses)}</span>
+            {prev.interesesPaid ? (
+              <span className="text-[11px] text-emerald-500 inline-flex items-center gap-1"><CheckCircle2 className="w-3.5 h-3.5" /> Pagados el {fmtDate(prev.interesesPaid.paid_at)}</span>
+            ) : (
+              <span className="text-[11px] text-[#E2B862]">Por pagar antes del {fmtDate(prev.interesesDue)}</span>
+            )}
+          </p>
+        </div>
+      )}
+      <p className={small}>Son cálculos a hoy con tu salario y lo variable de las quincenas cerradas. El valor final lo confirma la nómina.</p>
     </div>
   );
 }

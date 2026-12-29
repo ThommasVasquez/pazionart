@@ -5,6 +5,9 @@ import { FileSignature, Loader2, Plus, Upload } from "lucide-react";
 import { intranetFetch, openAuthedFile } from "@/lib/intranet";
 import { Field, Modal, People, fmt, fmtTime, outline, primary, type Employee, type Row, type Tone } from "./talentUi";
 import { ComplianceTab, MyTrainings, TrainingsTab, type ComplianceRow, type MgrTraining, type MyTraining } from "./TrainingsPanel";
+import { CareerAdmin } from "./CareerAdmin";
+import { CredentialsAdmin } from "./FichaAdmin";
+import { MyCareerPanel } from "./MyCareerPanel";
 
 interface Criterion {
   key: string;
@@ -41,11 +44,12 @@ interface MeData {
 }
 
 const TABS = [
-  { id: "mio", label: "Lo mío" },
   { id: "capacitaciones", label: "Inducción y capacitaciones" },
   { id: "cumplimiento", label: "Cumplimiento" },
   { id: "evaluaciones", label: "Evaluaciones de desempeño" },
   { id: "firmas", label: "Contratos y firmas" },
+  { id: "carrera", label: "Solicitudes y carrera" },
+  { id: "vencimientos", label: "Documentos y vencimientos" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 const STATUS_CLS: Record<string, string> = { pendiente: "bg-amber-500/15 text-amber-500", firmado: "bg-emerald-500/15 text-emerald-500", rechazado: "bg-red-500/15 text-red-400", borrador: "bg-[#8D996E]/15", enviada: "bg-amber-500/15 text-amber-500", firmada: "bg-emerald-500/15 text-emerald-500" };
@@ -136,6 +140,18 @@ function ReviewView({ r, tone }: { r: Review; tone: Tone }) {
   );
 }
 
+/** Solicitudes, plan de carrera y reconocimientos, en la ficha laboral. */
+export function MyCareerFromFicha({ isLight }: { isLight: boolean }) {
+  const tone = talentTone(isLight);
+  return <MyCareerPanel tone={tone} field={talentField(isLight, tone)} />;
+}
+
+/** Lo de cada persona: va en su ficha laboral. */
+export function MyTalentPanel({ isLight }: { isLight: boolean }) {
+  const tone = talentTone(isLight);
+  return <MineTab tone={tone} field={talentField(isLight, tone)} />;
+}
+
 function MineTab({ tone, field }: { tone: Tone; field: string }) {
   const [tick, setTick] = useState(0);
   const [data, setData] = useState<MeData | null>(null);
@@ -153,7 +169,10 @@ function MineTab({ tone, field }: { tone: Tone; field: string }) {
     };
   }, [tick]);
   if (!data) return error ? <p className="text-sm text-red-400">{error}</p> : <Loader2 className="w-5 h-5 animate-spin text-[#8D996E]" />;
-  const refresh = () => setTick((t) => t + 1);
+  const refresh = () => {
+    setTick((t) => t + 1);
+    window.dispatchEvent(new Event("pz-talent-changed"));
+  };
   const signReview = async () => {
     if (!reviewing) return;
     try {
@@ -393,15 +412,18 @@ function DocsTab({ data, tone, field, refresh }: { data: MgrData; tone: Tone; fi
   );
 }
 
+const talentTone = (isLight: boolean): Tone => ({
+  isLight,
+  surface: isLight ? "bg-white border-[#1A2219]/10 text-[#1A2219]" : "bg-[#1B251A] border-[#8D996E]/15 text-[#F5F2ED]",
+  muted: isLight ? "text-[#1A2219]/60" : "text-[#F5F2ED]/55",
+  field: isLight ? "bg-white border-[#1A2219]/15 text-[#1A2219]" : "bg-[#0F150E] border-[#8D996E]/20 text-[#F5F2ED]",
+});
+const talentField = (isLight: boolean, tone: Tone) => `w-full rounded-lg border px-3 py-2 text-sm focus:outline-none ${tone.field} ${isLight ? "" : "[color-scheme:dark]"}`;
+
 export default function TalentSection({ isLight, canManage }: { isLight: boolean; canManage: boolean }) {
-  const tone: Tone = {
-    isLight,
-    surface: isLight ? "bg-white border-[#1A2219]/10 text-[#1A2219]" : "bg-[#1B251A] border-[#8D996E]/15 text-[#F5F2ED]",
-    muted: isLight ? "text-[#1A2219]/60" : "text-[#F5F2ED]/55",
-    field: isLight ? "bg-white border-[#1A2219]/15 text-[#1A2219]" : "bg-[#0F150E] border-[#8D996E]/20 text-[#F5F2ED]",
-  };
-  const field = `w-full rounded-lg border px-3 py-2 text-sm focus:outline-none ${tone.field} ${isLight ? "" : "[color-scheme:dark]"}`;
-  const [tab, setTab] = useState<TabId>(canManage ? "capacitaciones" : "mio");
+  const tone = talentTone(isLight);
+  const field = talentField(isLight, tone);
+  const [tab, setTab] = useState<TabId>("capacitaciones");
   const [tick, setTick] = useState(0);
   const [loaded, setLoaded] = useState<{ tick: number; data: MgrData | null; error: string | null } | null>(null);
   useEffect(() => {
@@ -416,7 +438,7 @@ export default function TalentSection({ isLight, canManage }: { isLight: boolean
   }, [tick, canManage]);
   const data = loaded?.data || null;
   const refresh = () => setTick((t) => t + 1);
-  const tabs = canManage ? TABS : TABS.filter((t) => t.id === "mio");
+  const tabs = canManage ? TABS : [];
   return (
     <div className="space-y-6">
       <div>
@@ -424,7 +446,7 @@ export default function TalentSection({ isLight, canManage }: { isLight: boolean
         <p className={`text-sm mt-1 ${tone.muted}`}>
           {canManage
             ? "Inducción y capacitaciones con asistencia firmada, evaluaciones de desempeño, y contratos, otrosíes y políticas con firma electrónica."
-            : "Firma tus documentos, tu asistencia a capacitaciones y tus evaluaciones de desempeño."}
+            : "Tus capacitaciones, documentos y evaluaciones están en tu ficha laboral."}
         </p>
       </div>
       {tabs.length > 1 && (
@@ -436,11 +458,12 @@ export default function TalentSection({ isLight, canManage }: { isLight: boolean
           ))}
         </div>
       )}
-      {tab === "mio" && <MineTab tone={tone} field={field} />}
-      {tab !== "mio" && !data && (loaded?.error ? <p className="text-sm text-red-400">{loaded.error}</p> : <Loader2 className="w-5 h-5 animate-spin text-[#8D996E]" />)}
+      {canManage && !data && (loaded?.error ? <p className="text-sm text-red-400">{loaded.error}</p> : <Loader2 className="w-5 h-5 animate-spin text-[#8D996E]" />)}
       {data && tab === "capacitaciones" && <TrainingsTab data={data} tone={tone} field={field} refresh={refresh} />}
       {data && tab === "cumplimiento" && <ComplianceTab data={data} tone={tone} />}
       {data && tab === "evaluaciones" && <ReviewsTab data={data} tone={tone} field={field} refresh={refresh} />}
+      {tab === "carrera" && canManage && <CareerAdmin tone={tone} field={field} />}
+      {tab === "vencimientos" && canManage && <CredentialsAdmin tone={tone} field={field} />}
       {data && tab === "firmas" && <DocsTab data={data} tone={tone} field={field} refresh={refresh} />}
     </div>
   );

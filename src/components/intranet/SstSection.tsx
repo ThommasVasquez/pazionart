@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, Loader2, Plus } from "lucide-react";
 import { getTodayBogota, intranetFetch } from "@/lib/intranet";
+import { HealthAdmin } from "./FichaAdmin";
 import Attachments from "./Attachments";
 
 interface Tone {
@@ -48,6 +49,7 @@ const TABS = [
   { id: "entregas", label: "Dotación y EPP" },
   { id: "comites", label: "Comités" },
   { id: "estandares", label: "Estándares mínimos" },
+  { id: "salud", label: "Salud para emergencias" },
   { id: "mio", label: "Reportar" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
@@ -158,8 +160,9 @@ export default function SstSection({ isLight, canManage }: { isLight: boolean; c
         </div>
       )}
       {tab === "mio" && <MyTab tone={tone} field={field} />}
-      {canManage && tab !== "mio" && loaded?.error && <p className="text-sm text-red-400">{loaded.error}</p>}
-      {canManage && tab !== "mio" && !data && !loaded?.error && <Loader2 className="w-5 h-5 animate-spin text-[#8D996E]" />}
+      {tab === "salud" && canManage && <HealthAdmin tone={tone} />}
+      {canManage && tab !== "mio" && tab !== "salud" && loaded?.error && <p className="text-sm text-red-400">{loaded.error}</p>}
+      {canManage && tab !== "mio" && tab !== "salud" && !data && !loaded?.error && <Loader2 className="w-5 h-5 animate-spin text-[#8D996E]" />}
       {canManage && data && loaded?.key === key && (
         <>
           {tab === "resumen" && <SummaryTab tone={tone} d={data} />}

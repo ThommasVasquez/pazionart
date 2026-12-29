@@ -80,7 +80,7 @@ export async function talentDaily(env, D) {
     for (const e of emps.filter((x) => requiredFor(t, x) && !enrolled.has(t.id + "|" + x.id))) {
       const due = addDaysIso(today, t.due_days || 30);
       stmts.push(env.DB.prepare("INSERT OR IGNORE INTO training_attendance (training_id, employee_id, employee_name, user_id, due_date, assigned_at) VALUES (?, ?, ?, ?, ?, ?)").bind(t.id, e.id, e.full_name, e.user_id || null, due, nowIso));
-      push(e.user_id, { title: "Nueva capacitación obligatoria: " + t.title, body: "Hazla antes del " + due + " en Talento humano.", refId: t.id });
+      push(e.user_id, { title: "Nueva capacitación obligatoria: " + t.title, body: "Hazla antes del " + due + " en tu ficha laboral.", refId: t.id });
     }
   }
   // 2. Vencidas: se reinician para renovarlas. 3. Por vencer y plazos: recordatorios una sola vez por etapa.
@@ -103,10 +103,10 @@ export async function talentDaily(env, D) {
     if (d < 0) late.push(a);
     if (!stage || a.reminded === stage || (stage === "atrasada" && a.reminded.startsWith("atrasada") && new Date().getUTCDay() !== 1)) continue;
     stmts.push(env.DB.prepare("UPDATE training_attendance SET reminded = ? WHERE training_id = ? AND employee_id = ?").bind(stage, a.training_id, a.employee_id));
-    push(a.user_id, { title: (d < 0 ? "Atrasada: " : d === 0 ? "Hoy vence: " : "Te quedan " + d + " días: ") + a.title, body: d < 0 ? "Debías terminarla el " + a.due_date + ". Hazla cuanto antes." : "Termínala en Talento humano antes del " + a.due_date + ".", refId: a.training_id, urgent: d <= 0 });
+    push(a.user_id, { title: (d < 0 ? "Atrasada: " : d === 0 ? "Hoy vence: " : "Te quedan " + d + " días: ") + a.title, body: d < 0 ? "Debías terminarla el " + a.due_date + ". Hazla cuanto antes." : "Termínala en tu ficha laboral antes del " + a.due_date + ".", refId: a.training_id, urgent: d <= 0 });
   }
   for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
-  for (const [uid, n] of notes) await D.notifyUsers(env, sys, [uid], { kind: "payroll", section: "talent", ...n }).catch(() => {});
+  for (const [uid, n] of notes) await D.notifyUsers(env, sys, [uid], { kind: "payroll", section: "myrecord", ...n }).catch(() => {});
   // Los lunes, a quien administra: resumen de atrasadas.
   if (late.length && new Date().getUTCDay() === 1) {
     const ids = await D.managerIds(env);
@@ -133,6 +133,85 @@ export async function handleTalent(request, env, url, cors, authUser, D) {
   const me = await env.DB.prepare("SELECT id, full_name, document_number FROM employee_records WHERE user_id = ? AND status != 'retirado'").bind(authUser.id).first().catch(() => null);
 
   // ---- Lo de cada persona ----
+  // Mi vida laboral: todo lo de la persona en un solo lugar (pendientes, línea de tiempo y documentos).
+  if (p === "/api/talent/me/life" && request.method === "GET") {
+    const e = await env.DB.prepare("SELECT * FROM employee_records WHERE user_id = ? ORDER BY CASE status WHEN 'activo' THEN 0 ELSE 1 END LIMIT 1").bind(authUser.id).first();
+    if (!e) return json({ ok: true, life: null }, 200, cors);
+    const [att, comps, docs, reviews, exams, deliveries, vac, recs, reqs, goals, creds] = await Promise.all([
+      all("SELECT a.training_id, a.signed_at, a.due_date, a.expires_on, a.cert_code, a.score, t.title, t.modality, t.archived, t.validity_months FROM training_attendance a JOIN trainings t ON t.id = a.training_id WHERE a.employee_id = ?", e.id),
+      all("SELECT c.completed_at, c.score, c.hours, c.expires_on, c.cert_number, c.cert_code, t.title FROM training_completions c JOIN trainings t ON t.id = c.training_id WHERE c.employee_id = ? ORDER BY c.completed_at DESC LIMIT 200", e.id),
+      all("SELECT id, kind, title, status, signed_at, issued_number, issued_code, due_date, created_at FROM sign_documents WHERE employee_id = ? AND status != 'anulado' ORDER BY created_at DESC LIMIT 100", e.id),
+      all("SELECT id, period_label, reviewer_name, overall, status, employee_signed_at, created_at FROM performance_reviews WHERE employee_id = ? AND status != 'borrador' ORDER BY created_at DESC LIMIT 50", e.id),
+      all("SELECT kind, exam_date, result, next_due FROM sst_exams WHERE employee_id = ? ORDER BY exam_date DESC LIMIT 30", e.id).catch(() => []),
+      all("SELECT id, kind, delivered_on, items, ack_at FROM sst_deliveries WHERE employee_id = ? ORDER BY delivered_on DESC LIMIT 50", e.id).catch(() => []),
+      all("SELECT date_from, date_to, quantity FROM payroll_novelties WHERE employee_id = ? AND type = 'vacaciones' AND status = 'aprobada' ORDER BY date_from DESC LIMIT 30", e.id).catch(() => []),
+      all("SELECT from_name, source, value, message, created_at FROM recognitions WHERE employee_id = ? ORDER BY created_at DESC LIMIT 100", e.id).catch(() => []),
+      all("SELECT kind, status, created_at, decided_at FROM employee_requests WHERE employee_id = ? ORDER BY created_at DESC LIMIT 100", e.id).catch(() => []),
+      all("SELECT title, due_date, status, progress, updated_at FROM career_goals WHERE employee_id = ?", e.id).catch(() => []),
+      all("SELECT title, expires_on FROM employee_credentials WHERE employee_id = ? AND archived = 0 AND expires_on IS NOT NULL", e.id).catch(() => []),
+    ]);
+    const todo = [];
+    for (const a of att) {
+      if (a.archived) continue;
+      const st = attendanceState({ ...a }, today);
+      if (!a.signed_at) todo.push({ kind: "training", urgent: st === "atrasada", date: a.due_date, title: (a.modality === "virtual" ? "Hacer la capacitación: " : "Firmar asistencia: ") + a.title, section: "mine" });
+      else if (a.expires_on && daysBetween(today, a.expires_on) <= 30) todo.push({ kind: "training", urgent: a.expires_on < today, date: a.expires_on, title: "Renovar: " + a.title, section: "mine" });
+    }
+    for (const d of docs) if (d.status === "pendiente") todo.push({ kind: "doc", urgent: Boolean(d.due_date && d.due_date < today), date: d.due_date, title: "Firmar: " + d.title, section: "mine" });
+    for (const r of reviews) if (r.status === "enviada" && !r.employee_signed_at) todo.push({ kind: "review", urgent: false, date: null, title: "Revisar y firmar tu evaluación " + r.period_label, section: "mine" });
+    for (const d of deliveries) if (!d.ack_at) todo.push({ kind: "delivery", urgent: false, date: d.delivered_on, title: "Confirmar que recibiste: " + d.items, section: "#dotacion" });
+    const lastExam = exams[0];
+    if (lastExam?.next_due && daysBetween(today, lastExam.next_due) <= 45) todo.push({ kind: "exam", urgent: lastExam.next_due < today, date: lastExam.next_due, title: "Examen médico periódico", section: "#vencimientos" });
+    for (const c of creds) if (daysBetween(today, c.expires_on) <= 30) todo.push({ kind: "credential", urgent: c.expires_on < today, date: c.expires_on, title: (c.expires_on < today ? "Se venció: " : "Renovar: ") + c.title, section: "#vencimientos" });
+    if (e.end_date && e.status !== "retirado" && daysBetween(today, e.end_date) <= 45 && e.end_date >= today) todo.push({ kind: "contract", urgent: false, date: e.end_date, title: "Tu contrato vence: habla con Dirección", section: null });
+    todo.sort((x, y) => Number(y.urgent) - Number(x.urgent) || String(x.date || "9999").localeCompare(String(y.date || "9999")));
+    const events = [{ date: e.start_date, kind: "start", title: "Ingresaste a Pazionart", detail: [e.job_title, e.area].filter(Boolean).join(" · ") }];
+    const startY = Number(e.start_date.slice(0, 4));
+    for (let y = startY + 1; y <= Number(today.slice(0, 4)); y++) {
+      const d = y + e.start_date.slice(4);
+      if (d <= today && (!e.exit_date || d <= e.exit_date)) events.push({ date: d, kind: "anniversary", title: (y - startY) + (y - startY === 1 ? " año" : " años") + " en Pazionart", detail: "" });
+    }
+    for (const c of comps) events.push({ date: c.completed_at.slice(0, 10), kind: "training", title: "Terminaste " + c.title, detail: [c.hours ? c.hours + " h" : "", c.score != null ? c.score + "%" : "", c.cert_number].filter(Boolean).join(" · "), certCode: c.cert_code });
+    for (const d of docs) if (d.signed_at) events.push({ date: d.signed_at.slice(0, 10), kind: "doc", title: "Firmaste " + d.title, detail: d.issued_number || "" });
+    for (const r of reviews) events.push({ date: r.created_at.slice(0, 10), kind: "review", title: "Evaluación de desempeño " + r.period_label, detail: (r.overall ? Math.round(r.overall * 10) / 10 + " de 5 · " : "") + "por " + r.reviewer_name });
+    for (const x of exams) events.push({ date: x.exam_date, kind: "exam", title: "Examen médico " + x.kind, detail: x.result === "apto" ? "Apto" : x.result === "apto_restricciones" ? "Apto con recomendaciones" : x.result });
+    for (const d of deliveries) events.push({ date: d.delivered_on, kind: "delivery", title: d.kind === "dotacion" ? "Recibiste dotación" : "Recibiste elementos de protección", detail: d.items });
+    for (const v of vac) events.push({ date: v.date_from, kind: "vacation", title: "Vacaciones", detail: v.quantity + " días" + (v.date_to ? " hasta " + v.date_to : "") });
+    for (const r of recs) events.push({ date: r.created_at.slice(0, 10), kind: "recognition", title: "Reconocimiento: " + r.value, detail: "«" + r.message + "» — " + r.from_name });
+    for (const g of goals) if (g.status === "lograda") events.push({ date: g.updated_at.slice(0, 10), kind: "goal", title: "Lograste tu meta", detail: g.title });
+    for (const g of goals) if (g.status === "en_curso" && g.due_date && daysBetween(today, g.due_date) <= 21) todo.push({ kind: "goal", urgent: g.due_date < today, date: g.due_date, title: "Meta: " + g.title + " (" + g.progress + "%)", section: "career" });
+        if (e.exit_date && e.status === "retirado") events.push({ date: e.exit_date, kind: "exit", title: "Terminó tu vínculo", detail: e.exit_reason || "" });
+    events.sort((x, y) => y.date.localeCompare(x.date));
+    todo.sort((x, y) => Number(y.urgent) - Number(x.urgent) || String(x.date || "9999").localeCompare(String(y.date || "9999")));
+    const certs = comps.filter((c) => c.cert_code).map((c) => ({ title: c.title, number: c.cert_number, code: c.cert_code, date: c.completed_at.slice(0, 10), expiresOn: c.expires_on, vigente: !c.expires_on || c.expires_on >= today }));
+    // Solo el certificado más reciente de cada capacitación cuenta como vigente.
+    const seenT = new Set();
+    for (const c of certs) { if (seenT.has(c.title)) c.vigente = false; seenT.add(c.title); }
+    const totalHours = Math.round(comps.reduce((x, c) => x + (Number(c.hours) || 0), 0) * 10) / 10;
+    const signedReviews = reviews.filter((r) => r.overall);
+    return json({ ok: true, life: {
+      today, todo: todo.slice(0, 30), events: events.slice(0, 300), certs,
+      docs: docs.map((d) => ({ id: d.id, kind: DOC_KINDS[d.kind] || d.kind, title: d.title, status: d.status, signedAt: d.signed_at, number: d.issued_number, code: d.issued_code })),
+      reviews: reviews.map((r) => ({ id: r.id, period: r.period_label, overall: r.overall, reviewer: r.reviewer_name, status: r.status, signedAt: r.employee_signed_at, date: r.created_at.slice(0, 10) })),
+      stats: { recognitions: recs.length, goalsDone: goals.filter((g) => g.status === "lograda").length, goalsOpen: goals.filter((g) => g.status === "en_curso").length, requestsPending: reqs.filter((r) => r.status === "pendiente").length, trainings: comps.length, hours: totalHours, certsValid: certs.filter((c) => c.vigente).length, lastReview: signedReviews[0]?.overall ?? null, docsSigned: docs.filter((d) => d.signed_at).length },
+      employment: { status: e.status, startDate: e.start_date, endDate: e.end_date, contractType: e.contract_type, jobTitle: e.job_title, area: e.area }
+    } }, 200, cors);
+  }
+  // Certificado laboral con QR, al instante (con o sin salario).
+  if (p === "/api/talent/me/work-certificate" && request.method === "POST") {
+    const e = await env.DB.prepare("SELECT * FROM employee_records WHERE user_id = ? ORDER BY CASE status WHEN 'activo' THEN 0 ELSE 1 END LIMIT 1").bind(authUser.id).first();
+    if (!e) return json({ ok: false, error: "Todavía no tienes ficha laboral." }, 404, cors);
+    if (!e.document_number) return json({ ok: false, error: "Tu ficha no tiene número de documento. Pídele a Dirección que lo agregue." }, 400, cors);
+    const withPay = Boolean(body.salary) && Number(e.monthly_pay_cop) > 0;
+    const contract = { indefinido: "a término indefinido", fijo: "a término fijo", obra: "por obra o labor", prestacion: "de prestación de servicios", aprendizaje: "de aprendizaje" }[e.contract_type] || e.contract_type;
+    const active = e.status !== "retirado";
+    const values = { holder: e.full_name, docType: e.document_type || "CC", doc: e.document_number, jobTitle: e.job_title || "", contract, start: e.start_date, end: active ? null : e.exit_date, active, pay: withPay ? Number(e.monthly_pay_cop) : null, prestacion: e.contract_type === "prestacion", issuedOn: today };
+    const fmtCop = (n) => "$" + Math.round(n).toLocaleString("es-CO");
+    const summary = [["Persona", e.full_name], ["Documento", values.docType + " ••••" + String(values.doc).slice(-4)], ["Cargo", values.jobTitle || "—"], ["Contrato", contract], ["Desde", e.start_date], ["Hasta", active ? "Vigente" : e.exit_date || "—"], ...(withPay ? [[values.prestacion ? "Honorarios mensuales" : "Salario mensual", fmtCop(values.pay)]] : []), ["Expedido", today]];
+    const issued = await D.issueDocument(env, authUser, { kind: "laboral", refKey: "laboral:" + e.id + ":" + (withPay ? "s" : "n") + ":" + today, title: "Certificado laboral · " + e.full_name, holderName: e.full_name, summary, values });
+    await audit("work_certificate", e.full_name, withPay ? "Con salario" : "Sin salario");
+    return json({ ok: true, certificate: { ...values, number: issued.number, code: issued.code } }, 200, cors);
+  }
   if (p === "/api/talent/me" && request.method === "GET") {
     const trainings = (await all("SELECT t.id, t.title, t.kind, t.training_date, t.hours, t.facilitator, t.content, t.modality, t.materials_json, t.quiz_json, t.pass_score, t.quiz_size, t.max_attempts, t.time_limit_min, t.survey, t.validity_months, a.due_date, a.signed_at, a.viewed_json, a.score, a.attempts, a.restarts, a.cert_number, a.cert_code, a.expires_on FROM training_attendance a JOIN trainings t ON t.id = a.training_id WHERE a.user_id = ? ORDER BY a.signed_at IS NOT NULL, a.due_date, t.training_date DESC LIMIT 80", authUser.id)).map((t) => {
       const v = virtualProgress(t, t);
@@ -226,7 +305,8 @@ export async function handleTalent(request, env, url, cors, authUser, D) {
       if (isVideo(materials[idx]) && !prevViewed.includes(idx)) {
         if (prog.index !== idx || Date.now() - prog.startedAt < prog.duration * 1000 - 4000) return json({ ok: false, error: "El video debe verse completo, sin pausar ni adelantar. Empieza de nuevo." }, 400, cors);
         const cps = materials[idx].checkpoints || [];
-        if (cps.some((_, k) => !(prog.cps || []).includes(k))) return json({ ok: false, error: "Faltan preguntas del video por responder. Empieza de nuevo." }, 400, cors);
+        // Una pregunta puesta después del final del video nunca aparece: no se exige.
+        if (cps.some((c, k) => Number(c.at) < Number(prog.duration) - 1 && !(prog.cps || []).includes(k))) return json({ ok: false, error: "Faltan preguntas del video por responder. Empieza de nuevo." }, 400, cors);
       }
       const viewed = Array.from(new Set([...prevViewed, idx])).sort((x, y) => x - y);
       await setA("viewed_json = ?", JSON.stringify(viewed));
@@ -307,7 +387,7 @@ export async function handleTalent(request, env, url, cors, authUser, D) {
     const users = only || (await all("SELECT user_id FROM training_attendance WHERE training_id = ? AND user_id IS NOT NULL AND signed_at IS NULL", id)).map((r) => r.user_id);
     if (!users.length) return;
     const virtual = t.modality === "virtual";
-    await D.notify(authUser, users, { kind: "payroll", title: (virtual ? "Capacitación virtual: " : "Firma tu asistencia: ") + t.title, body: virtual ? "Mira el material" + (parse(t.quiz_json, []).length ? ", presenta la evaluación" : "") + " y firma" + (t.due_date ? " antes del " + t.due_date : "") : TRAINING_KINDS[t.kind] + " del " + t.training_date, section: "talent", refId: id }).catch(() => {});
+    await D.notify(authUser, users, { kind: "payroll", title: (virtual ? "Capacitación virtual: " : "Firma tu asistencia: ") + t.title, body: virtual ? "Mira el material" + (parse(t.quiz_json, []).length ? ", presenta la evaluación" : "") + " y firma" + (t.due_date ? " antes del " + t.due_date : "") : TRAINING_KINDS[t.kind] + " del " + t.training_date, section: "myrecord", refId: id }).catch(() => {});
   }
   const employees = async () => (await all("SELECT id, user_id, full_name, document_number, area, job_title FROM employee_records WHERE status != 'retirado' ORDER BY full_name"));
   const cleanRequired = (r) => ({ all: Boolean(r?.all), areas: (Array.isArray(r?.areas) ? r.areas : []).map((x) => str(x, 80)).filter(Boolean).slice(0, 30), jobTitles: (Array.isArray(r?.jobTitles) ? r.jobTitles : []).map((x) => str(x, 80)).filter(Boolean).slice(0, 60) });
@@ -409,6 +489,60 @@ export async function handleTalent(request, env, url, cors, authUser, D) {
     if (!(virtual && body.willUpload)) await notifyTraining(id);
     return json({ ok: true, id }, 200, cors);
   }
+  // Editar una capacitación ya creada (como al crearla). El material que se conserva guarda lo que cada quien ya vio.
+  const em = p.match(/^\/api\/talent\/trainings\/([a-z0-9_]+)\/edit$/);
+  if (em && request.method === "POST") {
+    const t = await env.DB.prepare("SELECT * FROM trainings WHERE id = ?").bind(em[1]).first();
+    if (!t) return json({ ok: false, error: "No existe esa capacitación." }, 404, cors);
+    const title = str(body.title, 200), td = date(body.trainingDate);
+    if (!title || !td) return json({ ok: false, error: "Completa tema y fecha." }, 400, cors);
+    const virtual = t.modality === "virtual";
+    const kind = TRAINING_KINDS[body.kind] ? body.kind : t.kind;
+    const old = parse(t.materials_json, []);
+    const sameId = (m) => m.key || m.url;
+    let materials = old;
+    if (virtual) {
+      materials = (Array.isArray(body.materials) ? body.materials : []).map((m) => {
+        if (Number.isInteger(m.ref) && old[m.ref]) {
+          const o = old[m.ref];
+          return { ...o, title: str(m.title, 150) || o.title, ...(o.kind === "video" || o.kind === "youtube" ? { checkpoints: cleanCheckpoints(m.checkpoints) } : {}) };
+        }
+        const url = str(m.url, 600);
+        if (!/^https:\/\//i.test(url)) return null;
+        const yt = youtubeId(url);
+        return { kind: yt ? "youtube" : "enlace", title: str(m.title, 150) || (yt ? "Video" : "Enlace"), url, ...(yt ? { videoId: yt, checkpoints: cleanCheckpoints(m.checkpoints) } : {}) };
+      }).filter(Boolean).filter((m, i, arr) => arr.findIndex((x) => sameId(x) === sameId(m)) === i).slice(0, 20);
+      if (!materials.length && !body.willUpload) return json({ ok: false, error: "Deja al menos un material." }, 400, cors);
+    }
+    const quiz = virtual ? (Array.isArray(body.quiz) ? body.quiz : []).map((q) => ({ q: str(q.q, 400), options: (Array.isArray(q.options) ? q.options : []).map((o) => str(o, 200)).filter(Boolean).slice(0, 6), answer: Number(q.answer) })).filter((q) => q.q && q.options.length >= 2 && Number.isInteger(q.answer) && q.answer >= 0 && q.answer < q.options.length).slice(0, 100) : [];
+    const n = (v, lo, hi, d) => Math.max(lo, Math.min(hi, Math.round(Number(v) || d)));
+    const required = virtual ? cleanRequired(body.required) : cleanRequired({});
+    const reqOn = required.all || required.areas.length || required.jobTitles.length;
+    const dueDays = n(body.dueDays, 1, 365, t.due_days || 30);
+    const validity = [0, 3, 6, 12, 18, 24, 36].includes(Number(body.validityMonths)) ? Number(body.validityMonths) : t.validity_months;
+    const quizSize = Number(body.quizSize) > 0 && Number(body.quizSize) < quiz.length ? Math.round(Number(body.quizSize)) : 0;
+    const removed = old.filter((m) => m.key && !materials.some((x) => x.key === m.key));
+    const stmts = [env.DB.prepare("UPDATE trainings SET title = ?, kind = ?, training_date = ?, hours = ?, facilitator = ?, content = ?, materials_json = ?, quiz_json = ?, pass_score = ?, validity_months = ?, due_days = ?, required_json = ?, quiz_size = ?, shuffle = ?, max_attempts = ?, time_limit_min = ?, survey = ? WHERE id = ?")
+      .bind(title, kind, td, Math.max(0.25, Math.min(200, Number(body.hours) || 1)), str(body.facilitator, 120), str(body.content, 3000), JSON.stringify(materials), JSON.stringify(quiz), n(body.passScore, 50, 100, 80), validity, dueDays, JSON.stringify(required), quizSize, body.shuffle === false ? 0 : 1, n(body.maxAttempts, 0, 20, 0), n(body.timeLimitMin, 0, 240, 0), body.survey === false ? 0 : 1, t.id)];
+    // Lo ya visto se conserva si ese material sigue; el video a medias empieza de nuevo.
+    if (virtual) {
+      for (const a of await all("SELECT employee_id, viewed_json FROM training_attendance WHERE training_id = ? AND signed_at IS NULL", t.id)) {
+        const seen = new Set(parse(a.viewed_json, []).map((i) => old[i] && sameId(old[i])).filter(Boolean));
+        const viewed = materials.map((m, i) => (seen.has(sameId(m)) ? i : -1)).filter((i) => i >= 0);
+        stmts.push(env.DB.prepare("UPDATE training_attendance SET viewed_json = ?, progress_json = '{}', quiz_session_json = '{}' WHERE training_id = ? AND employee_id = ?").bind(JSON.stringify(viewed), t.id, a.employee_id));
+      }
+    }
+    const ids = Array.isArray(body.employeeIds) ? body.employeeIds.map(String).slice(0, 200) : [];
+    const have = new Set((await all("SELECT employee_id FROM training_attendance WHERE training_id = ?", t.id)).map((r) => r.employee_id));
+    const nt = { required_json: JSON.stringify(required), archived: t.archived };
+    const add = (await employees()).filter((e) => !have.has(e.id) && (ids.includes(e.id) || (reqOn && requiredFor(nt, e))));
+    stmts.push(...add.map((e) => enrollStmt(t.id, e, virtual ? addDaysIso(today, dueDays) : null)));
+    await env.DB.batch(stmts);
+    for (const m of removed) await env.FILES.delete(m.key).catch(() => {});
+    if (add.length) await notifyTraining(t.id, add.map((e) => e.user_id).filter(Boolean));
+    await audit("training_edited", title, materials.length + " materiales" + (removed.length ? " · " + removed.length + " archivos quitados" : "") + (add.length ? " · " + add.length + " personas inscritas" : ""));
+    return json({ ok: true, id: t.id, added: add.length }, 200, cors);
+  }
   const tm = p.match(/^\/api\/talent\/trainings\/([a-z0-9_]+)\/(files|publish|attendees|settings|reset)$/);
   if (tm && request.method === "POST") {
     const t = await env.DB.prepare("SELECT * FROM trainings WHERE id = ?").bind(tm[1]).first();
@@ -459,7 +593,7 @@ export async function handleTalent(request, env, url, cors, authUser, D) {
       if (body.full) await env.DB.prepare("UPDATE training_attendance SET signed_at = NULL, viewed_json = '[]', score = NULL, attempts = 0, restarts = 0, progress_json = '{}', quiz_session_json = '{}', due_date = ?, reminded = '', cert_number = '', cert_code = '', expires_on = NULL WHERE training_id = ? AND employee_id = ?").bind(addDaysIso(today, t.due_days || 30), t.id, a.employee_id).run();
       else await env.DB.prepare("UPDATE training_attendance SET attempts = 0 WHERE training_id = ? AND employee_id = ?").bind(t.id, a.employee_id).run();
       await audit("training_settings", t.title, (body.full ? "Se reinició para " : "Se habilitaron intentos para ") + a.employee_name);
-      if (a.user_id) await D.notify(authUser, [a.user_id], { kind: "payroll", title: (body.full ? "Repite la capacitación: " : "Tienes nuevos intentos: ") + t.title, body: "Entra a Talento humano.", section: "talent", refId: t.id }).catch(() => {});
+      if (a.user_id) await D.notify(authUser, [a.user_id], { kind: "payroll", title: (body.full ? "Repite la capacitación: " : "Tienes nuevos intentos: ") + t.title, body: "Entra a tu ficha laboral.", section: "myrecord", refId: t.id }).catch(() => {});
       return json({ ok: true }, 200, cors);
     }
     // Agregar personas (p. ej. quien acaba de entrar, a la inducción virtual ya armada).
@@ -494,7 +628,7 @@ export async function handleTalent(request, env, url, cors, authUser, D) {
         .bind(id, e.id, e.full_name, e.user_id || null, authUser.name, ...fields, nowIso).run();
     }
     await audit("review_saved", e.full_name + " · " + fields[0], (status === "enviada" ? "Enviada" : "Borrador") + " · " + overall + "/5");
-    if (status === "enviada" && e.user_id) await D.notify(authUser, [e.user_id], { kind: "payroll", title: "Tu evaluación de desempeño está lista", body: fields[0] + " · revísala, comenta y fírmala", section: "talent", refId: id }).catch(() => {});
+    if (status === "enviada" && e.user_id) await D.notify(authUser, [e.user_id], { kind: "payroll", title: "Tu evaluación de desempeño está lista", body: fields[0] + " · revísala, comenta y fírmala", section: "myrecord", refId: id }).catch(() => {});
     return json({ ok: true, id }, 200, cors);
   }
   // Documento para firmar: texto escrito aquí o PDF subido; a una persona o a varias (cada una firma el suyo).
@@ -522,7 +656,7 @@ export async function handleTalent(request, env, url, cors, authUser, D) {
     await env.DB.batch(emps.map((e) => env.DB.prepare("INSERT INTO sign_documents (id, batch_id, employee_id, employee_name, employee_doc, user_id, kind, title, body, file_key, file_name, content_hash, due_date, created_by_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .bind(D.makeId("sdoc"), batch, e.id, e.full_name, e.document_number, e.user_id, kind, title, pdf ? "" : text, fileKey, pdf ? str(meta.fileName, 120) || "documento.pdf" : null, hash, due, authUser.name, nowIso, nowIso)));
     await audit("document_sent", title, DOC_KINDS[kind] + " · " + emps.length + " personas · huella " + hash.slice(0, 12));
-    await D.notify(authUser, emps.map((e) => e.user_id), { kind: "payroll", urgent: kind === "contrato" || kind === "otrosi", title: "Tienes un documento para firmar: " + title, body: DOC_KINDS[kind] + (due ? " · antes del " + due : ""), section: "talent", refId: batch }).catch(() => {});
+    await D.notify(authUser, emps.map((e) => e.user_id), { kind: "payroll", urgent: kind === "contrato" || kind === "otrosi", title: "Tienes un documento para firmar: " + title, body: DOC_KINDS[kind] + (due ? " · antes del " + due : ""), section: "myrecord", refId: batch }).catch(() => {});
     return json({ ok: true, batch, count: emps.length }, 200, cors);
   }
   return json({ ok: false, error: "Ruta no encontrada." }, 404, cors);

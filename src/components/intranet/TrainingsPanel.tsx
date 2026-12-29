@@ -483,8 +483,9 @@ export function TrainingsTab({ data, tone, field, refresh }: { data: TrainingsDa
   const [f, setF] = useState(empty);
   const [ids, setIds] = useState<string[]>([]);
   const [required, setRequired] = useState({ all: false, areas: [] as string[], jobTitles: [] as string[] });
-  const [links, setLinks] = useState<Array<{ title: string; url: string; cps: CpDraft[] }>>([]);
-  const [files, setFiles] = useState<Array<{ file: File; cps: CpDraft[] }>>([]);
+  const [links, setLinks] = useState<Array<{ title: string; url: string; cps: CpDraft[]; ref?: number; kind?: string }>>([]);
+  const [editing, setEditing] = useState<MgrTraining | null>(null);
+  const [files, setFiles] = useState<Array<{ file: File; cps: CpDraft[]; duration?: number }>>([]);
   const [quiz, setQuiz] = useState<QuizQ[]>([]);
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState<string | null>(null);
@@ -494,16 +495,53 @@ export function TrainingsTab({ data, tone, field, refresh }: { data: TrainingsDa
   const [busy, setBusy] = useState<string | null>(null);
   const virtual = f.modality === "virtual";
   const reqOn = required.all || required.areas.length > 0 || required.jobTitles.length > 0;
+  const openEdit = (t: MgrTraining) => {
+    setF({
+      title: String(t.title || ""), kind: String(t.kind || "capacitacion"), trainingDate: String(t.training_date || getTodayBogota()), hours: String(t.hours ?? 1), facilitator: String(t.facilitator || ""), content: String(t.content || ""),
+      modality: String(t.modality || "presencial"), dueDate: "", passScore: String(t.pass_score ?? 80), dueDays: String(t.due_days || 30), validityMonths: Number(t.validity_months) || 0,
+      quizSize: Number(t.quiz_size) ? String(t.quiz_size) : "", shuffle: t.shuffle !== 0, maxAttempts: String(t.max_attempts ?? 0), timeLimitMin: String(t.time_limit_min ?? 0), survey: t.survey !== 0,
+    });
+    setRequired({ all: Boolean(t.required?.all), areas: t.required?.areas || [], jobTitles: t.required?.jobTitles || [] });
+    setLinks(t.materials.map((m, i) => ({ ref: i, kind: m.kind, title: m.title, url: m.url || "", cps: (m.checkpoints || []).map((c) => ({ at: toMmss(c.at), q: c.q, options: c.options, answer: c.answer ?? 0 })) })));
+    setQuiz(t.quiz.map((q) => ({ ...q, options: [...q.options] })));
+    setFiles([]);
+    setIds([]);
+    setErr(null);
+    setEditing(t);
+    setOpen(true);
+  };
+  const closeForm = () => {
+    setOpen(false);
+    setEditing(null);
+    setF(empty);
+    setIds([]);
+    setRequired({ all: false, areas: [], jobTitles: [] });
+    setLinks([]);
+    setFiles([]);
+    setQuiz([]);
+  };
+  const move = (i: number, d: number) => {
+    const j = i + d;
+    if (j < 0 || j >= links.length) return;
+    const next = [...links];
+    [next[i], next[j]] = [next[j], next[i]];
+    setLinks(next);
+  };
   const save = async () => {
     setErr(null);
+    for (const x of files) {
+      const late = x.duration ? cpOut(x.cps).find((c) => c.at >= x.duration! - 1) : null;
+      if (late) return setErr(`La pregunta en ${toMmss(late.at)} de «${x.file.name}» queda después del final del video (dura ${toMmss(Math.floor(x.duration!))}).`);
+    }
     setBusy("Guardando…");
     try {
-      const r = await intranetFetch<{ id: string }>("/api/talent/trainings", {
+      const r = await intranetFetch<{ id: string }>(editing ? `/api/talent/trainings/${editing.id}/edit` : "/api/talent/trainings", {
         method: "POST",
         body: JSON.stringify({
           ...f, hours: Number(f.hours), passScore: Number(f.passScore), dueDays: Number(f.dueDays), quizSize: Number(f.quizSize) || 0, maxAttempts: Number(f.maxAttempts) || 0, timeLimitMin: Number(f.timeLimitMin) || 0,
           employeeIds: ids, required: virtual ? required : null,
-          links: virtual ? links.filter((l) => l.url.trim()).map((l) => ({ title: l.title, url: l.url, checkpoints: cpOut(l.cps) })) : [],
+          links: virtual ? links.filter((l) => l.ref === undefined && l.url.trim()).map((l) => ({ title: l.title, url: l.url, checkpoints: cpOut(l.cps) })) : [],
+          materials: virtual ? links.filter((l) => l.ref !== undefined || l.url.trim()).map((l) => (l.ref !== undefined ? { ref: l.ref, title: l.title, checkpoints: cpOut(l.cps) } : { title: l.title, url: l.url, checkpoints: cpOut(l.cps) })) : [],
           quiz: virtual ? quiz : [], willUpload: virtual && files.length > 0,
         }),
       });
@@ -513,15 +551,9 @@ export function TrainingsTab({ data, tone, field, refresh }: { data: TrainingsDa
           const cp = file.type.startsWith("video/") ? `&cp=${encodeURIComponent(JSON.stringify(cpOut(cps)))}` : "";
           await intranetFetch(`/api/talent/trainings/${r.id}/files?name=${encodeURIComponent(file.name)}${cp}`, { method: "POST", body: file, headers: { "Content-Type": file.type || "application/octet-stream" } });
         }
-        await intranetFetch(`/api/talent/trainings/${r.id}/publish`, { method: "POST", body: "{}" });
+        if (!editing) await intranetFetch(`/api/talent/trainings/${r.id}/publish`, { method: "POST", body: "{}" });
       }
-      setF(empty);
-      setIds([]);
-      setRequired({ all: false, areas: [], jobTitles: [] });
-      setLinks([]);
-      setFiles([]);
-      setQuiz([]);
-      setOpen(false);
+      closeForm();
       refresh();
     } catch (e) {
       setErr((e as Error).message);
@@ -595,6 +627,7 @@ export function TrainingsTab({ data, tone, field, refresh }: { data: TrainingsDa
           )}
           <div className="flex gap-3">
             <button type="button" onClick={() => { setAdding(String(t.id)); setAddIds([]); }} className={`underline cursor-pointer ${tone.muted}`}>Agregar personas</button>
+            <button type="button" onClick={() => openEdit(t)} className={`underline cursor-pointer ${tone.muted}`}>Editar</button>
             <button type="button" onClick={() => setRules(t)} className={`underline cursor-pointer ${tone.muted}`}>Reglas y vigencia</button>
           </div>
         </div>
@@ -626,8 +659,11 @@ export function TrainingsTab({ data, tone, field, refresh }: { data: TrainingsDa
       )}
       {rules && <RulesModal t={rules} data={data} tone={tone} field={field} onClose={() => setRules(null)} onDone={() => { setRules(null); refresh(); }} />}
       {open && (
-        <Modal title="Registrar capacitación o inducción" tone={tone} onClose={() => setOpen(false)}>
-          <div className="flex gap-2 text-xs">
+        <Modal title={editing ? `Editar · ${editing.title}` : "Registrar capacitación o inducción"} tone={tone} onClose={closeForm}>
+          {editing && virtual && editing.attendees.some((a) => !a.signed_at && a.viewed > 0) && (
+            <p className="text-[11px] text-amber-500">Quien ya vio un material lo conserva si lo dejas; si un video estaba a medias, empezará de nuevo. Lo que ya terminaron y firmaron no cambia.</p>
+          )}
+          <div className={`flex gap-2 text-xs ${editing ? "hidden" : ""}`}>
             {(["presencial", "virtual"] as const).map((m) => (
               <button key={m} type="button" onClick={() => setF({ ...f, modality: m })} className={`px-3 py-1.5 rounded-full border cursor-pointer ${f.modality === m ? "border-[#8D996E] bg-[#8D996E]/20" : "border-[#8D996E]/20"}`}>
                 {m === "presencial" ? "Presencial (ya se dictó)" : "Virtual (videos y material)"}
@@ -652,17 +688,25 @@ export function TrainingsTab({ data, tone, field, refresh }: { data: TrainingsDa
               <p className="text-sm font-semibold">Material (se ve en este orden)</p>
               {links.map((l, i) => (
                 <div key={i} className="space-y-1">
-                  <div className="flex gap-2">
-                    <input value={l.title} onChange={(e) => setLinks(links.map((x, j) => (j === i ? { ...x, title: e.target.value } : x)))} placeholder="Nombre" className={`${field} !w-1/3`} />
-                    <input value={l.url} onChange={(e) => setLinks(links.map((x, j) => (j === i ? { ...x, url: e.target.value } : x)))} placeholder="https://youtube.com/… o enlace" className={field} />
-                    <button type="button" onClick={() => setLinks(links.filter((_, j) => j !== i))} className={`text-xs cursor-pointer ${tone.muted}`} aria-label="Quitar enlace">✕</button>
+                  <div className="flex gap-2 items-center">
+                    <span className="flex flex-col text-[10px] leading-none">
+                      <button type="button" onClick={() => move(i, -1)} disabled={i === 0} className={`cursor-pointer disabled:opacity-30 ${tone.muted}`} aria-label="Subir">▲</button>
+                      <button type="button" onClick={() => move(i, 1)} disabled={i === links.length - 1} className={`cursor-pointer disabled:opacity-30 ${tone.muted}`} aria-label="Bajar">▼</button>
+                    </span>
+                    <input value={l.title} onChange={(e) => setLinks(links.map((x, j) => (j === i ? { ...x, title: e.target.value } : x)))} placeholder="Nombre" className={`${field} ${l.ref !== undefined && !l.url ? "" : "!w-1/3"}`} />
+                    {l.ref !== undefined ? (
+                      l.url ? <span className={`text-xs truncate flex-1 ${tone.muted}`}>{l.url}</span> : <span className={`text-xs shrink-0 ${tone.muted}`}>{({ video: "Video", pdf: "PDF", imagen: "Imagen" } as Record<string, string>)[l.kind || ""] || "Archivo"} subido</span>
+                    ) : (
+                      <input value={l.url} onChange={(e) => setLinks(links.map((x, j) => (j === i ? { ...x, url: e.target.value } : x)))} placeholder="https://youtube.com/… o enlace" className={field} />
+                    )}
+                    <button type="button" onClick={() => setLinks(links.filter((_, j) => j !== i))} className={`text-xs cursor-pointer ${tone.muted}`} aria-label="Quitar">✕</button>
                   </div>
-                  {isYouTube(l.url) && <CheckpointEditor value={l.cps} onChange={(cps) => setLinks(links.map((x, j) => (j === i ? { ...x, cps } : x)))} tone={tone} field={field} />}
+                  {(l.kind === "video" || isYouTube(l.url)) && <CheckpointEditor value={l.cps} onChange={(cps) => setLinks(links.map((x, j) => (j === i ? { ...x, cps } : x)))} tone={tone} field={field} />}
                 </div>
               ))}
               {files.map((x, i) => (
                 <div key={i} className="space-y-1">
-                  <p className="text-xs">{x.file.name} · {(x.file.size / 1048576).toFixed(1)} MB <button type="button" onClick={() => setFiles(files.filter((_, j) => j !== i))} className={`underline cursor-pointer ${tone.muted}`}>quitar</button></p>
+                  <p className="text-xs">{x.file.name} · {(x.file.size / 1048576).toFixed(1)} MB{x.duration ? ` · ${toMmss(Math.floor(x.duration))}` : ""} <button type="button" onClick={() => setFiles(files.filter((_, j) => j !== i))} className={`underline cursor-pointer ${tone.muted}`}>quitar</button></p>
                   {x.file.type.startsWith("video/") && <CheckpointEditor value={x.cps} onChange={(cps) => setFiles(files.map((y, j) => (j === i ? { ...y, cps } : y)))} tone={tone} field={field} />}
                 </div>
               ))}
@@ -670,7 +714,16 @@ export function TrainingsTab({ data, tone, field, refresh }: { data: TrainingsDa
                 <button type="button" onClick={() => setLinks([...links, { title: "", url: "", cps: [] }])} className={outline}><Plus className="w-4 h-4" /> Enlace (YouTube…)</button>
                 <label className={outline}>
                   <Upload className="w-4 h-4" /> Archivo (PDF, video, imagen)
-                  <input type="file" multiple accept="application/pdf,video/mp4,video/webm,video/quicktime,image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => { const list = Array.from(e.target.files || []); e.target.value = ""; setFiles([...files, ...list.map((file) => ({ file, cps: [] }))]); }} />
+                  <input type="file" multiple accept="application/pdf,video/mp4,video/webm,video/quicktime,image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => { const list = Array.from(e.target.files || []); e.target.value = ""; setFiles((prev) => [...prev, ...list.map((file) => ({ file, cps: [] }))]);
+                    list.filter((file) => file.type.startsWith("video/")).forEach((file) => {
+                      const v = document.createElement("video");
+                      v.preload = "metadata";
+                      v.src = URL.createObjectURL(file);
+                      v.onloadedmetadata = () => {
+                        URL.revokeObjectURL(v.src);
+                        setFiles((prev) => prev.map((y) => (y.file === file ? { ...y, duration: v.duration } : y)));
+                      };
+                    }); }} />
                 </label>
               </div>
               <p className={`text-[11px] ${tone.muted}`}>Los videos no se pueden pausar ni adelantar: si se pausan, empiezan de nuevo. Puedes poner preguntas que detienen el video en un minuto dado; si la persona falla, el video vuelve a empezar.</p>
@@ -690,8 +743,8 @@ export function TrainingsTab({ data, tone, field, refresh }: { data: TrainingsDa
               <RequiredPicker value={required} onChange={setRequired} data={data} tone={tone} />
             </div>
           )}
-          <p className={`text-[11px] ${tone.muted}`}>{virtual ? (reqOn ? "Además de los cargos elegidos, puedes agregar personas puntuales:" : "Quiénes deben hacerla (les llega una notificación):") : "Asistentes: a cada uno le llega una notificación para firmar su asistencia."}</p>
-          <People employees={data.employees} value={ids} onChange={setIds} tone={tone} />
+          <p className={`text-[11px] ${tone.muted}`}>{editing ? `Ya están inscritas ${editing.attendees.length} personas. Agregar más (les llega una notificación):` : virtual ? (reqOn ? "Además de los cargos elegidos, puedes agregar personas puntuales:" : "Quiénes deben hacerla (les llega una notificación):") : "Asistentes: a cada uno le llega una notificación para firmar su asistencia."}</p>
+          <People employees={editing ? data.employees.filter((e) => !editing.attendees.some((a) => a.employee_id === e.id)) : data.employees} value={ids} onChange={setIds} tone={tone} />
           <button type="button" disabled={Boolean(busy)} onClick={() => void save()} className={primary}>{busy ? <><Loader2 className="w-4 h-4 animate-spin" /> {busy}</> : "Guardar"}</button>
           {err && <p className="text-xs text-red-400">{err}</p>}
         </Modal>
