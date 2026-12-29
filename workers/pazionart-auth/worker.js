@@ -11867,6 +11867,124 @@ var worker_default = {
         return json({ ok: false, error: "Error cargando los registros." }, 500, cors);
       }
     }
+    // ===== Creador de formularios (módulo Formularios) =====
+    const formsMatch = url.pathname.match(/^\/api\/forms(?:\/([^/]+))?(?:\/(responses))?\/?$/);
+    if (formsMatch) {
+      const authUser = await authenticate(request, env);
+      if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+      const formId = formsMatch[1] || null;
+      const sub = formsMatch[2] || null;
+      const now = new Date().toISOString();
+      try {
+        if (!formId && request.method === "GET") {
+          const res = await env.DB.prepare(
+            `SELECT f.id, f.token, f.title, f.description, f.status, f.created_by_name, f.created_at, f.updated_at,
+                    (SELECT COUNT(*) FROM form_responses r WHERE r.form_id = f.id) AS response_count
+             FROM forms f ORDER BY f.updated_at DESC LIMIT 500`
+          ).all();
+          return json({ ok: true, forms: res.results || [] }, 200, cors);
+        }
+        if (!formId && request.method === "POST") {
+          const body = await request.json().catch(() => ({})) || {};
+          const title = cleanText(body.title, 140) || "Formulario sin t\xEDtulo";
+          const description = cleanText(body.description, 2e3);
+          const schema = Array.isArray(body.schema) ? body.schema : [];
+          const settings = body.settings && typeof body.settings === "object" ? body.settings : {};
+          const status = ["draft", "open", "closed"].includes(body.status) ? body.status : "draft";
+          const id = makeId("form");
+          const token = makeId("tok").slice(4);
+          await env.DB.prepare(
+            `INSERT INTO forms (id, token, title, description, schema_json, settings_json, status, created_by, created_by_name, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          ).bind(id, token, title, description, JSON.stringify(schema), JSON.stringify(settings), status, authUser.id, authUser.name || "", now, now).run();
+          await logAudit(env, authUser, { action: "form_create", category: "content", targetLabel: title, details: "Cre\xF3 un formulario" });
+          return json({ ok: true, id, token }, 201, cors);
+        }
+        if (formId) {
+          const form = await env.DB.prepare("SELECT * FROM forms WHERE id = ?").bind(formId).first();
+          if (!form) return json({ ok: false, error: "Formulario no encontrado." }, 404, cors);
+          if (sub === "responses" && request.method === "GET") {
+            const res = await env.DB.prepare("SELECT id, created_at, answers_json FROM form_responses WHERE form_id = ? ORDER BY created_at DESC LIMIT 5000").bind(formId).all();
+            const responses = (res.results || []).map((r) => ({ id: r.id, created_at: r.created_at, answers: safeJsonParse(r.answers_json, {}) }));
+            await logAudit(env, authUser, { action: "form_responses_view", category: "content", targetLabel: form.title, details: `Consult\xF3 ${responses.length} respuestas` });
+            return json({ ok: true, responses }, 200, cors);
+          }
+          if (!sub && request.method === "GET") {
+            const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM form_responses WHERE form_id = ?").bind(formId).first();
+            return json({ ok: true, form: {
+              id: form.id, token: form.token, title: form.title, description: form.description,
+              schema: safeJsonParse(form.schema_json, []), settings: safeJsonParse(form.settings_json, {}),
+              status: form.status, created_at: form.created_at, updated_at: form.updated_at,
+              response_count: Number(count?.n || 0)
+            } }, 200, cors);
+          }
+          if (!sub && request.method === "PUT") {
+            const body = await request.json().catch(() => ({})) || {};
+            const title = cleanText(body.title, 140) || form.title;
+            const description = body.description !== void 0 ? cleanText(body.description, 2e3) : form.description;
+            const schema = Array.isArray(body.schema) ? body.schema : safeJsonParse(form.schema_json, []);
+            const settings = body.settings && typeof body.settings === "object" ? body.settings : safeJsonParse(form.settings_json, {});
+            const status = ["draft", "open", "closed"].includes(body.status) ? body.status : form.status;
+            await env.DB.prepare("UPDATE forms SET title=?, description=?, schema_json=?, settings_json=?, status=?, updated_at=? WHERE id=?")
+              .bind(title, description, JSON.stringify(schema), JSON.stringify(settings), status, now, formId).run();
+            return json({ ok: true }, 200, cors);
+          }
+          if (!sub && request.method === "DELETE") {
+            await env.DB.prepare("DELETE FROM form_responses WHERE form_id = ?").bind(formId).run();
+            await env.DB.prepare("DELETE FROM forms WHERE id = ?").bind(formId).run();
+            await logAudit(env, authUser, { action: "form_delete", category: "content", targetLabel: form.title, details: "Elimin\xF3 un formulario y sus respuestas" });
+            return json({ ok: true }, 200, cors);
+          }
+        }
+        return json({ ok: false, error: "Solicitud no v\xE1lida." }, 400, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "forms_error", message: String(err) }));
+        return json({ ok: false, error: "Error en formularios." }, 500, cors);
+      }
+    }
+    if (url.pathname === "/api/public/form" && request.method === "GET") {
+      try {
+        const token = url.searchParams.get("t") || "";
+        if (!token) return json({ ok: false, error: "Formulario no encontrado." }, 404, cors);
+        const form = await env.DB.prepare("SELECT id, title, description, schema_json, status FROM forms WHERE token = ?").bind(token).first();
+        if (!form) return json({ ok: false, error: "Este formulario no existe." }, 404, cors);
+        if (form.status !== "open") return json({ ok: false, error: "Este formulario no est\xE1 disponible en este momento.", closed: true }, 403, cors);
+        return json({ ok: true, form: { title: form.title, description: form.description, schema: safeJsonParse(form.schema_json, []) } }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "public_form_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo cargar el formulario." }, 500, cors);
+      }
+    }
+    if (url.pathname === "/api/public/form/submit" && request.method === "POST") {
+      try {
+        const body = await request.json().catch(() => ({})) || {};
+        const token = cleanText(body.token, 60);
+        const form = await env.DB.prepare("SELECT id, schema_json, status FROM forms WHERE token = ?").bind(token).first();
+        if (!form) return json({ ok: false, error: "Este formulario no existe." }, 404, cors);
+        if (form.status !== "open") return json({ ok: false, error: "Este formulario ya no recibe respuestas." }, 403, cors);
+        const schema = safeJsonParse(form.schema_json, []);
+        const rawAnswers = body.answers && typeof body.answers === "object" ? body.answers : {};
+        const answers = {};
+        for (const field of schema) {
+          if (!field || field.type === "section") continue;
+          let v = rawAnswers[field.id];
+          if (Array.isArray(v)) v = v.map((x) => cleanText(String(x), 500)).slice(0, 50);
+          else v = cleanText(String(v ?? ""), 5e3);
+          const empty = Array.isArray(v) ? v.length === 0 : v === "";
+          if (field.required && empty) return json({ ok: false, error: `Falta responder: ${field.label || "un campo obligatorio"}.` }, 400, cors);
+          answers[field.id] = v;
+        }
+        const id = makeId("resp");
+        const now = new Date().toISOString();
+        const meta = { ua: cleanText(request.headers.get("User-Agent") || "", 200) };
+        await env.DB.prepare("INSERT INTO form_responses (id, form_id, created_at, answers_json, meta_json) VALUES (?, ?, ?, ?, ?)")
+          .bind(id, form.id, now, JSON.stringify(answers), JSON.stringify(meta)).run();
+        return json({ ok: true, id }, 201, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "public_form_submit_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo enviar. Intenta de nuevo." }, 500, cors);
+      }
+    }
     if (request.method === "POST" && url.pathname === "/api/logout") {
       try {
         const authUser = await authenticate(request, env);

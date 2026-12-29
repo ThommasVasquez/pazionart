@@ -21,6 +21,7 @@ import {
   type PazionartUser,
 } from "@/lib/intranet";
 import HuespedesRegistros from "./HuespedesRegistros";
+import FormsManager from "./FormsManager";
 
 interface CenaSectionProps {
   user: PazionartUser;
@@ -69,6 +70,7 @@ const FILTERS = [
 ] as const;
 
 const TABS = [
+  { id: "forms", label: "Formularios" },
   { id: "huespedes", label: "Registro de huéspedes" },
   { id: "cena", label: "Cena bajo las estrellas" },
 ] as const;
@@ -89,7 +91,7 @@ function downloadCsv(rows: CenaRegistro[]) {
 }
 
 export default function CenaSection({ isLight }: CenaSectionProps) {
-  const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("huespedes");
+  const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("forms");
   const [rows, setRows] = useState<CenaRegistro[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -158,7 +160,7 @@ export default function CenaSection({ isLight }: CenaSectionProps) {
       <div className={`rounded-2xl border p-4 sm:p-5 ${surface}`}>
         <h2 className="text-lg font-semibold">Formularios</h2>
         <p className={`text-xs sm:text-sm ${muted}`}>
-          Registros recibidos desde pazionart.com. Solo visible para el equipo; cada consulta queda en la bitácora.
+          Crea formularios y consulta sus respuestas; también los registros que llegan desde pazionart.com. Solo visible para el equipo; cada consulta queda en la bitácora.
         </p>
         <div className="mt-3 flex flex-wrap gap-1.5">
           {TABS.map((tb) => (
@@ -175,6 +177,8 @@ export default function CenaSection({ isLight }: CenaSectionProps) {
           ))}
         </div>
       </div>
+
+      {tab === "forms" && <FormsManager isLight={isLight} />}
 
       {tab === "huespedes" && <HuespedesRegistros isLight={isLight} />}
 

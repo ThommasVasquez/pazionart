@@ -1884,3 +1884,60 @@ export interface RegistroHospedaje {
   data_consent: boolean;
   source: string;
 }
+
+/** Creador de formularios (módulo Formularios). */
+export type FormFieldType =
+  | "short_text"
+  | "long_text"
+  | "single_choice"
+  | "multiple_choice"
+  | "dropdown"
+  | "number"
+  | "date"
+  | "email"
+  | "phone"
+  | "yes_no"
+  | "rating"
+  | "section";
+
+export interface FormFieldOption {
+  id: string;
+  label: string;
+}
+export interface FormField {
+  id: string;
+  type: FormFieldType;
+  label: string;
+  help?: string;
+  required?: boolean;
+  options?: FormFieldOption[];
+}
+export type FormStatus = "draft" | "open" | "closed";
+export interface FormSummary {
+  id: string;
+  token: string;
+  title: string;
+  description: string;
+  status: FormStatus;
+  created_by_name: string;
+  created_at: string;
+  updated_at: string;
+  response_count: number;
+}
+export interface FormDef {
+  id: string;
+  token: string;
+  title: string;
+  description: string;
+  schema: FormField[];
+  settings: Record<string, unknown>;
+  status: FormStatus;
+  created_at: string;
+  updated_at: string;
+  response_count: number;
+}
+export interface FormResponseRow {
+  id: string;
+  created_at: string;
+  answers: Record<string, string | string[]>;
+}
