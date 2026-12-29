@@ -20,6 +20,7 @@ import {
   type CenaRegistro,
   type PazionartUser,
 } from "@/lib/intranet";
+import HuespedesRegistros from "./HuespedesRegistros";
 
 interface CenaSectionProps {
   user: PazionartUser;
@@ -67,6 +68,11 @@ const FILTERS = [
   { id: "invitado", label: "Invitados" },
 ] as const;
 
+const TABS = [
+  { id: "huespedes", label: "Registro de huéspedes" },
+  { id: "cena", label: "Cena bajo las estrellas" },
+] as const;
+
 /** CSV con «;» y BOM: Excel en español lo abre en columnas y con tildes. */
 function downloadCsv(rows: CenaRegistro[]) {
   const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
@@ -83,6 +89,7 @@ function downloadCsv(rows: CenaRegistro[]) {
 }
 
 export default function CenaSection({ isLight }: CenaSectionProps) {
+  const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("huespedes");
   const [rows, setRows] = useState<CenaRegistro[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -147,14 +154,39 @@ export default function CenaSection({ isLight }: CenaSectionProps) {
 
   return (
     <div className="space-y-5">
-      {/* Encabezado y acciones */}
+      {/* Cabecera: título + pestañas de formularios */}
+      <div className={`rounded-2xl border p-4 sm:p-5 ${surface}`}>
+        <h2 className="text-lg font-semibold">Formularios</h2>
+        <p className={`text-xs sm:text-sm ${muted}`}>
+          Registros recibidos desde pazionart.com. Solo visible para el equipo; cada consulta queda en la bitácora.
+        </p>
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {TABS.map((tb) => (
+            <button
+              key={tb.id}
+              type="button"
+              onClick={() => setTab(tb.id)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold border cursor-pointer ${
+                tab === tb.id ? "bg-[#8D996E] text-[#151D14] border-[#8D996E]" : inputCls
+              }`}
+            >
+              {tb.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {tab === "huespedes" && <HuespedesRegistros isLight={isLight} />}
+
+      {tab === "cena" && (
+        <>
+      {/* Encabezado y acciones de la cena */}
       <div className={`rounded-2xl border p-4 sm:p-5 ${surface}`}>
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
-            <h2 className="text-lg font-semibold">Formularios</h2>
+            <h3 className="text-base font-semibold">Cena bajo las estrellas</h3>
             <p className={`text-xs sm:text-sm ${muted}`}>
-              Cena bajo las estrellas · registros de pazionart.com y elarcadelaalianza.org.
-              Solo visible para el equipo; cada consulta queda en la bitácora.
+              Registros de pazionart.com y elarcadelaalianza.org.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -298,6 +330,8 @@ export default function CenaSection({ isLight }: CenaSectionProps) {
           {visible.length} de {rows.length} inscritos · Toca una fila para ver la ficha completa.
         </p>
       </div>
+        </>
+      )}
 
       {/* Ficha del inscrito */}
       {selected && (

@@ -714,6 +714,60 @@ export default {
       }
     }
 
+    if (request.method === "POST" && url.pathname === "/api/registro-hospedaje") {
+      try {
+        const body = await request.json().catch(() => null);
+        if (!body || typeof body !== "object") {
+          return json({ ok: false, error: "Datos inv\xE1lidos." }, 400, cors);
+        }
+        const full_name = cleanText(body.full_name, 120);
+        const accept_rules = body.accept_rules === true || body.accept_rules === 1;
+        const data_consent = body.data_consent === true || body.data_consent === 1;
+        if (!full_name) {
+          return json({ ok: false, error: "Escribe tu nombre completo." }, 400, cors);
+        }
+        if (!accept_rules || !data_consent) {
+          return json(
+            { ok: false, error: "Debes aceptar el reglamento y el c\xF3digo, y autorizar el tratamiento de tus datos." },
+            400,
+            cors
+          );
+        }
+        const doc_type = cleanText(body.doc_type, 40);
+        const doc_number = cleanText(body.doc_number, 40);
+        const phone = cleanText(body.phone, 40);
+        const email = cleanText(body.email, 160);
+        const city = cleanText(body.city, 80);
+        const chalet = cleanText(body.chalet, 60);
+        const check_in = cleanText(body.check_in, 20);
+        const check_out = cleanText(body.check_out, 20);
+        let guests = Number.parseInt(body.guests, 10);
+        if (!Number.isFinite(guests) || guests < 0 || guests > 99) guests = null;
+        const source = cleanText(body.source, 60) || "pazionart.com/registro";
+        if (!env.REGISTROS_DB) {
+          return json({ ok: false, error: "La base de registros no est\xE1 conectada." }, 503, cors);
+        }
+        const id = randomId();
+        const createdAt = new Date().toISOString();
+        await env.REGISTROS_DB.prepare(
+          `INSERT INTO registros_hospedaje
+             (id, created_at, full_name, doc_type, doc_number, phone, email, city,
+              chalet, check_in, check_out, guests, accept_rules, data_consent, source)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+          .bind(
+            id, createdAt, full_name, doc_type, doc_number, phone, email, city,
+            chalet, check_in, check_out, guests, accept_rules ? 1 : 0, data_consent ? 1 : 0, source
+          )
+          .run();
+        console.log(JSON.stringify({ event: "registro_hospedaje_saved", id, source }));
+        return json({ ok: true, id, createdAt }, 201, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "registro_hospedaje_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo guardar el registro. Intenta de nuevo." }, 500, cors);
+      }
+    }
+
     return json({ ok: false, error: "Not found" }, 404, cors);
   },
 };

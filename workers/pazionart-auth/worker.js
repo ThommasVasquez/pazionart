@@ -11833,6 +11833,40 @@ var worker_default = {
         return json({ ok: false, error: "Error cargando los inscritos." }, 500, cors);
       }
     }
+    if (request.method === "GET" && url.pathname === "/api/formularios/hospedaje") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!env.REGISTROS_DB) return json({ ok: false, error: "La base de registros no est\xE1 conectada." }, 503, cors);
+        let results = [];
+        try {
+          const res = await env.REGISTROS_DB.prepare(
+            `SELECT id, created_at, full_name, doc_type, doc_number, phone, email, city,
+                    chalet, check_in, check_out, guests, accept_rules, data_consent, source
+             FROM registros_hospedaje ORDER BY created_at DESC LIMIT 5000`
+          ).all();
+          results = res.results || [];
+        } catch (e) {
+          // La tabla puede no existir todav\xEDa (sin registros a\xFAn): se responde vac\xEDo.
+          if (!/no such table/i.test(String(e))) throw e;
+        }
+        const registros = results.map((r) => ({
+          ...r,
+          accept_rules: Boolean(r.accept_rules),
+          data_consent: Boolean(r.data_consent)
+        }));
+        await logAudit(env, authUser, {
+          action: "formularios_hospedaje_view",
+          category: "cena",
+          targetLabel: "Registro de hu\xE9spedes",
+          details: `Consult\xF3 ${registros.length} registros de hu\xE9spedes`
+        });
+        return json({ ok: true, registros }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "pazionart_formularios_hospedaje_error", message: String(err) }));
+        return json({ ok: false, error: "Error cargando los registros." }, 500, cors);
+      }
+    }
     if (request.method === "POST" && url.pathname === "/api/logout") {
       try {
         const authUser = await authenticate(request, env);

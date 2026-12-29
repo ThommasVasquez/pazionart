@@ -1865,3 +1865,22 @@ export interface CenaRegistro {
   photo_consent: boolean;
   source: string;
 }
+
+/** Registro y aceptación de huésped (GET /api/formularios/hospedaje, solo equipo). */
+export interface RegistroHospedaje {
+  id: string;
+  created_at: string;
+  full_name: string;
+  doc_type: string;
+  doc_number: string;
+  phone: string;
+  email: string;
+  city: string;
+  chalet: string;
+  check_in: string;
+  check_out: string;
+  guests: number | null;
+  accept_rules: boolean;
+  data_consent: boolean;
+  source: string;
+}
