@@ -2141,7 +2141,7 @@ export default function PayablesSection({ isLight }: { isLight: boolean }) {
           <h1 className="text-3xl sm:text-4xl">Cuentas por pagar</h1>
           <p className={`text-sm mt-1 ${tone.muted}`}>La programación de pago de todas las empresas: proveedores, pagos fijos y otros gastos. Te avisa 3 días antes de cada vencimiento.</p>
         </div>
-        <div className="flex gap-2 self-start sm:self-auto shrink-0">
+        <div className="flex flex-wrap gap-2 self-start sm:self-auto shrink-0">
           <button
             type="button"
             disabled={exporting}

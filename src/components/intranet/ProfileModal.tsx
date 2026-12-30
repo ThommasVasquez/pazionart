@@ -1,5 +1,6 @@
 "use client";
 
+import { TEXT_SIZES, setTextSize, useTextSize } from "@/lib/textSize";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Camera, Loader2, Trash2, X } from "lucide-react";
 import { getApiBase, getStoredToken, intranetFetch, type PazionartUser } from "@/lib/intranet";
@@ -257,6 +258,37 @@ function AvailabilitySettings({ userId, isLight, onChanged }: { userId: string; 
   );
 }
 
+/** El cambio se ve de inmediato y queda guardado en este dispositivo, sin tocar «Guardar». */
+function TextSizeSettings({ isLight }: { isLight: boolean }) {
+  const size = useTextSize();
+  const muted = isLight ? "text-[#5A6258]" : "text-[#B8B3A8]";
+  return (
+    <div className={`rounded-2xl border p-4 space-y-3 ${isLight ? "border-[#1A2219]/10" : "border-[#8D996E]/20"}`}>
+      <div>
+        <p id="text-size-title" className="text-sm font-semibold">Tamaño de letra</p>
+        <p className={`text-[11px] ${muted}`}>Se guarda en este dispositivo.</p>
+      </div>
+      <div role="radiogroup" aria-labelledby="text-size-title" className="grid grid-cols-4 gap-2">
+        {TEXT_SIZES.map((s, i) => (
+          <button
+            key={s.id}
+            type="button"
+            role="radio"
+            aria-checked={size === s.id}
+            onClick={() => setTextSize(s.id)}
+            className={`flex flex-col items-center justify-end gap-1 rounded-xl border px-1 py-2 cursor-pointer ${
+              size === s.id ? "bg-[#8D996E] text-[#151D14] border-[#8D996E]" : isLight ? "border-[#1A2219]/10" : "border-[#8D996E]/25"
+            }`}
+          >
+            <span aria-hidden className="font-semibold leading-none" style={{ fontSize: 14 + i * 4 }}>A</span>
+            <span className="leading-tight text-center" style={{ fontSize: 11 }}>{s.label}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function ProfileModal({
   user,
   isLight,
@@ -440,6 +472,8 @@ export default function ProfileModal({
 
           {/* Se vuelve a montar cuando llega el estado del equipo: así arranca con su 24/7 y su «fuera de horario» reales. */}
           <AvailabilitySettings key={myBadge ? `${myBadge.mode}-${myBadge.manualOff}` : "cargando"} userId={user.id} isLight={isLight} onChanged={onAvailabilityChanged} />
+
+          <TextSizeSettings isLight={isLight} />
 
           <PushSettings user={user} isLight={isLight} onSaved={onSaved} />
 
