@@ -300,6 +300,9 @@ export function NoveltyList({
             >
               <Paperclip className="w-3 h-3" /> {counts[n.id] ? counts[n.id] : "Soporte"}
             </button>
+            {n.authorized === false && (
+              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-red-500/15 text-red-400" title="Hizo horas extra sin autorización previa">Sin autorización</span>
+            )}
             <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${STATUS_STYLE[n.status]}`}>{n.status}</span>
             {canReview && n.status === "pendiente" && (
               <>

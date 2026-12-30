@@ -43,6 +43,7 @@ import {
   Banknote,
   BedDouble,
   CalendarClock,
+  AlarmClock,
   ShieldAlert,
   ShieldCheck,
   Wrench,
@@ -84,6 +85,7 @@ import ReportsSection from "./ReportsSection";
 import CashSection from "./CashSection";
 import TurnoversSection from "./TurnoversSection";
 import ShiftsSection from "./ShiftsSection";
+import OvertimeSection from "./OvertimeSection";
 import ComplianceSection from "./ComplianceSection";
 import MaintenanceSection from "./MaintenanceSection";
 import MailSection from "./MailSection";
@@ -133,6 +135,7 @@ const DEEP_LINK_SECTIONS: IntranetSectionId[] = [
   "talent",
   "payroll",
   "myrecord",
+  "overtime",
   "payables",
   "platforms",
   "operations",
@@ -153,7 +156,7 @@ const clampSidebar = (w: number) => Math.round(Math.min(SIDEBAR_MAX, Math.max(SI
 const NAV_GROUPS: Array<{ id: string; label: string; items: IntranetSectionId[] }> = [
   { id: "comunicacion", label: "Comunicación", items: ["messages", "announcements", "mail", "phones"] },
   { id: "redes", label: "Redes y contenido", items: ["content", "platforms", "signage"] },
-  { id: "operacion", label: "Operación", items: ["operations", "shifts", "reservations", "turnovers", "maintenance", "sst", "escnna"] },
+  { id: "operacion", label: "Operación", items: ["operations", "shifts", "overtime", "reservations", "turnovers", "maintenance", "sst", "escnna"] },
   { id: "restaurante", label: "Restaurante y tienda", items: ["restaurant", "shop", "cash"] },
   { id: "recursos", label: "Recursos y comunidad", items: ["library", "cena"] },
   { id: "admin", label: "Administración", items: ["reports", "accounting", "payroll", "myrecord", "talent", "payables", "compliance", "audit", "users", "permissions"] },
@@ -953,6 +956,7 @@ export default function IntranetShell() {
     { id: "reservations", label: "Reservas", icon: CalendarDays },
     { id: "turnovers", label: "Alistamiento chalets", icon: BedDouble },
     { id: "shifts", label: "Turnos del equipo", icon: CalendarClock },
+    { id: "overtime", label: "Horas extra", icon: AlarmClock },
     { id: "maintenance", label: "Mantenimiento", icon: Wrench },
     { id: "sst", label: "Seguridad y salud (SST)", icon: HardHat },
     { id: "escnna", label: "Prevención ESCNNA", icon: ShieldAlert },
@@ -1400,6 +1404,7 @@ export default function IntranetShell() {
           {activeSection === "turnovers" && <TurnoversSection team={team} isLight={isLight} />}
 
           {activeSection === "shifts" && <ShiftsSection isLight={isLight} />}
+          {activeSection === "overtime" && <OvertimeSection user={user} team={team} isLight={isLight} />}
 
           {activeSection === "maintenance" && <MaintenanceSection team={team} isLight={isLight} />}
           {activeSection === "mail" && <MailSection isLight={isLight} />}

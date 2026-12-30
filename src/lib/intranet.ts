@@ -36,6 +36,8 @@ export interface PazionartUser {
   /** Solo Sergio: decide qué módulos ve y qué administra cada persona. */
   canManagePermissions?: boolean;
   canManageSignage?: boolean;
+  /** Puede dar el visto bueno a horas extra antes de que se hagan. */
+  canAuthorizeOvertime?: boolean;
   /** Módulos que Sergio le ocultó a esta persona. */
   hiddenModules?: string[];
   lastLoginAt?: string | null;
@@ -112,6 +114,8 @@ export interface PayrollNovelty {
   requestedByName: string | null;
   reviewedAt: string | null;
   createdAt: string;
+  /** Para horas extra: true autorizada previa, false sin autorización, null si no aplica. */
+  authorized?: boolean | null;
 }
 
 export interface NoveltyType {

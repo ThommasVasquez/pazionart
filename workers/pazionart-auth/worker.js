@@ -164,7 +164,8 @@ var PERMISSION_CAPS = {
   canViewReports: "Reportes y presupuesto",
   canViewFullAudit: "Bit\xE1cora completa",
   canViewTeamAudit: "Bit\xE1cora operativa del equipo",
-  canManageSignage: "Pantallas TV"
+  canManageSignage: "Pantallas TV",
+  canAuthorizeOvertime: "Autorizar horas extra: dar el visto bueno antes de que alguien las haga"
 };
 // Quienes administran Pantallas TV si Sergio no dice otra cosa (igual que el worker pazionart-signage).
 // Quienes ven todas las fichas laborales si Sergio no dice otra cosa (además de Sandra y Sergio).
@@ -207,7 +208,8 @@ function roleCaps(row) {
     canViewReports: seesAll,
     canViewFullAudit: seesAll,
     canViewTeamAudit: isAdminOrSuper,
-    canManageSignage: SIGNAGE_DEFAULT_EMAILS.includes(email)
+    canManageSignage: SIGNAGE_DEFAULT_EMAILS.includes(email),
+    canAuthorizeOvertime: seesAll
   };
 }
 __name(roleCaps, "roleCaps");
@@ -260,6 +262,7 @@ function formatUser(row, fallbackLastLoginIso = null) {
     canManageEscnna: caps.canManageEscnna,
     canViewReports: caps.canViewReports,
     canManageSignage: caps.canManageSignage,
+    canAuthorizeOvertime: caps.canAuthorizeOvertime,
     canApproveDevices: isDeviceApprover(row),
     canManagePermissions: isPermissionsOwner(row),
     hiddenModules: hiddenModules(row),
@@ -1616,6 +1619,16 @@ function formatNovelty(r) {
   };
 }
 __name(formatNovelty, "formatNovelty");
+var OVERTIME_TYPES = /* @__PURE__ */ new Set(["extra_diurna", "extra_nocturna", "recargo_nocturno", "dominical_diurno", "dominical_nocturno", "extra_dominical_diurna", "extra_dominical_nocturna"]);
+function formatOvertime(r) {
+  return {
+    id: r.id, employeeId: r.employee_id, employeeName: r.full_name || null, workDate: r.work_date, type: r.type,
+    typeLabel: NOVELTY_TYPES[r.type]?.label || r.type, hours: r.hours, reason: r.reason || "", status: r.status,
+    requestedByName: r.requested_by_name || null, decidedByName: r.decided_by_name || null, decidedAt: r.decided_at || null,
+    decisionNote: r.decision_note || "", createdAt: r.created_at
+  };
+}
+__name(formatOvertime, "formatOvertime");
 
 // ---- Nómina, fase 4: prestaciones sociales (Colombia) ----
 var BENEFIT_LABELS = { prima: "Prima de servicios", cesantias: "Cesant\xEDas", intereses: "Intereses sobre cesant\xEDas", dotacion: "Dotaci\xF3n" };
@@ -9706,6 +9719,68 @@ var worker_default = {
         const nowIso = new Date().toISOString();
         const myEmp = await env.DB.prepare("SELECT id, full_name FROM employee_records WHERE user_id = ? LIMIT 1").bind(authUser.id).first();
         const directorIds = async () => (await env.DB.prepare("SELECT id, email, role FROM users WHERE disabled = 0").all()).results.filter((u) => isTopAccount(u)).map((u) => u.id);
+        const overtimeAuthorizerIds = async () => (await env.DB.prepare("SELECT id, email, role, permissions_json FROM users WHERE disabled = 0").all()).results.filter((u) => effectiveCaps(u).canAuthorizeOvertime).map((u) => u.id);
+        if (url.pathname === "/api/payroll/overtime" && request.method === "GET") {
+          const canAuth = Boolean(authUser.canAuthorizeOvertime);
+          let rows = [];
+          if (canAuth) {
+            rows = (await env.DB.prepare("SELECT o.*, e.full_name FROM overtime_authorizations o JOIN employee_records e ON e.id = o.employee_id ORDER BY CASE o.status WHEN 'pendiente' THEN 0 ELSE 1 END, o.work_date DESC, o.created_at DESC LIMIT 200").all()).results || [];
+          } else if (myEmp) {
+            rows = (await env.DB.prepare("SELECT o.*, e.full_name FROM overtime_authorizations o JOIN employee_records e ON e.id = o.employee_id WHERE o.employee_id = ? ORDER BY o.work_date DESC, o.created_at DESC LIMIT 100").bind(myEmp.id).all()).results || [];
+          }
+          return json({ ok: true, canAuthorize: canAuth, items: rows.map(formatOvertime) }, 200, cors);
+        }
+        if (url.pathname === "/api/payroll/overtime" && request.method === "POST") {
+          const body = await request.json().catch(() => null);
+          const type = String(body?.type || "");
+          if (!OVERTIME_TYPES.has(type)) return json({ ok: false, error: "Elige el tipo de hora extra." }, 400, cors);
+          const canChoose = Boolean(authUser.canAuthorizeOvertime || authUser.canManagePayroll || authUser.canManageOperations);
+          let emp;
+          if (canChoose && body?.userId && String(body.userId) !== authUser.id) {
+            emp = await env.DB.prepare("SELECT id, full_name, user_id, contract_type FROM employee_records WHERE user_id = ? LIMIT 1").bind(String(body.userId)).first();
+            if (!emp) return json({ ok: false, error: "Esa persona no tiene ficha laboral." }, 400, cors);
+          } else {
+            if (!myEmp) return json({ ok: false, error: "Todav\xEDa no tienes ficha laboral." }, 400, cors);
+            emp = await env.DB.prepare("SELECT id, full_name, user_id, contract_type FROM employee_records WHERE id = ? LIMIT 1").bind(myEmp.id).first();
+            if (!emp) return json({ ok: false, error: "Todav\xEDa no tienes ficha laboral." }, 400, cors);
+          }
+          if (emp.contract_type === "prestacion") return json({ ok: false, error: "Los contratistas no manejan horas extra." }, 400, cors);
+          const workDate = String(body?.workDate || "");
+          if (!isIsoDate(workDate)) return json({ ok: false, error: "Revisa la fecha del turno." }, 400, cors);
+          const hours = Math.round(Number(body?.hours) * 100) / 100;
+          if (!(hours > 0 && hours <= 24)) return json({ ok: false, error: "Indica las horas estimadas (m\xE1x. 24)." }, 400, cors);
+          const reason = String(body?.reason || "").trim().slice(0, 400);
+          const approvedNow = Boolean(authUser.canAuthorizeOvertime);
+          const status = approvedNow ? "aprobada" : "pendiente";
+          const id = makeId("ot");
+          await env.DB.prepare(
+            "INSERT INTO overtime_authorizations (id, employee_id, requested_by, requested_by_name, work_date, type, hours, reason, status, decided_by, decided_by_name, decided_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+          ).bind(id, emp.id, authUser.id, authUser.name, workDate, type, hours, reason, status, approvedNow ? authUser.id : null, approvedNow ? authUser.name : null, approvedNow ? nowIso : null, nowIso, nowIso).run();
+          await logAudit(env, authUser, { action: approvedNow ? "overtime_authorized" : "overtime_requested", category: "payroll", targetLabel: emp.full_name, details: (NOVELTY_TYPES[type]?.label || type) + " \xB7 " + hours + " h el " + workDate });
+          if (status === "pendiente") {
+            await notifyUsers(env, authUser, await overtimeAuthorizerIds(), { kind: "payroll", title: authUser.name + " pide autorizaci\xF3n de horas extra", body: emp.full_name + " \xB7 " + (NOVELTY_TYPES[type]?.label || type) + " \xB7 " + hours + " h el " + workDate + ". Rev\xEDsala en Horas extra.", section: "overtime" }).catch(() => {});
+          } else if (emp.user_id && emp.user_id !== authUser.id) {
+            await notifyUsers(env, authUser, [emp.user_id], { kind: "payroll", title: "Horas extra autorizadas", body: (NOVELTY_TYPES[type]?.label || type) + " \xB7 " + hours + " h el " + workDate + ".", section: "overtime" }).catch(() => {});
+          }
+          return json({ ok: true, id, status }, 201, cors);
+        }
+        const otDecideMatch = url.pathname.match(/^\/api\/payroll\/overtime\/([A-Za-z0-9_-]+)\/decision$/);
+        if (otDecideMatch && request.method === "POST") {
+          if (!authUser.canAuthorizeOvertime) return json({ ok: false, error: "No tienes permiso para autorizar horas extra." }, 403, cors);
+          const row = await env.DB.prepare("SELECT o.*, e.user_id, e.full_name FROM overtime_authorizations o JOIN employee_records e ON e.id = o.employee_id WHERE o.id = ? LIMIT 1").bind(otDecideMatch[1]).first();
+          if (!row) return json({ ok: false, error: "Solicitud no encontrada." }, 404, cors);
+          if (row.status !== "pendiente") return json({ ok: false, error: "Esa solicitud ya fue " + row.status + "." }, 409, cors);
+          const body = await request.json().catch(() => null);
+          const decision = body?.decision === "aprobada" ? "aprobada" : body?.decision === "rechazada" ? "rechazada" : null;
+          if (!decision) return json({ ok: false, error: "Decisi\xF3n no v\xE1lida." }, 400, cors);
+          const note = String(body?.note || "").trim().slice(0, 300);
+          await env.DB.prepare("UPDATE overtime_authorizations SET status = ?, decided_by = ?, decided_by_name = ?, decided_at = ?, decision_note = ?, updated_at = ? WHERE id = ?").bind(decision, authUser.id, authUser.name, nowIso, note, nowIso, row.id).run();
+          await logAudit(env, authUser, { action: decision === "aprobada" ? "overtime_authorized" : "overtime_denied", category: "payroll", targetLabel: row.full_name, details: (NOVELTY_TYPES[row.type]?.label || row.type) + " \xB7 " + row.hours + " h el " + row.work_date });
+          if (row.user_id && row.user_id !== authUser.id) {
+            await notifyUsers(env, authUser, [row.user_id], { kind: "payroll", title: decision === "aprobada" ? "Horas extra autorizadas" : "Horas extra no autorizadas", body: (NOVELTY_TYPES[row.type]?.label || row.type) + " \xB7 " + row.hours + " h el " + row.work_date + (note ? " \xB7 " + note : ""), section: "overtime" }).catch(() => {});
+          }
+          return json({ ok: true, status: decision }, 200, cors);
+        }
 
         if (url.pathname === "/api/payroll/benefits" && request.method === "GET") {
           const asOf = isIsoDate(url.searchParams.get("asOf") || "") ? url.searchParams.get("asOf") : todayBogotaIso();
@@ -9783,7 +9858,16 @@ var worker_default = {
           if (period) { sql += " AND n.period_id = ?"; binds.push(period); }
           if (status) { sql += " AND n.status = ?"; binds.push(status); }
           const rows = await env.DB.prepare(sql + " ORDER BY n.date_from DESC, n.created_at DESC LIMIT 400").bind(...binds).all();
-          return json({ ok: true, novelties: (rows.results || []).map(formatNovelty) }, 200, cors);
+          const list = rows.results || [];
+          const otNovs = list.filter((n) => OVERTIME_TYPES.has(n.type));
+          let authSet = /* @__PURE__ */ new Set();
+          if (otNovs.length) {
+            const empIds = [...new Set(otNovs.map((n) => n.employee_id))];
+            const dates = [...new Set(otNovs.map((n) => n.date_from))];
+            const auths = (await env.DB.prepare("SELECT employee_id, work_date FROM overtime_authorizations WHERE status = 'aprobada' AND employee_id IN (" + empIds.map(() => "?").join(",") + ") AND work_date IN (" + dates.map(() => "?").join(",") + ")").bind(...empIds, ...dates).all()).results || [];
+            authSet = new Set(auths.map((a) => a.employee_id + "|" + a.work_date));
+          }
+          return json({ ok: true, novelties: list.map((n) => { const f = formatNovelty(n); f.authorized = OVERTIME_TYPES.has(n.type) ? authSet.has(n.employee_id + "|" + n.date_from) : null; return f; }) }, 200, cors);
         }
         if (url.pathname === "/api/payroll/novelties" && request.method === "POST") {
           const body = await request.json().catch(() => null);
@@ -9819,11 +9903,16 @@ var worker_default = {
             "INSERT INTO payroll_novelties (id, employee_id, period_id, type, date_from, date_to, quantity, amount_cop, notes, status, requested_by, reviewed_by, reviewed_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
           ).bind(id, emp.id, periodId, type, dateFrom, dateTo, quantity, amount, String(body?.notes || "").trim().slice(0, 400), status, authUser.id, top ? authUser.id : null, top ? nowIso : null, nowIso, nowIso).run();
           await logAudit(env, authUser, { action: top ? "payroll_novelty_created" : "payroll_novelty_requested", category: "payroll", targetLabel: emp.full_name, details: t.label + " \xB7 " + periodId });
+          let otWarn = "";
+          if (OVERTIME_TYPES.has(type)) {
+            const okAuth = await env.DB.prepare("SELECT 1 FROM overtime_authorizations WHERE status = 'aprobada' AND employee_id = ? AND work_date = ? LIMIT 1").bind(emp.id, dateFrom).first();
+            if (!okAuth) otWarn = " \u26A0 SIN AUTORIZACI\xD3N PREVIA";
+          }
           if (!top) {
             await notifyUsers(env, authUser, await directorIds(), {
               kind: "payroll",
               title: authUser.name + " report\xF3: " + t.label,
-              body: (t.unit === "h" ? quantity + " h" : quantity + " d\xEDa(s)") + " desde el " + dateFrom + ". Rev\xEDsala en N\xF3mina.",
+              body: (t.unit === "h" ? quantity + " h" : quantity + " d\xEDa(s)") + " desde el " + dateFrom + ". Rev\xEDsala en N\xF3mina." + otWarn,
               section: "payroll"
             }).catch(() => {});
           }

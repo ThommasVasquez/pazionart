@@ -66,6 +66,7 @@ export type IntranetSectionId =
   | "overview"
   | "payroll"
   | "myrecord"
+  | "overtime"
   | "payables"
   | "accounting"
   | "sst"
