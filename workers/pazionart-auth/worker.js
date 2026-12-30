@@ -621,6 +621,78 @@ async function notifyTaskAssigned(env, actor, task) {
   });
 }
 __name(notifyTaskAssigned, "notifyTaskAssigned");
+// ===========================================================================
+// SECUENCIAS DE TAREAS (Operación diaria): pasos encadenados con relevo.
+// Tablas: migrations/2026-12-30-secuencias-tareas.sql
+// Cada paso se materializa como una tarea normal (tabla tasks) al activarse;
+// al completarse el paso actual, se activa solo el siguiente y se avisa.
+// ===========================================================================
+var SEQ_AREAS = ["chalets", "restaurante", "recepcion", "redes", "mantenimiento", "general"];
+var SEQ_PRIORITIES = ["urgente", "alta", "media", "baja"];
+function sanitizeSeqSteps(raw) {
+  const arr = Array.isArray(raw) ? raw : [];
+  const out = [];
+  for (const s of arr.slice(0, 20)) {
+    const title = cleanText(s?.title, 140);
+    if (!title) continue;
+    let off = null;
+    const n = Number(s?.dueOffsetDays);
+    if (Number.isFinite(n) && n >= 0) off = Math.min(365, Math.floor(n));
+    out.push({
+      title,
+      description: cleanText(s?.description, 600),
+      area: SEQ_AREAS.includes(s?.area) ? s.area : "general",
+      priority: SEQ_PRIORITIES.includes(s?.priority) ? s.priority : "media",
+      assigneeId: s?.assigneeId ? String(s.assigneeId).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60) || null : null,
+      dueOffsetDays: off
+    });
+  }
+  return out;
+}
+__name(sanitizeSeqSteps, "sanitizeSeqSteps");
+function bogotaDatePlus(days) {
+  return new Date(Date.now() - 5 * 3600 * 1e3 + (Number(days) || 0) * 864e5).toISOString().slice(0, 10);
+}
+__name(bogotaDatePlus, "bogotaDatePlus");
+// Crea la tarea de un paso (reusa la tabla tasks) y avisa a su responsable.
+async function createSeqStepTask(env, actor, seq, stepIndex, step, relayFrom) {
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const id = makeId("tsk");
+  const due = step.dueOffsetDays != null ? bogotaDatePlus(step.dueOffsetDays) : null;
+  await env.DB.prepare(
+    "INSERT INTO tasks (id, title, description, area, priority, status, assignee_id, due_date, created_by, created_at, updated_at, sequence_id, seq_step) VALUES (?, ?, ?, ?, ?, 'pendiente', ?, ?, ?, ?, ?, ?, ?)"
+  ).bind(id, step.title, step.description || "", step.area, step.priority, step.assigneeId || null, due, seq.created_by, nowIso, nowIso, seq.id, stepIndex).run();
+  if (step.assigneeId) {
+    const creatorActor = { id: seq.created_by, name: seq.created_by_name || "" };
+    await notifyUsers(env, creatorActor, [step.assigneeId], {
+      kind: "task_assigned",
+      urgent: step.priority === "urgente",
+      title: (relayFrom ? "Relevo: " : "Nueva tarea: ") + step.title,
+      body: (relayFrom ? relayFrom + " \xB7 " : "") + "Secuencia \xAB" + seq.name + "\xBB (paso " + (stepIndex + 1) + ")",
+      section: "operations",
+      refId: id
+    });
+  }
+  return id;
+}
+__name(createSeqStepTask, "createSeqStepTask");
+// Al completarse el paso actual: activa el siguiente o cierra la secuencia.
+async function advanceSequence(env, actor, task) {
+  const seq = await env.DB.prepare("SELECT * FROM task_sequences WHERE id = ? LIMIT 1").bind(task.sequence_id).first();
+  if (!seq || seq.status !== "en_curso") return;
+  if (Number(task.seq_step) !== Number(seq.current_step)) return;
+  const steps = safeJsonParse(seq.steps_json, []);
+  const nextIndex = Number(seq.current_step) + 1;
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  if (nextIndex >= steps.length) {
+    await env.DB.prepare("UPDATE task_sequences SET status = 'terminada', updated_at = ? WHERE id = ?").bind(nowIso, seq.id).run();
+    return;
+  }
+  const relayFrom = (actor?.name || "Alguien") + " termin\xF3 \xAB" + task.title + "\xBB";
+  await createSeqStepTask(env, actor, seq, nextIndex, steps[nextIndex], relayFrom);
+  await env.DB.prepare("UPDATE task_sequences SET current_step = ?, updated_at = ? WHERE id = ?").bind(nextIndex, nowIso, seq.id).run();
+}
+__name(advanceSequence, "advanceSequence");
 function isDeviceApprover(row) {
   return String(row?.email || "").toLowerCase() === DEVICE_APPROVER_EMAIL && row?.role === "admin";
 }
@@ -11572,6 +11644,10 @@ var worker_default = {
         if (nextAssignee && nextStatus !== "completada" && (becameAssigned || becameUrgent)) {
           await notifyTaskAssigned(env, authUser, { id: taskId, title: nextTitle, description: nextDesc, priority: nextPriority, assigneeId: nextAssignee, dueDate: nextDue });
         }
+        // Relevo de secuencia: al completar el paso actual, activa solo el siguiente.
+        if (nextStatus === "completada" && existing.status !== "completada" && existing.sequence_id) {
+          await advanceSequence(env, authUser, existing);
+        }
         await logAudit(env, authUser, {
           action: "task_updated",
           category: "operations",
@@ -11603,6 +11679,146 @@ var worker_default = {
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_task_delete_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo eliminar la tarea." }, 500, cors);
+      }
+    }
+    // =========================================================================
+    // SECUENCIAS DE TAREAS (Operación diaria)
+    // =========================================================================
+    if (request.method === "GET" && url.pathname === "/api/sequences") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageOperations) return json({ ok: false, error: "Solo quien gestiona la operaci\xF3n ve las secuencias." }, 403, cors);
+        const seqs = (await env.DB.prepare("SELECT * FROM task_sequences ORDER BY CASE status WHEN 'en_curso' THEN 0 WHEN 'terminada' THEN 1 ELSE 2 END, updated_at DESC LIMIT 100").all()).results || [];
+        const ids = seqs.map((s) => s.id);
+        let taskRows = [];
+        if (ids.length) {
+          taskRows = (await env.DB.prepare("SELECT id, sequence_id, seq_step, status, assignee_id FROM tasks WHERE sequence_id IN (" + ids.map(() => "?").join(",") + ")").bind(...ids).all()).results || [];
+        }
+        const tmpls = (await env.DB.prepare("SELECT * FROM sequence_templates ORDER BY updated_at DESC LIMIT 100").all()).results || [];
+        return json({
+          ok: true,
+          sequences: seqs.map((s) => ({
+            id: s.id,
+            name: s.name,
+            status: s.status,
+            currentStep: s.current_step,
+            createdBy: s.created_by,
+            createdByName: s.created_by_name,
+            createdAt: s.created_at,
+            updatedAt: s.updated_at,
+            steps: safeJsonParse(s.steps_json, []),
+            tasks: taskRows.filter((t) => t.sequence_id === s.id).map((t) => ({ id: t.id, step: t.seq_step, status: t.status, assigneeId: t.assignee_id }))
+          })),
+          templates: tmpls.map((t) => ({ id: t.id, name: t.name, steps: safeJsonParse(t.steps_json, []), createdAt: t.created_at }))
+        }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "sequences_get_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudieron cargar las secuencias." }, 500, cors);
+      }
+    }
+    if (request.method === "POST" && url.pathname === "/api/sequences") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageOperations) return json({ ok: false, error: "Solo Sandra o Sergio pueden crear secuencias." }, 403, cors);
+        const body = await request.json().catch(() => null);
+        const name = cleanText(body?.name, 120) || "Secuencia sin nombre";
+        const steps = sanitizeSeqSteps(body?.steps);
+        if (!steps.length) return json({ ok: false, error: "Agrega al menos un paso con t\xEDtulo." }, 400, cors);
+        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+        const id = makeId("seq");
+        const seq = { id, name, created_by: authUser.id, created_by_name: authUser.name || "" };
+        await env.DB.prepare(
+          "INSERT INTO task_sequences (id, name, steps_json, current_step, status, created_by, created_by_name, created_at, updated_at) VALUES (?, ?, ?, 0, 'en_curso', ?, ?, ?, ?)"
+        ).bind(id, name, JSON.stringify(steps), authUser.id, authUser.name || "", nowIso, nowIso).run();
+        await createSeqStepTask(env, authUser, seq, 0, steps[0], null);
+        await logAudit(env, authUser, { action: "sequence_created", category: "operations", targetLabel: name, details: steps.length + " pasos" });
+        return json({ ok: true, id }, 201, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "sequences_create_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo crear la secuencia." }, 500, cors);
+      }
+    }
+    const seqMatch = url.pathname.match(/^\/api\/sequences\/([A-Za-z0-9_-]+)(\/cancel)?$/);
+    if (request.method === "POST" && seqMatch && seqMatch[2] === "/cancel") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageOperations) return json({ ok: false, error: "Solo Sandra o Sergio pueden cancelar secuencias." }, 403, cors);
+        const seqId = seqMatch[1];
+        const seq = await env.DB.prepare("SELECT * FROM task_sequences WHERE id = ? LIMIT 1").bind(seqId).first();
+        if (!seq) return json({ ok: false, error: "Secuencia no encontrada." }, 404, cors);
+        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+        await env.DB.prepare("DELETE FROM tasks WHERE sequence_id = ? AND seq_step = ? AND status != 'completada'").bind(seqId, seq.current_step).run();
+        await env.DB.prepare("UPDATE task_sequences SET status = 'cancelada', updated_at = ? WHERE id = ?").bind(nowIso, seqId).run();
+        await logAudit(env, authUser, { action: "sequence_canceled", category: "operations", targetLabel: seq.name, details: "Cancelada en el paso " + (Number(seq.current_step) + 1) });
+        return json({ ok: true }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "sequences_cancel_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo cancelar la secuencia." }, 500, cors);
+      }
+    }
+    if (request.method === "PATCH" && seqMatch && !seqMatch[2]) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageOperations) return json({ ok: false, error: "Solo Sandra o Sergio pueden editar secuencias." }, 403, cors);
+        const seqId = seqMatch[1];
+        const seq = await env.DB.prepare("SELECT * FROM task_sequences WHERE id = ? LIMIT 1").bind(seqId).first();
+        if (!seq) return json({ ok: false, error: "Secuencia no encontrada." }, 404, cors);
+        const body = await request.json().catch(() => null);
+        const curSteps = safeJsonParse(seq.steps_json, []);
+        const nextName = body?.name !== void 0 ? cleanText(body.name, 120) || seq.name : seq.name;
+        let nextSteps = curSteps;
+        if (Array.isArray(body?.steps)) {
+          const incoming = sanitizeSeqSteps(body.steps);
+          const keep = curSteps.slice(0, Number(seq.current_step) + 1);
+          nextSteps = keep.concat(incoming.slice(keep.length));
+        }
+        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+        await env.DB.prepare("UPDATE task_sequences SET name = ?, steps_json = ?, updated_at = ? WHERE id = ?").bind(nextName, JSON.stringify(nextSteps), nowIso, seqId).run();
+        await logAudit(env, authUser, { action: "sequence_updated", category: "operations", targetLabel: nextName, details: "Editada" });
+        return json({ ok: true }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "sequences_patch_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo editar la secuencia." }, 500, cors);
+      }
+    }
+    if (request.method === "POST" && url.pathname === "/api/sequence-templates") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageOperations) return json({ ok: false, error: "Solo Sandra o Sergio pueden guardar plantillas." }, 403, cors);
+        const body = await request.json().catch(() => null);
+        const name = cleanText(body?.name, 120) || "Plantilla sin nombre";
+        const steps = sanitizeSeqSteps(body?.steps);
+        if (!steps.length) return json({ ok: false, error: "La plantilla necesita al menos un paso." }, 400, cors);
+        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+        const id = makeId("seqt");
+        await env.DB.prepare("INSERT INTO sequence_templates (id, name, steps_json, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)").bind(id, name, JSON.stringify(steps), authUser.id, nowIso, nowIso).run();
+        await logAudit(env, authUser, { action: "sequence_template_saved", category: "operations", targetLabel: name, details: steps.length + " pasos" });
+        return json({ ok: true, id }, 201, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "sequence_template_create_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo guardar la plantilla." }, 500, cors);
+      }
+    }
+    const seqTmplMatch = url.pathname.match(/^\/api\/sequence-templates\/([A-Za-z0-9_-]+)$/);
+    if (request.method === "DELETE" && seqTmplMatch) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageOperations) return json({ ok: false, error: "Solo Sandra o Sergio pueden borrar plantillas." }, 403, cors);
+        const tmplId = seqTmplMatch[1];
+        const existing = await env.DB.prepare("SELECT name FROM sequence_templates WHERE id = ? LIMIT 1").bind(tmplId).first();
+        if (!existing) return json({ ok: false, error: "Plantilla no encontrada." }, 404, cors);
+        await env.DB.prepare("DELETE FROM sequence_templates WHERE id = ?").bind(tmplId).run();
+        await logAudit(env, authUser, { action: "sequence_template_deleted", category: "operations", targetLabel: existing.name, details: "Plantilla eliminada" });
+        return json({ ok: true }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "sequence_template_delete_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo borrar la plantilla." }, 500, cors);
       }
     }
     if (request.method === "POST" && url.pathname === "/api/shifts") {

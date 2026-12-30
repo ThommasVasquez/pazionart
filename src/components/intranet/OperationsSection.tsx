@@ -12,6 +12,7 @@ import {
   Pencil,
   Plus,
   Trash2,
+  Workflow,
 } from "lucide-react";
 import {
   AREA_LABELS,
@@ -22,6 +23,7 @@ import {
   type TaskItem,
   type TeamMember,
 } from "@/lib/intranet";
+import SequencesManager from "./SequencesManager";
 
 interface OperationsSectionProps {
   user: PazionartUser;
@@ -45,6 +47,9 @@ export default function OperationsSection({
   // Form Tareas
   const [showTaskForm, setShowTaskForm] = useState(false);
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+
+  // Vista: tareas sueltas o secuencias encadenadas
+  const [opsView, setOpsView] = useState<"tareas" | "secuencias">("tareas");
 
   const surface = isLight
     ? "bg-white border-[#1A2219]/10 text-[#1A2219]"
@@ -181,15 +186,33 @@ export default function OperationsSection({
 
         {/* Sub-pestañas */}
         <div
-          className={`inline-flex p-1 rounded-xl border self-start ${surface}`}
+          className={`inline-flex flex-wrap p-1 rounded-xl border self-start ${surface}`}
         >
-          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#8D996E] text-[#151D14]">
+          <button
+            type="button"
+            onClick={() => setOpsView("tareas")}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+              opsView === "tareas" ? "bg-[#8D996E] text-[#151D14]" : `${muted} hover:text-current`
+            }`}
+          >
             <CheckSquare className="w-3.5 h-3.5" />
             <span>Tareas</span>
             <span className="opacity-75 text-[11px]">
               ({tasks.filter((t) => t.status !== "completada").length})
             </span>
-          </span>
+          </button>
+          {user.canManageOperations && (
+            <button
+              type="button"
+              onClick={() => setOpsView("secuencias")}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                opsView === "secuencias" ? "bg-[#8D996E] text-[#151D14]" : `${muted} hover:text-current`
+              }`}
+            >
+              <Workflow className="w-3.5 h-3.5" />
+              <span>Secuencias</span>
+            </button>
+          )}
           {onOpenShifts && (
             <button
               type="button"
@@ -210,7 +233,9 @@ export default function OperationsSection({
         </div>
       )}
 
-      {loading ? (
+      {opsView === "secuencias" ? (
+        <SequencesManager team={team} isLight={isLight} />
+      ) : loading ? (
         <div className="py-14 flex items-center justify-center gap-2 text-xs">
           <Loader2 className="w-4 h-4 animate-spin text-[#8D996E]" />
           <span className={muted}>Cargando operación...</span>
