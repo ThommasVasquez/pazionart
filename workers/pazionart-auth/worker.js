@@ -11719,7 +11719,7 @@ var worker_default = {
         const ids = seqs.map((s) => s.id);
         let taskRows = [];
         if (ids.length) {
-          taskRows = (await env.DB.prepare("SELECT id, sequence_id, seq_step, status, assignee_id FROM tasks WHERE sequence_id IN (" + ids.map(() => "?").join(",") + ")").bind(...ids).all()).results || [];
+          taskRows = (await env.DB.prepare("SELECT id, sequence_id, seq_step, status, assignee_id, due_date FROM tasks WHERE sequence_id IN (" + ids.map(() => "?").join(",") + ")").bind(...ids).all()).results || [];
         }
         const tmpls = (await env.DB.prepare("SELECT * FROM sequence_templates ORDER BY updated_at DESC LIMIT 100").all()).results || [];
         return json({
@@ -11734,7 +11734,7 @@ var worker_default = {
             createdAt: s.created_at,
             updatedAt: s.updated_at,
             steps: safeJsonParse(s.steps_json, []),
-            tasks: taskRows.filter((t) => t.sequence_id === s.id).map((t) => ({ id: t.id, step: t.seq_step, status: t.status, assigneeId: t.assignee_id }))
+            tasks: taskRows.filter((t) => t.sequence_id === s.id).map((t) => ({ id: t.id, step: t.seq_step, status: t.status, assigneeId: t.assignee_id, dueDate: t.due_date }))
           })),
           templates: tmpls.map((t) => ({ id: t.id, name: t.name, steps: safeJsonParse(t.steps_json, []), createdAt: t.created_at, createdBy: t.created_by }))
         }, 200, cors);

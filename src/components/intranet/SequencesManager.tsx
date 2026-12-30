@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   CheckCircle2,
@@ -19,7 +20,7 @@ import {
   Workflow,
   X,
 } from "lucide-react";
-import { AREA_LABELS, intranetFetch, type PazionartUser, type TeamMember } from "@/lib/intranet";
+import { AREA_LABELS, getTodayBogota, intranetFetch, type PazionartUser, type TeamMember } from "@/lib/intranet";
 import Attachments from "./Attachments";
 
 type Area = "chalets" | "restaurante" | "recepcion" | "redes" | "mantenimiento" | "general";
@@ -54,7 +55,7 @@ interface SeqItem {
   createdAt: string;
   updatedAt: string;
   steps: SeqStepApi[];
-  tasks: Array<{ id: string; step: number; status: string; assigneeId: string | null }>;
+  tasks: Array<{ id: string; step: number; status: string; assigneeId: string | null; dueDate: string | null }>;
 }
 
 interface SeqTemplate {
@@ -67,6 +68,10 @@ interface SeqTemplate {
 
 const AREAS: Area[] = ["chalets", "restaurante", "recepcion", "redes", "mantenimiento", "general"];
 const PRIORITIES: Priority[] = ["urgente", "alta", "media", "baja"];
+
+function dayDiff(fromIso: string, toIso: string): number {
+  return Math.round((Date.parse(toIso) - Date.parse(fromIso)) / 86400000);
+}
 const PRIORITY_LABEL: Record<Priority, string> = { urgente: "Urgente", alta: "Alta", media: "Media", baja: "Baja" };
 const CLIP_KEY = "pz_seq_clipboard";
 
@@ -313,6 +318,28 @@ export default function SequencesManager({ user, team, isLight }: { user: Pazion
   const running = sequences.filter((s) => s.status === "en_curso");
   const archived = sequences.filter((s) => s.status !== "en_curso");
 
+  // Tablero: cumplimiento y retrasos de las tareas en secuencia
+  const today = getTodayBogota();
+  const seqTasks = sequences.flatMap((s) =>
+    s.tasks.map((t) => ({
+      id: t.id,
+      status: t.status,
+      assigneeId: t.assigneeId,
+      dueDate: t.dueDate,
+      seqName: s.name,
+      title: s.steps[t.step]?.title || `Paso ${t.step + 1}`,
+    }))
+  );
+  const totalTasks = seqTasks.length;
+  const doneTasks = seqTasks.filter((t) => t.status === "completada").length;
+  const pendingTasks = totalTasks - doneTasks;
+  const completion = totalTasks ? Math.round((doneTasks / totalTasks) * 100) : 0;
+  const finishedSeqs = archived.filter((s) => s.status === "terminada").length;
+  const overdue = seqTasks
+    .filter((t) => t.status !== "completada" && t.dueDate && t.dueDate < today)
+    .map((t) => ({ ...t, daysLate: dayDiff(t.dueDate as string, today) }))
+    .sort((a, b) => b.daysLate - a.daysLate);
+
   return (
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -346,6 +373,58 @@ export default function SequencesManager({ user, team, isLight }: { user: Pazion
       )}
       {msg && (
         <div className={`p-3 rounded-xl border text-xs ${subSurface} ${muted}`}>{msg}</div>
+      )}
+
+      {sequences.length > 0 && (
+        <div className={`rounded-2xl border p-4 ${surface}`}>
+          <div className="flex items-center gap-2 mb-3">
+            <Workflow className="w-4 h-4 text-[#8D996E]" />
+            <p className="text-sm font-semibold">Cumplimiento de secuencias</p>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className={`rounded-xl border p-3 ${subSurface}`}>
+              <p className={`text-[11px] ${muted}`}>Cumplimiento</p>
+              <p className="text-2xl font-bold leading-tight">{completion}%</p>
+              <p className={`text-[11px] ${muted}`}>{doneTasks} de {totalTasks} tareas</p>
+            </div>
+            <div className={`rounded-xl border p-3 ${subSurface}`}>
+              <p className={`text-[11px] ${muted}`}>Secuencias activas</p>
+              <p className="text-2xl font-bold leading-tight">{running.length}</p>
+              <p className={`text-[11px] ${muted}`}>{finishedSeqs} terminada{finishedSeqs === 1 ? "" : "s"}</p>
+            </div>
+            <div className={`rounded-xl border p-3 ${subSurface}`}>
+              <p className={`text-[11px] ${muted}`}>Pendientes</p>
+              <p className="text-2xl font-bold leading-tight">{pendingTasks}</p>
+              <p className={`text-[11px] ${muted}`}>tareas por completar</p>
+            </div>
+            <div className={`rounded-xl border p-3 ${overdue.length ? "border-red-500/40 bg-red-500/5" : subSurface}`}>
+              <p className={`text-[11px] flex items-center gap-1 ${muted}`}>
+                <AlertTriangle className="w-3 h-3" /> Con retraso
+              </p>
+              <p className={`text-2xl font-bold leading-tight ${overdue.length ? "text-red-500" : ""}`}>{overdue.length}</p>
+              <p className={`text-[11px] ${muted}`}>{overdue.length ? "requieren atención" : "todo al día"}</p>
+            </div>
+          </div>
+          {overdue.length > 0 && (
+            <div className="mt-3 space-y-1.5">
+              <p className={`text-[11px] font-semibold uppercase tracking-wide ${muted}`}>Tareas con retraso</p>
+              {overdue.slice(0, 6).map((t) => (
+                <div key={t.id} className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs ${subSurface}`}>
+                  <div className="min-w-0">
+                    <span className="block truncate font-medium">{t.title}</span>
+                    <span className={`block text-[11px] ${muted}`}>{t.seqName} · {memberName(t.assigneeId)}</span>
+                  </div>
+                  <span className="shrink-0 text-[11px] font-semibold text-red-500">
+                    {t.daysLate} día{t.daysLate === 1 ? "" : "s"} tarde
+                  </span>
+                </div>
+              ))}
+              {overdue.length > 6 && (
+                <p className={`text-[11px] ${muted}`}>y {overdue.length - 6} más…</p>
+              )}
+            </div>
+          )}
+        </div>
       )}
 
       {building && (
