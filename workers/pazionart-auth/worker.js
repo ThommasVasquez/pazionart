@@ -7,6 +7,7 @@ import { handleFinance } from "./finance.js";
 import { handleTalent, talentDaily } from "./talent.js";
 import { handleCareer } from "./career.js";
 import { handleFicha, fichaDaily } from "./ficha.js";
+import { GUEST_EMAIL, guestGate, handleGuestAccess, resetDemo } from "./invitado.js";
 import { parseUbl, unzip, RETENTION_TABLE, suggestConcept } from "./einvoice.js";
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { value, configurable: true });
@@ -171,8 +172,9 @@ var PERMISSION_CAPS = {
 // Quienes ven todas las fichas laborales si Sergio no dice otra cosa (además de Sandra y Sergio).
 var RECORDS_VIEWER_EMAILS = ["rachel@pazionart.com", "contabilidad@pazionart.com", "alejandro@pazionart.com"];
 var SIGNAGE_DEFAULT_EMAILS = ["sergio@pazionart.com", "rachel@pazionart.com", "contabilidad@pazionart.com"];
+// La cuenta de invitado (GUEST_EMAIL) solo existe en la base de muestra: ahí ve todo, como Dirección.
 function isPermissionsOwner(row) {
-  return String(row?.email || "").toLowerCase() === EXCLUSIVE_AVATAR_EMAIL && row?.role === "admin";
+  return [EXCLUSIVE_AVATAR_EMAIL, GUEST_EMAIL].includes(String(row?.email || "").toLowerCase()) && row?.role === "admin";
 }
 __name(isPermissionsOwner, "isPermissionsOwner");
 function readPermissions(row) {
@@ -191,7 +193,7 @@ function roleCaps(row) {
   const isSandra = email === SUPERADMIN_EMAIL && row.role === "superadmin";
   const isAdminOrSuper = isSandra || row.role === "admin";
   const isSergio = email === EXCLUSIVE_AVATAR_EMAIL && row.role === "admin";
-  const isTop = isSandra || isSergio;
+  const isTop = isSandra || isSergio || email === GUEST_EMAIL;
   const seesAll = isTop || row.role === "admin" && FULL_ACCESS_EMAILS.includes(email);
   return {
     canManageOperations: isAdminOrSuper,
@@ -208,7 +210,7 @@ function roleCaps(row) {
     canViewReports: seesAll,
     canViewFullAudit: seesAll,
     canViewTeamAudit: isAdminOrSuper,
-    canManageSignage: SIGNAGE_DEFAULT_EMAILS.includes(email),
+    canManageSignage: SIGNAGE_DEFAULT_EMAILS.includes(email) || email === GUEST_EMAIL,
     canAuthorizeOvertime: seesAll
   };
 }
@@ -731,7 +733,7 @@ async function notifyTaskDone(env, actor, task, relay) {
 }
 __name(notifyTaskDone, "notifyTaskDone");
 function isDeviceApprover(row) {
-  return String(row?.email || "").toLowerCase() === DEVICE_APPROVER_EMAIL && row?.role === "admin";
+  return [DEVICE_APPROVER_EMAIL, GUEST_EMAIL].includes(String(row?.email || "").toLowerCase()) && row?.role === "admin";
 }
 __name(isDeviceApprover, "isDeviceApprover");
 // Usuario autenticado de cada petición (para la bitácora de actividad).
@@ -6040,6 +6042,7 @@ async function runNightlyAccounting(env) {
   return r;
 }
 __name(runNightlyAccounting, "runNightlyAccounting");
+var guestDeps = /* @__PURE__ */ __name(() => ({ json, corsHeaders, sha256Hex, makeId, authenticate, logAudit, todayBogotaIso, handle: worker_default.handleFetch }), "guestDeps");
 var worker_default = {
   async scheduled(event, env, ctx) {
     env = { ...env, __ctx: ctx };
@@ -6065,6 +6068,10 @@ var worker_default = {
     if (sched.getUTCHours() === 7 && sched.getUTCMinutes() >= 10 && sched.getUTCMinutes() < 15) {
       ctx.waitUntil(runNightlyAccounting(env).then((r) => console.log(JSON.stringify({ event: "auto_accounting", ...r }))).catch((err) => console.error(JSON.stringify({ event: "auto_accounting_error", message: String(err) }))));
     }
+    // 2:30 a. m. en Colombia: la base de muestra de los invitados vuelve a quedar como nueva.
+    if (env.DEMO_DB && sched.getUTCHours() === 7 && sched.getUTCMinutes() >= 30 && sched.getUTCMinutes() < 35) {
+      ctx.waitUntil(resetDemo(env, ctx, guestDeps()).catch((err) => console.error(JSON.stringify({ event: "demo_reset_error", message: String(err) }))));
+    }
     if (sched.getUTCHours() === 13 && sched.getUTCMinutes() < 5 && sched.getUTCDay() === 1) {
       ctx.waitUntil(remindBackupDownload(env).catch((err) => console.error(JSON.stringify({ event: "backup_reminder_error", message: String(err) }))));
     }
@@ -6075,6 +6082,10 @@ var worker_default = {
   // Toda petición con sesión queda en la bitácora de actividad (sin frenar la respuesta).
   async fetch(request, env, ctx) {
     let response;
+    // Modo invitado: la petición sigue con la base de muestra, nunca con la de la empresa.
+    const guest = await guestGate(request, env, ctx, guestDeps());
+    if (guest?.response) return guest.response;
+    if (guest) return worker_default.handleFetch(guest.request, guest.env, ctx);
     try {
       response = await moduleBlock(request, env);
       if (!response) response = await worker_default.handleFetch(request, env, ctx);
@@ -10976,6 +10987,14 @@ var worker_default = {
         return json({ ok: false, error: "No se pudieron cargar los usuarios." }, 500, cors);
       }
     }
+    if (url.pathname === "/api/guest-access" || url.pathname.startsWith("/api/guest-access/")) {
+      try {
+        return await handleGuestAccess(request, env, ctx, guestDeps());
+      } catch (err) {
+        console.error(JSON.stringify({ event: "guest_access_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo completar. Intenta de nuevo." }, 500, cors);
+      }
+    }
     if (request.method === "POST" && url.pathname === "/api/admin/users") {
       try {
         const authUser = await authenticate(request, env);
@@ -10988,7 +11007,7 @@ var worker_default = {
         const role = ["user", "admin"].includes(String(body?.role || "")) ? String(body.role) : "user";
         if (role === "admin" && !authUser.canManagePermissions) return json({ ok: false, error: "Solo Sergio puede crear cuentas administradoras." }, 403, cors);
         if (!name) return json({ ok: false, error: "Ingresa el nombre del integrante." }, 400, cors);
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ ok: false, error: "Correo electr\xF3nico inv\xE1lido." }, 400, cors);
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email === GUEST_EMAIL) return json({ ok: false, error: "Correo electr\xF3nico inv\xE1lido." }, 400, cors);
         if (password.length < 6) return json({ ok: false, error: "La contrase\xF1a debe tener al menos 6 caracteres." }, 400, cors);
         const userId = makeId("usr_paz");
         const passwordHash = await hashPassword(password);
@@ -11033,7 +11052,7 @@ var worker_default = {
         const nextDisabled = body?.disabled !== void 0 ? body.disabled ? 1 : 0 : target.disabled;
         let nextRole = body?.role !== void 0 ? String(body.role).trim() : target.role;
         if (!nextName) return json({ ok: false, error: "El nombre no puede estar vac\xEDo." }, 400, cors);
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) return json({ ok: false, error: "Correo electr\xF3nico inv\xE1lido." }, 400, cors);
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail) || nextEmail === GUEST_EMAIL && target.email !== GUEST_EMAIL) return json({ ok: false, error: "Correo electr\xF3nico inv\xE1lido." }, 400, cors);
         if (target.email === SUPERADMIN_EMAIL) {
           if (nextDisabled === 1) return json({ ok: false, error: "No puedes desactivar tu propia cuenta administradora." }, 400, cors);
           nextRole = "superadmin";
@@ -13774,25 +13793,24 @@ var worker_default = {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
 
-        const [ingRes, supRes, purchRes, recRes, movRes] = await Promise.all([
+        // Los totales se suman en la base: la lista de movimientos trae solo los últimos 120 para mostrarlos.
+        const monthPrefix = todayBogotaIso().slice(0, 7);
+        const [ingRes, supRes, purchRes, recRes, movRes, outRes, monthRes, monthBuyRes] = await Promise.all([
           env.DB.prepare("SELECT * FROM rest_ingredients ORDER BY category ASC, name ASC").all(),
           env.DB.prepare("SELECT * FROM rest_suppliers ORDER BY name ASC").all(),
           env.DB.prepare("SELECT * FROM rest_purchases ORDER BY purchase_date DESC, created_at DESC LIMIT 80").all(),
           env.DB.prepare("SELECT * FROM rest_recipes ORDER BY category ASC, sort_order ASC, name ASC").all(),
           env.DB.prepare("SELECT * FROM rest_movements ORDER BY created_at DESC LIMIT 120").all(),
+          env.DB.prepare("SELECT ingredient_id, SUM(-qty_delta) AS used FROM rest_movements WHERE ingredient_id IS NOT NULL AND qty_delta < 0 AND created_at >= ? GROUP BY ingredient_id").bind(new Date(Date.now() - 14 * 864e5).toISOString()).all(),
+          env.DB.prepare("SELECT SUM(CASE WHEN movement_type = 'venta_receta' THEN revenue_cop ELSE 0 END) AS revenue, SUM(CASE WHEN movement_type = 'merma' THEN cost_cop ELSE 0 END) AS waste FROM rest_movements WHERE created_at >= ?").bind(monthPrefix + "-01T05:00:00.000Z").first(),
+          env.DB.prepare("SELECT SUM(total_cop) AS total FROM rest_purchases WHERE substr(purchase_date, 1, 7) = ?").bind(monthPrefix).first(),
         ]);
 
         const suppliers = supRes.results || [];
         const supById = new Map(suppliers.map((s) => [s.id, s]));
         const rawMovements = movRes.results || [];
 
-        const fourteenDaysAgoMs = Date.now() - 14 * 24 * 60 * 60 * 1000;
-        const recentOutByIng = new Map();
-        for (const m of rawMovements) {
-          if (m.ingredient_id && m.qty_delta < 0 && Date.parse(m.created_at) >= fourteenDaysAgoMs) {
-            recentOutByIng.set(m.ingredient_id, (recentOutByIng.get(m.ingredient_id) || 0) + Math.abs(Number(m.qty_delta)));
-          }
-        }
+        const recentOutByIng = new Map((outRes.results || []).map((r) => [r.ingredient_id, Number(r.used || 0)]));
 
         const todayMs = Date.now();
         let totalInventoryValueCop = 0;
@@ -13884,19 +13902,9 @@ var worker_default = {
           items: safeJsonParse(p.items_json, []),
         }));
 
-        const monthPrefix = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date()).slice(0, 7);
-        const monthPurchasesCop = purchases
-          .filter((p) => String(p.purchase_date || "").startsWith(monthPrefix))
-          .reduce((acc, p) => acc + Number(p.total_cop || 0), 0);
-
-        let monthRevenueCop = 0;
-        let monthWasteCop = 0;
-        for (const m of rawMovements) {
-          if (String(m.created_at || "").startsWith(monthPrefix)) {
-            if (m.movement_type === "venta_receta") monthRevenueCop += Number(m.revenue_cop || 0);
-            if (m.movement_type === "merma") monthWasteCop += Number(m.cost_cop || 0);
-          }
-        }
+        const monthPurchasesCop = Number(monthBuyRes?.total || 0);
+        const monthRevenueCop = Number(monthRes?.revenue || 0);
+        const monthWasteCop = Number(monthRes?.waste || 0);
 
         const pricedRecipes = recipes.filter((r) => r.sale_price_cop > 0 && r.recipe_cost_cop > 0);
         const avgFoodCostPct = pricedRecipes.length > 0

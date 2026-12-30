@@ -1,0 +1,11 @@
+// API de la Tienda. La llama pazionart-auth por el enlace de servicio SHOP.
+// El modo invitado usa este mismo código, pero contra la base de muestra (pazionart-auth/invitado.js).
+{
+  "name": "pazionart-shop",
+  "main": "index.js",
+  "compatibility_date": "2026-12-14",
+  "account_id": "d5f357cfa26db7a7345bdfbd63e1eafc",
+  "keep_vars": true,
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "pazionart-intranet-files" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "pazionart-accounts", "database_id": "789aadc7-fdcd-4a31-8a71-0ad1529bc6cd" }]
+}

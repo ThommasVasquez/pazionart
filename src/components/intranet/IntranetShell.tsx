@@ -65,9 +65,11 @@ import {
   getStoredToken,
   IntranetApiError,
   intranetFetch,
+  isGuestMode,
   setDeviceId,
   setPendingToken,
   setStoredToken,
+  takeGuestLink,
   type DashboardData,
   type PazionartUser,
   type TeamMember,
@@ -313,7 +315,7 @@ export default function IntranetShell() {
   }, [userId, canManagePayroll]);
   useEffect(() => {
     if (!userId) return;
-    void registerIntranetServiceWorker().then(() => resyncPush());
+    if (!isGuestMode()) void registerIntranetServiceWorker().then(() => resyncPush());
     if (new URLSearchParams(window.location.search).has("section") || window.location.search.includes("source=app")) {
       window.history.replaceState(null, "", "/intranet");
     }
@@ -452,6 +454,9 @@ export default function IntranetShell() {
   const [pwError, setPwError] = useState<string | null>(null);
   const [pwSuccess, setPwSuccess] = useState<string | null>(null);
 
+  // Llegó con un enlace de invitado que ya no sirve.
+  const [guestEnded, setGuestEnded] = useState(false);
+
   // Deslizar hacia abajo en el celular: se vuelve a montar la sección (recarga sus datos) y el resumen.
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -483,7 +488,7 @@ export default function IntranetShell() {
   }, [userId, tabletMode, activeSection]);
   // Número en el ícono de la app: notificaciones y mensajes sin leer, como en WhatsApp.
   useEffect(() => {
-    if (user) setAppBadge(notif.unread + chatUnread);
+    if (user && !isGuestMode()) setAppBadge(notif.unread + chatUnread);
   }, [user, notif.unread, chatUnread]);
 
   const handlePullRefresh = () => {
@@ -509,6 +514,10 @@ export default function IntranetShell() {
 
   useEffect(() => {
     let active = true;
+    // Enlace de invitado: con la pestaña ya abierta solo cambia el «#», así que se recarga.
+    takeGuestLink();
+    const onHash = () => takeGuestLink() && window.location.reload();
+    window.addEventListener("hashchange", onHash);
     (async () => {
       const token = getStoredToken();
       if (!token) {
@@ -528,7 +537,7 @@ export default function IntranetShell() {
         setChannels(me.channels || []);
         setCheckingAuth(false);
         // Nombra bien este dispositivo en la lista de Sergio (Android en modo escritorio, modelo…).
-        void deviceHint()
+        if (!isGuestMode()) void deviceHint()
           .then((device) => intranetFetch("/api/device/hint", { method: "POST", body: JSON.stringify({ device }) }))
           .catch(() => {});
         await loadWorkspaceData();
@@ -536,8 +545,10 @@ export default function IntranetShell() {
         // Solo se cierra la sesión si el servidor la rechaza; sin señal se espera y se reintenta.
         const status = err instanceof IntranetApiError ? err.status : 0;
         if (status === 401 || status === 403) {
+          const wasGuest = isGuestMode();
           setStoredToken(null);
           if (active) {
+            setGuestEnded(wasGuest);
             setUser(null);
             setCheckingAuth(false);
           }
@@ -549,6 +560,7 @@ export default function IntranetShell() {
     })();
     return () => {
       active = false;
+      window.removeEventListener("hashchange", onHash);
     };
   }, []);
 
@@ -660,6 +672,11 @@ export default function IntranetShell() {
   }, [userId, activeSection]);
 
   const handleLogout = async () => {
+    if (isGuestMode()) {
+      setStoredToken(null);
+      window.location.replace("/");
+      return;
+    }
     await disablePush().catch(() => {});
     setAppBadge(0);
     try {
@@ -746,6 +763,21 @@ export default function IntranetShell() {
   const inputCls = isLight
     ? "bg-white border-[#1A2219]/15 text-[#1A2219]"
     : "bg-[#151D14] border-[#8D996E]/25 text-[#F5F2ED]";
+
+  if (guestEnded && !user) {
+    return (
+      <div className={`min-h-screen flex items-center justify-center px-6 text-center ${canvasBg}`}>
+        <div className="flex flex-col items-center gap-3 max-w-xs">
+          <Eye className="w-8 h-8 text-[#8D996E]" />
+          <p className="text-lg font-semibold">Este acceso de invitado ya terminó</p>
+          <p className={`text-sm ${muted}`}>Venció o fue desactivado. Pide un enlace nuevo a quien te invitó.</p>
+          <Link href="/" className="mt-2 px-5 py-2.5 rounded-xl bg-[#8D996E] text-[#151D14] text-sm font-semibold">
+            Ir a pazionart.com
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   if (offline && !user) {
     return (
@@ -1192,7 +1224,7 @@ export default function IntranetShell() {
         </div>
 
         <div className="flex flex-col gap-1.5">
-          {user.canChangeOwnPassword && (
+          {user.canChangeOwnPassword && !isGuestMode() && (
             <button
               type="button"
               onClick={() => {
@@ -1217,7 +1249,7 @@ export default function IntranetShell() {
             className="w-full inline-flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-red-500/25 bg-red-500/10 hover:bg-red-500/18 text-red-400 text-xs font-semibold cursor-pointer transition-colors"
           >
             <LogOut className="w-3.5 h-3.5" />
-            Cerrar sesión
+            {isGuestMode() ? "Salir del modo invitado" : "Cerrar sesión"}
           </button>
         </div>
       </div>
@@ -1339,7 +1371,15 @@ export default function IntranetShell() {
               onMarkAll={() => void notif.markAllRead()}
             />
           </div>
-          {activeSection === "overview" && <AppInstallCard isLight={isLight} />}
+          {isGuestMode() && (
+            <p role="note" className={`mb-5 flex items-center gap-2.5 rounded-xl border px-4 py-2.5 text-xs leading-relaxed ${isLight ? "border-[#8D996E]/40 bg-[#8D996E]/12" : "border-[#8D996E]/30 bg-[#8D996E]/12"}`}>
+              <Eye className="w-4 h-4 shrink-0 text-[#8D996E]" />
+              <span>
+                <strong>Modo invitado.</strong> Todo lo que ves es inventado. Prueba lo que quieras, sin escribir datos reales: otros invitados también lo ven y cada noche se borra.
+              </span>
+            </p>
+          )}
+          {activeSection === "overview" && !isGuestMode() && <AppInstallCard isLight={isLight} />}
           {activeSection === "overview" && (
             <OverviewSection
               user={user}

@@ -22,6 +22,8 @@
   "d1_databases": [
     { "binding": "DB", "database_name": "pazionart-accounts", "database_id": "789aadc7-fdcd-4a31-8a71-0ad1529bc6cd" },
     // Solo lectura desde la intranet: inscritos de la Cena bajo las estrellas.
-    { "binding": "REGISTROS_DB", "database_name": "cena-estrellas-registros", "database_id": "349e39ee-d77d-4b74-b57b-69fc58ac8e5f" }
+    { "binding": "REGISTROS_DB", "database_name": "cena-estrellas-registros", "database_id": "349e39ee-d77d-4b74-b57b-69fc58ac8e5f" },
+    // Modo invitado: datos inventados. Se borra y se rehace cada noche; nunca guardar aquí nada real.
+    { "binding": "DEMO_DB", "database_name": "pazionart-muestra", "database_id": "6cdd32e2-3ca5-48d9-a45e-cc80f1ddd976" }
   ]
 }

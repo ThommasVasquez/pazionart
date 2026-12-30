@@ -19,6 +19,7 @@ import {
 } from "@/lib/intranet";
 import { offShiftLabel, usePersonBadge, UserAvatar } from "./ProfileModal";
 import { awayDateLabel } from "@/lib/roleEmoji";
+import GuestAccessPanel from "./GuestAccessPanel";
 
 /** Estado laboral de cada integrante: en turno, 24/7, fuera de horario, vacaciones o sin turnos. */
 function WorkStateChip({ userId }: { userId: string }) {
@@ -323,6 +324,8 @@ export default function UsersSection({
           </div>
         </form>
       )}
+
+      <GuestAccessPanel isLight={isLight} />
 
       {loading ? (
         <div className="py-12 flex items-center justify-center gap-2 text-xs">

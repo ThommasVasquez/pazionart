@@ -1,11 +1,13 @@
 // Cliente de «Pantallas TV»: habla con el worker pazionart-signage
 // (workers/pazionart-signage) usando la misma sesión de la intranet.
-import { getStoredToken, type PazionartUser } from "@/lib/intranet";
+import { getApiBase, getStoredToken, isGuestMode, type PazionartUser } from "@/lib/intranet";
 
-export const SIGNAGE_API_BASE = (
+const SIGNAGE_API_BASE = (
   process.env.NEXT_PUBLIC_PAZIONART_SIGNAGE_URL ||
   "https://pazionart-signage.energysoftmedia.workers.dev"
 ).replace(/\/$/, "");
+/** En modo invitado, las pantallas también son de muestra. */
+const signageBase = () => (isGuestMode() ? `${getApiBase()}/demo-tv` : SIGNAGE_API_BASE);
 
 /** Cuentas que ven y gestionan las pantallas (el worker también lo exige). */
 export const SIGNAGE_MANAGER_EMAILS = ["sergio@pazionart.com", "rachel@pazionart.com", "contabilidad@pazionart.com"];
@@ -61,8 +63,8 @@ export interface SignageScreen {
   last_seen: string | null;
 }
 
-export const signageMediaUrl = (key: string) => `${SIGNAGE_API_BASE}/media/${encodeURIComponent(key)}`;
-export const signageTvUrl = (id: string) => `${SIGNAGE_API_BASE}/tv/${id}`;
+export const signageMediaUrl = (key: string) => `${signageBase()}/media/${encodeURIComponent(key)}`;
+export const signageTvUrl = (id: string) => `${signageBase()}/tv/${id}`;
 
 /** El TV avisa cada minuto; en línea si lo hizo en los últimos 3 min. `last_seen` llega en UTC sin zona. */
 export function isScreenOnline(lastSeen: string | null): boolean {
@@ -77,7 +79,7 @@ export async function signageFetch<T>(path: string, options: RequestInit = {}): 
   if (typeof options.body === "string" && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  const res = await fetch(`${SIGNAGE_API_BASE}/api/admin${path}`, { ...options, headers });
+  const res = await fetch(`${signageBase()}/api/admin${path}`, { ...options, headers });
   const data = (await res.json().catch(() => ({}))) as T & { error?: string };
   if (!res.ok) throw new Error(data.error || "No se pudo completar la solicitud.");
   return data;
@@ -87,7 +89,7 @@ export async function signageFetch<T>(path: string, options: RequestInit = {}): 
 export function uploadSignageMedia(file: File, onProgress: (fraction: number) => void): Promise<void> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", `${SIGNAGE_API_BASE}/api/admin/media?name=${encodeURIComponent(file.name)}`);
+    xhr.open("POST", `${signageBase()}/api/admin/media?name=${encodeURIComponent(file.name)}`);
     const token = getStoredToken();
     if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
     xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");

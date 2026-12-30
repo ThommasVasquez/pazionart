@@ -1499,6 +1499,9 @@ export const SHOP_PAYMENT_LABELS: Record<string, string> = {
   cargo_chalet: "Cargo a Chalet",
 };
 
+/** La tienda responde en el mismo sitio; en modo invitado, en el servidor de la muestra. */
+const shopBase = () => (isGuestMode() ? getApiBase() : "");
+
 export async function shopFetch<T>(
   path: string,
   options: RequestInit = {}
@@ -1516,7 +1519,7 @@ export async function shopFetch<T>(
     headers.set("Content-Type", "application/json");
   }
 
-  const res = await fetch(path, { ...options, headers });
+  const res = await fetch(`${shopBase()}${path}`, { ...options, headers });
   const data = (await res.json().catch(() => ({}))) as T & {
     ok?: boolean;
     error?: string;
@@ -1533,7 +1536,7 @@ export async function fetchShopProductPhotoUrl(
   const token = getStoredToken();
   if (!token) throw new Error("Sesión no disponible.");
   const res = await fetch(
-    `/api/shop/products/${encodeURIComponent(productId)}/photo`,
+    `${shopBase()}/api/shop/products/${encodeURIComponent(productId)}/photo`,
     { headers: { Authorization: `Bearer ${token}` } }
   );
   if (!res.ok) throw new Error("Sin foto");
@@ -1628,10 +1631,41 @@ export function setPendingToken(token: string | null): void {
   } catch {}
 }
 
+/**
+ * Modo invitado: la llave vive solo en esta pestaña (sessionStorage), así no pisa la sesión de quien
+ * ya usa la intranet en el mismo navegador.
+ */
+const GUEST_TOKEN_KEY = "pazionart_guest_token";
+
+export function isGuestMode(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return Boolean(window.sessionStorage.getItem(GUEST_TOKEN_KEY));
+  } catch {
+    return false;
+  }
+}
+
+export const guestModeUrl = (key: string) => `${typeof window !== "undefined" ? window.location.origin : "https://pazionart.com"}/intranet#invitado=${key}`;
+
+/** Si se llegó por un enlace de invitado, guarda la llave y la quita de la barra de direcciones. */
+export function takeGuestLink(): boolean {
+  if (typeof window === "undefined") return false;
+  const m = window.location.hash.match(/^#invitado=([0-9a-f]{40})$/);
+  if (!m) return false;
+  try {
+    window.sessionStorage.setItem(GUEST_TOKEN_KEY, `inv_${m[1]}`);
+  } catch {
+    return false;
+  }
+  window.history.replaceState(null, "", window.location.pathname);
+  return true;
+}
+
 export function getStoredToken(): string | null {
   if (typeof window === "undefined") return null;
   try {
-    return window.localStorage.getItem(SESSION_TOKEN_KEY);
+    return window.sessionStorage.getItem(GUEST_TOKEN_KEY) || window.localStorage.getItem(SESSION_TOKEN_KEY);
   } catch {
     return null;
   }
@@ -1640,6 +1674,11 @@ export function getStoredToken(): string | null {
 export function setStoredToken(token: string | null): void {
   if (typeof window === "undefined") return;
   try {
+    // Salir del modo invitado no toca la sesión normal de este navegador.
+    if (!token && window.sessionStorage.getItem(GUEST_TOKEN_KEY)) {
+      window.sessionStorage.removeItem(GUEST_TOKEN_KEY);
+      return;
+    }
     if (token) window.localStorage.setItem(SESSION_TOKEN_KEY, token);
     else window.localStorage.removeItem(SESSION_TOKEN_KEY);
   } catch {}
