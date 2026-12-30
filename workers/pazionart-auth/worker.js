@@ -2206,7 +2206,8 @@ var ATTACHMENT_KINDS = {
   compliance: { label: "Vencimiento legal", module: "compliance", category: "compliance" },
   sst: { label: "SG-SST", module: "sst", category: "sst" },
   credential: { label: "Documento con vencimiento", module: "payroll", category: "payroll" },
-  escnna: { label: "Prevenci\xF3n ESCNNA", module: "escnna", category: "escnna" }
+  escnna: { label: "Prevenci\xF3n ESCNNA", module: "escnna", category: "escnna" },
+  task: { label: "Tarea", module: "operations", category: "operations" }
 };
 var ATTACHMENT_MAX_BYTES = 15 * 1024 * 1024;
 /** Permiso general por tipo (sin mirar el registro): para contar adjuntos en listas. */
@@ -2286,6 +2287,12 @@ async function attachmentAccess(env, user, kind, entityId) {
     const c = await one("SELECT title FROM compliance_items WHERE id = ?");
     return c ? { view: true, edit: true, manage: true, label: c.title } : null;
   }
+  if (kind === "task") {
+    const t = await one("SELECT title, assignee_id, created_by FROM tasks WHERE id = ?");
+    if (!t) return null;
+    const mgr = Boolean(user.canManageOperations) || t.created_by === user.id;
+    return { view: true, edit: mgr || t.assignee_id === user.id, manage: mgr, label: t.title };
+  }
   return null;
 }
 __name(attachmentAccess, "attachmentAccess");
@@ -2297,6 +2304,16 @@ function sniffAttachment(buf, name) {
   if (sig.startsWith("ffd8ff")) return ["image/jpeg", "jpg"];
   if (sig === "89504e47") return ["image/png", "png"];
   if (sig === "52494646") return ["image/webp", "webp"];
+  if (sig === "47494638") return ["image/gif", "gif"];
+  if (["mp4", "m4v", "mov", "webm"].includes(ext)) {
+    if (sig === "1a45dfa3") return ["video/webm", "webm"];
+    const ftyp = Array.from(buf.slice(4, 8)).map((b) => String.fromCharCode(b)).join("") === "ftyp";
+    if (ftyp) return ext === "mov" ? ["video/quicktime", "mov"] : ["video/mp4", "mp4"];
+  }
+  if (ext === "svg") {
+    const head = Array.from(buf.slice(0, 600)).map((b) => String.fromCharCode(b)).join("").toLowerCase();
+    if (head.includes("<svg") || head.includes("<?xml")) return ["image/svg+xml", "svg"];
+  }
   if (sig === "504b0304") {
     const office = { xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation" };
     return office[ext] ? [office[ext], ext] : ["application/zip", "zip"];
@@ -8818,7 +8835,7 @@ var worker_default = {
         const kind = url.searchParams.get("kind") || "";
         const fmt = (r, access) => ({
           id: r.id, fileName: r.file_name, mime: r.mime, sizeBytes: r.size_bytes, note: r.note, createdAt: r.created_at, createdByName: r.created_by_name || "",
-          deletedAt: r.deleted_at || null, deletedByName: r.deleted_by_name || "", canDelete: !r.deleted_at && access.edit && (access.manage || r.created_by === authUser.id)
+          deletedAt: r.deleted_at || null, deletedByName: r.deleted_by_name || "", linkUrl: r.link_url || null, canDelete: !r.deleted_at && access.edit && (access.manage || r.created_by === authUser.id)
         });
         const sel = "SELECT a.*, u.name AS created_by_name, d.name AS deleted_by_name FROM attachments a LEFT JOIN users u ON u.id = a.created_by LEFT JOIN users d ON d.id = a.deleted_by";
         if (url.pathname === "/api/attachments/counts" && request.method === "GET") {
@@ -8838,6 +8855,16 @@ var worker_default = {
           }
           if (request.method === "POST") {
             if (!access.edit) return json({ ok: false, error: "Solo puedes ver estos archivos." }, 403, cors);
+            const linkUrl = String(url.searchParams.get("link") || "").trim();
+            if (linkUrl) {
+              if (!/^https?:\/\/.{1,1990}$/i.test(linkUrl)) return json({ ok: false, error: "Pega un enlace v\xE1lido (empieza por http)." }, 400, cors);
+              const linkId = makeId("att");
+              const linkLabel = String(url.searchParams.get("name") || linkUrl).replace(/[\r\n]+/g, " ").trim().slice(0, 200) || linkUrl;
+              const linkNote = String(url.searchParams.get("note") || "").replace(/[\r\n]+/g, " ").trim().slice(0, 300);
+              await env.DB.prepare("INSERT INTO attachments (id, kind, entity_id, file_key, file_name, mime, size_bytes, note, link_url, created_by, created_at) VALUES (?, ?, ?, \x27\x27, ?, \x27text/uri-list\x27, 0, ?, ?, ?, ?)").bind(linkId, kind, entityId, linkLabel, linkNote, linkUrl, authUser.id, nowIso).run();
+              await logAudit(env, authUser, { action: "attachment_added", category: ATTACHMENT_KINDS[kind].category, targetLabel: ATTACHMENT_KINDS[kind].label + " \xB7 " + access.label, details: "Enlace: " + linkLabel });
+              return json({ ok: true, id: linkId }, 201, cors);
+            }
             const buf = new Uint8Array(await request.arrayBuffer());
             if (!buf.length) return json({ ok: false, error: "El archivo est\xE1 vac\xEDo." }, 400, cors);
             if (buf.length > ATTACHMENT_MAX_BYTES) return json({ ok: false, error: "El archivo debe pesar menos de 15 MB." }, 400, cors);
@@ -11688,7 +11715,6 @@ var worker_default = {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
-        if (!authUser.canManageOperations) return json({ ok: false, error: "Solo quien gestiona la operaci\xF3n ve las secuencias." }, 403, cors);
         const seqs = (await env.DB.prepare("SELECT * FROM task_sequences ORDER BY CASE status WHEN 'en_curso' THEN 0 WHEN 'terminada' THEN 1 ELSE 2 END, updated_at DESC LIMIT 100").all()).results || [];
         const ids = seqs.map((s) => s.id);
         let taskRows = [];
@@ -11710,7 +11736,7 @@ var worker_default = {
             steps: safeJsonParse(s.steps_json, []),
             tasks: taskRows.filter((t) => t.sequence_id === s.id).map((t) => ({ id: t.id, step: t.seq_step, status: t.status, assigneeId: t.assignee_id }))
           })),
-          templates: tmpls.map((t) => ({ id: t.id, name: t.name, steps: safeJsonParse(t.steps_json, []), createdAt: t.created_at }))
+          templates: tmpls.map((t) => ({ id: t.id, name: t.name, steps: safeJsonParse(t.steps_json, []), createdAt: t.created_at, createdBy: t.created_by }))
         }, 200, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "sequences_get_error", message: String(err) }));
@@ -11721,7 +11747,6 @@ var worker_default = {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
-        if (!authUser.canManageOperations) return json({ ok: false, error: "Solo Sandra o Sergio pueden crear secuencias." }, 403, cors);
         const body = await request.json().catch(() => null);
         const name = cleanText(body?.name, 120) || "Secuencia sin nombre";
         const steps = sanitizeSeqSteps(body?.steps);
@@ -11745,10 +11770,10 @@ var worker_default = {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
-        if (!authUser.canManageOperations) return json({ ok: false, error: "Solo Sandra o Sergio pueden cancelar secuencias." }, 403, cors);
         const seqId = seqMatch[1];
         const seq = await env.DB.prepare("SELECT * FROM task_sequences WHERE id = ? LIMIT 1").bind(seqId).first();
         if (!seq) return json({ ok: false, error: "Secuencia no encontrada." }, 404, cors);
+        if (seq.created_by !== authUser.id && !authUser.canManageOperations) return json({ ok: false, error: "Solo quien cre\xF3 la secuencia puede cancelarla." }, 403, cors);
         const nowIso = (/* @__PURE__ */ new Date()).toISOString();
         await env.DB.prepare("DELETE FROM tasks WHERE sequence_id = ? AND seq_step = ? AND status != 'completada'").bind(seqId, seq.current_step).run();
         await env.DB.prepare("UPDATE task_sequences SET status = 'cancelada', updated_at = ? WHERE id = ?").bind(nowIso, seqId).run();
@@ -11763,10 +11788,10 @@ var worker_default = {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
-        if (!authUser.canManageOperations) return json({ ok: false, error: "Solo Sandra o Sergio pueden editar secuencias." }, 403, cors);
         const seqId = seqMatch[1];
         const seq = await env.DB.prepare("SELECT * FROM task_sequences WHERE id = ? LIMIT 1").bind(seqId).first();
         if (!seq) return json({ ok: false, error: "Secuencia no encontrada." }, 404, cors);
+        if (seq.created_by !== authUser.id && !authUser.canManageOperations) return json({ ok: false, error: "Solo quien cre\xF3 la secuencia puede editarla." }, 403, cors);
         const body = await request.json().catch(() => null);
         const curSteps = safeJsonParse(seq.steps_json, []);
         const nextName = body?.name !== void 0 ? cleanText(body.name, 120) || seq.name : seq.name;
@@ -11789,7 +11814,6 @@ var worker_default = {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
-        if (!authUser.canManageOperations) return json({ ok: false, error: "Solo Sandra o Sergio pueden guardar plantillas." }, 403, cors);
         const body = await request.json().catch(() => null);
         const name = cleanText(body?.name, 120) || "Plantilla sin nombre";
         const steps = sanitizeSeqSteps(body?.steps);
@@ -11809,10 +11833,10 @@ var worker_default = {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
-        if (!authUser.canManageOperations) return json({ ok: false, error: "Solo Sandra o Sergio pueden borrar plantillas." }, 403, cors);
         const tmplId = seqTmplMatch[1];
-        const existing = await env.DB.prepare("SELECT name FROM sequence_templates WHERE id = ? LIMIT 1").bind(tmplId).first();
+        const existing = await env.DB.prepare("SELECT name, created_by FROM sequence_templates WHERE id = ? LIMIT 1").bind(tmplId).first();
         if (!existing) return json({ ok: false, error: "Plantilla no encontrada." }, 404, cors);
+        if (existing.created_by !== authUser.id && !authUser.canManageOperations) return json({ ok: false, error: "Solo quien la cre\xF3 puede borrarla." }, 403, cors);
         await env.DB.prepare("DELETE FROM sequence_templates WHERE id = ?").bind(tmplId).run();
         await logAudit(env, authUser, { action: "sequence_template_deleted", category: "operations", targetLabel: existing.name, details: "Plantilla eliminada" });
         return json({ ok: true }, 200, cors);

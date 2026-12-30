@@ -10,6 +10,7 @@ import {
   Clock,
   Copy,
   Loader2,
+  Paperclip,
   Pencil,
   Play,
   Plus,
@@ -18,7 +19,8 @@ import {
   Workflow,
   X,
 } from "lucide-react";
-import { AREA_LABELS, intranetFetch, type TeamMember } from "@/lib/intranet";
+import { AREA_LABELS, intranetFetch, type PazionartUser, type TeamMember } from "@/lib/intranet";
+import Attachments from "./Attachments";
 
 type Area = "chalets" | "restaurante" | "recepcion" | "redes" | "mantenimiento" | "general";
 type Priority = "urgente" | "alta" | "media" | "baja";
@@ -60,6 +62,7 @@ interface SeqTemplate {
   name: string;
   steps: SeqStepApi[];
   createdAt: string;
+  createdBy: string;
 }
 
 const AREAS: Area[] = ["chalets", "restaurante", "recepcion", "redes", "mantenimiento", "general"];
@@ -96,7 +99,7 @@ function formToApi(s: SeqStepForm): SeqStepApi {
 }
 
 /** Constructor y seguimiento de secuencias de tareas encadenadas (relevo automático). */
-export default function SequencesManager({ team, isLight }: { team: TeamMember[]; isLight: boolean }) {
+export default function SequencesManager({ user, team, isLight }: { user: PazionartUser; team: TeamMember[]; isLight: boolean }) {
   const [sequences, setSequences] = useState<SeqItem[]>([]);
   const [templates, setTemplates] = useState<SeqTemplate[]>([]);
   const [loading, setLoading] = useState(true);
@@ -301,6 +304,8 @@ export default function SequencesManager({ team, isLight }: { team: TeamMember[]
     if (i === seq.currentStep) return seq.status === "cancelada" ? "pending" : "active";
     return "pending";
   };
+
+  const canManageSeq = (seq: SeqItem) => seq.createdBy === user.id || Boolean(user.canManageOperations);
 
   const running = sequences.filter((s) => s.status === "en_curso");
   const archived = sequences.filter((s) => s.status !== "en_curso");
@@ -554,14 +559,16 @@ export default function SequencesManager({ team, isLight }: { team: TeamMember[]
                 >
                   <Copy className="w-3.5 h-3.5" />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => void deleteTemplate(t.id)}
-                  title="Borrar plantilla"
-                  className="p-1 rounded-md text-red-400 hover:bg-red-500/12 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                {(t.createdBy === user.id || user.canManageOperations) && (
+                  <button
+                    type="button"
+                    onClick={() => void deleteTemplate(t.id)}
+                    title="Borrar plantilla"
+                    className="p-1 rounded-md text-red-400 hover:bg-red-500/12 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -588,11 +595,12 @@ export default function SequencesManager({ team, isLight }: { team: TeamMember[]
               muted={muted}
               memberName={memberName}
               stepState={stepState}
-              onEdit={() => editSequence(seq)}
+              onEdit={canManageSeq(seq) ? () => editSequence(seq) : undefined}
               onTemplate={() => void saveSeqAsTemplate(seq)}
               onCopy={() => copyConfig(seq.name, seq.steps)}
-              onCancel={() => void cancelSequence(seq)}
+              onCancel={canManageSeq(seq) ? () => void cancelSequence(seq) : undefined}
               busy={saving}
+              isLight={isLight}
             />
           ))}
 
@@ -611,6 +619,7 @@ export default function SequencesManager({ team, isLight }: { team: TeamMember[]
                   onTemplate={() => void saveSeqAsTemplate(seq)}
                   onCopy={() => copyConfig(seq.name, seq.steps)}
                   busy={saving}
+                  isLight={isLight}
                 />
               ))}
             </>
@@ -640,6 +649,7 @@ function SequenceCard({
   onCopy,
   onCancel,
   busy,
+  isLight,
 }: {
   seq: SeqItem;
   surface: string;
@@ -652,7 +662,9 @@ function SequenceCard({
   onCopy: () => void;
   onCancel?: () => void;
   busy: boolean;
+  isLight: boolean;
 }) {
+  const [openStep, setOpenStep] = useState<number | null>(null);
   const chip = STATUS_CHIP[seq.status];
   const total = seq.steps.length;
   const doneCount = seq.status === "terminada" ? total : seq.currentStep;
@@ -717,6 +729,7 @@ function SequenceCard({
       <ol className="mt-3 space-y-1.5">
         {seq.steps.map((st, i) => {
           const state = stepState(seq, i);
+          const taskId = seq.tasks.find((t) => t.step === i)?.id;
           return (
             <li key={i} className={`flex items-start gap-2.5 rounded-lg px-2.5 py-2 ${state === "active" ? subSurface : ""}`}>
               <span className="mt-0.5 shrink-0">
@@ -739,6 +752,30 @@ function SequenceCard({
                   {memberName(st.assigneeId)}
                   {state === "active" ? " · le toca ahora" : ""}
                 </p>
+                {taskId && (
+                  <div className="mt-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setOpenStep(openStep === i ? null : i)}
+                      className={`inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer ${openStep === i ? "text-[#8D996E]" : muted}`}
+                    >
+                      <Paperclip className="w-3 h-3" /> {openStep === i ? "Ocultar adjuntos" : "Adjuntos / lo que se hizo"}
+                    </button>
+                    {openStep === i && (
+                      <div className="mt-1.5">
+                        <Attachments
+                          kind="task"
+                          entityId={taskId}
+                          isLight={isLight}
+                          allowLinks
+                          accept="application/pdf,image/*,video/*,.svg,.doc,.docx,.xls,.xlsx,.csv,.txt"
+                          title="Lo que se hizo"
+                          hint="Enlace, foto, video, vector o PDF."
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </li>
           );

@@ -1,10 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Camera, Download, FileText, History, Image as ImageIcon, Loader2, Paperclip, Trash2 } from "lucide-react";
+import { Camera, Download, ExternalLink, FileText, Film, History, Image as ImageIcon, Link2, Loader2, Paperclip, Trash2 } from "lucide-react";
 import { getApiBase, getStoredToken, intranetFetch } from "@/lib/intranet";
 
-export type AttachmentKind = "employee" | "novelty" | "payee" | "maintenance" | "purchase" | "compliance" | "sst" | "credential" | "escnna";
+export type AttachmentKind = "employee" | "novelty" | "payee" | "maintenance" | "purchase" | "compliance" | "sst" | "credential" | "escnna" | "task";
 
 interface Attachment {
   id: string;
@@ -16,6 +16,7 @@ interface Attachment {
   createdByName: string;
   deletedAt: string | null;
   deletedByName: string;
+  linkUrl: string | null;
   canDelete: boolean;
 }
 
@@ -31,7 +32,7 @@ function size(n: number) {
 
 /** Fotos más livianas antes de subir (y las HEIC del iPhone pasan a JPG). */
 async function shrink(file: File): Promise<{ body: Blob; name: string }> {
-  if (!file.type.startsWith("image/") || file.type === "image/gif") return { body: file, name: file.name };
+  if (!file.type.startsWith("image/") || file.type === "image/gif" || file.type === "image/svg+xml") return { body: file, name: file.name };
   try {
     const bmp = await createImageBitmap(file);
     const scale = Math.min(1, 2200 / Math.max(bmp.width, bmp.height));
@@ -94,6 +95,8 @@ export default function Attachments({
   title = "Archivos",
   hint,
   onChange,
+  allowLinks = false,
+  accept = "application/pdf,image/*,.doc,.docx,.xls,.xlsx,.csv,.txt",
 }: {
   kind: AttachmentKind;
   entityId: string;
@@ -101,10 +104,13 @@ export default function Attachments({
   title?: string;
   hint?: string;
   onChange?: () => void;
+  allowLinks?: boolean;
+  accept?: string;
 }) {
   const [items, setItems] = useState<Attachment[] | null>(null);
   const [canEdit, setCanEdit] = useState(false);
   const [note, setNote] = useState("");
+  const [linkInput, setLinkInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showDeleted, setShowDeleted] = useState(false);
@@ -156,6 +162,26 @@ export default function Attachments({
     }
   };
 
+  const addLink = async () => {
+    const link = linkInput.trim();
+    if (!link) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`${getApiBase()}/api/attachments?kind=${kind}&id=${encodeURIComponent(entityId)}&link=${encodeURIComponent(link)}&note=${encodeURIComponent(note)}`, { method: "POST", headers: auth() });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) throw new Error(data.error || "No se pudo agregar el enlace.");
+      setLinkInput("");
+      setNote("");
+      load();
+      onChange?.();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const remove = async (a: Attachment) => {
     if (!window.confirm(`¿Quitar «${a.fileName}»? Queda guardado en el historial.`)) return;
     await intranetFetch(`/api/attachments/${a.id}`, { method: "DELETE" }).catch((e: Error) => window.alert(e.message));
@@ -183,25 +209,37 @@ export default function Attachments({
         <p className={`text-xs ${muted}`}>Sin archivos todavía.</p>
       ) : (
         <ul className="space-y-1.5">
-          {live.map((a) => (
-            <li key={a.id} className="flex items-start gap-2 text-sm">
-              {a.mime.startsWith("image/") ? <ImageIcon className="w-4 h-4 mt-0.5 text-[#8D996E] shrink-0" /> : <FileText className="w-4 h-4 mt-0.5 text-[#8D996E] shrink-0" />}
-              <button type="button" onClick={() => void openAttachment(a)} className="min-w-0 flex-1 text-left cursor-pointer hover:text-[#A45D41]">
-                <span className="block truncate font-medium">{a.fileName}</span>
-                <span className={`block text-[11px] ${muted}`}>
-                  {[a.note, `${a.createdByName || "—"} · ${when(a.createdAt)}`, size(a.sizeBytes)].filter(Boolean).join(" · ")}
-                </span>
-              </button>
-              <button type="button" onClick={() => void openAttachment(a)} title="Abrir o descargar" className={`p-1 cursor-pointer ${muted}`}>
-                <Download className="w-3.5 h-3.5" />
-              </button>
-              {a.canDelete && (
-                <button type="button" onClick={() => void remove(a)} title="Quitar" className={`p-1 cursor-pointer ${muted}`}>
-                  <Trash2 className="w-3.5 h-3.5" />
+          {live.map((a) => {
+            const isLink = Boolean(a.linkUrl);
+            const openIt = () => (isLink ? window.open(a.linkUrl as string, "_blank", "noopener") : void openAttachment(a));
+            const metaBits = [a.note, `${a.createdByName || "—"} · ${when(a.createdAt)}`];
+            if (!isLink) metaBits.push(size(a.sizeBytes));
+            return (
+              <li key={a.id} className="flex items-start gap-2 text-sm">
+                {isLink ? (
+                  <Link2 className="w-4 h-4 mt-0.5 text-[#8D996E] shrink-0" />
+                ) : a.mime.startsWith("image/") ? (
+                  <ImageIcon className="w-4 h-4 mt-0.5 text-[#8D996E] shrink-0" />
+                ) : a.mime.startsWith("video/") ? (
+                  <Film className="w-4 h-4 mt-0.5 text-[#8D996E] shrink-0" />
+                ) : (
+                  <FileText className="w-4 h-4 mt-0.5 text-[#8D996E] shrink-0" />
+                )}
+                <button type="button" onClick={openIt} className="min-w-0 flex-1 text-left cursor-pointer hover:text-[#A45D41]">
+                  <span className="block truncate font-medium">{isLink && !a.fileName ? a.linkUrl : a.fileName}</span>
+                  <span className={`block text-[11px] ${muted}`}>{metaBits.filter(Boolean).join(" · ")}</span>
                 </button>
-              )}
-            </li>
-          ))}
+                <button type="button" onClick={openIt} title={isLink ? "Abrir enlace" : "Abrir o descargar"} className={`p-1 cursor-pointer ${muted}`}>
+                  {isLink ? <ExternalLink className="w-3.5 h-3.5" /> : <Download className="w-3.5 h-3.5" />}
+                </button>
+                {a.canDelete && (
+                  <button type="button" onClick={() => void remove(a)} title="Quitar" className={`p-1 cursor-pointer ${muted}`}>
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
 
@@ -216,7 +254,26 @@ export default function Attachments({
               <Camera className="w-3.5 h-3.5" /> Tomar foto
             </button>
           </div>
-          <input ref={fileRef} type="file" multiple className="hidden" accept="application/pdf,image/*,.doc,.docx,.xls,.xlsx,.csv,.txt" onChange={(e) => void upload(e.target.files)} />
+          {allowLinks && (
+            <div className="flex gap-2">
+              <input
+                value={linkInput}
+                onChange={(e) => setLinkInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void addLink();
+                  }
+                }}
+                placeholder="O pega un enlace (Drive, Figma, YouTube…)"
+                className={`flex-1 rounded-lg border px-3 py-1.5 text-xs focus:outline-none ${field}`}
+              />
+              <button type="button" disabled={busy || !linkInput.trim()} onClick={() => void addLink()} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#8D996E]/20 text-xs font-semibold cursor-pointer disabled:opacity-50">
+                <Link2 className="w-3.5 h-3.5" /> Agregar
+              </button>
+            </div>
+          )}
+          <input ref={fileRef} type="file" multiple className="hidden" accept={accept} onChange={(e) => void upload(e.target.files)} />
           <input ref={camRef} type="file" className="hidden" accept="image/*" capture="environment" onChange={(e) => void upload(e.target.files)} />
         </div>
       )}

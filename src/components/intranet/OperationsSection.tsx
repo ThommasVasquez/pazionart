@@ -9,6 +9,7 @@ import {
   Circle,
   Clock,
   Loader2,
+  Paperclip,
   Pencil,
   Plus,
   Trash2,
@@ -24,6 +25,7 @@ import {
   type TeamMember,
 } from "@/lib/intranet";
 import SequencesManager from "./SequencesManager";
+import Attachments from "./Attachments";
 
 interface OperationsSectionProps {
   user: PazionartUser;
@@ -50,6 +52,7 @@ export default function OperationsSection({
 
   // Vista: tareas sueltas o secuencias encadenadas
   const [opsView, setOpsView] = useState<"tareas" | "secuencias">("tareas");
+  const [attachTaskId, setAttachTaskId] = useState<string | null>(null);
 
   const surface = isLight
     ? "bg-white border-[#1A2219]/10 text-[#1A2219]"
@@ -201,18 +204,16 @@ export default function OperationsSection({
               ({tasks.filter((t) => t.status !== "completada").length})
             </span>
           </button>
-          {user.canManageOperations && (
-            <button
-              type="button"
-              onClick={() => setOpsView("secuencias")}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
-                opsView === "secuencias" ? "bg-[#8D996E] text-[#151D14]" : `${muted} hover:text-current`
-              }`}
-            >
-              <Workflow className="w-3.5 h-3.5" />
-              <span>Secuencias</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setOpsView("secuencias")}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+              opsView === "secuencias" ? "bg-[#8D996E] text-[#151D14]" : `${muted} hover:text-current`
+            }`}
+          >
+            <Workflow className="w-3.5 h-3.5" />
+            <span>Secuencias</span>
+          </button>
           {onOpenShifts && (
             <button
               type="button"
@@ -234,7 +235,7 @@ export default function OperationsSection({
       )}
 
       {opsView === "secuencias" ? (
-        <SequencesManager team={team} isLight={isLight} />
+        <SequencesManager user={user} team={team} isLight={isLight} />
       ) : loading ? (
         <div className="py-14 flex items-center justify-center gap-2 text-xs">
           <Loader2 className="w-4 h-4 animate-spin text-[#8D996E]" />
@@ -312,10 +313,11 @@ export default function OperationsSection({
                     return (
                       <div
                         key={task.id}
-                        className={`rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${surface} ${
+                        className={`rounded-2xl border p-4 ${surface} ${
                           isDone ? "opacity-65" : ""
                         }`}
                       >
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div className="flex items-start gap-3 min-w-0">
                           <button
                             type="button"
@@ -385,6 +387,16 @@ export default function OperationsSection({
                               : "Pendiente"}
                           </button>
 
+                          <button
+                            type="button"
+                            onClick={() => setAttachTaskId(attachTaskId === task.id ? null : task.id)}
+                            title="Adjuntos: lo que se hizo"
+                            aria-label={`Adjuntos de: ${task.title}`}
+                            className={`p-1.5 rounded-lg hover:bg-[#8D996E]/15 cursor-pointer ${attachTaskId === task.id ? "text-[#8D996E]" : muted}`}
+                          >
+                            <Paperclip className="w-4 h-4" />
+                          </button>
+
                           {isMine && (
                             <>
                               <button
@@ -411,6 +423,19 @@ export default function OperationsSection({
                             </>
                           )}
                         </div>
+                        </div>
+                        {attachTaskId === task.id && (
+                          <div className="mt-3">
+                            <Attachments
+                              kind="task"
+                              entityId={task.id}
+                              isLight={isLight}
+                              allowLinks
+                              title="Lo que se hizo"
+                              hint="Adjunta el resultado: enlace, foto, video, vector o PDF."
+                            />
+                          </div>
+                        )}
                       </div>
                     );
                   })}
