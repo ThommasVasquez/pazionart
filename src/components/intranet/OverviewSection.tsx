@@ -1,5 +1,6 @@
 "use client";
 
+import ImageViewer, { type SendDrawing } from "./ImageViewer";
 import { useEffect, useState } from "react";
 import {
   ArrowUpRight,
@@ -17,6 +18,7 @@ import {
   RESERVATION_STATUS_LABELS,
   formatDateTimeBogota,
   fetchAnnouncementMediaBlobUrl,
+  sendAnnouncementDrawing,
   formatShortDate,
   greetingName,
   type AnnouncementComment,
@@ -31,7 +33,8 @@ import { ApazionaButton } from "./ApazionaButton";
 import { AnnouncementComments, CommentsToggle } from "./AnnouncementComments";
 
 /** Imagen de un anuncio en el Resumen (el adjunto exige sesión, por eso va como blob). */
-function AnnouncementImage({ announcementId, media }: { announcementId: string; media: AnnouncementMedia }) {
+function AnnouncementImage({ announcementId, media, onDraw }: { announcementId: string; media: AnnouncementMedia; onDraw: SendDrawing }) {
+  const [open, setOpen] = useState(false);
   const [src, setSrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -53,8 +56,22 @@ function AnnouncementImage({ announcementId, media }: { announcementId: string; 
   return (
     <div className="mt-3 rounded-lg overflow-hidden bg-black/20 aspect-[16/9]">
       {src ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={src} alt={media.name} loading="lazy" className="w-full h-full object-cover" />
+        <>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setOpen(true);
+            }}
+            onKeyDown={(e) => e.stopPropagation()}
+            className="block w-full h-full cursor-zoom-in"
+            aria-label="Ver foto"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={src} alt={media.name} loading="lazy" className="w-full h-full object-cover" />
+          </button>
+          {open && <ImageViewer src={src} title={media.name} onClose={() => setOpen(false)} onDraw={onDraw} />}
+        </>
       ) : (
         <div className="w-full h-full animate-pulse bg-[#8D996E]/10" />
       )}
@@ -306,7 +323,14 @@ export default function OverviewSection({
                       {ann.body}
                     </p>
                     {ann.media && ann.media.mime.startsWith("image/") && (
-                      <AnnouncementImage announcementId={ann.id} media={ann.media} />
+                      <AnnouncementImage
+                        announcementId={ann.id}
+                        media={ann.media}
+                        onDraw={async (blob, caption) => {
+                          const updated = await sendAnnouncementDrawing(ann.id, blob, caption);
+                          if (updated) setCommentsById((prev) => ({ ...prev, [updated.id]: updated.comments || [] }));
+                        }}
+                      />
                     )}
                     {ann.media && !ann.media.mime.startsWith("image/") && (
                       <p className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-[#8D996E]">

@@ -1175,7 +1175,7 @@ async function enrichAnnouncements(env, rows, authUser, includeScheduledAndExpir
     env.DB.prepare("SELECT announcement_id, option_id, user_id, user_name, voted_at FROM announcement_poll_votes").all(),
     env.DB.prepare("SELECT announcement_id, user_id, user_name, read_at FROM announcement_reads ORDER BY read_at ASC").all(),
     env.DB.prepare("SELECT announcement_id, user_id, user_name FROM announcement_reactions ORDER BY created_at ASC").all().catch(() => ({ results: [] })),
-    env.DB.prepare("SELECT id, announcement_id, parent_id, user_id, user_name, body, mentions_json, created_at, updated_at FROM announcement_comments ORDER BY created_at ASC").all().catch(() => ({ results: [] })),
+    env.DB.prepare("SELECT id, announcement_id, parent_id, user_id, user_name, body, mentions_json, image_key, created_at, updated_at FROM announcement_comments ORDER BY created_at ASC").all().catch(() => ({ results: [] })),
     env.DB.prepare("SELECT comment_id, user_id, user_name FROM comment_reactions ORDER BY created_at ASC").all().catch(() => ({ results: [] }))
   ]);
   const commentReactsById = /* @__PURE__ */ new Map();
@@ -1298,6 +1298,7 @@ async function enrichAnnouncements(env, rows, authUser, includeScheduledAndExpir
           userName: member?.name || c.user_name,
           avatarUrl: member?.avatarUrl || null,
           body: c.body,
+          hasImage: Boolean(c.image_key),
           createdAt: c.created_at,
           updatedAt: c.updated_at || null,
           canDelete: c.user_id === authUser.id || Boolean(authUser.canManageOperations)
@@ -11432,6 +11433,15 @@ var worker_default = {
       }
     }
     // ---- Comentarios de anuncios ----
+    const annCommentImage = url.pathname.match(/^\/api\/announcements\/([A-Za-z0-9_-]+)\/comments\/([A-Za-z0-9_-]+)\/image$/);
+    if (request.method === "GET" && annCommentImage) {
+      const authUser = await authenticate(request, env);
+      if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+      const c = await env.DB.prepare("SELECT image_key FROM announcement_comments WHERE id = ? AND announcement_id = ?").bind(annCommentImage[2], annCommentImage[1]).first();
+      const obj = c?.image_key ? await env.FILES.get(c.image_key) : null;
+      if (!obj) return json({ ok: false, error: "Archivo no disponible." }, 404, cors);
+      return new Response(obj.body, { headers: { ...cors, "Content-Type": "image/jpeg", "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=86400" } });
+    }
     const annCommentsMatch = url.pathname.match(/^\/api\/announcements\/([A-Za-z0-9_-]+)\/comments(?:\/([A-Za-z0-9_-]+)(\/apaziona)?)?$/);
     if (annCommentsMatch && (request.method === "POST" || request.method === "DELETE")) {
       try {
@@ -11465,9 +11475,21 @@ var worker_default = {
             await env.DB.prepare("DELETE FROM comment_reactions WHERE comment_id = ? AND user_id = ?").bind(commentId, authUser.id).run();
           }
         } else if (request.method === "POST" && !commentId) {
-          const body = await request.json().catch(() => null);
+          // Con una foto rayada llega como formulario; el dibujo siempre es un JPEG hecho en la intranet.
+          let body, image = null;
+          if ((request.headers.get("Content-Type") || "").toLowerCase().startsWith("multipart/form-data")) {
+            const form = await request.formData().catch(() => null);
+            const file = form?.get("image");
+            if (!file || typeof file === "string") return json({ ok: false, error: "No lleg\xF3 el dibujo." }, 400, cors);
+            if (file.size > 8 * 1024 * 1024) return json({ ok: false, error: "La imagen supera 8 MB." }, 400, cors);
+            image = new Uint8Array(await file.arrayBuffer());
+            if (image[0] !== 255 || image[1] !== 216 || image[2] !== 255) return json({ ok: false, error: "El dibujo debe ser una foto JPG." }, 400, cors);
+            body = { body: form.get("body"), parentId: form.get("parentId") };
+          } else {
+            body = await request.json().catch(() => null);
+          }
           const text = String(body?.body || "").trim().slice(0, 1e3);
-          if (!text) return json({ ok: false, error: "Escribe tu comentario." }, 400, cors);
+          if (!text && !image) return json({ ok: false, error: "Escribe tu comentario." }, 400, cors);
           // Respuesta en hilo: un solo nivel (responder a una respuesta cuelga del mismo comentario raíz).
           let parent = null;
           if (body?.parentId) {
@@ -11489,8 +11511,11 @@ var worker_default = {
             const valid = new Set((found.results || []).map((r) => r.id));
             mentionIds = Array.from(new Set(rawMentions.filter((m) => valid.has(m))));
           }
-          await env.DB.prepare("INSERT INTO announcement_comments (id, announcement_id, parent_id, user_id, user_name, body, mentions_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(makeId("cmt"), annId, parent ? parent.id : null, authUser.id, authUser.name, text, JSON.stringify(mentionIds), nowIso).run();
-          const preview = text.length > 120 ? text.slice(0, 117) + "..." : text;
+          const newId = makeId("cmt");
+          const imageKey = image ? "announcements/comments/" + newId + ".jpg" : null;
+          if (imageKey) await env.FILES.put(imageKey, image, { httpMetadata: { contentType: "image/jpeg" } });
+          await env.DB.prepare("INSERT INTO announcement_comments (id, announcement_id, parent_id, user_id, user_name, body, mentions_json, image_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(newId, annId, parent ? parent.id : null, authUser.id, authUser.name, text, JSON.stringify(mentionIds), imageKey, nowIso).run();
+          const preview = (image ? "\u{1F58D}\uFE0F " + (text ? "" : "Respondi\xF3 con un dibujo") : "") + (text.length > 120 ? text.slice(0, 117) + "..." : text);
           // Quien fue mencionado recibe ese aviso y no los genéricos del hilo.
           await notifyUsers(env, authUser, mentionIds, {
             kind: "mention",
@@ -11549,11 +11574,13 @@ var worker_default = {
           if (c.user_id !== authUser.id && !authUser.canManageOperations) {
             return json({ ok: false, error: "Solo puedes borrar tus propios comentarios." }, 403, cors);
           }
+          const drawings = (await env.DB.prepare("SELECT image_key FROM announcement_comments WHERE (id = ? OR parent_id = ?) AND image_key IS NOT NULL").bind(commentId, commentId).all()).results || [];
           await env.DB.batch([
             env.DB.prepare("DELETE FROM comment_reactions WHERE comment_id = ? OR comment_id IN (SELECT id FROM announcement_comments WHERE parent_id = ?)").bind(commentId, commentId),
             env.DB.prepare("DELETE FROM announcement_comments WHERE parent_id = ?").bind(commentId),
             env.DB.prepare("DELETE FROM announcement_comments WHERE id = ?").bind(commentId)
           ]);
+          if (drawings.length) await env.FILES.delete(drawings.map((d) => d.image_key)).catch(() => {});
         } else {
           return json({ ok: false, error: "Not found" }, 404, cors);
         }
@@ -11840,7 +11867,9 @@ var worker_default = {
         await env.DB.prepare("DELETE FROM announcement_reads WHERE announcement_id = ?").bind(annMatch[1]).run();
         await env.DB.prepare("DELETE FROM announcement_reactions WHERE announcement_id = ?").bind(annMatch[1]).run().catch(() => {});
         await env.DB.prepare("DELETE FROM comment_reactions WHERE comment_id IN (SELECT id FROM announcement_comments WHERE announcement_id = ?)").bind(annMatch[1]).run().catch(() => {});
+        const drawings = (await env.DB.prepare("SELECT image_key FROM announcement_comments WHERE announcement_id = ? AND image_key IS NOT NULL").bind(annMatch[1]).all()).results || [];
         await env.DB.prepare("DELETE FROM announcement_comments WHERE announcement_id = ?").bind(annMatch[1]).run().catch(() => {});
+        if (drawings.length) await env.FILES.delete(drawings.map((d) => d.image_key)).catch(() => {});
         await env.DB.prepare("DELETE FROM announcements WHERE id = ?").bind(annMatch[1]).run();
         if (existing) {
           await logAudit(env, authUser, {

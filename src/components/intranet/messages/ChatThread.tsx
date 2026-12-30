@@ -41,6 +41,7 @@ import {
 import { createPortal } from "react-dom";
 import { joinMeeting, meetingsApi, type MeetingKind } from "@/lib/meetings";
 import { UserAvatar, awayLabel, offShiftLabel, usePersonBadge } from "../ProfileModal";
+import { ZoomableImage } from "../ZoomArea";
 import {
   chatApi,
   chatFormat,
@@ -1559,8 +1560,8 @@ export default function ChatThread({
               </button>
             )}
           </div>
-          <div className="flex-1 min-h-0 flex items-center justify-center p-2" onClick={() => setViewer(null)}>
-            <ViewerImage m={viewer} />
+          <div className="flex-1 min-h-0 flex items-center justify-center p-2">
+            <ViewerImage m={viewer} onClose={() => setViewer(null)} />
           </div>
           {viewer.text && (
             <p className="px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 text-sm text-center whitespace-pre-wrap break-words">
@@ -1616,7 +1617,7 @@ export default function ChatThread({
   );
 }
 
-function ViewerImage({ m }: { m: ChatMessage }) {
+function ViewerImage({ m, onClose }: { m: ChatMessage; onClose: () => void }) {
   const [url, setUrl] = useState<string | null>(m.localUrl || null);
   useEffect(() => {
     if (m.localUrl || m.tempId) return;
@@ -1627,8 +1628,7 @@ function ViewerImage({ m }: { m: ChatMessage }) {
     };
   }, [m.id, m.localUrl, m.tempId]);
   return url ? (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img src={url} alt={m.text || "Foto"} className="max-w-full max-h-full object-contain" onClick={(e) => e.stopPropagation()} />
+    <ZoomableImage src={url} alt={m.text || "Foto"} onBackground={onClose} />
   ) : (
     <Loader2 className="w-6 h-6 animate-spin opacity-60" />
   );

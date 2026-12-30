@@ -1245,10 +1245,7 @@ export default function IntranetShell() {
               Sitio web
             </Link>
           )}
-          <div className="flex items-center gap-2">
-            <LanguageSwitch />
-            <ThemeSwitch isRestaurante={false} />
-          </div>
+          <ThemeSwitch isRestaurante={false} />
         </div>
 
         <div className="flex flex-col gap-1.5">

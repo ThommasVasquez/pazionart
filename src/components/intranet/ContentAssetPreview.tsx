@@ -1,5 +1,6 @@
 "use client";
 
+import { ZoomableImage } from "./ZoomArea";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ChevronLeft,
@@ -204,8 +205,7 @@ export default function ContentAssetPreview({
     );
   } else if (kind === "image") {
     stage = (
-      /* eslint-disable-next-line @next/next/no-img-element */
-      <img src={current.url || ""} alt={asset.title} className="max-w-full max-h-full object-contain rounded-lg shadow-2xl select-none" />
+      <ZoomableImage src={current.url || ""} alt={asset.title} onBackground={onClose} />
     );
   } else if (kind === "video") {
     stage = (

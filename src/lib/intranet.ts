@@ -376,6 +376,8 @@ export interface AnnouncementComment {
   userName: string;
   avatarUrl: string | null;
   body: string;
+  /** Trae una foto rayada (respuesta con dibujo). */
+  hasImage?: boolean;
   createdAt: string;
   updatedAt: string | null;
   canDelete: boolean;
@@ -1817,6 +1819,25 @@ export async function fetchAnnouncementMediaBlobUrl(
   if (!res.ok) throw new Error("No se pudo cargar el adjunto.");
   const blob = await res.blob();
   return URL.createObjectURL(blob);
+}
+
+/** Foto rayada de un comentario, como dirección temporal. */
+export async function fetchCommentImageUrl(announcementId: string, commentId: string): Promise<string> {
+  const res = await fetch(`${getApiBase()}/api/announcements/${encodeURIComponent(announcementId)}/comments/${encodeURIComponent(commentId)}/image`, {
+    headers: { Authorization: `Bearer ${getStoredToken() || ""}` },
+  });
+  if (!res.ok) throw new Error("No se pudo cargar la foto.");
+  return URL.createObjectURL(await res.blob());
+}
+
+/** Responde a la foto de un anuncio (o de un comentario) con un dibujo encima: queda como comentario. */
+export async function sendAnnouncementDrawing(announcementId: string, blob: Blob, caption: string, parentId?: string): Promise<AnnouncementItem | null> {
+  const form = new FormData();
+  form.set("image", blob, "dibujo.jpg");
+  form.set("body", caption);
+  if (parentId) form.set("parentId", parentId);
+  const res = await intranetFetch<{ announcement: AnnouncementItem | null }>(`/api/announcements/${encodeURIComponent(announcementId)}/comments`, { method: "POST", body: form });
+  return res.announcement;
 }
 
 export async function downloadAnnouncementMedia(

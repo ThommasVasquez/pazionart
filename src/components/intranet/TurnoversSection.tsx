@@ -1,5 +1,6 @@
 "use client";
 
+import ImageViewer, { saveImage, type SendDrawing } from "./ImageViewer";
 import { useEffect, useState } from "react";
 import { AlertTriangle, Camera, Check, CheckCircle2, ChevronDown, ChevronUp, Loader2, Plus, Sparkles, X } from "lucide-react";
 import { getApiBase, getStoredToken, intranetFetch, type TeamMember } from "@/lib/intranet";
@@ -58,7 +59,8 @@ async function compress(file: File): Promise<Blob> {
   }
 }
 
-function Photo({ id, index }: { id: string; index: number }) {
+function Photo({ id, index, onDraw }: { id: string; index: number; onDraw?: SendDrawing }) {
+  const [open, setOpen] = useState(false);
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     let url: string | null = null;
@@ -76,8 +78,13 @@ function Photo({ id, index }: { id: string; index: number }) {
     };
   }, [id, index]);
   return src ? (
-    // eslint-disable-next-line @next/next/no-img-element
-    <a href={src} target="_blank" rel="noreferrer"><img src={src} alt={`Foto ${index + 1}`} className="w-20 h-20 object-cover rounded-lg" /></a>
+    <>
+      <button type="button" onClick={() => setOpen(true)} className="cursor-zoom-in" aria-label={`Ver foto ${index + 1}`}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src} alt={`Foto ${index + 1}`} className="w-20 h-20 object-cover rounded-lg" />
+      </button>
+      {open && <ImageViewer src={src} title={`Foto ${index + 1}`} onClose={() => setOpen(false)} onDraw={onDraw} onDownload={() => saveImage(src, `foto-${index + 1}.jpg`)} />}
+    </>
   ) : (
     <div className="w-20 h-20 rounded-lg bg-[#8D996E]/10 animate-pulse" />
   );
@@ -119,20 +126,26 @@ function Card({ t, data, team, isLight, onChange }: { t: Turnover; data: Data; t
     void patch({ checklist: { [key]: next[key] } });
   };
 
+  const uploadOne = async (f: File) => {
+    const res = await fetch(`${getApiBase()}/api/turnovers/${t.id}/photos`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${getStoredToken() || ""}` },
+      body: await compress(f),
+    });
+    const d = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+    if (!res.ok || !d.ok) throw new Error(d.error || "No se pudo subir la foto.");
+  };
+  /** La foto rayada se agrega como otra foto del alistamiento. */
+  const drawOn: SendDrawing = async (blob) => {
+    await uploadOne(new File([blob], "dibujo.jpg", { type: "image/jpeg" }));
+    onChange();
+  };
   const upload = async (files: FileList | null) => {
     if (!files?.length) return;
     setBusy(true);
     setError(null);
     try {
-      for (const f of Array.from(files)) {
-        const res = await fetch(`${getApiBase()}/api/turnovers/${t.id}/photos`, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${getStoredToken() || ""}` },
-          body: await compress(f),
-        });
-        const d = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-        if (!res.ok || !d.ok) throw new Error(d.error || "No se pudo subir la foto.");
-      }
+      for (const f of Array.from(files)) await uploadOne(f);
       onChange();
     } catch (e) {
       setError((e as Error).message);
@@ -228,7 +241,7 @@ function Card({ t, data, team, isLight, onChange }: { t: Turnover; data: Data; t
 
           <div className="flex flex-wrap items-center gap-2">
             {Array.from({ length: t.photos }, (_, i) => (
-              <Photo key={i} id={t.id} index={i} />
+              <Photo key={i} id={t.id} index={i} onDraw={t.status !== "listo" && t.photos < 6 ? drawOn : undefined} />
             ))}
             {t.status !== "listo" && t.photos < 6 && (
               <label className={`w-20 h-20 rounded-lg border border-dashed border-[#8D996E]/40 flex flex-col items-center justify-center gap-1 text-[10px] cursor-pointer ${muted}`}>

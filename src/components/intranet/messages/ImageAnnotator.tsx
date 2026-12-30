@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useZoom, ZoomButtons } from "../ZoomArea";
 import { ArrowUp, ArrowUpRight, Loader2, PenLine, Type, Undo2, X } from "lucide-react";
 
 type Pt = { x: number; y: number };
@@ -76,6 +77,7 @@ export default function ImageAnnotator({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const scale = useRef(1);
+  const { box, view, gesture, zoomAt, handlers, style: zoomStyle } = useZoom({ drawing: true });
 
   const redraw = useCallback(() => {
     const c = canvasRef.current;
@@ -127,7 +129,13 @@ export default function ImageAnnotator({
   const lineW = () => Math.max(3, 5 * scale.current);
 
   const down = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!ready) return;
+    // Con dos dedos se acerca o se mueve la foto: el trazo que alcanzó a empezar se descarta.
+    if (gesture.current) {
+      draft.current = null;
+      redraw();
+      return;
+    }
+    if (!ready || draft.current) return;
     e.preventDefault();
     const p = point(e);
     if (tool === "text") {
@@ -148,6 +156,7 @@ export default function ImageAnnotator({
   const move = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const d = draft.current;
     if (!d) return;
+    if (gesture.current) return;
     const p = point(e);
     if (d.t === "pen") d.pts.push(p);
     else if (d.t === "arrow") d.b = p;
@@ -157,6 +166,10 @@ export default function ImageAnnotator({
     const d = draft.current;
     draft.current = null;
     if (!d) return;
+    if (gesture.current) {
+      redraw();
+      return;
+    }
     if (d.t === "arrow" && Math.hypot(d.b.x - d.a.x, d.b.y - d.a.y) < 8) {
       redraw();
       return;
@@ -204,6 +217,7 @@ export default function ImageAnnotator({
           <X className="w-5 h-5" />
         </button>
         <p className="text-sm font-semibold truncate flex-1">Responder con dibujo · {title}</p>
+        <ZoomButtons zoom={view.s} onZoom={(f) => zoomAt(f)} />
         <button
           type="button"
           onClick={() => setOps((o) => o.slice(0, -1))}
@@ -247,7 +261,7 @@ export default function ImageAnnotator({
         )}
       </div>
 
-      <div className="flex-1 min-h-0 flex items-center justify-center p-3 overflow-hidden">
+      <div ref={box} {...handlers} className="flex-1 min-h-0 flex items-center justify-center p-3 overflow-hidden" style={{ touchAction: "none" }}>
         {!ready && !error && <Loader2 className="w-6 h-6 animate-spin opacity-60" />}
         <canvas
           ref={canvasRef}
@@ -256,7 +270,7 @@ export default function ImageAnnotator({
           onPointerUp={up}
           onPointerCancel={up}
           className={`max-w-full max-h-full object-contain rounded-lg ${ready ? "" : "hidden"} ${tool === "text" ? "cursor-text" : "cursor-crosshair"}`}
-          style={{ touchAction: "none" }}
+          style={{ touchAction: "none", ...zoomStyle }}
           aria-label="Foto para dibujar encima"
         />
       </div>
