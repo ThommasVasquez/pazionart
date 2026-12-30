@@ -153,9 +153,9 @@ export default function OverviewSection({
         >
           <Clock className="w-4 h-4 text-[#8D996E] shrink-0" />
           <div>
-            <p className={`text-[11px] ${muted}`}>Último acceso a tu cuenta</p>
+            <p className={`text-[11px] ${muted}`}>Tu visita anterior</p>
             <p className="font-medium mt-0.5">
-              {formatDateTimeBogota(user.lastLoginAt)}
+              {formatDateTimeBogota(user.previousAccessAt || user.lastAccessAt || user.lastLoginAt)}
             </p>
           </div>
         </div>

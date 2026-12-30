@@ -41,6 +41,10 @@ export interface PazionartUser {
   isTop?: boolean;
   lastLoginAt?: string | null;
   previousLoginAt?: string | null;
+  /** Última vez que abrió la intranet, con o sin escribir la contraseña. */
+  lastAccessAt?: string | null;
+  /** Último uso de la visita anterior a la de ahora. */
+  previousAccessAt?: string | null;
 }
 
 export interface UserChannel {
@@ -894,21 +898,21 @@ export default function AccountModal({
                 </div>
                 <div>
                   <span className="block text-[11px] font-mono uppercase tracking-wider opacity-70">
-                    {isEn ? "Last account access" : "Último acceso a la cuenta"}
+                    {isEn ? "Previous visit" : "Tu visita anterior"}
                   </span>
                   <span className="text-sm font-semibold">
                     {formatAccessDateTime(
-                      user.previousLoginAt || user.lastLoginAt,
+                      user.previousAccessAt || user.lastAccessAt || user.lastLoginAt,
                       isEn
                     )}
                   </span>
                 </div>
               </div>
 
-              {user.lastLoginAt && user.previousLoginAt && (
+              {user.lastLoginAt && (
                 <div className="text-left sm:text-right text-[11px] opacity-70">
                   <span className="block">
-                    {isEn ? "Current session:" : "Sesión actual:"}
+                    {isEn ? "Last password sign-in:" : "Último ingreso con contraseña:"}
                   </span>
                   <span className="font-medium">
                     {formatAccessDateTime(user.lastLoginAt, isEn)}
@@ -1274,7 +1278,7 @@ export default function AccountModal({
                             <span>
                               Último acceso:{" "}
                               <strong>
-                                {formatAccessDateTime(u.lastLoginAt, isEn)}
+                                {formatAccessDateTime(u.lastAccessAt || u.lastLoginAt, isEn)}
                               </strong>
                             </span>
                           </div>

@@ -768,7 +768,7 @@ ${sec("Ingresos no operacionales", I.otherIncome)}${sec("Gastos no operacionales
 function Block({ tone, title, rows, total }: { tone: Tone; title: string; rows: Row[]; total?: number }) {
   return (
     <>
-      <p className="text-[11px] uppercase tracking-wider text-[#A45D41] font-semibold mt-3">{title}</p>
+      <p className="text-[11px] uppercase tracking-wider text-[#A45D41] font-semibold mt-3" data-en={title === "Activo" ? "Assets" : undefined}>{title}</p>
       {rows.map((r) => (
         <div key={r.code + r.name} className="flex justify-between text-xs py-0.5 gap-2">
           <span className="truncate">

@@ -55,6 +55,7 @@ import MeetingHost from "./meetings/MeetingHost";
 import { MentionMeContext } from "./MentionHoverCard";
 import { chatApi } from "@/lib/chat";
 import LogoTexto from "@/components/LogoTexto";
+import LanguageSwitch from "@/components/LanguageSwitch";
 import ThemeSwitch from "@/components/ThemeSwitch";
 import { usePreferences } from "@/context/PreferencesContext";
 import {
@@ -673,6 +674,22 @@ export default function IntranetShell() {
     }).catch(() => {});
   }, [userId, activeSection]);
 
+  // Volver a la app que quedó abierta (celular o pestaña) también es entrar: actualiza el «Último acceso».
+  useEffect(() => {
+    if (!userId) return;
+    let last = Date.now();
+    const onVisible = () => {
+      if (document.visibilityState !== "visible" || Date.now() - last < 60_000) return;
+      last = Date.now();
+      void intranetFetch("/api/activity/view", {
+        method: "POST",
+        body: JSON.stringify({ resumed: true }),
+      }).catch(() => {});
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [userId]);
+
   const handleLogout = async () => {
     if (isGuestMode()) {
       setStoredToken(null);
@@ -964,7 +981,8 @@ export default function IntranetShell() {
           </form>
           )}
         </div>
-        <div className="mt-10 flex justify-center">
+        <div className="mt-10 flex flex-col items-center gap-6">
+          <LanguageSwitch />
           <EnergySoftSignature size="sm" />
         </div>
       </div>
@@ -1227,7 +1245,10 @@ export default function IntranetShell() {
               Sitio web
             </Link>
           )}
-          <ThemeSwitch isRestaurante={false} />
+          <div className="flex items-center gap-2">
+            <LanguageSwitch />
+            <ThemeSwitch isRestaurante={false} />
+          </div>
         </div>
 
         <div className="flex flex-col gap-1.5">

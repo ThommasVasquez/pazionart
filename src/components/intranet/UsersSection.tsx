@@ -376,7 +376,7 @@ export default function UsersSection({
                       </div>
                       <p className={`text-xs truncate ${muted}`}>
                         {u.email} · Último acceso:{" "}
-                        {formatDateTimeBogota(u.lastLoginAt)}
+                        {formatDateTimeBogota(u.lastAccessAt || u.lastLoginAt)}
                       </p>
                     </div>
                   </div>

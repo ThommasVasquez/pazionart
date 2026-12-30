@@ -42,6 +42,10 @@ export interface PazionartUser {
   hiddenModules?: string[];
   lastLoginAt?: string | null;
   previousLoginAt?: string | null;
+  /** Última vez que abrió la intranet, con o sin escribir la contraseña. */
+  lastAccessAt?: string | null;
+  /** Último uso de la visita anterior a la de ahora. */
+  previousAccessAt?: string | null;
 }
 
 export interface UserChannel {

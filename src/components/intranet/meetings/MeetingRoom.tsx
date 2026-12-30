@@ -4,12 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import { RealtimeKitProvider, useRealtimeKitClient } from "@cloudflare/realtimekit-react";
 import { RtkMeeting, defaultLanguage, useLanguage as rtkLanguage } from "@cloudflare/realtimekit-react-ui";
 import { CircleAlert, Loader2 } from "lucide-react";
+import { usePreferences } from "@/context/PreferencesContext";
 import { RTK_ES } from "./rtkSpanish";
 
-const RTK_T = rtkLanguage({ ...defaultLanguage, ...RTK_ES });
+const RTK_T = { es: rtkLanguage({ ...defaultLanguage, ...RTK_ES }), en: rtkLanguage(defaultLanguage) };
 
 /** La sala de video de Cloudflare a pantalla completa. Se carga solo al entrar a una llamada. */
 export default function MeetingRoom({ token, kind, onLeft, backTo = "Reuniones" }: { token: string; kind: "video" | "audio"; onLeft: () => void; backTo?: string }) {
+  const { lang } = usePreferences();
   const [meeting, initMeeting] = useRealtimeKitClient();
   const [failed, setFailed] = useState<string | null>(null);
   const left = useRef(onLeft);
@@ -61,7 +63,7 @@ export default function MeetingRoom({ token, kind, onLeft, backTo = "Reuniones" 
         </p>
       }
     >
-      <RtkMeeting mode="fill" meeting={meeting} showSetupScreen leaveOnUnmount t={RTK_T} />
+      <RtkMeeting mode="fill" meeting={meeting} showSetupScreen leaveOnUnmount t={RTK_T[lang]} />
     </RealtimeKitProvider>
   );
 }
