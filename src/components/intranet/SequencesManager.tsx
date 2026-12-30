@@ -161,18 +161,21 @@ export default function SequencesManager({ user, team, isLight }: { user: Pazion
 
   const titledSteps = draftSteps.filter((s) => s.title.trim());
 
+  // No se pueden quitar ni reordenar los pasos ya terminados ni el que está en curso.
+  const moveFloor = editingSeqId !== null ? lockUpTo + 1 : lockUpTo;
+
   const setStepField = <K extends keyof SeqStepForm>(i: number, k: K, value: SeqStepForm[K]) =>
     setDraftSteps((prev) => prev.map((s, idx) => (idx === i ? { ...s, [k]: value } : s)));
 
   const addStep = () => setDraftSteps((prev) => [...prev, emptyStep()]);
 
   const removeStep = (i: number) =>
-    setDraftSteps((prev) => (prev.length <= 1 ? prev : prev.filter((_, idx) => idx !== i)));
+    setDraftSteps((prev) => (prev.length <= 1 || i <= moveFloor ? prev : prev.filter((_, idx) => idx !== i)));
 
   const moveStep = (i: number, dir: -1 | 1) =>
     setDraftSteps((prev) => {
       const j = i + dir;
-      if (j < 0 || j >= prev.length || i <= lockUpTo || j <= lockUpTo) return prev;
+      if (j < 0 || j >= prev.length || i <= moveFloor || j <= moveFloor) return prev;
       const next = [...prev];
       [next[i], next[j]] = [next[j], next[i]];
       return next;
@@ -200,7 +203,7 @@ export default function SequencesManager({ user, team, isLight }: { user: Pazion
 
   const editSequence = (seq: SeqItem) => {
     setEditingSeqId(seq.id);
-    setLockUpTo(seq.currentStep);
+    setLockUpTo(seq.currentStep - 1);
     setDraftName(seq.name);
     setDraftSteps(seq.steps.map(apiToForm));
     setBuilding(true);
@@ -261,7 +264,7 @@ export default function SequencesManager({ user, team, isLight }: { user: Pazion
       });
       setBuilding(false);
       setEditingSeqId(null);
-      setMsg("Cambios guardados en los próximos pasos.");
+      setMsg("Cambios guardados.");
       await reload();
     });
 
@@ -355,7 +358,7 @@ export default function SequencesManager({ user, team, isLight }: { user: Pazion
           className={`rounded-2xl border p-5 space-y-4 ${surface}`}
         >
           <div className="flex items-center justify-between gap-3">
-            <p className="text-sm font-semibold">{editingSeqId ? "Editar próximos pasos" : "Nueva secuencia de tareas"}</p>
+            <p className="text-sm font-semibold">{editingSeqId ? "Editar secuencia" : "Nueva secuencia de tareas"}</p>
             <button
               type="button"
               onClick={() => {
@@ -381,18 +384,20 @@ export default function SequencesManager({ user, team, isLight }: { user: Pazion
           <div className="space-y-3">
             {draftSteps.map((s, i) => {
               const locked = i <= lockUpTo;
+              const active = editingSeqId !== null && i === lockUpTo + 1;
               return (
                 <div key={i} className={`rounded-xl border p-3.5 space-y-2.5 ${subSurface} ${locked ? "opacity-60" : ""}`}>
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[#8D996E]">
                       <Workflow className="w-3.5 h-3.5" /> Paso {i + 1}
-                      {locked && <span className={`ml-1 font-medium normal-case ${muted}`}>(ya arrancó)</span>}
+                      {locked && <span className={`ml-1 font-medium normal-case ${muted}`}>(ya terminó)</span>}
+                      {active && <span className="ml-1 font-medium normal-case text-amber-500">(en curso · puedes ajustarla)</span>}
                     </span>
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
                         onClick={() => moveStep(i, -1)}
-                        disabled={i <= lockUpTo + 1 || locked}
+                        disabled={i <= moveFloor + 1}
                         title="Subir"
                         className={`p-1 rounded-md cursor-pointer disabled:opacity-30 ${muted}`}
                       >
@@ -401,7 +406,7 @@ export default function SequencesManager({ user, team, isLight }: { user: Pazion
                       <button
                         type="button"
                         onClick={() => moveStep(i, 1)}
-                        disabled={i === draftSteps.length - 1 || locked}
+                        disabled={i === draftSteps.length - 1 || i <= moveFloor}
                         title="Bajar"
                         className={`p-1 rounded-md cursor-pointer disabled:opacity-30 ${muted}`}
                       >
@@ -410,7 +415,7 @@ export default function SequencesManager({ user, team, isLight }: { user: Pazion
                       <button
                         type="button"
                         onClick={() => removeStep(i)}
-                        disabled={draftSteps.length <= 1 || locked}
+                        disabled={draftSteps.length <= 1 || i <= moveFloor}
                         title="Quitar paso"
                         className="p-1 rounded-md text-red-400 hover:bg-red-500/12 cursor-pointer disabled:opacity-30"
                       >

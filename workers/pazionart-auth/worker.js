@@ -11795,13 +11795,38 @@ var worker_default = {
         const body = await request.json().catch(() => null);
         const curSteps = safeJsonParse(seq.steps_json, []);
         const nextName = body?.name !== void 0 ? cleanText(body.name, 120) || seq.name : seq.name;
+        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
         let nextSteps = curSteps;
         if (Array.isArray(body?.steps)) {
           const incoming = sanitizeSeqSteps(body.steps);
-          const keep = curSteps.slice(0, Number(seq.current_step) + 1);
-          nextSteps = keep.concat(incoming.slice(keep.length));
+          const cur = Number(seq.current_step);
+          const done = curSteps.slice(0, cur);
+          const activeStep = incoming[cur] || curSteps[cur] || null;
+          const future = incoming.slice(cur + 1);
+          nextSteps = done.concat(activeStep ? [activeStep] : []).concat(future);
+          if (activeStep && seq.status === "en_curso") {
+            const liveTask = await env.DB.prepare("SELECT * FROM tasks WHERE sequence_id = ? AND seq_step = ? AND status != 'completada' ORDER BY created_at DESC LIMIT 1").bind(seqId, cur).first();
+            if (liveTask) {
+              const origStep = curSteps[cur] || {};
+              const origOffset = origStep.dueOffsetDays != null ? Number(origStep.dueOffsetDays) : null;
+              const newOffset = activeStep.dueOffsetDays != null ? Number(activeStep.dueOffsetDays) : null;
+              let due = liveTask.due_date;
+              if (newOffset !== origOffset) due = newOffset === null ? null : bogotaDatePlus(newOffset);
+              await env.DB.prepare("UPDATE tasks SET title = ?, description = ?, area = ?, priority = ?, assignee_id = ?, due_date = ?, updated_at = ? WHERE id = ?").bind(activeStep.title, activeStep.description || "", activeStep.area, activeStep.priority, activeStep.assigneeId || null, due, nowIso, liveTask.id).run();
+              if (activeStep.assigneeId && activeStep.assigneeId !== liveTask.assignee_id) {
+                const creatorActor = { id: seq.created_by, name: seq.created_by_name || "" };
+                await notifyUsers(env, creatorActor, [activeStep.assigneeId], {
+                  kind: "task_assigned",
+                  urgent: activeStep.priority === "urgente",
+                  title: "Te reasignaron una tarea: " + activeStep.title,
+                  body: "Secuencia \xAB" + seq.name + "\xBB (paso " + (cur + 1) + ")",
+                  section: "operations",
+                  refId: liveTask.id
+                });
+              }
+            }
+          }
         }
-        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
         await env.DB.prepare("UPDATE task_sequences SET name = ?, steps_json = ?, updated_at = ? WHERE id = ?").bind(nextName, JSON.stringify(nextSteps), nowIso, seqId).run();
         await logAudit(env, authUser, { action: "sequence_updated", category: "operations", targetLabel: nextName, details: "Editada" });
         return json({ ok: true }, 200, cors);
