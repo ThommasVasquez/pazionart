@@ -230,6 +230,29 @@ function moduleForPath(pathname) {
   return null;
 }
 __name(moduleForPath, "moduleForPath");
+// Último acceso real: abrir la intranet cuenta aunque la sesión ya estuviera iniciada.
+// Más de 30 minutos sin uso separan una visita de la siguiente.
+var VISIT_GAP_MS = 30 * 6e4;
+function visitCutoffIso() {
+  return new Date(Date.now() - VISIT_GAP_MS).toISOString();
+}
+__name(visitCutoffIso, "visitCutoffIso");
+// La visita anterior a la de ahora. Al abrir, la de ahora todavía no está anotada.
+function previousAccess(row) {
+  if (row.last_access_at && row.last_access_at < visitCutoffIso()) return row.last_access_at;
+  return row.previous_access_at || null;
+}
+__name(previousAccess, "previousAccess");
+async function touchAccess(env, userId) {
+  try {
+    await env.DB.prepare(
+      "UPDATE users SET previous_access_at = CASE WHEN last_access_at < ? THEN last_access_at ELSE previous_access_at END, last_access_at = ? WHERE id = ?"
+    ).bind(visitCutoffIso(), (/* @__PURE__ */ new Date()).toISOString(), userId).run();
+  } catch (err) {
+    console.error(JSON.stringify({ event: "touch_access_error", message: String(err) }));
+  }
+}
+__name(touchAccess, "touchAccess");
 function formatUser(row, fallbackLastLoginIso = null) {
   const email = String(row.email || "").toLowerCase();
   const caps = effectiveCaps(row);
@@ -266,7 +289,9 @@ function formatUser(row, fallbackLastLoginIso = null) {
     isTop: isTopAccount(row),
     hiddenModules: hiddenModules(row),
     lastLoginAt: row.last_login_at || fallbackLastLoginIso || null,
-    previousLoginAt: row.previous_login_at || null
+    previousLoginAt: row.previous_login_at || null,
+    lastAccessAt: row.last_access_at || row.last_login_at || fallbackLastLoginIso || null,
+    previousAccessAt: previousAccess(row)
   };
 }
 __name(formatUser, "formatUser");
@@ -828,7 +853,7 @@ async function authenticate(request, env) {
   const tokenHash = await sha256Hex(token);
   const now = Math.floor(Date.now() / 1e3);
   const row = await env.DB.prepare(
-    "SELECT u.id, u.email, u.name, u.role, u.avatar_url, u.job_title, u.phone, u.notify_prefs_json, u.permissions_json, u.disabled, u.password_hash, u.last_login_at, u.previous_login_at, s.expires_at, s.created_at AS session_created_at, s.device_id, d.label AS device_label FROM sessions s JOIN users u ON u.id = s.user_id LEFT JOIN devices d ON d.id = s.device_id WHERE s.token_hash = ? AND u.disabled = 0 LIMIT 1"
+    "SELECT u.id, u.email, u.name, u.role, u.avatar_url, u.job_title, u.phone, u.notify_prefs_json, u.permissions_json, u.disabled, u.password_hash, u.last_login_at, u.previous_login_at, u.last_access_at, u.previous_access_at, s.expires_at, s.created_at AS session_created_at, s.device_id, d.label AS device_label FROM sessions s JOIN users u ON u.id = s.user_id LEFT JOIN devices d ON d.id = s.device_id WHERE s.token_hash = ? AND u.disabled = 0 LIMIT 1"
   ).bind(tokenHash).first();
   if (!row || row.expires_at < now) {
     if (row) await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(tokenHash).run();
@@ -992,7 +1017,7 @@ async function seedDefaultChannels(env, userId) {
 __name(seedDefaultChannels, "seedDefaultChannels");
 async function listAllUsersForAdmin(env) {
   const res = await env.DB.prepare(
-    "SELECT id, email, name, role, avatar_url, job_title, phone, permissions_json, disabled, last_login_at, previous_login_at, created_at FROM users ORDER BY CASE WHEN email = ? THEN 0 ELSE 1 END, created_at ASC"
+    "SELECT id, email, name, role, avatar_url, job_title, phone, permissions_json, disabled, last_login_at, previous_login_at, last_access_at, previous_access_at, created_at FROM users ORDER BY CASE WHEN email = ? THEN 0 ELSE 1 END, created_at ASC"
   ).bind(SUPERADMIN_EMAIL).all();
   return (res.results || []).map((u) => formatUser(u));
 }
@@ -3043,7 +3068,7 @@ var ASSISTANT_GUIDE = {
 - Instalar la app: en Android, abre pazionart.com/intranet en Chrome → menú ⋮ → "Instalar app". En iPhone, en Safari → Compartir → "Agregar a inicio". La app solo abre la intranet; sin sesión muestra el inicio de sesión. Para actualizar dentro de la app, desliza hacia abajo.
 - Asistente: botón redondo abajo a la derecha. Se puede escribir, adjuntar archivos con el clip o tomar fotos con la cámara (varias fotos del mismo documento se unen en un PDF). Lo que el asistente propone guardar aparece en una tarjeta con "Confirmar y guardar" o "Cancelar"; nada se guarda sin confirmar. Hay un límite de preguntas por día.`,
   overview: `RESUMEN [[overview]]
-- Es la portada: saludo, "Último acceso a tu cuenta" y tarjetas de Plataformas asignadas, Tareas abiertas, Próximas reservas y Documentos internos (cada una lleva a su sección).
+- Es la portada: saludo, "Tu visita anterior" (la última vez que se abrió la cuenta antes de ahora, aunque no se haya escrito la contraseña) y tarjetas de Plataformas asignadas, Tareas abiertas, Próximas reservas y Documentos internos (cada una lleva a su sección).
 - "Anuncios internos": los últimos anuncios; Dirección tiene "+ Nuevo anuncio"; "Ver todos" abre Anuncios.
 - "Tareas pendientes" con "Gestionar" (lleva a Operación diaria) y "Tus plataformas" con "Abrir". "Abrir calendario" lleva a Reservas.`,
   announcements: `ANUNCIOS [[announcements]] (publica Dirección: Sandra, Sergio y administración)
@@ -6136,7 +6161,7 @@ var worker_default = {
         const hint = deviceHintFrom(request, body?.device);
         const place = formatPlace(meta);
         const user = await env.DB.prepare(
-          "SELECT id, email, name, role, avatar_url, job_title, phone, permissions_json, password_hash, disabled, last_login_at FROM users WHERE email = ? LIMIT 1"
+          "SELECT id, email, name, role, avatar_url, job_title, phone, permissions_json, password_hash, disabled, last_login_at, last_access_at, previous_access_at FROM users WHERE email = ? LIMIT 1"
         ).bind(email).first();
         if (!user) return json({ ok: false, error: "Correo o contrase\xF1a incorrectos." }, 401, cors);
         if (user.disabled) return json({ ok: false, error: "Esta cuenta est\xE1 desactivada. Comun\xEDcate con administraci\xF3n." }, 403, cors);
@@ -6222,8 +6247,9 @@ var worker_default = {
         const previousLoginAt = user.last_login_at || null;
         await env.DB.prepare("INSERT INTO sessions (token_hash, user_id, expires_at, created_at, device_id) VALUES (?, ?, ?, ?, ?)").bind(tokenHash, user.id, expiresAt, nowSec, device.id).run();
         await env.DB.prepare("UPDATE users SET previous_login_at = ?, last_login_at = ? WHERE id = ?").bind(previousLoginAt, nowIso, user.id).run();
+        await touchAccess(env, user.id);
         const channels = await getUserChannels(env, user.id);
-        const formatted = formatUser({ ...user, last_login_at: nowIso, previous_login_at: previousLoginAt });
+        const formatted = formatUser({ ...user, last_login_at: nowIso, previous_login_at: previousLoginAt, last_access_at: nowIso, previous_access_at: previousAccess(user) });
         await logAudit(env, formatted, {
           action: "login",
           category: "auth",
@@ -6415,6 +6441,9 @@ var worker_default = {
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
         const body = await request.json().catch(() => null);
         const section = String(body?.section || "").slice(0, 40);
+        await touchAccess(env, authUser.id);
+        // Volver a la app que seguía abierta cuenta como acceso, pero no como sección nueva en la bitácora.
+        if (body?.resumed) return json({ ok: true }, 200, cors);
         await logActivity(env, request, null, { kind: "view", user: authUser, detail: ASSISTANT_SECTIONS[section] || section });
         return json({ ok: true }, 200, cors);
       } catch (err) {
