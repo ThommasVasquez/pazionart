@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "./Bold";
 import { ZoomableImage } from "./ZoomArea";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -255,7 +256,7 @@ export default function ContentAssetPreview({
     >
       <div className="flex items-start gap-3 px-4 sm:px-6 pt-4 pb-3">
         <div className="min-w-0 flex-1">
-          <p className="text-sm sm:text-base font-semibold truncate">{asset.title}</p>
+          <p className="text-sm sm:text-base font-semibold truncate"><Bold text={asset.title} /></p>
           <p className="text-[11px] sm:text-xs text-white/60 truncate">{meta.join(" · ")}</p>
         </div>
         {assets.length > 1 && (
@@ -333,7 +334,7 @@ export default function ContentAssetPreview({
       </div>
 
       {asset.description && (
-        <p className="px-4 sm:px-6 pb-4 text-xs sm:text-sm text-white/75 line-clamp-3 max-w-3xl">{asset.description}</p>
+        <p className="px-4 sm:px-6 pb-4 text-xs sm:text-sm text-white/75 line-clamp-3 max-w-3xl"><Bold text={asset.description} /></p>
       )}
     </div>
   );

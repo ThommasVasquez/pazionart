@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "./Bold";
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, AtSign, Bell, CalendarCheck, Wallet, Receipt, ShieldCheck, Wrench, CheckCheck, CheckSquare, Clapperboard, Eye, House, MessageCircle, PackageMinus, Smartphone, Video } from "lucide-react";
 import { timeAgo, type NotificationItem } from "@/lib/notifications";
@@ -122,8 +123,8 @@ export function NotificationBell({ items, unread, isLight, onOpenItem, onMarkAll
                       {isApaziona ? <PazionartHeart className="w-5 h-4" /> : <Icon className="w-4 h-4" />}
                     </span>
                     <span className="flex-1 min-w-0">
-                      <span className={`block text-[13px] leading-snug ${unreadItem ? "font-semibold" : ""}`}>{n.title}</span>
-                      {n.body && <span className={`block text-xs mt-0.5 line-clamp-2 ${muted}`}>{n.body}</span>}
+                      <span className={`block text-[13px] leading-snug ${unreadItem ? "font-semibold" : ""}`}><Bold text={n.title} /></span>
+                      {n.body && <span className={`block text-xs mt-0.5 line-clamp-2 ${muted}`}><Bold text={n.body} /></span>}
                       <span className={`block text-[11px] mt-1 ${muted}`}>{timeAgo(n.created_at, nowMs)}</span>
                     </span>
                     {unreadItem && <span className="mt-2 w-2 h-2 rounded-full bg-[#A45D41] shrink-0" aria-label="Sin leer" />}
@@ -207,14 +208,14 @@ export function UrgentTaskModal({ urgent, isLight, onSee, onAck }: ModalProps) {
               {urgent.length > 1 ? ` · 1 de ${urgent.length}` : ""}
             </p>
             <p id="urgent-task-title" className="font-sans text-xl font-semibold leading-tight mt-1">
-              {taskTitle}
+              <Bold text={taskTitle} />
             </p>
             <p className={`text-xs mt-1 ${muted}`}>
               {copy.byline} · {timeAgo(current.created_at)}
             </p>
           </div>
         </div>
-        {current.body && <p className={`px-6 pb-5 text-sm leading-relaxed ${muted}`}>{current.body}</p>}
+        {current.body && <p className={`px-6 pb-5 text-sm leading-relaxed ${muted}`}><Bold text={current.body} /></p>}
         <div className="px-6 pb-6 grid grid-cols-2 gap-2">
           <button
             type="button"

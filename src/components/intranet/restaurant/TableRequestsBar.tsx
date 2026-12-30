@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "../Bold";
 import { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { Check, Copy, Hand, Home, Loader2, Printer, QrCode, Receipt, RefreshCw, Smartphone, Tablet, X } from "lucide-react";
@@ -68,7 +69,7 @@ export function TableRequestsBar({ requests, onChanged, onOpenTable }: { request
                     {r.items.map((i) => `${i.qty}× ${i.name}${i.notes ? ` (${i.notes})` : ""}`).join(" · ")} · <b>{formatCop(total)}</b>
                   </p>
                 )}
-                {r.notes && <p className="text-xs mt-0.5 italic">“{r.notes}”</p>}
+                {r.notes && <p className="text-xs mt-0.5 italic">“<Bold text={r.notes} />”</p>}
               </div>
               <div className="flex gap-1.5 shrink-0">
                 {r.kind === "pedido" ? (

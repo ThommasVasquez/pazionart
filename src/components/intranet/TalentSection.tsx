@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "./Bold";
 import { useEffect, useState } from "react";
 import { FileSignature, Loader2, Plus, Upload } from "lucide-react";
 import { intranetFetch, openAuthedFile } from "@/lib/intranet";
@@ -87,7 +88,7 @@ function SignModal({ doc, tone, field, onClose, onDone }: { doc: Row; tone: Tone
           Abrir el PDF ({String(doc.file_name)})
         </button>
       ) : (
-        <div className={`rounded-xl border p-4 text-sm whitespace-pre-wrap leading-relaxed max-h-[45vh] overflow-y-auto ${tone.surface}`}>{String(doc.body)}</div>
+        <div className={`rounded-xl border p-4 text-sm whitespace-pre-wrap leading-relaxed max-h-[45vh] overflow-y-auto ${tone.surface}`}><Bold text={String(doc.body)} /></div>
       )}
       {reject === null ? (
         <>
@@ -128,7 +129,7 @@ function ReviewView({ r, tone }: { r: Review; tone: Tone }) {
       <div className="grid sm:grid-cols-2 gap-x-4 gap-y-1">
         {r.criteria.map((c) => (
           <div key={c.key} className="flex justify-between gap-2 text-xs border-b border-[#8D996E]/10 py-1">
-            <span>{c.label}{c.comment ? <span className={`block ${tone.muted}`}>{c.comment}</span> : null}</span>
+            <span>{c.label}{c.comment ? <span className={`block ${tone.muted}`}><Bold text={c.comment} /></span> : null}</span>
             <b className="whitespace-nowrap">{c.score}/5 <span className={`font-normal ${tone.muted}`}>{SCORE[c.score || 0]}</span></b>
           </div>
         ))}
@@ -225,7 +226,7 @@ function MineTab({ tone, field }: { tone: Tone; field: string }) {
       {(data.trainings.length > 0 || data.history.length > 0) && <MyTrainings trainings={data.trainings} history={data.history} kinds={data.trainingKinds} tone={tone} field={field} onChange={refresh} />}
       {signing && (signing.readOnly ? (
         <Modal title={String(signing.title)} tone={tone} onClose={() => setSigning(null)}>
-          <div className={`rounded-xl border p-4 text-sm whitespace-pre-wrap leading-relaxed ${tone.surface}`}>{String(signing.body)}</div>
+          <div className={`rounded-xl border p-4 text-sm whitespace-pre-wrap leading-relaxed ${tone.surface}`}><Bold text={String(signing.body)} /></div>
           <p className={`text-[11px] ${tone.muted}`}>Firmado el {fmtTime(signing.signed_at)} · {String(signing.issued_number)} · código {String(signing.issued_code)}</p>
         </Modal>
       ) : (

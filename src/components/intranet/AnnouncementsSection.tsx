@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "./Bold";
 import ImageViewer, { type SendDrawing } from "./ImageViewer";
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
@@ -1486,7 +1487,7 @@ export default function AnnouncementsSection({
                     </div>
                     <div className="min-w-0">
                       <p className="text-base font-semibold leading-snug">
-                        {ann.title}
+                        <Bold text={ann.title} />
                       </p>
                       <p className={`text-xs mt-0.5 ${muted}`}>
                         {ann.author_name} · {formatDateTimeBogota(ann.created_at)}
@@ -1612,7 +1613,7 @@ export default function AnnouncementsSection({
 
                 {/* Cuerpo del anuncio */}
                 <p className="text-sm leading-relaxed whitespace-pre-wrap">
-                  {renderBodyWithLinks(ann.body, team, isLight, (ann.mentions || []).map((m) => m.id))}
+                  <Bold text={ann.body} render={(part) => renderBodyWithLinks(part, team, isLight, (ann.mentions || []).map((m) => m.id))} />
                 </p>
 
                 {/* Multimedia incrustado */}
@@ -1694,7 +1695,7 @@ export default function AnnouncementsSection({
                                 {opt.votedByMe && <Check className="w-3 h-3" />}
                               </span>
                               <span className="text-xs font-medium truncate">
-                                {opt.text}
+                                <Bold text={opt.text} />
                               </span>
                             </div>
                             <span className="text-xs font-semibold shrink-0">

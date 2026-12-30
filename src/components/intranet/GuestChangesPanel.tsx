@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "./Bold";
 import { useState } from "react";
 import { Check, Loader2, X } from "lucide-react";
 import { formatDateTimeBogota, type GuestChangeDetail } from "@/lib/intranet";
@@ -41,7 +42,7 @@ export default function GuestChangesPanel({ pending, decided, busy, isLight, onD
             <li key={c.id} className={`rounded-xl border px-4 py-3 ${row}`}>
               <div className="flex flex-col md:flex-row md:items-center gap-3">
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold break-words">{c.title}</p>
+                  <p className="text-sm font-semibold break-words"><Bold text={c.title} /></p>
                   <p className={`text-[11px] mt-0.5 ${muted}`}>
                     {c.guest} · {formatDateTimeBogota(c.createdAt)}
                     {c.details.length > 0 && (
@@ -81,7 +82,7 @@ export default function GuestChangesPanel({ pending, decided, busy, isLight, onD
             {decided.map((c) => (
               <li key={c.id} className="text-xs flex flex-wrap gap-x-2">
                 <span className={`font-semibold ${c.status === "aprobado" ? "text-emerald-500" : c.status === "error" ? "text-red-400" : muted}`}>{DECIDED[c.status] || c.status}</span>
-                <span className="break-words min-w-0">{c.title}</span>
+                <span className="break-words min-w-0"><Bold text={c.title} /></span>
                 <span className={muted}>
                   {c.guest}
                   {c.result ? ` · ${c.result}` : ""}

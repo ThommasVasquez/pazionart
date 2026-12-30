@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "./Bold";
 import { useEffect, useState } from "react";
 import { Flag, Heart, Award, BadgeCheck, CalendarHeart, ChevronDown, ClipboardCheck, FileSignature, FileText, GraduationCap, HardHat, Loader2, Palmtree, Stethoscope, Briefcase, LogOut, Sparkles, AlertTriangle } from "lucide-react";
 import { intranetFetch } from "@/lib/intranet";
@@ -122,7 +123,7 @@ export function MyWorkLife({ tone }: { tone: Tone }) {
             return (
               <button key={i} type="button" onClick={() => go(t)} className="w-full flex items-center gap-2 text-left text-xs border-t border-[#8D996E]/10 pt-2 cursor-pointer">
                 {t.urgent ? <AlertTriangle className="w-4 h-4 shrink-0 text-red-400" /> : <Icon className="w-4 h-4 shrink-0 text-[#8D996E]" />}
-                <span className="flex-1">{t.title}</span>
+                <span className="flex-1"><Bold text={t.title} /></span>
                 {t.date && <span className={t.urgent ? "text-red-400" : tone.muted}>{t.date < life.today ? "desde el " : "antes del "}{fmt(t.date)}</span>}
               </button>
             );
@@ -169,7 +170,7 @@ export function MyWorkLife({ tone }: { tone: Tone }) {
                   <Icon className="w-3 h-3 text-[#A45D41]" />
                 </span>
                 <p className="text-xs">
-                  <b>{ev.title}</b> <span className={tone.muted}>· {fmt(ev.date)}</span>
+                  <b><Bold text={ev.title} /></b> <span className={tone.muted}>· {fmt(ev.date)}</span>
                 </p>
                 {(ev.detail || ev.certCode) && (
                   <p className={`text-[11px] ${tone.muted}`}>

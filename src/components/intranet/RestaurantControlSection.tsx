@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "./Bold";
 import { useEffect, useState } from "react";
 import {
   AlertTriangle,
@@ -1545,7 +1546,7 @@ export default function RestaurantControlSection({
                           </span>
                           {r.menu_group && <span className={`ml-1.5 text-[10px] ${muted}`}>{r.menu_group}</span>}
                           <p className="text-base font-semibold mt-1">{r.name}</p>
-                          {r.description && <p className={`text-xs ${muted}`}>{r.description}</p>}
+                          {r.description && <p className={`text-xs ${muted}`}><Bold text={r.description} /></p>}
                           {recipeOptionsText(r.options_json) && <p className="text-xs text-[#A45D41] mt-0.5">{recipeOptionsText(r.options_json)}</p>}
                           {r.sale_price_cop <= 0 && <p className="text-xs text-amber-500 font-semibold mt-0.5">Sin precio: no aparece en la carta</p>}
                         </div>
@@ -1813,7 +1814,7 @@ export default function RestaurantControlSection({
                                 </span>
                               </p>
                               <p className={`text-[11px] ${muted}`}>
-                                {m.reason} · {m.actor_name}
+                                <Bold text={m.reason} /> · {m.actor_name}
                               </p>
                             </div>
                           </div>
@@ -1972,7 +1973,7 @@ export default function RestaurantControlSection({
                             </p>
                           )}
                           {s.notes && (
-                            <p className={`text-xs ${muted}`}>{s.notes}</p>
+                            <p className={`text-xs ${muted}`}><Bold text={s.notes} /></p>
                           )}
                         </div>
 

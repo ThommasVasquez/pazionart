@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "./Bold";
 import { useEffect, useState } from "react";
 import {
   AlertTriangle,
@@ -1466,7 +1467,7 @@ export default function ShopPosSection({ user, isLight }: ShopPosSectionProps) {
                               </span>
                             </p>
                             <p className={`text-[11px] ${muted}`}>
-                              {m.reason} · {m.actor_name}
+                              <Bold text={m.reason} /> · {m.actor_name}
                             </p>
                           </div>
                         </div>

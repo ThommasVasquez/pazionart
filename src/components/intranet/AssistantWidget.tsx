@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "./Bold";
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
 import { ArrowLeft, ArrowRight, ArrowUp, Camera, Check, CheckCircle2, FileText, History, Image as ImageIcon, Loader2, Paperclip, SquarePen, Trash2, X } from "lucide-react";
@@ -567,7 +568,7 @@ export default function AssistantWidget({ user, isLight, sections, onNavigate, r
               m.role === "user" ? (
                 <div key={i} className="flex flex-col items-end gap-1">
                   {m.files?.length ? <div className="flex flex-wrap justify-end gap-1 max-w-[85%]">{m.files.map((f) => <Fragment key={f.id}>{fileChip(f.name, f.mime)}</Fragment>)}</div> : null}
-                  {m.text && <p className="max-w-[85%] rounded-2xl rounded-tr-md px-3.5 py-2 bg-[#A45D41] text-white whitespace-pre-wrap break-words">{m.text}</p>}
+                  {m.text && <p className="max-w-[85%] rounded-2xl rounded-tr-md px-3.5 py-2 bg-[#A45D41] text-white whitespace-pre-wrap break-words"><Bold text={m.text} /></p>}
                 </div>
               ) : (
                 <div key={i} className={`max-w-[94%] rounded-2xl rounded-tl-md px-3.5 py-2.5 break-words ${m.error ? "bg-red-500/10 border border-red-500/25 text-red-400" : bot}`}>

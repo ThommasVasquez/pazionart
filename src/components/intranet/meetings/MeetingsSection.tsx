@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "../Bold";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -181,7 +182,7 @@ export default function MeetingsSection({ user, isLight }: { user: PazionartUser
                   {m.status === "live" && <span className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#8D996E] ring-2 ring-current/0 animate-pulse" aria-hidden />}
                 </span>
                 <div className="flex-1 min-w-[160px]">
-                  <p className="text-sm font-semibold truncate">{m.title}</p>
+                  <p className="text-sm font-semibold truncate"><Bold text={m.title} /></p>
                   <p className={`text-[11px] ${t.muted}`}>
                     {nameOf(m.createdBy)} · {when(m.startedAt)} · {audience(m)}
                     {insideCount(m) > 0 && ` · ${insideCount(m)} adentro`}
@@ -221,7 +222,7 @@ export default function MeetingsSection({ user, isLight }: { user: PazionartUser
                   <CalendarClock className="w-5 h-5" />
                 </span>
                 <div className="flex-1 min-w-0">
-                  <p className="truncate text-sm font-semibold">{m.title}</p>
+                  <p className="truncate text-sm font-semibold"><Bold text={m.title} /></p>
                   <p className={`text-[11px] ${t.muted}`}>
                     {m.scheduledAt ? when(m.scheduledAt) : "Sin fecha"}
                     {m.plannedMinutes ? ` · ${m.plannedMinutes} min` : " · tiempo libre"}
@@ -258,7 +259,7 @@ export default function MeetingsSection({ user, isLight }: { user: PazionartUser
                     </span>
                     <span className="flex-1 min-w-0">
                       <span className="flex items-center gap-2">
-                        <span className="flex-1 truncate text-sm font-semibold">{m.title}</span>
+                        <span className="flex-1 truncate text-sm font-semibold"><Bold text={m.title} /></span>
                         <StatusChip m={m} isLight={isLight} />
                       </span>
                       <span className={`block text-[11px] ${t.muted}`}>
@@ -267,7 +268,7 @@ export default function MeetingsSection({ user, isLight }: { user: PazionartUser
                         {(m.people.some((p) => p.joinedAt) || m.guests.length > 0) &&
                           ` · ${[...m.people.filter((p) => p.joinedAt).map((p) => nameOf(p.userId).split(" ")[0]), ...m.guests.map((g) => `${g.name.split(" ")[0]} (visitante)`)].join(", ")}`}
                       </span>
-                      {m.resumen && <span className={`mt-1 block text-xs line-clamp-2 ${t.muted}`}>{m.resumen}</span>}
+                      {m.resumen && <span className={`mt-1 block text-xs line-clamp-2 ${t.muted}`}><Bold text={m.resumen} /></span>}
                     </span>
                   </button>
                 </li>
@@ -674,7 +675,7 @@ function MeetingDetailView({
             <div className="flex flex-wrap items-start gap-3">
               <div className="flex-1 min-w-[220px]">
                 <p className="text-lg font-semibold" role="heading" aria-level={2}>
-                  {m.title}
+                  <Bold text={m.title} />
                 </p>
                 <p className={`text-xs ${t.muted}`}>
                   {when(m.liveAt || m.startedAt)}
@@ -729,7 +730,7 @@ function MeetingDetailView({
                   <Download className="w-3.5 h-3.5" /> Descargar
                 </button>
               </div>
-              <p className="text-sm leading-relaxed whitespace-pre-wrap">{m.acta.resumen}</p>
+              <p className="text-sm leading-relaxed whitespace-pre-wrap"><Bold text={m.acta.resumen} /></p>
               {m.acta.temas.length > 0 && (
                 <ActaBlock icon={FileText} title="Temas" t={t}>
                   <ul className="space-y-2">

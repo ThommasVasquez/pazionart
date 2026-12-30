@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "./Bold";
 import ImageViewer, { type SendDrawing } from "./ImageViewer";
 import { useEffect, useState } from "react";
 import {
@@ -300,7 +301,7 @@ export default function OverviewSection({
                     className={`w-full text-left p-4 rounded-xl border transition-colors cursor-pointer ${subSurface} hover:border-[#8D996E]/40`}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <p className="text-sm font-semibold">{ann.title}</p>
+                      <p className="text-sm font-semibold"><Bold text={ann.title} /></p>
                       <div className="flex items-center gap-1 shrink-0">
                         {ann.poll && (
                           <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#8D996E]/15 text-[#8D996E]">
@@ -320,7 +321,7 @@ export default function OverviewSection({
                       </div>
                     </div>
                     <p className={`text-xs mt-1.5 leading-relaxed line-clamp-2 ${muted}`}>
-                      {ann.body}
+                      <Bold text={ann.body} />
                     </p>
                     {ann.media && ann.media.mime.startsWith("image/") && (
                       <AnnouncementImage
@@ -455,7 +456,7 @@ export default function OverviewSection({
                     className={`p-3 rounded-xl border flex items-start justify-between gap-3 ${subSurface}`}
                   >
                     <div className="min-w-0">
-                      <p className="text-xs font-medium truncate">{t.title}</p>
+                      <p className="text-xs font-medium truncate"><Bold text={t.title} /></p>
                       <p className={`text-[11px] mt-0.5 ${muted}`}>
                         {AREA_LABELS[t.area] || t.area}
                         {t.due_date ? ` · Para ${formatShortDate(t.due_date)}` : ""}

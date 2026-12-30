@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "./Bold";
 import { useEffect, useRef, useState } from "react";
 import { Award, CheckCircle2, Download, FileSignature, Loader2, Plus, Star, Upload } from "lucide-react";
 import { getApiBase, getStoredToken, getTodayBogota, intranetFetch, openAuthedFile } from "@/lib/intranet";
@@ -275,7 +276,7 @@ function VirtualTraining({ t, tone, field, onClose }: { t: MyTraining; tone: Ton
   const step = (n: number) => (t.quizCount ? n : n === 3 ? 2 : n);
   return (
     <Modal title={String(t.title)} tone={tone} onClose={close}>
-      {t.content && <p className="text-sm whitespace-pre-wrap">{String(t.content)}</p>}
+      {t.content && <p className="text-sm whitespace-pre-wrap"><Bold text={String(t.content)} /></p>}
       <p className="text-sm font-semibold">1. Material en orden ({viewed.length}/{t.materials.length})</p>
       <div className="space-y-1.5">
         {t.materials.map((m, i) => {

@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "../Bold";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -961,7 +962,7 @@ function ReceptionView({
                     {l.data.lot ? ` · lote ${l.data.lot}` : ""}
                     {l.data.expiry ? ` · vence ${l.data.expiry}` : ""}
                   </p>
-                  {l.data.notes && <p>{l.data.notes}</p>}
+                  {l.data.notes && <p><Bold text={l.data.notes} /></p>}
                   <LogMeta log={l} muted={muted} />
                 </div>
                 <DeleteLogBtn log={l} user={user} onDelete={onDeleteLog} />

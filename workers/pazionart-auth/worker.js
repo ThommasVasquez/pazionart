@@ -524,6 +524,11 @@ async function quietUserIds(env, userIds) {
 }
 __name(quietUserIds, "quietUserIds");
 // Envía al celular las notificaciones recién creadas (respetando las preferencias de cada persona y su horario).
+// En la intranet *esto* sale en negrita; los avisos del celular no tienen negrita, así que van sin asteriscos.
+function withoutStars(text) {
+  return String(text || "").replace(/(^|[^\p{L}\p{N}*/])(\*{1,2})(?![\s*])([^*\n]*[^\s*])\2(?![\p{L}\p{N}*])/gu, "$1$3");
+}
+__name(withoutStars, "withoutStars");
 async function pushNotificationRows(env, rows) {
   if (!env.VAPID_PRIVATE_JWK || !env.VAPID_PUBLIC_KEY || !rows.length) return 0;
   const userIds = Array.from(new Set(rows.map((r) => r.user_id)));
@@ -549,8 +554,8 @@ async function pushNotificationRows(env, rows) {
     if (!r.urgent && prefs[r.kind] === false) continue;
     const payload = {
       id: r.id,
-      title: r.title,
-      body: r.body || "",
+      title: withoutStars(r.title),
+      body: withoutStars(r.body),
       section: r.section || "",
       url: r.kind === "guest_call" ? "/reunion#" + r.ref_id : "/intranet" + (r.section ? "?section=" + encodeURIComponent(r.section) + (r.kind === "chalet_order" ? "&tab=pedido" : "") + (r.kind === "meeting" && r.ref_id ? "&meeting=" + encodeURIComponent(r.ref_id) : "") : ""),
       urgent: Boolean(r.urgent),

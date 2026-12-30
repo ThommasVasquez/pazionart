@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "./Bold";
 import { useEffect, useState } from "react";
 import {
   Download,
@@ -374,7 +375,7 @@ export default function LibrarySection({ user, isLight }: LibrarySectionProps) {
                       </span>
                       <div className="min-w-0">
                         <p className="text-sm font-semibold truncate">
-                          {file.title}
+                          <Bold text={file.title} />
                         </p>
                         <p className={`text-[11px] ${muted}`}>
                           {LIBRARY_CATEGORIES[file.category] || file.category}
@@ -400,7 +401,7 @@ export default function LibrarySection({ user, isLight }: LibrarySectionProps) {
 
                   {file.description && (
                     <p className={`text-xs leading-relaxed ${muted}`}>
-                      {file.description}
+                      <Bold text={file.description} />
                     </p>
                   )}
                 </div>

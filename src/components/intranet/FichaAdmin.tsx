@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "./Bold";
 import { useEffect, useMemo, useState } from "react";
 import { BadgeCheck, CheckCircle2, HeartPulse, Loader2, Paperclip, Pencil, Plus, Printer, Search } from "lucide-react";
 import { intranetFetch } from "@/lib/intranet";
@@ -225,7 +226,7 @@ export function HealthAdmin({ tone }: { tone: Tone }) {
               {p.allergies && <p><span className={tone.muted}>Alergias:</span> {p.allergies}</p>}
               {p.conditions && <p><span className={tone.muted}>Condiciones:</span> {p.conditions}</p>}
               {p.medications && <p><span className={tone.muted}>Medicamentos:</span> {p.medications}</p>}
-              {p.notes && <p><span className={tone.muted}>Indicación:</span> {p.notes}</p>}
+              {p.notes && <p><span className={tone.muted}>Indicación:</span> <Bold text={p.notes} /></p>}
               {(p.emergencyName || p.emergencyPhone) && (
                 <p><span className={tone.muted}>Contacto:</span> {[p.emergencyName, p.emergencyPhone].filter(Boolean).join(" · ")}</p>
               )}

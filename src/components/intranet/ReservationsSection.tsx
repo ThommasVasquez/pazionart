@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "./Bold";
 import { useEffect, useState } from "react";
 import {
   CalendarDays,
@@ -578,7 +579,7 @@ export default function ReservationsSection({
                 </div>
 
                 {r.notes && (
-                  <p className={`text-xs pt-1 ${muted}`}>Nota: {r.notes}</p>
+                  <p className={`text-xs pt-1 ${muted}`}>Nota: <Bold text={r.notes} /></p>
                 )}
               </div>
 
