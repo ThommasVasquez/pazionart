@@ -734,6 +734,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   content_uploaded: "Pieza subida a la Biblioteca de contenido",
   content_folder_created: "Carpeta creada en la Biblioteca de contenido",
   content_folder_deleted: "Carpeta eliminada de la Biblioteca de contenido",
+  content_folder_password: "Contraseña de carpeta de la Biblioteca",
   content_upload_link: "Link público de subida actualizado",
   phone_line_created: "Línea telefónica registrada",
   phone_line_updated: "Línea telefónica actualizada",
@@ -848,6 +849,8 @@ export interface ContentAssetItem {
   uploaded_by_name: string;
   created_at: string;
   folder_id: string | null;
+  /** Ya tiene miniatura guardada. */
+  has_thumb?: boolean;
 }
 
 export interface ContentFolderItem {
@@ -859,6 +862,13 @@ export interface ContentFolderItem {
   upload_enabled: number;
   created_by_name: string;
   created_at: string;
+  /** La creó quien está mirando: solo esa persona le pone, cambia o quita la contraseña. */
+  mine: boolean;
+  has_password: boolean;
+  /** Con contraseña y sin abrir en esta sesión: su contenido no llega. */
+  locked: boolean;
+  /** Se puede quitar la contraseña porque la cuenta de quien la creó ya no está activa. */
+  can_reset: boolean;
 }
 
 export interface ContentStorageInfo {

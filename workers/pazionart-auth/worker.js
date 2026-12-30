@@ -945,6 +945,7 @@ async function cleanupSecurityLogs(env) {
   const cutoff = new Date(Date.now() - ACTIVITY_RETENTION_DAYS * 864e5).toISOString();
   await env.DB.prepare("DELETE FROM activity_log WHERE created_at < ?").bind(cutoff).run();
   await env.DB.prepare("DELETE FROM pending_logins WHERE expires_at < ?").bind(Math.floor(Date.now() / 1e3)).run();
+  await env.DB.prepare("DELETE FROM content_folder_unlocks WHERE expires_at < ?").bind(Math.floor(Date.now() / 1e3)).run();
 }
 __name(cleanupSecurityLogs, "cleanupSecurityLogs");
 // Módulo que Sergio le ocultó a esta persona: su API también queda cerrada.
@@ -1128,6 +1129,51 @@ async function resolveContentFolderId(env, raw) {
   return row ? row.id : null;
 }
 __name(resolveContentFolderId, "resolveContentFolderId");
+// Carpetas con contraseña: qué puede ver esta sesión. La clave de una carpeta protege también sus subcarpetas;
+// quien la creó entra siempre, y los demás hasta que venza la apertura (o cierren sesión).
+var FOLDER_UNLOCK_SECONDS = 8 * 3600;
+var FOLDER_TRY_WINDOW = 10 * 60;
+var FOLDER_MAX_TRIES = 5;
+var FOLDER_LOCKED_TEXT = "Esta carpeta tiene contraseña. Ábrela primero.";
+async function contentAccess(env, authUser) {
+  const now = Math.floor(Date.now() / 1e3);
+  const [foldersRes, openRes] = await env.DB.batch([
+    env.DB.prepare(
+      "SELECT f.*, CASE WHEN f.lock_hash IS NOT NULL AND (u.id IS NULL OR u.disabled = 1) THEN 1 ELSE 0 END AS owner_gone FROM content_folders f LEFT JOIN users u ON u.id = f.created_by ORDER BY f.name COLLATE NOCASE ASC"
+    ),
+    env.DB.prepare("SELECT folder_id FROM content_folder_unlocks WHERE session_hash = ? AND expires_at > ?").bind(authUser._tokenHash, now),
+  ]);
+  const folders = foldersRes.results || [];
+  const byId = new Map(folders.map((f) => [f.id, f]));
+  const opened = new Set((openRes.results || []).map((o) => o.folder_id));
+  const closed = (f) => Boolean(f.lock_hash) && f.created_by !== authUser.id && !opened.has(f.id);
+  const some = (id, test) => {
+    let f = id ? byId.get(id) : null;
+    for (let depth = 0; f && depth < 50; depth++) {
+      if (test(f)) return true;
+      f = f.parent_id ? byId.get(f.parent_id) : null;
+    }
+    // Una cadena demasiado larga no se puede comprobar completa: se trata como cerrada.
+    return Boolean(f);
+  };
+  const blocked = (id) => some(id, closed);
+  return {
+    folders,
+    blocked,
+    guarded: (id) => some(id, (f) => Boolean(f.lock_hash)),
+    visible: (f) => !blocked(f.parent_id),
+    view: (f) => ({
+      id: f.id, name: f.name, parent_id: f.parent_id, created_by_name: f.created_by_name, created_at: f.created_at,
+      upload_token: authUser.canManageLibrary && !blocked(f.id) ? f.upload_token : null,
+      upload_enabled: blocked(f.id) ? 0 : f.upload_enabled,
+      mine: f.created_by === authUser.id,
+      has_password: Boolean(f.lock_hash),
+      locked: closed(f),
+      can_reset: Boolean(f.owner_gone) && isPermissionsOwner(authUser),
+    }),
+  };
+}
+__name(contentAccess, "contentAccess");
 function makeUploadToken() {
   const bytes = new Uint8Array(18);
   crypto.getRandomValues(bytes);
@@ -12820,24 +12866,22 @@ var worker_default = {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
 
-        const [assetsRes, calRes, copysRes, foldersRes] = await Promise.all([
+        const [assetsRes, calRes, copysRes, access] = await Promise.all([
           env.DB.prepare("SELECT * FROM content_assets ORDER BY featured DESC, created_at DESC LIMIT 2000").all(),
           env.DB.prepare(
-            "SELECT c.*, u.name AS assignee_name, a.title AS asset_title FROM content_calendar c LEFT JOIN users u ON u.id = c.assignee_id LEFT JOIN content_assets a ON a.id = c.asset_id ORDER BY CASE WHEN c.scheduled_date IS NULL OR c.scheduled_date = '' THEN 1 ELSE 0 END, c.scheduled_date ASC, c.created_at DESC LIMIT 150"
+            "SELECT c.*, u.name AS assignee_name, a.title AS asset_title, a.folder_id AS asset_folder_id FROM content_calendar c LEFT JOIN users u ON u.id = c.assignee_id LEFT JOIN content_assets a ON a.id = c.asset_id ORDER BY CASE WHEN c.scheduled_date IS NULL OR c.scheduled_date = '' THEN 1 ELSE 0 END, c.scheduled_date ASC, c.created_at DESC LIMIT 150"
           ).all(),
           env.DB.prepare("SELECT * FROM content_copys ORDER BY created_at DESC LIMIT 100").all(),
-          env.DB.prepare("SELECT * FROM content_folders ORDER BY name COLLATE NOCASE ASC").all(),
+          contentAccess(env, authUser),
         ]);
 
         return json({
           ok: true,
-          assets: assetsRes.results || [],
-          calendar: calRes.results || [],
+          // Lo que está en una carpeta cerrada no sale en ninguna lista ni en la búsqueda.
+          assets: (assetsRes.results || []).filter((a) => !access.blocked(a.folder_id)).map(({ thumb_key, ...a }) => ({ ...a, has_thumb: Boolean(thumb_key) })),
+          calendar: (calRes.results || []).map(({ asset_folder_id, ...c }) => (access.blocked(asset_folder_id) ? { ...c, asset_title: null } : c)),
           copys: copysRes.results || [],
-          folders: (foldersRes.results || []).map((f) => ({
-            ...f,
-            upload_token: authUser.canManageLibrary ? f.upload_token : null,
-          })),
+          folders: access.folders.filter(access.visible).map(access.view),
         }, 200, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "content_overview_error", message: String(err) }));
@@ -12937,6 +12981,8 @@ var worker_default = {
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
         const row = await env.DB.prepare("SELECT * FROM content_assets WHERE id = ? LIMIT 1").bind(contentMediaMatch[1]).first();
         if (!row || !row.r2_key) return json({ ok: false, error: "Recurso no encontrado." }, 404, cors);
+        const access = row.folder_id ? await contentAccess(env, authUser) : null;
+        if (access?.blocked(row.folder_id)) return json({ ok: false, code: "folder_locked", error: FOLDER_LOCKED_TEXT }, 403, cors);
         const obj = await env.FILES.get(row.r2_key);
         if (!obj) return json({ ok: false, error: "Archivo no disponible." }, 404, cors);
         const asDownload = url.searchParams.get("download") === "1";
@@ -12947,12 +12993,50 @@ var worker_default = {
             ...cors,
             "Content-Type": row.mime_type || obj.httpMetadata?.contentType || "application/octet-stream",
             "Content-Disposition": (asDownload ? "attachment" : "inline") + '; filename="' + safeName + '"',
-            "Cache-Control": "private, max-age=300",
+            "Cache-Control": access?.guarded(row.folder_id) ? "private, no-store" : "private, max-age=300",
           },
         });
       } catch (err) {
         console.error(JSON.stringify({ event: "content_media_error", message: String(err) }));
         return json({ ok: false, error: "Error cargando recurso." }, 500, cors);
+      }
+    }
+
+    // Miniatura: la prepara el navegador la primera vez que alguien ve la pieza y queda guardada para todos.
+    const contentThumbMatch = url.pathname.match(/^\/api\/content\/assets\/([A-Za-z0-9_-]+)\/thumb$/);
+    if (contentThumbMatch && (request.method === "GET" || request.method === "PUT")) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        const row = await env.DB.prepare("SELECT id, folder_id, r2_key, thumb_key FROM content_assets WHERE id = ? LIMIT 1").bind(contentThumbMatch[1]).first();
+        if (!row || !row.r2_key) return json({ ok: false, error: "Recurso no encontrado." }, 404, cors);
+        const access = row.folder_id ? await contentAccess(env, authUser) : null;
+        if (access?.blocked(row.folder_id)) return json({ ok: false, code: "folder_locked", error: FOLDER_LOCKED_TEXT }, 403, cors);
+        if (request.method === "GET") {
+          const obj = row.thumb_key ? await env.FILES.get(row.thumb_key) : null;
+          if (!obj) return json({ ok: false, error: "Sin miniatura." }, 404, cors);
+          return new Response(obj.body, {
+            status: 200,
+            headers: {
+              ...cors,
+              "Content-Type": obj.httpMetadata?.contentType || "image/jpeg",
+              "X-Content-Type-Options": "nosniff",
+              "Cache-Control": access?.guarded(row.folder_id) ? "private, no-store" : "private, max-age=86400",
+            },
+          });
+        }
+        if (row.thumb_key) return json({ ok: true }, 200, cors);
+        if (Number(request.headers.get("Content-Length") || 0) > 15e5) return json({ ok: false, error: "Miniatura muy pesada." }, 400, cors);
+        const bytes = new Uint8Array(await request.arrayBuffer());
+        const mime = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff ? "image/jpeg" : bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 ? "image/png" : "";
+        if (!mime || bytes.length > 15e5) return json({ ok: false, error: "Miniatura inválida." }, 400, cors);
+        const key = "content-thumbs/" + row.id;
+        await env.FILES.put(key, bytes, { httpMetadata: { contentType: mime } });
+        await env.DB.prepare("UPDATE content_assets SET thumb_key = ? WHERE id = ?").bind(key, row.id).run();
+        return json({ ok: true }, 201, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "content_thumb_error", message: String(err) }));
+        return json({ ok: false, error: "Error con la miniatura." }, 500, cors);
       }
     }
 
@@ -12963,6 +13047,12 @@ var worker_default = {
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
         if (!authUser.canManageLibrary) return json({ ok: false, error: "No autorizado." }, 403, cors);
         const body = await request.json().catch(() => null);
+        const current = await env.DB.prepare("SELECT folder_id FROM content_assets WHERE id = ? LIMIT 1").bind(contentAssetMatch[1]).first();
+        if (!current) return json({ ok: false, error: "Recurso no encontrado." }, 404, cors);
+        const access = await contentAccess(env, authUser);
+        if (access.blocked(current.folder_id) || body?.folderId && access.blocked(String(body.folderId))) {
+          return json({ ok: false, code: "folder_locked", error: FOLDER_LOCKED_TEXT }, 403, cors);
+        }
         if (body?.featured !== undefined) {
           await env.DB.prepare("UPDATE content_assets SET featured = ? WHERE id = ?").bind(body.featured ? 1 : 0, contentAssetMatch[1]).run();
         }
@@ -12985,7 +13075,9 @@ var worker_default = {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
         if (!authUser.canManageLibrary) return json({ ok: false, error: "No autorizado." }, 403, cors);
-        const row = await env.DB.prepare("SELECT title, r2_key FROM content_assets WHERE id = ? LIMIT 1").bind(contentAssetMatch[1]).first();
+        const row = await env.DB.prepare("SELECT title, r2_key, folder_id, thumb_key FROM content_assets WHERE id = ? LIMIT 1").bind(contentAssetMatch[1]).first();
+        if (row?.folder_id && (await contentAccess(env, authUser)).blocked(row.folder_id)) return json({ ok: false, code: "folder_locked", error: FOLDER_LOCKED_TEXT }, 403, cors);
+        if (row?.thumb_key) await env.FILES.delete(row.thumb_key).catch(() => {});
         if (row?.r2_key) await env.FILES.delete(row.r2_key).catch(() => {});
         await env.DB.prepare("DELETE FROM content_assets WHERE id = ?").bind(contentAssetMatch[1]).run();
         return json({ ok: true }, 200, cors);
@@ -13130,6 +13222,7 @@ var worker_default = {
         const name = String(body?.name || "").trim().slice(0, 80);
         if (!name) return json({ ok: false, error: "Escribe el nombre de la carpeta." }, 400, cors);
         const parentId = await resolveContentFolderId(env, body?.parentId);
+        if (parentId && (await contentAccess(env, authUser)).blocked(parentId)) return json({ ok: false, code: "folder_locked", error: FOLDER_LOCKED_TEXT }, 403, cors);
         const id = makeId("fld");
         await env.DB.prepare(
           "INSERT INTO content_folders (id, name, parent_id, upload_token, upload_enabled, created_by, created_by_name, created_at) VALUES (?, ?, ?, NULL, 0, ?, ?, ?)"
@@ -13139,6 +13232,67 @@ var worker_default = {
       } catch (err) {
         console.error(JSON.stringify({ event: "content_folder_create_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo crear la carpeta." }, 500, cors);
+      }
+    }
+
+    // Contraseña de la carpeta: /password la pone, cambia o quita (solo quien la creó); /unlock abre; /lock vuelve a cerrar.
+    const contentFolderKeyMatch = url.pathname.match(/^\/api\/content\/folders\/([A-Za-z0-9_-]+)\/(password|unlock|lock)$/);
+    if (request.method === "POST" && contentFolderKeyMatch) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        const [, folderId, what] = contentFolderKeyMatch;
+        const access = await contentAccess(env, authUser);
+        const folder = access.folders.find((f) => f.id === folderId);
+        // Dentro de otra carpeta cerrada: ni siquiera se dice que existe.
+        if (!folder || access.blocked(folder.parent_id)) return json({ ok: false, error: "La carpeta no existe." }, 404, cors);
+        const body = await request.json().catch(() => null);
+        const password = typeof body?.password === "string" ? body.password.trim().slice(0, 100) : "";
+
+        if (what === "lock") {
+          await env.DB.prepare("DELETE FROM content_folder_unlocks WHERE folder_id = ? AND session_hash = ?").bind(folderId, authUser._tokenHash).run();
+          return json({ ok: true }, 200, cors);
+        }
+
+        if (what === "password") {
+          const mine = folder.created_by === authUser.id;
+          // Si la cuenta de quien la creó ya no existe, Sergio puede quitar la contraseña para no perder lo guardado.
+          const rescue = !password && Boolean(folder.owner_gone) && isPermissionsOwner(authUser);
+          if (!mine && !rescue) return json({ ok: false, error: "Solo quien creó la carpeta puede ponerle o quitarle la contraseña." }, 403, cors);
+          if (password && password.length < 4) return json({ ok: false, error: "La contraseña debe tener al menos 4 caracteres." }, 400, cors);
+          if (!password && body?.remove !== true) return json({ ok: false, error: "Escribe la contraseña." }, 400, cors);
+          await env.DB.batch([
+            env.DB.prepare("UPDATE content_folders SET lock_hash = ? WHERE id = ?").bind(password ? await hashPassword(password) : null, folderId),
+            env.DB.prepare("DELETE FROM content_folder_unlocks WHERE folder_id = ?").bind(folderId),
+            env.DB.prepare("DELETE FROM content_folder_tries WHERE folder_id = ?").bind(folderId),
+          ]);
+          await logAudit(env, authUser, {
+            action: "content_folder_password", category: "library", targetLabel: folder.name,
+            details: !password ? "Contraseña quitada" : folder.lock_hash ? "Contraseña cambiada" : "Contraseña puesta",
+          });
+          return json({ ok: true }, 200, cors);
+        }
+
+        if (!folder.lock_hash) return json({ ok: true }, 200, cors);
+        if (!password) return json({ ok: false, error: "Escribe la contraseña." }, 400, cors);
+        const now = Math.floor(Date.now() / 1e3);
+        // El intento se cuenta antes de comprobar la clave: varios a la vez no se saltan el límite.
+        const tries = await env.DB.prepare(
+          "INSERT INTO content_folder_tries (folder_id, user_id, fails, since) VALUES (?1, ?2, 1, ?3) ON CONFLICT (folder_id, user_id) DO UPDATE SET fails = CASE WHEN since <= ?4 THEN 1 ELSE fails + 1 END, since = CASE WHEN since <= ?4 THEN ?3 ELSE since END RETURNING fails, since"
+        ).bind(folderId, authUser.id, now, now - FOLDER_TRY_WINDOW).first();
+        if (tries.fails > FOLDER_MAX_TRIES) {
+          const minutes = Math.max(1, Math.ceil((tries.since + FOLDER_TRY_WINDOW - now) / 60));
+          return json({ ok: false, error: "Demasiados intentos. Prueba de nuevo en " + minutes + " min." }, 429, cors);
+        }
+        if (!(await verifyPassword(password, folder.lock_hash))) return json({ ok: false, error: "Contraseña incorrecta." }, 403, cors);
+        await env.DB.batch([
+          env.DB.prepare("DELETE FROM content_folder_tries WHERE folder_id = ? AND user_id = ?").bind(folderId, authUser.id),
+          env.DB.prepare("INSERT INTO content_folder_unlocks (folder_id, session_hash, expires_at) VALUES (?, ?, ?) ON CONFLICT (folder_id, session_hash) DO UPDATE SET expires_at = excluded.expires_at").bind(folderId, authUser._tokenHash, now + FOLDER_UNLOCK_SECONDS),
+        ]);
+        return json({ ok: true }, 200, cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "content_folder_password_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo completar. Intenta de nuevo." }, 500, cors);
       }
     }
 
@@ -13152,6 +13306,8 @@ var worker_default = {
         const folder = await env.DB.prepare("SELECT * FROM content_folders WHERE id = ? LIMIT 1").bind(folderId).first();
         if (!folder) return json({ ok: false, error: "La carpeta no existe." }, 404, cors);
         const body = await request.json().catch(() => null);
+        const access = await contentAccess(env, authUser);
+        if (access.blocked(folderId) || body?.parentId && access.blocked(String(body.parentId))) return json({ ok: false, code: "folder_locked", error: FOLDER_LOCKED_TEXT }, 403, cors);
 
         if (body?.name !== undefined) {
           const name = String(body.name || "").trim().slice(0, 80);
@@ -13185,8 +13341,9 @@ var worker_default = {
           await logAudit(env, authUser, { action: "content_upload_link", category: "library", targetLabel: folder.name, details: "Link público de subida desactivado" });
         }
 
-        const updated = await env.DB.prepare("SELECT * FROM content_folders WHERE id = ? LIMIT 1").bind(folderId).first();
-        return json({ ok: true, folder: updated }, 200, cors);
+        const after = await contentAccess(env, authUser);
+        const updated = after.folders.find((f) => f.id === folderId);
+        return json({ ok: true, folder: updated ? after.view(updated) : null }, 200, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "content_folder_patch_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo actualizar la carpeta." }, 500, cors);
@@ -13201,11 +13358,16 @@ var worker_default = {
         const folderId = contentFolderMatch[1];
         const folder = await env.DB.prepare("SELECT * FROM content_folders WHERE id = ? LIMIT 1").bind(folderId).first();
         if (!folder) return json({ ok: false, error: "La carpeta no existe." }, 404, cors);
+        if ((await contentAccess(env, authUser)).blocked(folderId)) return json({ ok: false, code: "folder_locked", error: FOLDER_LOCKED_TEXT }, 403, cors);
+        // Al eliminarla, lo de adentro queda a la vista de todos: con contraseña, solo la elimina quien la creó.
+        if (folder.lock_hash && folder.created_by !== authUser.id) return json({ ok: false, error: "Tiene contraseña: solo puede eliminarla quien la creó." }, 403, cors);
         // No se borra ningún archivo: lo que había adentro sube a la carpeta padre.
         await env.DB.batch([
           env.DB.prepare("UPDATE content_assets SET folder_id = ? WHERE folder_id = ?").bind(folder.parent_id || null, folderId),
           env.DB.prepare("UPDATE content_folders SET parent_id = ? WHERE parent_id = ?").bind(folder.parent_id || null, folderId),
           env.DB.prepare("DELETE FROM content_folders WHERE id = ?").bind(folderId),
+          env.DB.prepare("DELETE FROM content_folder_unlocks WHERE folder_id = ?").bind(folderId),
+          env.DB.prepare("DELETE FROM content_folder_tries WHERE folder_id = ?").bind(folderId),
         ]);
         await logAudit(env, authUser, { action: "content_folder_deleted", category: "library", targetLabel: folder.name, details: "Su contenido pasó a la carpeta superior" });
         return json({ ok: true }, 200, cors);

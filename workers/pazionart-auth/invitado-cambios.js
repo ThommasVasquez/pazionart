@@ -8,6 +8,7 @@ const FREE = [
   /^\/api\/chat\/(ack|terms|direct)$/, /^\/api\/chat\/rooms\/[^/]+\/(typing|join)$/, /^\/api\/chat\/messages\/[^/]+\/(heard|transcript)$/,
   /^\/api\/assistant(\/chats\/[^/]+)?$/, /^\/api\/channels\/[^/]+\/access$/, /^\/api\/guests\/link\/[^/]+$/,
   /^\/api\/meetings(\/|$)/, /^\/api\/public\/meeting(\/join)?$/,
+  /^\/api\/content\/folders\/[^/]+\/(unlock|lock)$/,
   /^\/api\/talent\/trainings\/[^/]+\/(viewed|start|checkpoint|quiz|quiz\/start)$/
 ];
 const MAX_PENDING = 100;
