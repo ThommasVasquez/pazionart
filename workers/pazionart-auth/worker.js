@@ -4634,6 +4634,8 @@ var MEETING_WAIT_MS = 36e5;
 var RTK_PRESET_VISITOR = "pz-visitante";
 var RTK_VISITOR_VERSION = "1";
 var MEETING_MAX_VISITORS = 50;
+// Quien espera a que lo acepten da se\xF1al cada pocos segundos; pasado este tiempo sin se\xF1al, se fue.
+var MEETING_KNOCK_MS = 9e4;
 function meetingIsOpen(m) {
   return m.status === "live" && Date.parse(m.started_at) > Date.now() - MEETING_OPEN_MS || m.status === "waiting" && Date.parse(m.started_at) > Date.now() - MEETING_WAIT_MS;
 }
@@ -6600,7 +6602,8 @@ var worker_default = {
             guestLink: Boolean(m.guest_key) && meetingVisitorState(m) !== "ended",
             resumen: acta?.resumen || null,
             actaError: m.status === "failed" ? m.acta_error || "No se pudo redactar el acta." : null,
-            canManage: m.created_by === authUser.id || oversight
+            canManage: m.created_by === authUser.id || oversight,
+            doorkeeper: !env.GUEST_ACCESS && (m.created_by === authUser.id || m.opened_by === authUser.id)
           };
         };
         const load = async (id) => {
@@ -6734,12 +6737,30 @@ var worker_default = {
           return json({ ok: true, agenda: sgAgenda }, 200, cors);
         }
 
-        const mm = url.pathname.match(/^\/api\/meetings\/(mtg_[A-Za-z0-9]{4,40})(\/join|\/end|\/acta|\/start|\/guest-link)?$/);
+        const mm = url.pathname.match(/^\/api\/meetings\/(mtg_[A-Za-z0-9]{4,40})(\/join|\/end|\/acta|\/start|\/guest-link|\/knocks)?$/);
         if (!mm) return json({ ok: false, error: "Ruta no encontrada." }, 404, cors);
         const found = await load(mm[1]);
         if (!found) return json({ ok: false, error: "No encontr\xE9 esa reuni\xF3n." }, 404, cors);
         const { m, people, guests } = found;
         const sub = mm[2] || "";
+        // Quien abri\xF3 la reuni\xF3n decide qui\xE9n del equipo entra. Los visitantes por enlace (sin cuenta) entran directo.
+        const doorkeeper = m.created_by === authUser.id || m.opened_by === authUser.id;
+        // Ya respondida (o retirada) la solicitud, su aviso deja de salir. Sin personas: todos los de esta reuni\xF3n.
+        const clearKnockNotices = (ids) => env.DB.prepare("UPDATE notifications SET read_at = ? WHERE read_at IS NULL AND kind = 'meeting' AND ref_id = ? AND title LIKE '% pide entrar a %'" + (ids ? " AND actor_name IN (SELECT name FROM users WHERE id IN (" + ids.map(() => "?").join(",") + "))" : "")).bind(nowIso, m.id, ...ids || []).run().catch(() => {});
+
+        if (sub === "/knocks" && (request.method === "GET" || request.method === "POST")) {
+          if (!doorkeeper) return json({ ok: false, error: "Solo quien abri\xF3 la reuni\xF3n decide qui\xE9n entra." }, 403, cors);
+          if (request.method === "POST") {
+            const body = await request.json().catch(() => null) || {};
+            const ids = Array.isArray(body.userIds) ? [...new Set(body.userIds.map(String))].slice(0, 60) : [];
+            if (!ids.length || typeof body.admit !== "boolean") return json({ ok: false, error: "Falta a qui\xE9n aceptar." }, 400, cors);
+            if (!isOpen(m)) return json({ ok: false, code: "ended", error: "Esta reuni\xF3n ya termin\xF3." }, 409, cors);
+            await env.DB.batch(ids.map((id) => env.DB.prepare("UPDATE meeting_knocks SET status = ?, decided_by = ?, decided_at = ? WHERE meeting_id = ? AND user_id = ? AND status = 'pending'").bind(body.admit ? "admitted" : "denied", authUser.id, nowIso, m.id, id)));
+            await clearKnockNotices(ids);
+          }
+          const rows = isOpen(m) ? (await env.DB.prepare("SELECT k.user_id, k.asked_at, u.name FROM meeting_knocks k JOIN users u ON u.id = k.user_id WHERE k.meeting_id = ? AND k.status = 'pending' AND k.seen_at > ? ORDER BY k.asked_at").bind(m.id, new Date(Date.now() - MEETING_KNOCK_MS).toISOString()).all()).results || [] : [];
+          return json({ ok: true, knocks: rows.map((r) => ({ userId: r.user_id, name: r.name, askedAt: r.asked_at })) }, 200, cors);
+        }
 
         if (!sub && request.method === "GET") {
           const lines = m.status === "waiting" || m.status === "live" ? [] : await meetingTranscript(env, m.id);
@@ -6787,7 +6808,7 @@ var worker_default = {
           });
           const rtkIdS = createdS.data?.id;
           if (!rtkIdS) return json({ ok: false, error: "El servicio de video no cre\xF3 la sala." }, 502, cors);
-          await env.DB.prepare("UPDATE meetings SET status = 'waiting', rtk_meeting_id = ?, started_at = ?, updated_at = ? WHERE id = ?").bind(rtkIdS, nowIso, nowIso, m.id).run();
+          await env.DB.prepare("UPDATE meetings SET status = 'waiting', rtk_meeting_id = ?, started_at = ?, opened_by = ?, updated_at = ? WHERE id = ?").bind(rtkIdS, nowIso, authUser.id, nowIso, m.id).run();
           await meetingClaimGuest(env, m.id);
           const invitedS = invitedOf(m);
           const targetsS = invitedS || ((await env.DB.prepare("SELECT id FROM users WHERE disabled = 0").all()).results || []).map((u) => u.id);
@@ -6797,10 +6818,37 @@ var worker_default = {
           return json({ ok: true }, 200, cors);
         }
 
+        // Se cans\xF3 de esperar: su solicitud se retira.
+        if (sub === "/join" && request.method === "DELETE") {
+          await env.DB.prepare("DELETE FROM meeting_knocks WHERE meeting_id = ? AND user_id = ? AND status = 'pending'").bind(m.id, authUser.id).run();
+          await clearKnockNotices([authUser.id]);
+          return json({ ok: true }, 200, cors);
+        }
+
         if (sub === "/join" && request.method === "POST") {
           if (!rtkConfigured(env)) return notReady();
           if (!termsOk) return termsError();
           if (!isOpen(m)) return json({ ok: false, code: "ended", error: "Esta reuni\xF3n ya termin\xF3." }, 409, cors);
+          if (doorkeeper) await clearKnockNotices(null);
+          // En la muestra todos comparten cuenta y no son del equipo: entran directo.
+          if (!doorkeeper && !env.GUEST_ACCESS) {
+            const ask = (await request.json().catch(() => null))?.ask === true;
+            const k = await env.DB.prepare("SELECT * FROM meeting_knocks WHERE meeting_id = ? AND user_id = ?").bind(m.id, authUser.id).first();
+            const hostName = (await env.DB.prepare("SELECT name FROM users WHERE id = ?").bind(m.opened_by || m.created_by).first())?.name || "quien la abri\xF3";
+            if (k?.status !== "admitted") {
+              // Tras un no, se puede volver a pedir, pero no de inmediato.
+              if (k?.status === "denied" && (!ask || Date.parse(k.decided_at) > Date.now() - 6e4)) return json({ ok: true, denied: true, hostName }, 200, cors);
+              const fresh = k?.status === "pending" && Date.parse(k.seen_at) > Date.now() - MEETING_KNOCK_MS;
+              await env.DB.prepare("INSERT INTO meeting_knocks (meeting_id, user_id, status, asked_at, seen_at) VALUES (?, ?, 'pending', ?, ?) ON CONFLICT(meeting_id, user_id) DO UPDATE SET status = 'pending', asked_at = CASE WHEN ? THEN asked_at ELSE excluded.asked_at END, seen_at = excluded.seen_at, decided_by = NULL, decided_at = NULL WHERE status != 'admitted'").bind(m.id, authUser.id, nowIso, nowIso, fresh ? 1 : 0).run();
+              const keepers = [...new Set([m.created_by, m.opened_by].filter(Boolean))];
+              // Si quien acepta ya est\xE1 en la sala, lo ve ah\xED mismo; si no, le llega el aviso.
+              if (!fresh && !people.some((p) => keepers.includes(p.user_id) && p.joined_at && !p.left_at)) {
+                const job = notifyUsers(env, authUser, keepers, { kind: "meeting", urgent: true, title: (authUser.name || "Alguien") + " pide entrar a \xAB" + m.title + "\xBB", body: "Toca para aceptar o rechazar desde Reuniones.", section: "meetings", refId: m.id });
+                if (env.__ctx?.waitUntil) env.__ctx.waitUntil(job.catch(() => 0));
+              }
+              return json({ ok: true, waiting: true, hostName }, 200, cors);
+            }
+          }
           const cfg = await rtkSetup(env, url.origin);
           const host = m.created_by === authUser.id || oversight;
           // Los invitados comparten cuenta: cada quien entra como una persona más, con el nombre de su enlace, sin sacar a otro.
@@ -6828,7 +6876,7 @@ var worker_default = {
           }
           if (!token) return json({ ok: false, error: "El servicio de video no dio acceso. Intenta de nuevo." }, 502, cors);
           await env.DB.prepare("INSERT INTO meeting_people (meeting_id, user_id, rtk_participant_id) VALUES (?, ?, ?) ON CONFLICT(meeting_id, user_id) DO UPDATE SET rtk_participant_id = excluded.rtk_participant_id").bind(m.id, authUser.id, pid).run();
-          return json({ ok: true, token, kind: m.kind, title: m.title, host, agenda: safeJsonParse(m.agenda_json, []) || [], plannedMinutes: m.planned_minutes ?? null }, 200, cors);
+          return json({ ok: true, token, kind: m.kind, title: m.title, host, doorkeeper: doorkeeper && !env.GUEST_ACCESS, agenda: safeJsonParse(m.agenda_json, []) || [], plannedMinutes: m.planned_minutes ?? null }, 200, cors);
         }
 
         if (sub === "/end" && request.method === "POST") {

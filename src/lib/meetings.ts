@@ -51,6 +51,8 @@ export interface Meeting {
   resumen: string | null;
   actaError: string | null;
   canManage: boolean;
+  /** La abrí yo: decido quién del equipo entra. */
+  doorkeeper: boolean;
 }
 
 export interface MeetingActa {
@@ -83,6 +85,28 @@ export interface MeetingsResponse {
   termsVersion: number;
 }
 
+/** Alguien del equipo que espera a que lo dejen entrar. */
+export interface MeetingKnock {
+  userId: string;
+  name: string;
+  askedAt: string;
+}
+
+export interface JoinResponse {
+  /** Sin token: está esperando a que lo acepten (waiting) o no lo aceptaron (denied). */
+  token?: string;
+  waiting?: boolean;
+  denied?: boolean;
+  hostName?: string;
+  kind: MeetingKind;
+  title: string;
+  host: boolean;
+  /** Decide quién entra. */
+  doorkeeper: boolean;
+  agenda: AgendaItem[];
+  plannedMinutes: number | null;
+}
+
 export const meetingsApi = {
   list: () => intranetFetch<MeetingsResponse>("/api/meetings"),
   get: (id: string) => intranetFetch<{ meeting: MeetingDetail }>(`/api/meetings/${encodeURIComponent(id)}`),
@@ -102,8 +126,14 @@ export const meetingsApi = {
     intranetFetch<{ agenda: AgendaItem[] }>("/api/meetings/agenda-suggest", { method: "POST", body: JSON.stringify(body) }),
   /** Inicia una reunión programada: abre la sala para entrar. */
   start: (id: string) => intranetFetch<{ ok: boolean }>(`/api/meetings/${encodeURIComponent(id)}/start`, { method: "POST" }),
-  join: (id: string) =>
-    intranetFetch<{ token: string; kind: MeetingKind; title: string; host: boolean; agenda: AgendaItem[]; plannedMinutes: number | null }>(`/api/meetings/${encodeURIComponent(id)}/join`, { method: "POST" }),
+  /** Entra o, si quien abrió la reunión debe aceptar, queda esperando. `ask`: la persona acaba de tocar «Entrar». */
+  join: (id: string, ask: boolean) =>
+    intranetFetch<JoinResponse>(`/api/meetings/${encodeURIComponent(id)}/join`, { method: "POST", body: JSON.stringify({ ask }) }),
+  cancelJoin: (id: string) => intranetFetch<{ ok: boolean }>(`/api/meetings/${encodeURIComponent(id)}/join`, { method: "DELETE" }),
+  /** Quiénes esperan a que los acepten (solo para quien abrió la reunión). */
+  knocks: (id: string) => intranetFetch<{ knocks: MeetingKnock[] }>(`/api/meetings/${encodeURIComponent(id)}/knocks`),
+  answerKnocks: (id: string, userIds: string[], admit: boolean) =>
+    intranetFetch<{ knocks: MeetingKnock[] }>(`/api/meetings/${encodeURIComponent(id)}/knocks`, { method: "POST", body: JSON.stringify({ userIds, admit }) }),
   /** Enlace para personas sin cuenta: lo crea o devuelve el que ya hay. */
   guestLink: (id: string) =>
     intranetFetch<{ key: string; title: string; scheduledAt: string | null }>(`/api/meetings/${encodeURIComponent(id)}/guest-link`, { method: "POST" }),

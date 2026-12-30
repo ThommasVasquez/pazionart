@@ -27,6 +27,7 @@ import {
   X,
 } from "lucide-react";
 import { isGuestMode, type PazionartUser } from "@/lib/intranet";
+import MeetingKnocks from "./MeetingKnocks";
 import { actaText, joinMeeting, meetingsApi, type AgendaItem, type Meeting, type MeetingDetail, type MeetingKind, type MeetingsResponse } from "@/lib/meetings";
 import { UserAvatar } from "../ProfileModal";
 import { ChatModal } from "../messages/ChatDialogs";
@@ -203,6 +204,7 @@ export default function MeetingsSection({ user, isLight }: { user: PazionartUser
                 <button type="button" onClick={() => joinMeeting(m.id)} className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold cursor-pointer ${t.primary}`}>
                   <Video className="w-4 h-4" /> Entrar
                 </button>
+                {m.doorkeeper && <MeetingKnocks id={m.id} className="basis-full" />}
               </li>
             ))}
           </ul>
