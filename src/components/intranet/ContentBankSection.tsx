@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import {
   Calendar,
   Check,
@@ -17,13 +17,12 @@ import {
   Download,
   ExternalLink,
   Eye,
-  FileText,
-  Film,
   Hash,
-  Image as ImageIcon,
+  KeyRound,
   Link2,
   Loader2,
-  Play,
+  Lock,
+  LockOpen,
   Plus,
   Search,
   Sparkles,
@@ -57,7 +56,10 @@ import {
   type PazionartUser,
   type TeamMember,
 } from "@/lib/intranet";
+import { dropThumbs, saveThumbFromFile } from "@/lib/contentThumbs";
 import ContentAssetPreview from "./ContentAssetPreview";
+import ContentThumb from "./ContentThumb";
+import FolderPassword from "./FolderPassword";
 
 interface ContentBankSectionProps {
   user: PazionartUser;
@@ -76,14 +78,25 @@ function AssetThumbnail({
   isLight: boolean;
   onOpen: () => void;
 }) {
+  // El audio conserva su reproductor en la tarjeta; se abre en el visor con el botón «Ver».
+  if (contentPreviewType(asset).kind === "audio") return <AudioCard asset={asset} isLight={isLight} />;
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label={`Ver ${asset.title}`}
+      className="block w-full h-56 cursor-zoom-in focus-visible:outline-2 focus-visible:outline-[#8D996E] focus-visible:-outline-offset-2"
+    >
+      <ContentThumb asset={asset} isLight={isLight} />
+    </button>
+  );
+}
+
+function AudioCard({ asset, isLight }: { asset: ContentAssetItem; isLight: boolean }) {
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
-  const { kind, mime } = contentPreviewType(asset);
-  const isImage = kind === "image";
-  const isVideo = kind === "video";
-  const isAudio = kind === "audio";
+  const { mime } = contentPreviewType(asset);
 
   useEffect(() => {
-    if (!isImage && !isVideo && !isAudio) return;
     let active = true;
     let created: string | null = null;
     (async () => {
@@ -99,96 +112,17 @@ function AssetThumbnail({
       active = false;
       if (created) URL.revokeObjectURL(created);
     };
-  }, [asset.id, isImage, isVideo, isAudio, mime]);
-
-  const bg = isLight ? "bg-[#F1EDE4]" : "bg-[#151D14]";
-  const openCls = "block w-full cursor-zoom-in focus-visible:outline-2 focus-visible:outline-[#8D996E] focus-visible:-outline-offset-2";
-
-  // El audio conserva su reproductor en la tarjeta; se abre en el visor con el botón «Ver».
-  if (isAudio) {
-    return (
-      <div
-        className={`h-44 w-full p-4 flex flex-col items-center justify-center gap-3 ${bg}`}
-      >
-        <Volume2 className="w-7 h-7 text-[#A45D41]" />
-        {blobUrl ? (
-          <audio src={blobUrl} controls className="w-full h-9" />
-        ) : (
-          <span className="text-xs opacity-60">Audio / Jingle</span>
-        )}
-      </div>
-    );
-  }
-
-  let inner: ReactNode;
-  if (isImage) {
-    inner = (
-      <div className={`relative h-44 w-full overflow-hidden ${bg}`}>
-        {blobUrl ? (
-          /* eslint-disable-next-line @next/next/no-img-element */
-          <img
-            src={blobUrl}
-            alt={asset.title}
-            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-          />
-        ) : (
-          <div className="h-full flex items-center justify-center opacity-50">
-            <ImageIcon className="w-6 h-6 text-[#8D996E]" />
-          </div>
-        )}
-      </div>
-    );
-  } else if (isVideo) {
-    inner = (
-      <div className="relative h-44 w-full overflow-hidden bg-black">
-        {blobUrl ? (
-          <video
-            src={blobUrl}
-            muted
-            playsInline
-            preload="metadata"
-            className="w-full h-full object-contain pointer-events-none"
-          />
-        ) : (
-          <div className="h-full flex items-center justify-center opacity-60">
-            <Film className="w-6 h-6 text-[#8D996E]" />
-          </div>
-        )}
-        <span className="absolute inset-0 flex items-center justify-center">
-          <span className="w-11 h-11 rounded-full bg-black/55 border border-white/30 flex items-center justify-center backdrop-blur-sm">
-            <Play className="w-5 h-5 text-white fill-white ml-0.5" />
-          </span>
-        </span>
-      </div>
-    );
-  } else {
-    inner = (
-      <div
-        className={`h-44 w-full flex flex-col items-center justify-center gap-2 ${bg}`}
-      >
-        {kind === "link" ? (
-          <Link2 className="w-7 h-7 text-[#8D996E]" />
-        ) : kind === "pdf" ? (
-          <span className="relative">
-            <FileText className="w-9 h-9 text-[#A45D41]" />
-            <span className="absolute -bottom-1 -right-3 text-[9px] font-bold px-1 rounded bg-[#A45D41] text-[#F5F2ED]">PDF</span>
-          </span>
-        ) : (
-          <FileText className="w-7 h-7 text-[#8D996E]" />
-        )}
-        <span className="text-[11px] opacity-70 px-3 text-center truncate max-w-full">
-          {kind === "link"
-            ? "Enlace creativo externo"
-            : asset.file_name || "Archivo"}
-        </span>
-      </div>
-    );
-  }
+  }, [asset.id, mime]);
 
   return (
-    <button type="button" onClick={onOpen} aria-label={`Ver ${asset.title}`} className={openCls}>
-      {inner}
-    </button>
+    <div className={`h-56 w-full p-4 flex flex-col items-center justify-center gap-3 ${isLight ? "bg-[#F1EDE4]" : "bg-[#151D14]"}`}>
+      <Volume2 className="w-7 h-7 text-[#A45D41]" />
+      {blobUrl ? (
+        <audio src={blobUrl} controls className="w-full h-9" />
+      ) : (
+        <span className="text-xs opacity-60">Audio / Jingle</span>
+      )}
+    </div>
   );
 }
 
@@ -203,7 +137,10 @@ export default function ContentBankSection({
   const [calendar, setCalendar] = useState<ContentCalendarItem[]>([]);
   const [copys, setCopys] = useState<ContentCopyItem[]>([]);
   const [folders, setFolders] = useState<ContentFolderItem[]>([]);
-  const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
+  const [openFolderId, setCurrentFolderId] = useState<string | null>(null);
+  // Una carpeta que se cerró (o venció su apertura) deja de estar abierta.
+  const currentFolderId = folders.some((f) => f.id === openFolderId && !f.locked) ? openFolderId : null;
+  const [passwordFor, setPasswordFor] = useState<string | null>(null);
   const [storage, setStorage] = useState<ContentStorageInfo | null>(null);
   const [showFolderForm, setShowFolderForm] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
@@ -289,6 +226,7 @@ export default function ContentBankSection({
       setCalendar(res.calendar || []);
       setCopys(res.copys || []);
       setFolders(res.folders || []);
+      dropThumbs(new Set((res.assets || []).map((a) => a.id)));
     } catch (err) {
       setError(
         err instanceof Error
@@ -333,6 +271,9 @@ export default function ContentBankSection({
       active = false;
     };
   }, []);
+
+  // Al salir de la Biblioteca no quedan miniaturas en memoria.
+  useEffect(() => () => dropThumbs(), []);
 
   const reloadStorage = async () => {
     try {
@@ -396,6 +337,23 @@ export default function ContentBankSection({
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo actualizar la carpeta.");
     }
+  };
+
+  const handleLockFolder = async (folder: ContentFolderItem) => {
+    setError(null);
+    try {
+      await intranetFetch(`/api/content/folders/${encodeURIComponent(folder.id)}/lock`, { method: "POST" });
+      await reloadContent();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo actualizar la carpeta.");
+    }
+  };
+
+  const handlePasswordDone = async (folder: ContentFolderItem, what: "opened" | "saved" | "removed") => {
+    await reloadContent();
+    setPasswordFor(null);
+    if (what === "opened") setCurrentFolderId(folder.id);
+    else flashNotice(what === "saved" ? `"${folder.name}" quedó con contraseña.` : `"${folder.name}" ya no tiene contraseña.`);
   };
 
   const handleRenameFolder = async (e: React.FormEvent) => {
@@ -503,7 +461,7 @@ export default function ContentBankSection({
                 : cleanFileTitle(file.name);
           setUploadState({ index: i + 1, total, fileName: file.name, progress: 0 });
           try {
-            await uploadContentFileChunked(file, {
+            const newId = await uploadContentFileChunked(file, {
               meta: {
                 title: computedTitle,
                 description: assetDesc.trim(),
@@ -517,6 +475,7 @@ export default function ContentBankSection({
                 setUploadState({ index: i + 1, total, fileName: file.name, progress: p }),
             });
             uploaded += 1;
+            await saveThumbFromFile(newId, file);
           } catch (err) {
             failed.push(`${file.name}: ${err instanceof Error ? err.message : "error"}`);
           }
@@ -814,13 +773,14 @@ export default function ContentBankSection({
     return names.join(" / ");
   };
   const folderOptions = folders
+    .filter((f) => !f.locked)
     .map((f) => ({ id: f.id, label: folderPath(f.id) }))
     .sort((a, b) => a.label.localeCompare(b.label, "es"));
   const subfolders = searching
     ? []
     : folders.filter((f) => (f.parent_id ?? null) === currentFolderId);
   // Cuenta piezas por carpeta (incluye subcarpetas) para las tarjetas.
-  const countInFolder = (id: string): number => {
+  const assetsInFolder = (id: string): ContentAssetItem[] => {
     const ids = new Set<string>([id]);
     let grew = true;
     while (grew) {
@@ -832,7 +792,7 @@ export default function ContentBankSection({
         }
       }
     }
-    return assets.filter((a) => a.folder_id && ids.has(a.folder_id)).length;
+    return assets.filter((a) => a.folder_id && ids.has(a.folder_id));
   };
 
   const filteredAssets = assets.filter((a) => {
@@ -1088,7 +1048,9 @@ export default function ContentBankSection({
                   {subfolders.map((folder) => {
                     const linkOn = folder.upload_enabled === 1 && !!folder.upload_token;
                     const childFoldersCount = folders.filter((f) => f.parent_id === folder.id).length;
-                    const piecesCount = countInFolder(folder.id);
+                    const pieces = assetsInFolder(folder.id);
+                    const piecesCount = pieces.length;
+                    const FolderIcon = folder.locked ? Lock : Folder;
                     return (
                       <div key={folder.id} className={`rounded-2xl border p-4 space-y-3 ${surface}`}>
                         <div className="flex items-start justify-between gap-2">
@@ -1117,25 +1079,56 @@ export default function ContentBankSection({
                           ) : (
                             <button
                               type="button"
-                              onClick={() => setCurrentFolderId(folder.id)}
+                              onClick={() => (folder.locked ? setPasswordFor(folder.id) : setCurrentFolderId(folder.id))}
                               className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer group"
                             >
-                              <Folder className="w-8 h-8 shrink-0 text-[#8D996E]" fill="currentColor" fillOpacity={0.18} />
+                              <FolderIcon className="w-8 h-8 shrink-0 text-[#8D996E]" fill="currentColor" fillOpacity={0.18} />
                               <span className="min-w-0">
                                 <span className="block text-sm font-semibold truncate group-hover:underline">
                                   {folder.name}
                                 </span>
                                 <span className={`block text-[11px] ${muted}`}>
-                                  {childFoldersCount > 0
-                                    ? `${childFoldersCount} subcarpeta${childFoldersCount === 1 ? "" : "s"} · `
-                                    : ""}
-                                  {piecesCount} pieza{piecesCount === 1 ? "" : "s"}
+                                  {folder.locked
+                                    ? `Con contraseña · ${folder.created_by_name}`
+                                    : `${
+                                        childFoldersCount > 0
+                                          ? `${childFoldersCount} subcarpeta${childFoldersCount === 1 ? "" : "s"} · `
+                                          : ""
+                                      }${piecesCount} pieza${piecesCount === 1 ? "" : "s"}`}
                                 </span>
+                                {folder.has_password && !folder.locked && (
+                                  <span className="inline-flex items-center gap-1 text-[11px] text-[#A45D41]">
+                                    <Lock className="w-3 h-3" /> Con contraseña
+                                  </span>
+                                )}
                               </span>
                             </button>
                           )}
-                          {user.canManageLibrary && renamingFolderId !== folder.id && (
+                          {renamingFolderId !== folder.id && (
                             <div className="flex items-center gap-1 shrink-0">
+                              {folder.has_password && !folder.locked && !folder.mine && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleLockFolder(folder)}
+                                  title="Volver a cerrar"
+                                  aria-label={`Volver a cerrar ${folder.name}`}
+                                  className="p-1 rounded-md cursor-pointer text-[#8D996E] hover:bg-[#8D996E]/15"
+                                >
+                                  <LockOpen className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              {(folder.mine || folder.can_reset) && (
+                                <button
+                                  type="button"
+                                  onClick={() => setPasswordFor(passwordFor === folder.id ? null : folder.id)}
+                                  title={folder.has_password ? "Cambiar o quitar la contraseña" : "Poner contraseña"}
+                                  aria-label={folder.has_password ? `Cambiar o quitar la contraseña de ${folder.name}` : `Poner contraseña a ${folder.name}`}
+                                  className={`p-1 rounded-md cursor-pointer hover:bg-[#8D996E]/15 ${folder.has_password ? "text-[#A45D41]" : "text-[#8D996E]"}`}
+                                >
+                                  <KeyRound className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              {user.canManageLibrary && !folder.locked && (<>
                               <button
                                 type="button"
                                 onClick={() => openCreateFolderForm(folder.id)}
@@ -1166,11 +1159,43 @@ export default function ContentBankSection({
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
+                              </>)}
                             </div>
                           )}
                         </div>
 
-                        {user.canManageLibrary && (
+                        {passwordFor === folder.id && (
+                          <FolderPassword
+                            folder={folder}
+                            mode={folder.locked && !folder.can_reset ? "open" : "set"}
+                            inputCls={inputCls}
+                            muted={muted}
+                            onDone={(what) => void handlePasswordDone(folder, what)}
+                            onCancel={() => setPasswordFor(null)}
+                          />
+                        )}
+
+                        {piecesCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setCurrentFolderId(folder.id)}
+                            aria-label={`Abrir ${folder.name}`}
+                            className="grid grid-cols-4 gap-1.5 w-full cursor-pointer"
+                          >
+                            {pieces.slice(0, 4).map((a, i) => (
+                              <span key={a.id} className="relative block aspect-square rounded-lg overflow-hidden">
+                                <ContentThumb asset={a} small isLight={isLight} />
+                                {i === 3 && piecesCount > 4 && (
+                                  <span className="absolute inset-0 flex items-center justify-center bg-black/55 text-white text-sm font-semibold">
+                                    +{piecesCount - 4}
+                                  </span>
+                                )}
+                              </span>
+                            ))}
+                          </button>
+                        )}
+
+                        {user.canManageLibrary && !folder.locked && (
                           <div className={`rounded-xl border p-2.5 space-y-2 ${subSurface}`}>
                             {linkOn ? (
                               <>

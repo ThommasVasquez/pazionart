@@ -135,6 +135,8 @@ async function blockedAction(request, path) {
   if (OWN_ACCOUNT.test(path)) return "En modo invitado no se cambia la cuenta de invitado.";
   if (path.startsWith("/api/guest-access")) return "En modo invitado no se crean accesos.";
   if (path.startsWith("/api/ical")) return "En modo invitado no se conectan calendarios de Airbnb o Booking.";
+  // La contraseña no puede quedar escrita en un cambio por aprobar.
+  if (/^\/api\/content\/folders\/[^/]+\/password$/.test(path)) return "En modo invitado no se ponen contraseñas a las carpetas.";
   if (await hasFiles(request)) return NO_FILES;
   return null;
 }
