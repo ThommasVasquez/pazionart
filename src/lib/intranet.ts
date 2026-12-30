@@ -13,7 +13,7 @@ export interface PazionartUser {
   avatarUrl?: string | null;
   jobTitle?: string;
   phone?: string;
-  notifyPrefs?: Partial<Record<"mention" | "task_assigned" | "comment" | "apaziona" | "content_assigned" | "reservation" | "payroll" | "payables" | "maintenance" | "compliance" | "inventory" | "chalet_order" | "chat", boolean>>;
+  notifyPrefs?: Partial<Record<"mention" | "task_assigned" | "task_done" | "comment" | "apaziona" | "content_assigned" | "reservation" | "payroll" | "payables" | "maintenance" | "compliance" | "inventory" | "chalet_order" | "chat", boolean>>;
   canChangeOwnPassword?: boolean;
   canManageUsers?: boolean;
   canManageTeam?: boolean;
@@ -289,6 +289,22 @@ export interface TaskItem {
   created_by_name?: string | null;
   created_at: string;
   updated_at: string;
+  /** Si la tarea es un paso de una secuencia. */
+  sequence_id?: string | null;
+  seq_step?: number | null;
+  sequence_name?: string | null;
+  sequence_total?: number | null;
+  sequence_next_name?: string | null;
+}
+
+/** Lo que pasó en la secuencia al terminar una tarea (lo devuelve PATCH /api/tasks). */
+export interface TaskRelay {
+  name: string;
+  step: number;
+  total: number;
+  finished: boolean;
+  nextTitle?: string;
+  nextName?: string;
 }
 
 export interface ShiftItem {

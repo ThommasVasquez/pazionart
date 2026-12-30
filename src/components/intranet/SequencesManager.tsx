@@ -20,8 +20,9 @@ import {
   Workflow,
   X,
 } from "lucide-react";
-import { AREA_LABELS, getTodayBogota, intranetFetch, type PazionartUser, type TeamMember } from "@/lib/intranet";
+import { AREA_LABELS, getTodayBogota, intranetFetch, type PazionartUser, type TaskRelay, type TeamMember } from "@/lib/intranet";
 import Attachments from "./Attachments";
+import { FinishTaskButton, doneMessage, useLiveRefresh } from "./taskFinish";
 
 type Area = "chalets" | "restaurante" | "recepcion" | "redes" | "mantenimiento" | "general";
 type Priority = "urgente" | "alta" | "media" | "baja";
@@ -55,7 +56,7 @@ interface SeqItem {
   createdAt: string;
   updatedAt: string;
   steps: SeqStepApi[];
-  tasks: Array<{ id: string; step: number; status: string; assigneeId: string | null; dueDate: string | null }>;
+  tasks: Array<{ id: string; step: number; status: string; assigneeId: string | null; dueDate: string | null; files?: number }>;
 }
 
 interface SeqTemplate {
@@ -160,6 +161,19 @@ export default function SequencesManager({ user, team, isLight }: { user: Pazion
       active = false;
     };
   }, []);
+
+  // El avance del equipo aparece solo, sin recargar la página.
+  useLiveRefresh(reload);
+
+  const finishStep = (seq: SeqItem, taskId: string, title: string) =>
+    run(async () => {
+      const r = await intranetFetch<{ relay?: TaskRelay | null }>(`/api/tasks/${encodeURIComponent(taskId)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: "completada" }),
+      });
+      setMsg(doneMessage(title, r.relay, seq.createdBy === user.id ? null : seq.createdByName));
+      await reload();
+    });
 
   const memberName = (id: string | null | undefined) =>
     id ? team.find((m) => m.id === id)?.name || "Responsable" : "Equipo (sin asignar)";
@@ -330,8 +344,10 @@ export default function SequencesManager({ user, team, isLight }: { user: Pazion
       title: s.steps[t.step]?.title || `Paso ${t.step + 1}`,
     }))
   );
-  const totalTasks = seqTasks.length;
-  const doneTasks = seqTasks.filter((t) => t.status === "completada").length;
+  // El avance se mide sobre todos los pasos, no solo los que ya arrancaron.
+  const counted = sequences.filter((s) => s.status !== "cancelada");
+  const totalTasks = counted.reduce((n, s) => n + s.steps.length, 0);
+  const doneTasks = counted.reduce((n, s) => n + (s.status === "terminada" ? s.steps.length : s.currentStep), 0);
   const pendingTasks = totalTasks - doneTasks;
   const completion = totalTasks ? Math.round((doneTasks / totalTasks) * 100) : 0;
   const finishedSeqs = archived.filter((s) => s.status === "terminada").length;
@@ -385,7 +401,7 @@ export default function SequencesManager({ user, team, isLight }: { user: Pazion
             <div className={`rounded-xl border p-3 ${subSurface}`}>
               <p className={`text-[11px] ${muted}`}>Cumplimiento</p>
               <p className="text-2xl font-bold leading-tight">{completion}%</p>
-              <p className={`text-[11px] ${muted}`}>{doneTasks} de {totalTasks} tareas</p>
+              <p className={`text-[11px] ${muted}`}>{doneTasks} de {totalTasks} pasos</p>
             </div>
             <div className={`rounded-xl border p-3 ${subSurface}`}>
               <p className={`text-[11px] ${muted}`}>Secuencias activas</p>
@@ -395,7 +411,7 @@ export default function SequencesManager({ user, team, isLight }: { user: Pazion
             <div className={`rounded-xl border p-3 ${subSurface}`}>
               <p className={`text-[11px] ${muted}`}>Pendientes</p>
               <p className="text-2xl font-bold leading-tight">{pendingTasks}</p>
-              <p className={`text-[11px] ${muted}`}>tareas por completar</p>
+              <p className={`text-[11px] ${muted}`}>pasos por completar</p>
             </div>
             <div className={`rounded-xl border p-3 ${overdue.length ? "border-red-500/40 bg-red-500/5" : subSurface}`}>
               <p className={`text-[11px] flex items-center gap-1 ${muted}`}>
@@ -683,6 +699,8 @@ export default function SequencesManager({ user, team, isLight }: { user: Pazion
               onTemplate={() => void saveSeqAsTemplate(seq)}
               onCopy={() => copyConfig(seq.name, seq.steps)}
               onCancel={canManageSeq(seq) ? () => void cancelSequence(seq) : undefined}
+              onFinishStep={(taskId, title) => void finishStep(seq, taskId, title)}
+              canFinish={(assigneeId) => canManageSeq(seq) || !assigneeId || assigneeId === user.id}
               busy={saving}
               isLight={isLight}
             />
@@ -732,6 +750,8 @@ function SequenceCard({
   onTemplate,
   onCopy,
   onCancel,
+  onFinishStep,
+  canFinish,
   busy,
   isLight,
 }: {
@@ -745,6 +765,8 @@ function SequenceCard({
   onTemplate: () => void;
   onCopy: () => void;
   onCancel?: () => void;
+  onFinishStep?: (taskId: string, title: string) => void;
+  canFinish?: (assigneeId: string | null) => boolean;
   busy: boolean;
   isLight: boolean;
 }) {
@@ -810,10 +832,25 @@ function SequenceCard({
         </div>
       </div>
 
+      <div className="mt-3 flex gap-1" role="img" aria-label={`Avance: ${doneCount} de ${total} pasos terminados`}>
+        {seq.steps.map((_, i) => {
+          const state = stepState(seq, i);
+          const working = state === "active" && seq.tasks.some((t) => t.step === i && t.status === "en_progreso");
+          return (
+            <span
+              key={i}
+              className={`h-1.5 flex-1 rounded-full ${state === "done" ? "bg-emerald-500" : working ? "bg-amber-500" : state === "active" ? "bg-amber-500/40" : "bg-[#8D996E]/20"}`}
+            />
+          );
+        })}
+      </div>
+
       <ol className="mt-3 space-y-1.5">
         {seq.steps.map((st, i) => {
           const state = stepState(seq, i);
-          const taskId = seq.tasks.find((t) => t.step === i)?.id;
+          const task = seq.tasks.find((t) => t.step === i);
+          const taskId = task?.id;
+          const files = task?.files || 0;
           return (
             <li key={i} className={`flex items-start gap-2.5 rounded-lg px-2.5 py-2 ${state === "active" ? subSurface : ""}`}>
               <span className="mt-0.5 shrink-0">
@@ -834,16 +871,21 @@ function SequenceCard({
                 </p>
                 <p className={`text-[11px] ${muted}`}>
                   {memberName(st.assigneeId)}
-                  {state === "active" ? " · le toca ahora" : ""}
+                  {state !== "active" ? "" : task?.status === "en_progreso" ? <span className="font-semibold text-amber-500"> · trabajando en esto</span> : " · le toca ahora, sin empezar"}
                 </p>
                 {taskId && (
                   <div className="mt-1.5">
+                    {state === "active" && onFinishStep && canFinish?.(task?.assigneeId ?? null) && (
+                      <span className="mr-3">
+                        <FinishTaskButton title={st.title} busy={busy} onFinish={() => onFinishStep(taskId, st.title)} />
+                      </span>
+                    )}
                     <button
                       type="button"
                       onClick={() => setOpenStep(openStep === i ? null : i)}
                       className={`inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer ${openStep === i ? "text-[#8D996E]" : muted}`}
                     >
-                      <Paperclip className="w-3 h-3" /> {openStep === i ? "Ocultar adjuntos" : "Adjuntos / lo que se hizo"}
+                      <Paperclip className="w-3 h-3" /> {openStep === i ? "Ocultar adjuntos" : files ? `Lo que se hizo (${files} adjunto${files === 1 ? "" : "s"})` : "Adjuntos / lo que se hizo"}
                     </button>
                     {openStep === i && (
                       <div className="mt-1.5">

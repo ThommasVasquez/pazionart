@@ -8,6 +8,7 @@ import { PazionartHeart } from "./ApazionaButton";
 const KIND_ICON: Record<string, typeof Bell> = {
   mention: AtSign,
   task_assigned: CheckSquare,
+  task_done: CheckCheck,
   content_assigned: Clapperboard,
   comment: MessageCircle,
   reservation: CalendarCheck,
@@ -166,6 +167,7 @@ function urgentCopy(n: NotificationItem) {
       cta: n.kind === "maintenance" ? "Ver arreglo" : "Ver tarea",
     };
   }
+  if (/^Relevo:/.test(n.title)) return { label: "Te toca seguir", byline: who ? `Te lo pasa ${who}` : "Es tu turno en la secuencia", cta: "Ver tarea" };
   return {
     label: URGENT_KIND_LABEL[n.kind] || "Aviso urgente",
     byline: who ? `Aviso de ${who}` : "Aviso",
@@ -186,7 +188,7 @@ export function UrgentTaskModal({ urgent, isLight, onSee, onAck }: ModalProps) {
 
   const card = isLight ? "bg-white text-[#1A2219]" : "bg-[#1B251A] text-[#F5F2ED]";
   const muted = isLight ? "text-[#5A6258]" : "text-[#B8B3A8]";
-  const taskTitle = current.title.replace(/^Tarea urgente:\s*/, "");
+  const taskTitle = current.title.replace(/^(Tarea urgente|Relevo):\s*/, "");
   const copy = urgentCopy(current);
 
   return (

@@ -348,7 +348,7 @@ __name(registerRecipeSale, "registerRecipeSale");
 // Claves: secretos VAPID_PUBLIC_KEY (base64url, 65 bytes) y VAPID_PRIVATE_JWK.
 // ===========================================================================
 var PUSH_HOSTS = [/(^|\.)fcm\.googleapis\.com$/, /(^|\.)push\.apple\.com$/, /(^|\.)push\.services\.mozilla\.com$/, /(^|\.)notify\.windows\.com$/];
-var NOTIFY_PREF_KINDS = ["mention", "task_assigned", "comment", "apaziona", "content_assigned", "reservation", "payroll", "payables", "maintenance", "compliance", "inventory", "chalet_order", "chat"];
+var NOTIFY_PREF_KINDS = ["mention", "task_assigned", "comment", "apaziona", "content_assigned", "reservation", "payroll", "payables", "maintenance", "compliance", "inventory", "chalet_order", "chat", "task_done"];
 // Precios oficiales de reservas web (COP). Deben coincidir con lo que muestra la página.
 var WEB_BOOKING_PRICES = {
   susurros: { code: "SUSURR", label: "Chalet Susurros", full: 28e4, deposit: 14e4 },
@@ -666,8 +666,8 @@ async function createSeqStepTask(env, actor, seq, stepIndex, step, relayFrom) {
     "INSERT INTO tasks (id, title, description, area, priority, status, assignee_id, due_date, created_by, created_at, updated_at, sequence_id, seq_step) VALUES (?, ?, ?, ?, ?, 'pendiente', ?, ?, ?, ?, ?, ?, ?)"
   ).bind(id, step.title, step.description || "", step.area, step.priority, step.assigneeId || null, due, seq.created_by, nowIso, nowIso, seq.id, stepIndex).run();
   if (step.assigneeId) {
-    const creatorActor = { id: seq.created_by, name: seq.created_by_name || "" };
-    await notifyUsers(env, creatorActor, [step.assigneeId], {
+    // Avisa quien hizo el cambio: si fuera siempre a nombre de quien cre\xF3 la secuencia, a esa persona nunca le llegar\xEDa su turno.
+    await notifyUsers(env, actor, [step.assigneeId], {
       kind: "task_assigned",
       urgent: step.priority === "urgente",
       title: (relayFrom ? "Relevo: " : "Nueva tarea: ") + step.title,
@@ -680,22 +680,56 @@ async function createSeqStepTask(env, actor, seq, stepIndex, step, relayFrom) {
 }
 __name(createSeqStepTask, "createSeqStepTask");
 // Al completarse el paso actual: activa el siguiente o cierra la secuencia.
+// Devuelve qu\xE9 pas\xF3 (para el aviso y la confirmaci\xF3n en pantalla), o null si no hubo relevo.
 async function advanceSequence(env, actor, task) {
   const seq = await env.DB.prepare("SELECT * FROM task_sequences WHERE id = ? LIMIT 1").bind(task.sequence_id).first();
-  if (!seq || seq.status !== "en_curso") return;
-  if (Number(task.seq_step) !== Number(seq.current_step)) return;
+  if (!seq || seq.status !== "en_curso") return null;
+  if (Number(task.seq_step) !== Number(seq.current_step)) return null;
   const steps = safeJsonParse(seq.steps_json, []);
   const nextIndex = Number(seq.current_step) + 1;
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
   if (nextIndex >= steps.length) {
     await env.DB.prepare("UPDATE task_sequences SET status = 'terminada', updated_at = ? WHERE id = ?").bind(nowIso, seq.id).run();
-    return;
+    return { name: seq.name, step: nextIndex, total: steps.length, finished: true };
   }
+  // Se reserva el avance antes de crear la tarea: con doble toque no se crea dos veces el siguiente paso.
+  const claim = await env.DB.prepare("UPDATE task_sequences SET current_step = ?, updated_at = ? WHERE id = ? AND current_step = ? AND status = 'en_curso'").bind(nextIndex, nowIso, seq.id, seq.current_step).run();
+  if (!claim.meta?.changes) return null;
+  const next = steps[nextIndex];
   const relayFrom = (actor?.name || "Alguien") + " termin\xF3 \xAB" + task.title + "\xBB";
-  await createSeqStepTask(env, actor, seq, nextIndex, steps[nextIndex], relayFrom);
-  await env.DB.prepare("UPDATE task_sequences SET current_step = ?, updated_at = ? WHERE id = ?").bind(nextIndex, nowIso, seq.id).run();
+  try {
+    await createSeqStepTask(env, actor, seq, nextIndex, next, relayFrom);
+  } catch (err) {
+    const made = await env.DB.prepare("SELECT id FROM tasks WHERE sequence_id = ? AND seq_step = ? LIMIT 1").bind(seq.id, nextIndex).first();
+    if (!made) {
+      await env.DB.prepare("UPDATE task_sequences SET current_step = ? WHERE id = ?").bind(seq.current_step, seq.id).run();
+      throw err;
+    }
+    console.error(JSON.stringify({ event: "sequence_relay_notify_error", message: String(err) }));
+  }
+  const who = next.assigneeId ? await env.DB.prepare("SELECT name FROM users WHERE id = ?").bind(next.assigneeId).first() : null;
+  return { name: seq.name, step: nextIndex, total: steps.length, finished: false, nextTitle: next.title, nextAssigneeId: next.assigneeId || null, nextName: who?.name || "" };
 }
 __name(advanceSequence, "advanceSequence");
+// Le avisa a quien asign\xF3 la tarea que ya qued\xF3 terminada.
+async function notifyTaskDone(env, actor, task, relay) {
+  // Si el siguiente paso es suyo, ya le lleg\xF3 el aviso de relevo con lo mismo.
+  if (relay && !relay.finished && relay.nextAssigneeId === task.created_by) return;
+  const files = await env.DB.prepare("SELECT COUNT(*) AS n FROM attachments WHERE kind = 'task' AND entity_id = ? AND deleted_at IS NULL").bind(task.id).first();
+  const n = Number(files?.n) || 0;
+  const parts = [];
+  if (relay?.finished) parts.push("Secuencia \xAB" + relay.name + "\xBB terminada: los " + relay.total + " pasos quedaron listos");
+  else if (relay) parts.push("Secuencia \xAB" + relay.name + "\xBB: paso " + relay.step + " de " + relay.total + " listo", "Sigue " + (relay.nextName || "todo el equipo") + " con \xAB" + relay.nextTitle + "\xBB");
+  if (n) parts.push(n === 1 ? "Dej\xF3 1 adjunto" : "Dej\xF3 " + n + " adjuntos");
+  await notifyUsers(env, actor, [task.created_by], {
+    kind: "task_done",
+    title: (actor?.name || "Alguien") + " termin\xF3 \xAB" + task.title + "\xBB",
+    body: parts.join(" \xB7 ") || "La tarea qued\xF3 completada.",
+    section: "operations",
+    refId: task.id
+  });
+}
+__name(notifyTaskDone, "notifyTaskDone");
 function isDeviceApprover(row) {
   return String(row?.email || "").toLowerCase() === DEVICE_APPROVER_EMAIL && row?.role === "admin";
 }
@@ -11659,7 +11693,7 @@ var worker_default = {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
         const [tasksRes, shiftsRes, annRes] = await Promise.all([
-          authUser.canManageOperations ? env.DB.prepare("SELECT t.*, u.name AS assignee_name, uc.name AS created_by_name FROM tasks t LEFT JOIN users u ON u.id = t.assignee_id LEFT JOIN users uc ON uc.id = t.created_by ORDER BY CASE t.status WHEN 'en_progreso' THEN 0 WHEN 'pendiente' THEN 1 ELSE 2 END, CASE t.priority WHEN 'urgente' THEN -1 WHEN 'alta' THEN 0 WHEN 'media' THEN 1 ELSE 2 END, t.created_at DESC").all() : env.DB.prepare("SELECT t.*, u.name AS assignee_name, uc.name AS created_by_name FROM tasks t LEFT JOIN users u ON u.id = t.assignee_id LEFT JOIN users uc ON uc.id = t.created_by WHERE t.assignee_id = ? OR t.assignee_id IS NULL ORDER BY CASE t.status WHEN 'en_progreso' THEN 0 WHEN 'pendiente' THEN 1 ELSE 2 END, CASE t.priority WHEN 'urgente' THEN -1 WHEN 'alta' THEN 0 WHEN 'media' THEN 1 ELSE 2 END, t.created_at DESC").bind(authUser.id).all(),
+          authUser.canManageOperations ? env.DB.prepare("SELECT t.*, u.name AS assignee_name, uc.name AS created_by_name, sq.name AS sequence_name, json_array_length(sq.steps_json) AS sequence_total, un.name AS sequence_next_name FROM tasks t LEFT JOIN users u ON u.id = t.assignee_id LEFT JOIN users uc ON uc.id = t.created_by LEFT JOIN task_sequences sq ON sq.id = t.sequence_id LEFT JOIN users un ON un.id = json_extract(sq.steps_json, '$[' || (t.seq_step + 1) || '].assigneeId') ORDER BY CASE t.status WHEN 'en_progreso' THEN 0 WHEN 'pendiente' THEN 1 ELSE 2 END, CASE t.priority WHEN 'urgente' THEN -1 WHEN 'alta' THEN 0 WHEN 'media' THEN 1 ELSE 2 END, t.created_at DESC").all() : env.DB.prepare("SELECT t.*, u.name AS assignee_name, uc.name AS created_by_name, sq.name AS sequence_name, json_array_length(sq.steps_json) AS sequence_total, un.name AS sequence_next_name FROM tasks t LEFT JOIN users u ON u.id = t.assignee_id LEFT JOIN users uc ON uc.id = t.created_by LEFT JOIN task_sequences sq ON sq.id = t.sequence_id LEFT JOIN users un ON un.id = json_extract(sq.steps_json, '$[' || (t.seq_step + 1) || '].assigneeId') WHERE t.assignee_id = ? OR t.assignee_id IS NULL ORDER BY CASE t.status WHEN 'en_progreso' THEN 0 WHEN 'pendiente' THEN 1 ELSE 2 END, CASE t.priority WHEN 'urgente' THEN -1 WHEN 'alta' THEN 0 WHEN 'media' THEN 1 ELSE 2 END, t.created_at DESC").bind(authUser.id).all(),
           env.DB.prepare("SELECT s.*, u.name AS user_name, u.email AS user_email FROM shifts s LEFT JOIN users u ON u.id = s.user_id ORDER BY s.shift_date ASC, s.start_time ASC").all(),
           env.DB.prepare("SELECT * FROM announcements ORDER BY pinned DESC, created_at DESC LIMIT 40").all()
         ]);
@@ -11785,8 +11819,18 @@ var worker_default = {
           await notifyTaskAssigned(env, authUser, { id: taskId, title: nextTitle, description: nextDesc, priority: nextPriority, assigneeId: nextAssignee, dueDate: nextDue });
         }
         // Relevo de secuencia: al completar el paso actual, activa solo el siguiente.
-        if (nextStatus === "completada" && existing.status !== "completada" && existing.sequence_id) {
-          await advanceSequence(env, authUser, existing);
+        let relay = null;
+        if (nextStatus === "completada" && existing.status !== "completada") {
+          if (existing.sequence_id) {
+            try {
+              relay = await advanceSequence(env, authUser, existing);
+            } catch (err) {
+              // Sin relevo no se da por terminada: queda como estaba para volver a intentarlo.
+              await env.DB.prepare("UPDATE tasks SET status = ? WHERE id = ?").bind(existing.status, taskId).run();
+              throw err;
+            }
+          }
+          await notifyTaskDone(env, authUser, { ...existing, title: nextTitle }, relay).catch((err) => console.error(JSON.stringify({ event: "task_done_notify_error", message: String(err) })));
         }
         await logAudit(env, authUser, {
           action: "task_updated",
@@ -11794,7 +11838,7 @@ var worker_default = {
           targetLabel: nextTitle,
           details: editsContent ? (nextTitle !== existing.title ? "Editada (antes: " + existing.title + ")" : "Editada") + " \xB7 Estado: " + nextStatus : "Estado: " + nextStatus
         });
-        return json({ ok: true }, 200, cors);
+        return json({ ok: true, relay }, 200, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_task_patch_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo actualizar la tarea." }, 500, cors);
@@ -11831,7 +11875,10 @@ var worker_default = {
         const seqs = (await env.DB.prepare("SELECT * FROM task_sequences ORDER BY CASE status WHEN 'en_curso' THEN 0 WHEN 'terminada' THEN 1 ELSE 2 END, updated_at DESC LIMIT 100").all()).results || [];
         const ids = seqs.map((s) => s.id);
         let taskRows = [];
+        const fileCount = /* @__PURE__ */ new Map();
         if (ids.length) {
+          const files = (await env.DB.prepare("SELECT a.entity_id, COUNT(*) AS n FROM attachments a JOIN tasks t ON t.id = a.entity_id WHERE a.kind = 'task' AND a.deleted_at IS NULL AND t.sequence_id IS NOT NULL GROUP BY a.entity_id").all()).results || [];
+          for (const f of files) fileCount.set(f.entity_id, Number(f.n) || 0);
           taskRows = (await env.DB.prepare("SELECT id, sequence_id, seq_step, status, assignee_id, due_date FROM tasks WHERE sequence_id IN (" + ids.map(() => "?").join(",") + ")").bind(...ids).all()).results || [];
         }
         const tmpls = (await env.DB.prepare("SELECT * FROM sequence_templates ORDER BY updated_at DESC LIMIT 100").all()).results || [];
@@ -11847,7 +11894,7 @@ var worker_default = {
             createdAt: s.created_at,
             updatedAt: s.updated_at,
             steps: safeJsonParse(s.steps_json, []),
-            tasks: taskRows.filter((t) => t.sequence_id === s.id).map((t) => ({ id: t.id, step: t.seq_step, status: t.status, assigneeId: t.assignee_id, dueDate: t.due_date }))
+            tasks: taskRows.filter((t) => t.sequence_id === s.id).map((t) => ({ id: t.id, step: t.seq_step, status: t.status, assigneeId: t.assignee_id, dueDate: t.due_date, files: fileCount.get(t.id) || 0 }))
           })),
           templates: tmpls.map((t) => ({ id: t.id, name: t.name, steps: safeJsonParse(t.steps_json, []), createdAt: t.created_at, createdBy: t.created_by }))
         }, 200, cors);
@@ -11927,8 +11974,7 @@ var worker_default = {
               if (newOffset !== origOffset) due = newOffset === null ? null : bogotaDatePlus(newOffset);
               await env.DB.prepare("UPDATE tasks SET title = ?, description = ?, area = ?, priority = ?, assignee_id = ?, due_date = ?, updated_at = ? WHERE id = ?").bind(activeStep.title, activeStep.description || "", activeStep.area, activeStep.priority, activeStep.assigneeId || null, due, nowIso, liveTask.id).run();
               if (activeStep.assigneeId && activeStep.assigneeId !== liveTask.assignee_id) {
-                const creatorActor = { id: seq.created_by, name: seq.created_by_name || "" };
-                await notifyUsers(env, creatorActor, [activeStep.assigneeId], {
+                await notifyUsers(env, authUser, [activeStep.assigneeId], {
                   kind: "task_assigned",
                   urgent: activeStep.priority === "urgente",
                   title: "Te reasignaron una tarea: " + activeStep.title,

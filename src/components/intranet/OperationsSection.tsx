@@ -22,10 +22,12 @@ import {
   intranetFetch,
   type PazionartUser,
   type TaskItem,
+  type TaskRelay,
   type TeamMember,
 } from "@/lib/intranet";
 import SequencesManager from "./SequencesManager";
 import Attachments from "./Attachments";
+import { FinishTaskButton, doneMessage, useLiveRefresh } from "./taskFinish";
 
 interface OperationsSectionProps {
   user: PazionartUser;
@@ -45,6 +47,8 @@ export default function OperationsSection({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [movingId, setMovingId] = useState<string | null>(null);
 
   // Form Tareas
   const [showTaskForm, setShowTaskForm] = useState(false);
@@ -109,6 +113,12 @@ export default function OperationsSection({
     };
   }, []);
 
+  // Lo que avanza el resto del equipo aparece solo, sin recargar la página.
+  useLiveRefresh(async () => {
+    const data = await intranetFetch<{ ok: boolean; tasks: TaskItem[] }>("/api/operations");
+    setTasks(data.tasks || []);
+  });
+
   const taskBody = (v: TaskFormValues) =>
     JSON.stringify({
       title: v.title,
@@ -148,21 +158,24 @@ export default function OperationsSection({
     }
   };
 
-  const handleCycleTaskStatus = async (task: TaskItem) => {
-    const nextStatus: TaskItem["status"] =
-      task.status === "pendiente"
-        ? "en_progreso"
-        : task.status === "en_progreso"
-        ? "completada"
-        : "pendiente";
+  const moveTask = async (task: TaskItem, status: TaskItem["status"]) => {
+    setMovingId(task.id);
+    setError(null);
+    setNotice(null);
     try {
-      await intranetFetch(`/api/tasks/${encodeURIComponent(task.id)}`, {
+      const r = await intranetFetch<{ relay?: TaskRelay | null }>(`/api/tasks/${encodeURIComponent(task.id)}`, {
         method: "PATCH",
-        body: JSON.stringify({ status: nextStatus }),
+        body: JSON.stringify({ status }),
       });
+      if (status === "completada") {
+        setNotice(doneMessage(task.title, r.relay, task.created_by === user.id ? null : task.created_by_name));
+        setAttachTaskId(null);
+      }
       await fetchOperations();
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo actualizar.");
+    } finally {
+      setMovingId(null);
     }
   };
 
@@ -233,6 +246,11 @@ export default function OperationsSection({
           {error}
         </div>
       )}
+      {notice && opsView === "tareas" && (
+        <div role="status" className="p-3 rounded-xl bg-emerald-500/12 border border-emerald-500/25 text-xs text-emerald-500 font-medium">
+          {notice}
+        </div>
+      )}
 
       {opsView === "secuencias" ? (
         <SequencesManager user={user} team={team} isLight={isLight} />
@@ -286,6 +304,9 @@ export default function OperationsSection({
                     const isDone = task.status === "completada";
                     const isProgress = task.status === "en_progreso";
                     const isMine = task.created_by === user.id;
+                    const canMove = isMine || Boolean(user.canManageOperations) || !task.assignee_id || task.assignee_id === user.id;
+                    const isStep = Boolean(task.sequence_id);
+                    const isLastStep = isStep && (task.seq_step ?? 0) + 1 >= (task.sequence_total ?? 0);
                     if (isMine && editingTaskId === task.id) {
                       return (
                         <TaskForm
@@ -319,12 +340,7 @@ export default function OperationsSection({
                       >
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div className="flex items-start gap-3 min-w-0">
-                          <button
-                            type="button"
-                            onClick={() => handleCycleTaskStatus(task)}
-                            title="Cambiar estado de la tarea"
-                            className="mt-0.5 cursor-pointer shrink-0"
-                          >
+                          <span className="mt-0.5 shrink-0" aria-hidden>
                             {isDone ? (
                               <CheckCircle2 className="w-5 h-5 text-emerald-500" />
                             ) : isProgress ? (
@@ -332,7 +348,7 @@ export default function OperationsSection({
                             ) : (
                               <Circle className={`w-5 h-5 ${muted}`} />
                             )}
-                          </button>
+                          </span>
                           <div className="min-w-0">
                             <p
                               className={`text-sm font-medium ${
@@ -355,6 +371,11 @@ export default function OperationsSection({
                               <span className="px-2 py-0.5 rounded-md bg-[#8D996E]/12 text-[#8D996E] font-medium">
                                 {AREA_LABELS[task.area] || task.area}
                               </span>
+                              {isStep && task.sequence_name && (
+                                <span className="inline-flex items-center gap-1">
+                                  <Workflow className="w-3 h-3" /> {task.sequence_name} · paso {(task.seq_step ?? 0) + 1} de {task.sequence_total}
+                                </span>
+                              )}
                               <span>
                                 Responsable: {task.assignee_name || "Equipo general"}
                               </span>
@@ -368,11 +389,9 @@ export default function OperationsSection({
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => handleCycleTaskStatus(task)}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                        <div className="flex flex-wrap items-center justify-end gap-2 self-end sm:self-center shrink-0">
+                          <span
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold ${
                               isDone
                                 ? "bg-emerald-500/15 text-emerald-500"
                                 : isProgress
@@ -385,7 +404,30 @@ export default function OperationsSection({
                               : isProgress
                               ? "En progreso"
                               : "Pendiente"}
-                          </button>
+                          </span>
+                          {canMove && !isDone && !isProgress && (
+                            <button
+                              type="button"
+                              onClick={() => void moveTask(task, "en_progreso")}
+                              disabled={movingId === task.id}
+                              className={`px-3 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer disabled:opacity-50 ${subSurface}`}
+                            >
+                              Empezar
+                            </button>
+                          )}
+                          {canMove && !isDone && (
+                            <FinishTaskButton title={task.title} busy={movingId === task.id} onFinish={() => void moveTask(task, "completada")} />
+                          )}
+                          {canMove && isDone && !isStep && (
+                            <button
+                              type="button"
+                              onClick={() => void moveTask(task, "pendiente")}
+                              disabled={movingId === task.id}
+                              className={`px-2 py-1 text-[11px] font-semibold underline cursor-pointer disabled:opacity-50 ${muted}`}
+                            >
+                              Reabrir
+                            </button>
+                          )}
 
                           <button
                             type="button"
@@ -434,6 +476,15 @@ export default function OperationsSection({
                               title="Lo que se hizo"
                               hint="Adjunta el resultado: enlace, foto, video, vector o PDF."
                             />
+                            {canMove && !isDone && (
+                              <div className={`mt-2 rounded-xl border px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 ${subSurface}`}>
+                                <p className={`text-xs ${muted}`}>
+                                  Adjuntar no cierra la tarea. Cuando esté lista, termínala
+                                  {isStep && !isLastStep ? ` y le toca a ${task.sequence_next_name || "la siguiente persona"}.` : "."}
+                                </p>
+                                <FinishTaskButton title={task.title} busy={movingId === task.id} onFinish={() => void moveTask(task, "completada")} />
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>
