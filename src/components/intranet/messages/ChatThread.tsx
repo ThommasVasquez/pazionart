@@ -29,6 +29,7 @@ import {
   Pencil,
   Search,
   Settings2,
+  Smile,
   SmilePlus,
   Trash2,
   X,
@@ -37,6 +38,7 @@ import {
   Phone,
   Video,
 } from "lucide-react";
+import { createPortal } from "react-dom";
 import { joinMeeting, meetingsApi, type MeetingKind } from "@/lib/meetings";
 import { UserAvatar, awayLabel, offShiftLabel, usePersonBadge } from "../ProfileModal";
 import {
@@ -223,7 +225,23 @@ function withReaction(list: ChatReaction[], meId: string, emoji: string): ChatRe
 
 const EDIT_WINDOW_MS = 15 * 60 * 1000;
 
-function ChatImage({ m, onOpen, className = "" }: { m: ChatMessage; onOpen?: () => void; className?: string }) {
+/** Colita del globo (abajo, hacia quien escribe). «L» apunta a la izquierda y «R» a la derecha. */
+const TAIL_L = "M10 0V16H1.4C.2 16-.3 14.9.6 14.2 5.6 11 8.9 6.6 10 0Z";
+const TAIL_R = "M0 0V16H8.6C9.8 16 10.3 14.9 9.4 14.2 4.4 11 1.1 6.6 0 0Z";
+const tailMask = (d: string) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='10' height='16'><path d='${d}'/></svg>`)}")`;
+
+function BubbleTail({ mine, className }: { mine: boolean; className: string }) {
+  return (
+    <svg viewBox="0 0 10 16" width="10" height="16" aria-hidden className={`absolute bottom-0 pointer-events-none ${mine ? "-right-[9px]" : "-left-[9px]"} ${className}`}>
+      <path d={mine ? TAIL_R : TAIL_L} fill="currentColor" />
+    </svg>
+  );
+}
+
+/** Sombra de abajo, para que la hora se lea sobre la foto. */
+const PHOTO_SHADE = "linear-gradient(to top, rgba(0,0,0,.5), rgba(0,0,0,0) 56px)";
+
+function ChatImage({ m, onOpen, className = "rounded-xl", tail, thumb, children }: { m: ChatMessage; onOpen?: () => void; className?: string; tail?: "mine" | "theirs"; thumb?: boolean; children?: ReactNode }) {
   const [url, setUrl] = useState<string | null>(m.localUrl || null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -236,25 +254,50 @@ function ChatImage({ m, onOpen, className = "" }: { m: ChatMessage; onOpen?: () 
       alive = false;
     };
   }, [m.id, m.localUrl, m.tempId]);
-  const w = m.file?.width || 4;
-  const h = m.file?.height || 3;
+  const ratio = (m.file?.width || 4) / (m.file?.height || 3);
+  const w = Math.round(Math.max(190, Math.min(310, ratio * 420)));
+  const h = Math.round(Math.max(110, Math.min(460, w / ratio)));
+  const mask = tail && tailMask(tail === "mine" ? TAIL_L : TAIL_R);
   return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className={`block overflow-hidden rounded-xl bg-black/10 cursor-zoom-in ${className}`}
-      style={{ aspectRatio: `${w} / ${h}`, width: `min(260px, ${Math.round((w / h) * 320)}px)`, maxWidth: "100%" }}
-      aria-label="Ver foto"
-    >
-      {url ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={url} alt={m.text || "Foto"} className="w-full h-full object-cover" />
-      ) : (
-        <span className="w-full h-full flex items-center justify-center text-[11px] opacity-70">
-          {failed ? "No se pudo cargar" : <Loader2 className="w-4 h-4 animate-spin" />}
-        </span>
+    <span className={`relative block max-w-full ${thumb ? "shrink-0 pointer-events-none" : ""}`} style={{ width: thumb ? 36 : w }}>
+      <button
+        type="button"
+        onClick={onOpen}
+        className={`relative block w-full overflow-hidden bg-black/10 cursor-zoom-in ${className}`}
+        style={{ aspectRatio: thumb ? "1" : `${w} / ${h}` }}
+        aria-label="Ver foto"
+      >
+        {url ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={url} alt={m.text || "Foto"} draggable={false} className="w-full h-full object-cover" />
+        ) : (
+          <span className="w-full h-full flex items-center justify-center text-[11px] opacity-70">
+            {failed ? "No se pudo cargar" : <Loader2 className="w-4 h-4 animate-spin" />}
+          </span>
+        )}
+        {children && url && <span className="absolute inset-0 pointer-events-none" style={{ background: PHOTO_SHADE }} />}
+        {children}
+      </button>
+      {/* Sin texto debajo, la colita es la misma foto en espejo: sigue el borde sin que se note el corte. */}
+      {tail && url && (
+        <span
+          aria-hidden
+          className={`absolute inset-y-0 w-[10px] pointer-events-none ${tail === "mine" ? "-right-[9px]" : "-left-[9px]"}`}
+          style={{
+            transform: "scaleX(-1)",
+            backgroundImage: `${PHOTO_SHADE}, url("${url}")`,
+            backgroundSize: "auto, auto 100%",
+            backgroundPosition: tail === "mine" ? "0 0, right" : "0 0, left",
+            maskImage: mask,
+            WebkitMaskImage: mask,
+            maskRepeat: "no-repeat",
+            WebkitMaskRepeat: "no-repeat",
+            maskPosition: "bottom",
+            WebkitMaskPosition: "bottom",
+          }}
+        />
       )}
-    </button>
+    </span>
   );
 }
 
@@ -981,7 +1024,7 @@ export default function ChatThread({
   const rendered: React.ReactNode[] = [];
   let prevDay = "";
   let prev: ChatMessage | null = null;
-  for (const m of msgs) {
+  for (const [i, m] of msgs.entries()) {
     const day = chatDayKey(m.createdAt);
     if (day !== prevDay) {
       rendered.push(
@@ -1012,6 +1055,8 @@ export default function ChatThread({
     }
     const mine = m.userId === meId;
     const grouped = Boolean(prev && prev.userId === m.userId && Date.parse(m.createdAt) - Date.parse(prev.createdAt) < 5 * 60000);
+    const next = msgs[i + 1];
+    const last = !next || next.kind === "system" || next.userId !== m.userId || chatDayKey(next.createdAt) !== day || Date.parse(next.createdAt) - Date.parse(m.createdAt) >= 5 * 60000 || Boolean(firstUnread && next.seq === firstUnread && !mine);
     const person = byId.get(m.userId);
     const reply = m.replyTo ? findMsg(m.replyTo) : undefined;
     rendered.push(
@@ -1020,6 +1065,7 @@ export default function ChatThread({
         m={m}
         mine={mine}
         grouped={grouped}
+        last={last}
         person={person}
         reply={m.replyTo ? { m: reply, name: reply ? name(reply.userId) : "" } : null}
         mentionNames={mentionNamesOf(m)}
@@ -1033,6 +1079,11 @@ export default function ChatThread({
         coarse={Boolean(coarse)}
         canReply={!hidden}
         onAction={() => openAction(m)}
+        onReact={(e) => void react(m, e)}
+        onMoreReactions={() => {
+          setMoreEmoji(true);
+          openAction(m);
+        }}
         onReply={() => {
           setReplyTo(m);
           inputRef.current?.focus();
@@ -1595,6 +1646,7 @@ function MessageRow({
   m,
   mine,
   grouped,
+  last,
   person,
   reply,
   mentionNames,
@@ -1608,6 +1660,8 @@ function MessageRow({
   coarse,
   canReply,
   onAction,
+  onReact,
+  onMoreReactions,
   onReply,
   onOpenImage,
   onJump,
@@ -1619,6 +1673,8 @@ function MessageRow({
   m: ChatMessage;
   mine: boolean;
   grouped: boolean;
+  /** Cierra la tanda de esa persona: lleva la colita y la foto de perfil. */
+  last: boolean;
   person: ChatPerson | undefined;
   reply: { m: ChatMessage | undefined; name: string } | null;
   mentionNames: MentionName[];
@@ -1632,6 +1688,8 @@ function MessageRow({
   coarse: boolean;
   canReply: boolean;
   onAction: () => void;
+  onReact: (emoji: string) => void;
+  onMoreReactions: () => void;
   onReply: () => void;
   onOpenImage: () => void;
   onJump: (id: number) => void;
@@ -1661,6 +1719,13 @@ function MessageRow({
   const reactCount = reactions.reduce((n, r) => n + r.users.length, 0);
   const color = nameColor(m.userId, isLight);
   const media = m.kind === "image" && !m.deleted;
+  const head = showName || (m.forwarded && !m.deleted) || Boolean(reply);
+  // Foto de borde a borde: solo hay globo donde hay algo escrito (arriba el nombre o la respuesta; abajo el texto).
+  const strip = media && Boolean(m.text || m.failed);
+  const bare = media && !strip;
+  const tone = mine ? t.mine : t.theirs;
+  const corner = last ? (mine ? "rounded-br-none" : "rounded-bl-none") : "";
+  const photoCorners = [head ? "" : "rounded-t-2xl", strip ? "" : mine && last ? "rounded-bl-2xl" : !mine && last ? "rounded-br-2xl" : "rounded-b-2xl"].join(" ");
   const mentions: MentionStyle = {
     names: mentionNames,
     meId,
@@ -1668,6 +1733,41 @@ function MessageRow({
     meCls: `rounded px-0.5 ${mine ? "bg-white/15" : isLight ? "bg-[#A45D41]/12" : "bg-[#D48B6A]/18"}`,
     wrap: m.tempId ? undefined : mentionWrap,
   };
+  const actions = !m.tempId && !m.deleted && (media || !coarse) && (
+    <SideActions
+      always={media}
+      coarse={coarse}
+      mine={mine}
+      current={reactions.find((x) => x.users.includes(meId))?.emoji}
+      onReply={canReply ? onReply : undefined}
+      onReact={canReply ? onReact : undefined}
+      onMoreReactions={onMoreReactions}
+      onAction={onAction}
+      isLight={isLight}
+    />
+  );
+  const meta = (cls: string) => (
+    <span className={`flex items-center justify-end gap-1 text-[10px] leading-[15px] whitespace-nowrap select-none ${cls}`} title={mine ? receiptLabel(m, receipt) : undefined}>
+      {m.editedAt && !m.deleted && <span className="italic">Editado ·</span>}
+      {chatTime(m.createdAt)}
+      {mine && <Ticks m={m} receipt={receipt} />}
+      {mine && receipt && receipt.t > 1 && receipt.r > 0 && receipt.s !== "read" && <span className="tabular-nums">{receipt.r}/{receipt.t}</span>}
+    </span>
+  );
+  const metaTone = mine ? "text-white/75" : "opacity-60";
+  // La hora va en el último renglón si cabe; si no, baja al siguiente.
+  const written = (
+    <div className="flow-root text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+      <Linkified text={m.text} mentions={mentions} />
+      {meta(`float-right ml-3 mt-[7px] -mb-0.5 ${metaTone}`)}
+    </div>
+  );
+
+  const retryButton = (
+    <button type="button" onClick={onRetry} className="mt-1 block text-[11px] font-semibold underline cursor-pointer">
+      No se envió · Reintentar
+    </button>
+  );
 
   return (
     <div
@@ -1684,14 +1784,12 @@ function MessageRow({
           <CornerUpLeft className="w-4 h-4" />
         </span>
       )}
-      {!mine && !direct && (showName ? <UserAvatar name={person?.name || "?"} url={person?.avatarUrl} userId={person?.id} aura={false} className="w-7 h-7 text-[11px] mb-0.5" /> : <span className="w-7 shrink-0" />)}
-      {mine && !coarse && !m.tempId && !m.deleted && (
-        <HoverActions onReply={canReply ? onReply : undefined} onAction={onAction} t={t} />
-      )}
+      {!mine && !direct && (last ? <UserAvatar name={person?.name || "?"} url={person?.avatarUrl} userId={person?.id} aura={false} className="w-7 h-7 text-[11px] mb-0.5" /> : <span className="w-7 shrink-0" />)}
+      {mine && actions}
       <div
-        className={`relative max-w-[80%] sm:max-w-[68%] rounded-2xl ${media ? "p-1" : "px-3 py-2"} ${mine ? `${t.mine} rounded-br-md` : `${t.theirs} rounded-bl-md`} ${
+        className={`relative max-w-[80%] sm:max-w-[68%] rounded-2xl ${corner} ${media ? "w-min min-w-0" : "px-3 py-1.5"} ${media ? "" : tone} ${
           flash ? "ring-2 ring-[#E2B862]" : ""
-        } ${m.tempId && !m.failed ? "opacity-80" : ""} ${reactCount ? "mb-4" : ""} pointer-coarse:select-none [-webkit-touch-callout:none] ${canReply && !m.tempId ? "touch-pan-y" : ""}`}
+        } ${m.tempId && !m.failed ? "opacity-80" : ""} ${reactCount ? "mb-5" : ""} pointer-coarse:select-none [-webkit-touch-callout:none] ${canReply && !m.tempId ? "touch-pan-y" : ""}`}
         onContextMenu={(e) => {
           if (m.tempId) return;
           e.preventDefault();
@@ -1738,40 +1836,46 @@ function MessageRow({
           setDx(0);
         }}
       >
-        {showName && (
-          <p className={`text-[11px] font-semibold mb-0.5 ${media ? "px-2 pt-1" : ""}`} style={{ color }}>
-            {person?.name || "Alguien"}
-          </p>
-        )}
-        {m.forwarded && !m.deleted && (
-          <p className={`flex items-center gap-1 text-[11px] italic opacity-70 mb-0.5 ${media ? "px-2 pt-1" : ""}`}>
-            <Forward className="w-3 h-3" /> Reenviado
-          </p>
-        )}
-        {reply && (
-          <button
-            type="button"
-            onClick={() => m.replyTo && onJump(m.replyTo)}
-            className={`w-full text-left mb-1.5 px-2.5 py-1.5 rounded-lg border-l-[3px] cursor-pointer ${mine ? "bg-black/15 border-white/60" : isLight ? "bg-white/70 border-[#A45D41]" : "bg-black/20 border-[#D48B6A]"} ${media ? "mt-1" : ""}`}
-          >
-            <span className={`block text-[11px] font-semibold ${mine ? "text-white/90" : t.accent}`}>{reply.name || "Mensaje"}</span>
-            <span className="flex items-center gap-2">
-              {reply.m?.kind === "image" && !reply.m.deleted && <ChatImage m={reply.m} className="!w-9 shrink-0 pointer-events-none" />}
-              <span className="text-xs opacity-80 line-clamp-2">{preview(reply.m)}</span>
-            </span>
-          </button>
-        )}
+        {last && !bare && <BubbleTail mine={mine} className={mine ? t.mineTail : t.theirsTail} />}
+        <div className={media && head ? `${tone} rounded-t-2xl overflow-hidden` : undefined}>
+          {showName && (
+            <p className={`text-[11px] font-semibold ${media ? "px-3 pt-1.5 pb-1 truncate" : "mb-0.5"}`} style={{ color }}>
+              {person?.name || "Alguien"}
+            </p>
+          )}
+          {m.forwarded && !m.deleted && (
+            <p className={`flex items-center gap-1 text-[11px] italic opacity-70 ${media ? `px-3 pb-1 ${showName ? "" : "pt-1.5"}` : "mb-0.5"}`}>
+              <Forward className="w-3 h-3" /> Reenviado
+            </p>
+          )}
+          {reply && (
+            <button
+              type="button"
+              onClick={() => m.replyTo && onJump(m.replyTo)}
+              className={`${media ? "block w-[calc(100%-0.75rem)] mx-1.5" : "w-full"} text-left mb-1.5 px-2.5 py-1.5 rounded-lg border-l-[3px] cursor-pointer ${mine ? "bg-black/15 border-white/60" : isLight ? "bg-white/70 border-[#A45D41]" : "bg-black/20 border-[#D48B6A]"} ${media && !showName && !m.forwarded ? "mt-1.5" : ""}`}
+            >
+              <span className={`block text-[11px] font-semibold ${mine ? "text-white/90" : t.accent}`}>{reply.name || "Mensaje"}</span>
+              <span className="flex items-center gap-2">
+                {reply.m?.kind === "image" && !reply.m.deleted && <ChatImage m={reply.m} thumb />}
+                <span className="text-xs opacity-80 line-clamp-2">{preview(reply.m)}</span>
+              </span>
+            </button>
+          )}
+        </div>
         {m.deleted ? (
           <p className="flex items-center gap-1.5 text-sm italic opacity-70">
             <Ban className="w-3.5 h-3.5" /> Mensaje eliminado
           </p>
         ) : m.kind === "image" ? (
           <>
-            <ChatImage m={m} onOpen={onOpenImage} />
-            {m.text && (
-              <p className="px-2 pt-1.5 text-sm whitespace-pre-wrap break-words">
-                <Linkified text={m.text} mentions={mentions} />
-              </p>
+            <ChatImage m={m} onOpen={onOpenImage} className={photoCorners} tail={bare && last ? (mine ? "mine" : "theirs") : undefined}>
+              {bare && meta("absolute bottom-1.5 right-2.5 text-white")}
+            </ChatImage>
+            {strip && (
+              <div className={`${tone} rounded-b-2xl ${corner} px-3 py-1.5`}>
+                {m.text ? written : meta(metaTone)}
+                {m.failed && retryButton}
+              </div>
             )}
           </>
         ) : m.kind === "call" ? (
@@ -1820,27 +1924,16 @@ function MessageRow({
             )}
           </>
         ) : (
-          <p className="text-sm whitespace-pre-wrap break-words">
-            <Linkified text={m.text} mentions={mentions} />
-          </p>
+          written
         )}
-        <span className={`flex items-center justify-end gap-1 mt-0.5 text-[10px] ${media ? "px-2 pb-0.5" : ""} ${mine ? "text-white/75" : "opacity-60"}`} title={mine ? receiptLabel(m, receipt) : undefined}>
-          {m.editedAt && !m.deleted && <span className="italic">Editado ·</span>}
-          {chatTime(m.createdAt)}
-          {mine && <Ticks m={m} receipt={receipt} />}
-          {mine && receipt && receipt.t > 1 && receipt.r > 0 && receipt.s !== "read" && <span className="tabular-nums">{receipt.r}/{receipt.t}</span>}
-        </span>
-        {m.failed && (
-          <button type="button" onClick={onRetry} className="mt-1 block text-[11px] font-semibold underline cursor-pointer">
-            No se envió · Reintentar
-          </button>
-        )}
+        {!media && (m.deleted || m.kind !== "text") && meta(`mt-0.5 ${metaTone}`)}
+        {!media && m.failed && retryButton}
         {reactCount > 0 && (
           <button
             type="button"
             onClick={onReactions}
             aria-label={`Reacciones: ${reactions.map((r) => `${reactionLabel(r.emoji)} ${r.users.length}`).join(", ")}`}
-            className={`absolute -bottom-4 ${mine ? "right-2" : "left-2"} inline-flex items-center gap-0.5 px-1.5 h-6 rounded-full border text-sm shadow-sm cursor-pointer ${
+            className={`absolute -bottom-5 ${mine ? "right-2" : "left-2"} inline-flex items-center gap-0.5 px-1.5 h-6 rounded-full border text-sm shadow-sm cursor-pointer ${
               isLight ? "bg-white border-[#1A2219]/10 text-[#1A2219]" : "bg-[#243023] border-[#8D996E]/25 text-[#F5F2ED]"
             } ${reactions.some((r) => r.users.includes(meId)) ? "ring-1 ring-[#D48B6A]/60" : ""}`}
           >
@@ -1851,22 +1944,142 @@ function MessageRow({
           </button>
         )}
       </div>
-      {!mine && !coarse && !m.deleted && <HoverActions onReply={canReply ? onReply : undefined} onAction={onAction} t={t} />}
+      {!mine && actions}
     </div>
   );
 }
 
-function HoverActions({ onReply, onAction, t }: { onReply?: () => void; onAction: () => void; t: ReturnType<typeof chatTheme> }) {
+/** Responder y reaccionar al lado del mensaje. En las fotos se ven siempre; en lo demás, al pasar el cursor. */
+function SideActions({
+  always,
+  coarse,
+  mine,
+  current,
+  onReply,
+  onReact,
+  onMoreReactions,
+  onAction,
+  isLight,
+}: {
+  always: boolean;
+  coarse: boolean;
+  mine: boolean;
+  current: string | undefined;
+  onReply?: () => void;
+  onReact?: (emoji: string) => void;
+  onMoreReactions: () => void;
+  onAction: () => void;
+  isLight: boolean;
+}) {
+  const [bar, setBar] = useState<{ left: number; top: number; width: number } | null>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const round = `w-8 h-8 shrink-0 rounded-full flex items-center justify-center cursor-pointer transition-colors ${isLight ? "bg-[#1A2219]/10 text-[#1A2219]/75 hover:bg-[#1A2219]/20" : "bg-[#F5F2ED]/12 text-[#F5F2ED] hover:bg-[#F5F2ED]/22"}`;
+  const hover = bar ? "" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100";
+  const open = () => {
+    const b = opener.current?.getBoundingClientRect();
+    if (!b) return;
+    const width = Math.min(336, window.innerWidth - 16);
+    const left = Math.max(8, Math.min(window.innerWidth - width - 8, b.left + b.width / 2 - width / 2));
+    setBar({ left, width, top: b.top > 130 ? b.top - 56 : b.bottom + 8 });
+  };
   return (
-    <span className="flex items-center gap-0.5 self-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+    <span className={`flex items-center gap-1.5 self-center ${coarse ? "flex-col" : mine ? "flex-row-reverse" : ""} ${always ? "" : `transition-opacity ${hover}`}`}>
       {onReply && (
-        <button type="button" onClick={onReply} className={`p-1.5 rounded-lg cursor-pointer ${t.hover} ${t.muted}`} aria-label="Responder" title="Responder">
+        <button type="button" onClick={onReply} className={round} aria-label="Responder" title="Responder">
           <CornerUpLeft className="w-4 h-4" />
         </button>
       )}
-      <button type="button" onClick={onAction} className={`p-1.5 rounded-lg cursor-pointer ${t.hover} ${t.muted}`} aria-label="Más opciones" title="Más">
-        <MoreHorizontal className="w-4 h-4" />
-      </button>
+      {onReact && (
+        <button ref={opener} type="button" onClick={() => (bar ? setBar(null) : open())} className={round} aria-label="Reaccionar" title="Reaccionar" aria-expanded={Boolean(bar)}>
+          <Smile className="w-4 h-4" />
+        </button>
+      )}
+      {!coarse && (
+        <button type="button" onClick={onAction} className={`${round} ${always ? `transition-opacity ${hover}` : ""}`} aria-label="Más opciones" title="Más">
+          <MoreHorizontal className="w-4 h-4" />
+        </button>
+      )}
+      {bar && onReact && (
+        <ReactionBar
+          at={bar}
+          opener={opener}
+          current={current}
+          isLight={isLight}
+          onClose={() => setBar(null)}
+          onPick={(e) => {
+            setBar(null);
+            onReact(e);
+          }}
+          onMore={() => {
+            setBar(null);
+            onMoreReactions();
+          }}
+        />
+      )}
     </span>
+  );
+}
+
+/** Barra de reacciones rápidas junto al botón. Va en el body para que la lista no la recorte. */
+function ReactionBar({
+  at,
+  opener,
+  current,
+  isLight,
+  onClose,
+  onPick,
+  onMore,
+}: {
+  at: { left: number; top: number; width: number };
+  opener: React.RefObject<HTMLButtonElement | null>;
+  current: string | undefined;
+  isLight: boolean;
+  onClose: () => void;
+  onPick: (emoji: string) => void;
+  onMore: () => void;
+}) {
+  const t = chatTheme(isLight);
+  const box = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  });
+  useEffect(() => {
+    const back = opener.current;
+    const onDown = (e: PointerEvent) => {
+      const n = e.target as Node;
+      if (!box.current?.contains(n) && !back?.contains(n)) close.current();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      close.current();
+      back?.focus();
+    };
+    const away = () => close.current();
+    box.current?.querySelector("button")?.focus({ preventScroll: true });
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey, true);
+    window.addEventListener("scroll", away, true);
+    window.addEventListener("resize", away);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("scroll", away, true);
+      window.removeEventListener("resize", away);
+    };
+  }, [opener]);
+  return createPortal(
+    <div ref={box} role="group" aria-label="Reacciones" style={at} className={`fixed z-[105] h-12 px-1.5 flex items-center justify-between rounded-full border shadow-xl ${t.sheet}`}>
+      {QUICK_REACTIONS.map((e) => (
+        <button key={e} type="button" onClick={() => onPick(e)} aria-label={`Reaccionar con ${reactionLabel(e)}`} title={e === APAZIONA ? "Me apaziona" : undefined} aria-pressed={current === e} className={`w-9 h-9 shrink rounded-full text-[22px] leading-none flex items-center justify-center cursor-pointer transition-transform hover:scale-115 ${current === e ? t.active : t.hover}`}>
+          <ReactionGlyph emoji={e} />
+        </button>
+      ))}
+      <button type="button" onClick={onMore} aria-label="Más reacciones" title="Más reacciones" className={`w-9 h-9 shrink rounded-full flex items-center justify-center cursor-pointer ${t.hover} ${t.muted}`}>
+        <SmilePlus className="w-5 h-5" />
+      </button>
+    </div>,
+    document.body
   );
 }

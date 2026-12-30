@@ -16,6 +16,9 @@ export function chatTheme(isLight: boolean) {
     primary: "bg-[#A45D41] text-white hover:bg-[#8E4F37]",
     theirs: isLight ? "bg-[#F1EEE6] text-[#1A2219]" : "bg-[#243023] text-[#F5F2ED]",
     mine: isLight ? "bg-[#A45D41] text-white" : "bg-[#8E4F37] text-[#FBF6F0]",
+    // La colita del globo lleva el mismo color que el globo.
+    theirsTail: isLight ? "text-[#F1EEE6]" : "text-[#243023]",
+    mineTail: isLight ? "text-[#A45D41]" : "text-[#8E4F37]",
     overlay: "bg-black/50",
     sheet: isLight ? "bg-[#FBF9F5] text-[#1A2219] border-[#1A2219]/10" : "bg-[#151D14] text-[#F5F2ED] border-[#8D996E]/25",
   };
