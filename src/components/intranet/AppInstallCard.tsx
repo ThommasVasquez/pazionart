@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { BellOff, BellRing, Loader2, Smartphone, X } from "lucide-react";
+import { BellOff, BellRing, Loader2, Smartphone, Volume2, X } from "lucide-react";
 import {
   canPromptInstall,
   isMobileDevice,
@@ -14,6 +14,7 @@ import {
   type PushState,
 } from "@/lib/push";
 import { intranetFetch, type PazionartUser } from "@/lib/intranet";
+import { notifySoundEnabled, setNotifySoundEnabled } from "@/lib/notifySound";
 import { PazionartHeart } from "./ApazionaButton";
 
 const DISMISS_KEY = "pz_app_card_dismissed_at";
@@ -155,6 +156,10 @@ export function PushSettings({
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [prefs, setPrefs] = useState(user.notifyPrefs || {});
+  const [soundOn, setSoundOn] = useState(() => {
+    if (typeof window === "undefined") return true;
+    return notifySoundEnabled();
+  });
   const muted = isLight ? "text-[#5A6258]" : "text-[#B8B3A8]";
   const box = isLight ? "bg-[#F7F5EE] border-[#1A2219]/8" : "bg-[#151D14] border-[#8D996E]/15";
 
@@ -242,6 +247,22 @@ export function PushSettings({
         {busy && <Loader2 className="w-4 h-4 animate-spin text-[#8D996E] self-center" />}
       </div>
       {msg && <p className={`text-xs ${muted}`}>{msg}</p>}
+
+      <label className="flex items-center justify-between gap-3 text-[13px] cursor-pointer pt-1">
+        <span className="inline-flex items-center gap-2">
+          <Volume2 className="w-4 h-4 text-[#8D996E] shrink-0" /> Sonar al llegar algo (con la app abierta)
+        </span>
+        <input
+          type="checkbox"
+          checked={soundOn}
+          onChange={() => {
+            const next = !soundOn;
+            setSoundOn(next);
+            setNotifySoundEnabled(next);
+          }}
+          className="w-4 h-4 accent-[#8D996E] cursor-pointer"
+        />
+      </label>
 
       <div className="pt-2 border-t border-[#8D996E]/15 space-y-1.5">
         <p className={`text-[11px] font-semibold uppercase tracking-wide ${muted}`}>Qué me llega al celular</p>

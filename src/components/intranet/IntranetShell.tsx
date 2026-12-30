@@ -97,6 +97,7 @@ import ProfileModal, { PersonBadgeContext, UserAvatar, type PersonBadge } from "
 import { roleEmoji, workStatus } from "@/lib/roleEmoji";
 import { useNotifications, type NotificationItem } from "@/lib/notifications";
 import { disablePush, registerIntranetServiceWorker, resyncPush, setAppBadge } from "@/lib/push";
+import { playNotifyChime, unlockNotifySound } from "@/lib/notifySound";
 import AppInstallCard from "./AppInstallCard";
 import { useInstalledApp } from "@/lib/appMode";
 import { readTabletMode, saveTabletMode, type TabletMode } from "@/lib/restaurantService";
@@ -352,9 +353,15 @@ export default function IntranetShell() {
   useEffect(() => {
     if (!userId || !("serviceWorker" in navigator)) return;
     const onMessage = (e: MessageEvent) => {
-      const data = e.data as { type?: string; section?: string; tab?: string | null; room?: string | null; meeting?: string | null } | null;
-      if (data?.type === "pz-notification") void refreshNotifications();
-      if (data?.type === "pz-chat") window.dispatchEvent(new Event("pz-chat-refresh"));
+      const data = e.data as { type?: string; section?: string; tab?: string | null; room?: string | null; meeting?: string | null; urgent?: boolean } | null;
+      if (data?.type === "pz-notification") {
+        void refreshNotifications();
+        playNotifyChime(Boolean(data.urgent));
+      }
+      if (data?.type === "pz-chat") {
+        window.dispatchEvent(new Event("pz-chat-refresh"));
+        playNotifyChime(false);
+      }
       if (data?.type === "pz-navigate") {
         void refreshNotifications();
         let section = data.section as IntranetSectionId | undefined;
@@ -381,6 +388,17 @@ export default function IntranetShell() {
     navigator.serviceWorker.addEventListener("message", onMessage);
     return () => navigator.serviceWorker.removeEventListener("message", onMessage);
   }, [userId, refreshNotifications]);
+
+  // iOS exige un gesto del usuario para habilitar el audio: lo «despertamos» al primer toque.
+  useEffect(() => {
+    const unlock = () => unlockNotifySound();
+    window.addEventListener("pointerdown", unlock, { once: true });
+    window.addEventListener("keydown", unlock, { once: true });
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+    };
+  }, []);
 
   const enterTabletMode = (mode: TabletMode) => {
     saveTabletMode(mode);

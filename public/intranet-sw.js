@@ -90,6 +90,7 @@ self.addEventListener("push", (event) => {
     tag: data.id || undefined,
     renotify: Boolean(data.urgent || data.renotify),
     requireInteraction: Boolean(data.urgent),
+    silent: false,
     vibrate: data.urgent ? [200, 100, 200, 100, 200] : [120],
     data: { url: data.url || SHELL_URL, section: data.section || "", id: data.id || "", room: data.room || "" },
   };
@@ -103,7 +104,7 @@ self.addEventListener("push", (event) => {
         : Promise.resolve(),
       // Si la intranet está abierta, que actualice la campana de una vez.
       self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
-        list.forEach((c) => c.postMessage({ type: data.kind === "chat" ? "pz-chat" : "pz-notification", room: data.room || null }));
+        list.forEach((c) => c.postMessage({ type: data.kind === "chat" ? "pz-chat" : "pz-notification", room: data.room || null, urgent: Boolean(data.urgent) }));
       }),
       ack,
     ])
