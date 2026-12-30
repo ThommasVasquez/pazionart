@@ -63,6 +63,12 @@ export default function PrivacyPolicyPage() {
           uso que cada persona acepta antes de usarlas.
         </li>
         <li>
+          <strong>Reuniones por enlace:</strong> si entras a una reunión nuestra con
+          un enlace, sin cuenta, guardamos el nombre que escribas, la hora de entrada y
+          salida y la transcripción de lo que se habla, para redactar el acta. No
+          grabamos el video. Te pedimos autorización antes de entrar.
+        </li>
+        <li>
           <strong>Navegación:</strong> el sitio no usa cookies propias de analítica ni
           de publicidad. Ver la <Link href={COOKIE_POLICY_PATH}>Política de Cookies</Link>.
         </li>
@@ -91,8 +97,8 @@ export default function PrivacyPolicyPage() {
         Solo con encargados necesarios para prestar el servicio, que deben proteger la
         información: la pasarela de pagos Wompi (Bancolombia), WhatsApp (Meta
         Platforms) para la comunicación que tú inicias, Google (Gemini) para pasar a
-        texto las notas de voz del chat interno y redactar las actas de las reuniones
-        del equipo, Cloudflare para las llamadas internas y su transcripción, y los
+        texto las notas de voz del chat interno y redactar las actas de las
+        reuniones, Cloudflare para las llamadas y reuniones y su transcripción, y los
         proveedores de alojamiento web
         y correo. Algunos de ellos guardan datos fuera de Colombia,
         en países con niveles adecuados de protección o con garantías contractuales.
@@ -134,7 +140,7 @@ export default function PrivacyPolicyPage() {
       <h2>8. Vigencia y cambios</h2>
       <p>
         Esta política rige desde el {LEGAL.effectiveDate} (actualizada el{" "}
-        {LEGAL.updatedDate}: datos del equipo de trabajo). Las bases de datos estarán
+        {LEGAL.updatedDate}: reuniones por enlace). Las bases de datos estarán
         vigentes mientras Pazionart opere. Si la cambiamos de forma sustancial, lo
         avisaremos en este sitio y, cuando aplique, pediremos de nuevo tu autorización.
       </p>

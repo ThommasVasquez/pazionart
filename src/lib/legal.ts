@@ -20,7 +20,7 @@ export const LEGAL = {
   /** Fecha de entrada en vigencia de las políticas. */
   effectiveDate: "13 de diciembre de 2026",
   /** Última actualización de la Política de Tratamiento. */
-  updatedDate: "21 de diciembre de 2026",
+  updatedDate: "30 de diciembre de 2026",
 } as const;
 
 export const PRIVACY_POLICY_PATH = "/politica-de-privacidad";

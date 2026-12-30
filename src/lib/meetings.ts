@@ -17,6 +17,13 @@ export interface MeetingPerson {
   leftAt: string | null;
 }
 
+/** Alguien que entró por enlace, sin cuenta. */
+export interface MeetingGuest {
+  name: string;
+  joinedAt: string | null;
+  leftAt: string | null;
+}
+
 export interface Meeting {
   id: string;
   title: string;
@@ -38,6 +45,9 @@ export interface Meeting {
   /** Orden del día. */
   agenda: AgendaItem[];
   people: MeetingPerson[];
+  guests: MeetingGuest[];
+  /** Tiene un enlace activo para personas sin cuenta. */
+  guestLink: boolean;
   resumen: string | null;
   actaError: string | null;
   canManage: boolean;
@@ -84,6 +94,8 @@ export const meetingsApi = {
     scheduledAt?: string | null;
     plannedMinutes?: number | null;
     agenda?: AgendaItem[];
+    /** Con enlace para personas sin cuenta. */
+    guests?: boolean;
   }) => intranetFetch<{ id: string; scheduled?: boolean }>("/api/meetings", { method: "POST", body: JSON.stringify(body) }),
   /** Orden del día sugerido por la IA (Gemini). */
   agendaSuggest: (body: { title?: string; notes?: string; plannedMinutes?: number | null }) =>
@@ -92,6 +104,10 @@ export const meetingsApi = {
   start: (id: string) => intranetFetch<{ ok: boolean }>(`/api/meetings/${encodeURIComponent(id)}/start`, { method: "POST" }),
   join: (id: string) =>
     intranetFetch<{ token: string; kind: MeetingKind; title: string; host: boolean; agenda: AgendaItem[]; plannedMinutes: number | null }>(`/api/meetings/${encodeURIComponent(id)}/join`, { method: "POST" }),
+  /** Enlace para personas sin cuenta: lo crea o devuelve el que ya hay. */
+  guestLink: (id: string) =>
+    intranetFetch<{ key: string; title: string; scheduledAt: string | null }>(`/api/meetings/${encodeURIComponent(id)}/guest-link`, { method: "POST" }),
+  revokeGuestLink: (id: string) => intranetFetch<{ key: null }>(`/api/meetings/${encodeURIComponent(id)}/guest-link`, { method: "DELETE" }),
   end: (id: string) => intranetFetch<{ status: MeetingStatus }>(`/api/meetings/${encodeURIComponent(id)}/end`, { method: "POST" }),
   acta: (id: string) => intranetFetch<{ acta: MeetingActa | null }>(`/api/meetings/${encodeURIComponent(id)}/acta`, { method: "POST" }),
 };
@@ -100,6 +116,9 @@ export const meetingsApi = {
 export function joinMeeting(id: string) {
   window.dispatchEvent(new CustomEvent("pz-meeting-join", { detail: id }));
 }
+
+/** La clave va después del «#»: el navegador no la envía al servidor ni la deja en registros. */
+export const guestUrl = (key: string) => `${window.location.origin}/reunion#${key}`;
 
 /** El acta como texto para copiar, compartir o descargar. */
 export function actaText(m: Pick<Meeting, "title" | "startedAt" | "liveAt">, acta: MeetingActa, attendees: string[]): string {

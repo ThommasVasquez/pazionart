@@ -9,7 +9,7 @@ import { RTK_ES } from "./rtkSpanish";
 const RTK_T = rtkLanguage({ ...defaultLanguage, ...RTK_ES });
 
 /** La sala de video de Cloudflare a pantalla completa. Se carga solo al entrar a una llamada. */
-export default function MeetingRoom({ token, kind, onLeft }: { token: string; kind: "video" | "audio"; onLeft: () => void }) {
+export default function MeetingRoom({ token, kind, onLeft, backTo = "Reuniones" }: { token: string; kind: "video" | "audio"; onLeft: () => void; backTo?: string }) {
   const [meeting, initMeeting] = useRealtimeKitClient();
   const [failed, setFailed] = useState<string | null>(null);
   const left = useRef(onLeft);
@@ -22,13 +22,13 @@ export default function MeetingRoom({ token, kind, onLeft }: { token: string; ki
       const text = String(err instanceof Error ? err.message : err);
       setFailed(
         /auth token|ERR0004/i.test(text)
-          ? "No pudimos verificar tu acceso. Puede que la reunión haya terminado; vuelve a entrar desde Reuniones."
+          ? `No pudimos verificar tu acceso. Puede que la reunión haya terminado; vuelve a entrar desde ${backTo}.`
           : /network|fetch|socket/i.test(text)
           ? "No pudimos conectarte. Revisa tu internet e intenta de nuevo."
           : "Algo falló al abrir la sala. Intenta entrar de nuevo."
       );
     });
-  }, [token, kind, initMeeting]);
+  }, [token, kind, initMeeting, backTo]);
 
   // Al salir (o si quien la abrió la termina para todos), se cierra la pantalla.
   useEffect(() => {

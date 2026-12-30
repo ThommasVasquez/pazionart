@@ -1,11 +1,12 @@
 "use client";
 
 import { Suspense, lazy, useEffect, useState } from "react";
-import { Loader2, Phone, Sparkles, Video, X } from "lucide-react";
+import { Loader2, Phone, Sparkles, UserPlus, Video, X } from "lucide-react";
 import { meetingsApi, type AgendaItem, type MeetingKind } from "@/lib/meetings";
 import { ChatModal } from "../messages/ChatDialogs";
 import { chatTheme } from "../messages/theme";
 import MeetingCopilot from "./MeetingCopilot";
+import GuestInvite from "./GuestInvite";
 
 const MeetingRoom = lazy(() => import("./MeetingRoom"));
 
@@ -18,7 +19,8 @@ export default function MeetingHost({ isLight, onOpenMeeting }: { isLight: boole
   const [ask, setAsk] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ text: string; ended: boolean } | null>(null);
-  const [active, setActive] = useState<{ id: string; token: string; kind: MeetingKind; title: string; agenda: AgendaItem[]; plannedMinutes: number | null } | null>(null);
+  const [active, setActive] = useState<{ id: string; token: string; kind: MeetingKind; title: string; host: boolean; agenda: AgendaItem[]; plannedMinutes: number | null } | null>(null);
+  const [inviting, setInviting] = useState(false);
 
   useEffect(() => {
     const onJoin = (e: Event) => {
@@ -47,7 +49,7 @@ export default function MeetingHost({ isLight, onOpenMeeting }: { isLight: boole
     setError(null);
     try {
       const r = await meetingsApi.join(ask);
-      setActive({ id: ask, token: r.token, kind: r.kind, title: r.title, agenda: r.agenda || [], plannedMinutes: r.plannedMinutes ?? null });
+      setActive({ id: ask, token: r.token, kind: r.kind, title: r.title, host: r.host, agenda: r.agenda || [], plannedMinutes: r.plannedMinutes ?? null });
       setAsk(null);
     } catch (err) {
       const text = err instanceof Error ? err.message : "No se pudo entrar a la reunión.";
@@ -60,6 +62,7 @@ export default function MeetingHost({ isLight, onOpenMeeting }: { isLight: boole
   const leave = () => {
     const id = active?.id;
     setActive(null);
+    setInviting(false);
     if (id) window.dispatchEvent(new CustomEvent("pz-meetings-refresh", { detail: id }));
   };
 
@@ -110,6 +113,11 @@ export default function MeetingHost({ isLight, onOpenMeeting }: { isLight: boole
             <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-[#F5F2ED]/60">
               <Sparkles className="w-3.5 h-3.5" /> Se transcribe para el acta
             </span>
+            {active.host && (
+              <button type="button" onClick={() => setInviting(true)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer bg-[#F5F2ED]/10 hover:bg-[#F5F2ED]/18">
+                <UserPlus className="w-4 h-4" /> Invitar
+              </button>
+            )}
             <button type="button" onClick={leave} className="p-2 rounded-lg cursor-pointer hover:bg-[#F5F2ED]/10" aria-label="Salir de la reunión" title="Salir">
               <X className="w-5 h-5" />
             </button>
@@ -126,6 +134,12 @@ export default function MeetingHost({ isLight, onOpenMeeting }: { isLight: boole
             </Suspense>
             <MeetingCopilot agenda={active.agenda} plannedMinutes={active.plannedMinutes} />
           </div>
+        </div>
+      )}
+      {/* Encima de la sala de video. */}
+      {active && inviting && (
+        <div className="relative z-[310]">
+          <GuestInvite id={active.id} isLight={false} onClose={() => setInviting(false)} />
         </div>
       )}
     </>
