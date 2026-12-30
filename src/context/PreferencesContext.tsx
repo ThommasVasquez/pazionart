@@ -36,22 +36,34 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
       if (l === "es" || l === "en") savedLang = l;
     } catch {}
 
-    if (savedTheme === "light") {
-      document.documentElement.classList.add("light-theme");
-    } else if (savedTheme === "dark") {
-      document.documentElement.classList.remove("light-theme");
-    }
-    if (savedLang) {
-      document.documentElement.lang = savedLang;
-    }
+    // Sin elección guardada se usa la del dispositivo. No se guarda: si el sistema cambia, la página lo sigue.
+    // Los buscadores se identifican en inglés; a ellos se les deja el español para que lo indexen.
+    const isBot = /bot|crawl|spider|slurp|lighthouse|preview|facebookexternalhit/i.test(navigator.userAgent);
+    const systemLight = window.matchMedia("(prefers-color-scheme: light)");
+    const lang0: Language = savedLang ?? (isBot || /^es\b/i.test(navigator.language || "es") ? "es" : "en");
+    const showTheme = (next: Theme) => {
+      document.documentElement.classList.toggle("light-theme", next === "light");
+      setThemeState(next);
+    };
+    const theme0: Theme = savedTheme ?? (!isBot && systemLight.matches ? "light" : "dark");
+    document.documentElement.classList.toggle("light-theme", theme0 === "light");
+    if (savedLang || lang0 !== "es") document.documentElement.lang = lang0;
 
     const frame = window.requestAnimationFrame(() => {
-      if (savedTheme) setThemeState(savedTheme);
-      if (savedLang) setLangState(savedLang);
+      setThemeState(theme0);
+      setLangState(lang0);
     });
+    const onSystemTheme = () => {
+      try {
+        if (localStorage.getItem("pazionart_theme")) return;
+      } catch {}
+      showTheme(systemLight.matches ? "light" : "dark");
+    };
+    systemLight.addEventListener("change", onSystemTheme);
 
     return () => {
       window.cancelAnimationFrame(frame);
+      systemLight.removeEventListener("change", onSystemTheme);
       if (flipTimerRef.current) window.clearTimeout(flipTimerRef.current);
       if (endTimerRef.current) window.clearTimeout(endTimerRef.current);
     };

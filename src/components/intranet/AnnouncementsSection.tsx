@@ -1,5 +1,6 @@
 "use client";
 
+import ImageViewer, { type SendDrawing } from "./ImageViewer";
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import {
@@ -29,6 +30,7 @@ import {
 import {
   downloadAnnouncementMedia,
   fetchAnnouncementMediaBlobUrl,
+  sendAnnouncementDrawing,
   formatBytes,
   formatDateTimeBogota,
   intranetFetch,
@@ -144,11 +146,14 @@ function AnnouncementMediaViewer({
   announcementId,
   media,
   isLight,
+  onDraw,
 }: {
   announcementId: string;
   media: AnnouncementMedia;
   isLight: boolean;
+  onDraw: SendDrawing;
 }) {
+  const [open, setOpen] = useState(false);
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -212,12 +217,19 @@ function AnnouncementMediaViewer({
           </div>
         ) : (
           <div className="relative">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={blobUrl}
-              alt={media.name}
-              className="w-full max-h-[420px] object-contain bg-black/20"
-            />
+            <button type="button" onClick={() => setOpen(true)} className="block w-full cursor-zoom-in" aria-label="Ver foto">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={blobUrl} alt={media.name} className="w-full max-h-[420px] object-contain bg-black/20" />
+            </button>
+            {open && (
+              <ImageViewer
+                src={blobUrl}
+                title={media.name}
+                onClose={() => setOpen(false)}
+                onDraw={onDraw}
+                onDownload={() => void downloadAnnouncementMedia(announcementId, media.name)}
+              />
+            )}
             <button
               type="button"
               onClick={() => void downloadAnnouncementMedia(announcementId, media.name)}
@@ -1610,6 +1622,10 @@ export default function AnnouncementsSection({
                     announcementId={ann.id}
                     media={ann.media}
                     isLight={isLight}
+                    onDraw={async (blob, caption) => {
+                      const updated = await sendAnnouncementDrawing(ann.id, blob, caption);
+                      if (updated) replaceAnnouncement(updated);
+                    }}
                   />
                 )}
 

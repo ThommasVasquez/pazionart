@@ -1,5 +1,6 @@
 "use client";
 
+import ImageViewer, { saveImage, type SendDrawing } from "./ImageViewer";
 import { useEffect, useState } from "react";
 import { Camera, Loader2, Plus, Receipt, X } from "lucide-react";
 import { formatCop, getApiBase, getStoredToken, intranetFetch, type TeamMember } from "@/lib/intranet";
@@ -84,7 +85,8 @@ async function uploadPhoto(id: string, file: File) {
   if (!res.ok || !data.ok) throw new Error(data.error || "No se pudo subir la foto.");
 }
 
-function Photo({ id, index }: { id: string; index: number }) {
+function Photo({ id, index, onDraw }: { id: string; index: number; onDraw?: SendDrawing }) {
+  const [open, setOpen] = useState(false);
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     let url: string | null = null;
@@ -102,8 +104,13 @@ function Photo({ id, index }: { id: string; index: number }) {
     };
   }, [id, index]);
   return src ? (
-    // eslint-disable-next-line @next/next/no-img-element
-    <a href={src} target="_blank" rel="noreferrer"><img src={src} alt={`Foto ${index + 1}`} className="w-20 h-20 object-cover rounded-lg" /></a>
+    <>
+      <button type="button" onClick={() => setOpen(true)} className="cursor-zoom-in" aria-label={`Ver foto ${index + 1}`}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src} alt={`Foto ${index + 1}`} className="w-20 h-20 object-cover rounded-lg" />
+      </button>
+      {open && <ImageViewer src={src} title={`Foto ${index + 1}`} onClose={() => setOpen(false)} onDraw={onDraw} onDownload={() => saveImage(src, `foto-${index + 1}.jpg`)} />}
+    </>
   ) : (
     <div className="w-20 h-20 rounded-lg bg-[#8D996E]/10 animate-pulse" />
   );
@@ -251,6 +258,12 @@ function Detail({ t, data, team, isLight, onClose, onSaved }: { t: Ticket; data:
     }
   };
 
+  /** La foto rayada se agrega como otra foto del arreglo. */
+  const drawOn: SendDrawing = async (blob) => {
+    await uploadPhoto(t.id, new File([blob], "dibujo.jpg", { type: "image/jpeg" }));
+    onSaved();
+  };
+
   const registerExpense = async () => {
     if (!expense) return;
     setBusy(true);
@@ -273,7 +286,7 @@ function Detail({ t, data, team, isLight, onClose, onSaved }: { t: Ticket; data:
       {t.description && <p className="text-sm whitespace-pre-line">{t.description}</p>}
       <div className="flex flex-wrap gap-2">
         {Array.from({ length: t.photos }, (_, i) => (
-          <Photo key={i} id={t.id} index={i} />
+          <Photo key={i} id={t.id} index={i} onDraw={!closed && t.photos < 6 ? drawOn : undefined} />
         ))}
         {!closed && t.photos < 6 && (
           <label className={`w-20 h-20 rounded-lg border border-dashed border-[#8D996E]/30 flex flex-col items-center justify-center text-[10px] cursor-pointer ${muted}`}>

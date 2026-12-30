@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import ImageViewer from "./ImageViewer";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Camera, CheckCircle2, FileText, Loader2, LockOpen, Paperclip, Trash2 } from "lucide-react";
 import { formatCop, getApiBase, getStoredToken, intranetFetch, type PazionartUser } from "@/lib/intranet";
 
@@ -121,6 +122,19 @@ function Evidence({
     ref.current?.click();
   };
 
+  const [photo, setPhoto] = useState<{ src: string; name: string } | null>(null);
+  const closePhoto = useCallback(() => setPhoto(null), []);
+  const openPhoto = async (a: Attachment) => {
+    setErr(null);
+    try {
+      const res = await fetch(`${getApiBase()}/api/cash/attachments/${a.id}/file`, { headers: { Authorization: `Bearer ${getStoredToken() || ""}` } });
+      if (!res.ok) throw new Error("No se pudo abrir la evidencia.");
+      setPhoto({ src: URL.createObjectURL(await res.blob()), name: a.note });
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
+
   const upload = async (file: File | undefined) => {
     if (!file) return;
     setBusy(true);
@@ -164,6 +178,7 @@ function Evidence({
 
   return (
     <div className={`rounded-2xl border p-5 space-y-3 ${surface}`}>
+      {photo && <ImageViewer src={photo.src} title={photo.name} onClose={closePhoto} />}
       <div>
         <p className="text-sm font-semibold flex items-center gap-1.5">
           <Paperclip className="w-4 h-4" /> Evidencias
@@ -175,7 +190,7 @@ function Evidence({
         <div className="divide-y divide-[#8D996E]/12">
           {attachments.map((a) => (
             <div key={a.id} className="py-2 flex items-center justify-between gap-3">
-              <button type="button" onClick={() => void openAttachment(a.id)} className="min-w-0 flex items-center gap-2 text-left cursor-pointer">
+              <button type="button" onClick={() => void (a.mime.startsWith("image/") ? openPhoto(a) : openAttachment(a.id))} className="min-w-0 flex items-center gap-2 text-left cursor-pointer">
                 {a.mime === "application/pdf" ? <FileText className="w-4 h-4 shrink-0 text-[#A45D41]" /> : <Camera className="w-4 h-4 shrink-0 text-[#8D996E]" />}
                 <span className="min-w-0">
                   <span className="block text-sm truncate underline decoration-[#8D996E]/40">{a.note}</span>

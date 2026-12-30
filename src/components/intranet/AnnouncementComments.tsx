@@ -1,8 +1,9 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Loader2, MessageCircle, Reply, Send, Trash2 } from "lucide-react";
-import { intranetFetch, type AnnouncementComment, type AnnouncementItem, type TeamMember } from "@/lib/intranet";
+import ImageViewer, { saveImage, type SendDrawing } from "./ImageViewer";
+import { fetchCommentImageUrl, intranetFetch, sendAnnouncementDrawing, type AnnouncementComment, type AnnouncementItem, type TeamMember } from "@/lib/intranet";
 import { TextWithMentions, mentionTag, mentionedIdsIn } from "./MentionHoverCard";
 import { ApazionaButton } from "./ApazionaButton";
 import { timeAgo } from "@/lib/notifications";
@@ -203,6 +204,39 @@ function CommentComposer({
   );
 }
 
+/** Foto rayada dentro de un comentario: se abre en grande y se puede volver a rayar. */
+function CommentImage({ announcementId, commentId, title, onDraw }: { announcementId: string; commentId: string; title: string; onDraw: SendDrawing }) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    let active = true;
+    let created: string | null = null;
+    fetchCommentImageUrl(announcementId, commentId)
+      .then((url) => {
+        created = url;
+        if (active) setSrc(url);
+        else URL.revokeObjectURL(url);
+      })
+      .catch(() => active && setFailed(true));
+    return () => {
+      active = false;
+      if (created) URL.revokeObjectURL(created);
+    };
+  }, [announcementId, commentId]);
+  if (failed) return <p className="text-xs opacity-70 my-1">No se pudo cargar la foto.</p>;
+  if (!src) return <div className="my-1.5 w-52 max-w-full aspect-[4/3] rounded-lg bg-[#8D996E]/10 animate-pulse" />;
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className="block my-1.5 cursor-zoom-in" aria-label="Ver foto">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src} alt={`Dibujo de ${title}`} className="max-w-full max-h-64 rounded-lg" />
+      </button>
+      {open && <ImageViewer src={src} title={title} onClose={() => setOpen(false)} onDraw={onDraw} onDownload={() => saveImage(src, "dibujo.jpg")} />}
+    </>
+  );
+}
+
 /** Hilo de comentarios de un anuncio: respuestas a un nivel y «Me apaziona» por comentario. */
 export function AnnouncementComments({
   announcementId,
@@ -274,9 +308,22 @@ export function AnnouncementComments({
         <div className="min-w-0 flex-1">
           <div className={`inline-block max-w-full rounded-2xl rounded-tl-sm px-3 py-2 ${bubble}`}>
             <p className="text-xs font-semibold">{c.userName}</p>
-            <p className="text-[13px] leading-relaxed whitespace-pre-wrap break-words">
-              <TextWithMentions text={c.body} team={team} isLight={isLight} preferredIds={(c.mentions || []).map((m) => m.id)} />
-            </p>
+            {c.hasImage && (
+              <CommentImage
+                announcementId={announcementId}
+                commentId={c.id}
+                title={c.userName}
+                onDraw={async (blob, caption) => {
+                  const updated = await sendAnnouncementDrawing(announcementId, blob, caption, c.id);
+                  if (updated) onUpdated(updated);
+                }}
+              />
+            )}
+            {c.body && (
+              <p className="text-[13px] leading-relaxed whitespace-pre-wrap break-words">
+                <TextWithMentions text={c.body} team={team} isLight={isLight} preferredIds={(c.mentions || []).map((m) => m.id)} />
+              </p>
+            )}
           </div>
           <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 pl-1 text-[11px] ${muted}`}>
             <span>{timeAgo(c.createdAt, nowMs)}</span>

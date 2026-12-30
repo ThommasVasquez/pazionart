@@ -1,5 +1,6 @@
 "use client";
 
+import ImageViewer from "../ImageViewer";
 import { useCallback, useEffect, useState } from "react";
 import {
   ArrowLeftRight,
@@ -727,44 +728,12 @@ export default function DailyMenuTab({ user, styles, isLight }: Props) {
 
       {/* Lightbox imagen original completa */}
       {lightbox && (
-        <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setLightbox(null)}
-        >
-          <div
-            className="relative max-w-md w-full flex flex-col items-center gap-3"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="w-full flex items-center justify-between text-white text-xs">
-              <span className="font-semibold">
-                {lightbox.slot.day_name} · Semana {lightbox.slot.week_no} (Original sin modificar)
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleDownload(lightbox.slot)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#A45D41] hover:bg-[#bd7356] text-white text-xs font-semibold cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  Descargar
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLightbox(null)}
-                  className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={lightbox.src}
-              alt={`Menú ${lightbox.slot.day_name} Semana ${lightbox.slot.week_no}`}
-              className="max-h-[82vh] w-auto rounded-2xl shadow-2xl border border-white/15"
-            />
-          </div>
-        </div>
+        <ImageViewer
+          src={lightbox.src}
+          title={`${lightbox.slot.day_name} · Semana ${lightbox.slot.week_no} (Original sin modificar)`}
+          onClose={() => setLightbox(null)}
+          onDownload={() => void handleDownload(lightbox.slot)}
+        />
       )}
 
       {/* Modal Ajustes del ciclo */}

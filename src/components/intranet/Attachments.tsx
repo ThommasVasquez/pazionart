@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Camera, Download, ExternalLink, FileText, Film, History, Image as ImageIcon, Link2, Loader2, Paperclip, Trash2 } from "lucide-react";
+import { Camera, Download, ExternalLink, FileText, Film, History, Image as ImageIcon, Link2, Loader2, Paperclip, Trash2, ZoomIn } from "lucide-react";
+import ImageViewer from "./ImageViewer";
 import { getApiBase, getStoredToken, intranetFetch } from "@/lib/intranet";
 
 export type AttachmentKind = "employee" | "novelty" | "payee" | "maintenance" | "purchase" | "compliance" | "sst" | "credential" | "escnna" | "task";
@@ -59,6 +60,16 @@ export async function uploadAttachment(kind: AttachmentKind, entityId: string, f
   const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
   if (!res.ok || !data.ok) throw new Error(data.error || `No se pudo subir «${file.name}».`);
 }
+
+/** Imagen de un adjunto como dirección temporal, para verla dentro de la intranet. */
+async function attachmentUrl(id: string) {
+  const res = await fetch(`${getApiBase()}/api/attachments/${id}/file`, { headers: auth() });
+  if (!res.ok) throw new Error("No se pudo abrir el archivo.");
+  return URL.createObjectURL(await res.blob());
+}
+
+/** Los formatos que el navegador muestra; una HEIC sin convertir se sigue descargando. */
+const isViewable = (mime: string) => /^image\/(jpe?g|png|webp|gif|avif|bmp|svg\+xml)$/i.test(mime);
 
 export async function openAttachment(a: { id: string; fileName: string; mime: string }) {
   const inline = /^(application\/pdf|image\/)/.test(a.mime);
@@ -127,6 +138,7 @@ export default function Attachments({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showDeleted, setShowDeleted] = useState(false);
+  const [photo, setPhoto] = useState<{ src: string; name: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const camRef = useRef<HTMLInputElement>(null);
   const muted = isLight ? "text-[#1A2219]/60" : "text-[#F5F2ED]/55";
@@ -194,11 +206,39 @@ export default function Attachments({
     onChange?.();
   };
 
+  const open = async (a: Attachment) => {
+    if (!isViewable(a.mime)) return openAttachment(a);
+    setBusy(true);
+    setError(null);
+    try {
+      setPhoto({ src: await attachmentUrl(a.id), name: a.fileName });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const closePhoto = useCallback(() => {
+    setPhoto((p) => {
+      if (p) URL.revokeObjectURL(p.src);
+      return null;
+    });
+  }, []);
+  /** El dibujo queda como otro archivo del mismo registro, con el mensaje como nota. */
+  const sendDrawing = async (blob: Blob, caption: string) => {
+    if (!photo) return;
+    const name = `dibujo sobre ${photo.name.replace(/\.[^.]+$/, "")}.jpg`;
+    await uploadAttachment(kind, entityId, new File([blob], name, { type: "image/jpeg" }), caption.slice(0, 300));
+    load();
+    onChange?.();
+  };
+
   const live = (items || []).filter((a) => !a.deletedAt);
   const deleted = (items || []).filter((a) => a.deletedAt);
 
   return (
     <div className={`rounded-xl border p-3 space-y-2.5 ${box}`}>
+      {photo && <ImageViewer src={photo.src} title={photo.name} onClose={closePhoto} onDraw={canEdit ? sendDrawing : undefined} />}
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm font-semibold font-sans flex items-center gap-1.5">
           <Paperclip className="w-3.5 h-3.5 text-[#8D996E]" /> {title}
@@ -216,7 +256,7 @@ export default function Attachments({
         <ul className="space-y-1.5">
           {live.map((a) => {
             const isLink = Boolean(a.linkUrl);
-            const openIt = () => (isLink ? window.open(a.linkUrl as string, "_blank", "noopener") : void openAttachment(a));
+            const openIt = () => (isLink ? window.open(a.linkUrl as string, "_blank", "noopener") : void open(a));
             const metaBits = [a.note, `${a.createdByName || "—"} · ${when(a.createdAt)}`];
             if (!isLink) metaBits.push(size(a.sizeBytes));
             return (
@@ -234,8 +274,8 @@ export default function Attachments({
                   <span className="block truncate font-medium">{isLink && !a.fileName ? a.linkUrl : a.fileName}</span>
                   <span className={`block text-[11px] ${muted}`}>{metaBits.filter(Boolean).join(" · ")}</span>
                 </button>
-                <button type="button" onClick={openIt} title={isLink ? "Abrir enlace" : "Abrir o descargar"} className={`p-1 cursor-pointer ${muted}`}>
-                  {isLink ? <ExternalLink className="w-3.5 h-3.5" /> : <Download className="w-3.5 h-3.5" />}
+                <button type="button" onClick={openIt} title={isLink ? "Abrir enlace" : isViewable(a.mime) ? "Ver foto" : "Abrir o descargar"} className={`p-1 cursor-pointer ${muted}`}>
+                  {isLink ? <ExternalLink className="w-3.5 h-3.5" /> : isViewable(a.mime) ? <ZoomIn className="w-3.5 h-3.5" /> : <Download className="w-3.5 h-3.5" />}
                 </button>
                 {a.canDelete && (
                   <button type="button" onClick={() => void remove(a)} title="Quitar" className={`p-1 cursor-pointer ${muted}`}>
@@ -292,7 +332,7 @@ export default function Attachments({
             <ul className="mt-1.5 space-y-1">
               {deleted.map((a) => (
                 <li key={a.id} className={`text-[11px] ${muted}`}>
-                  <button type="button" onClick={() => void openAttachment(a)} className="underline cursor-pointer">
+                  <button type="button" onClick={() => void open(a)} className="underline cursor-pointer">
                     {a.fileName}
                   </button>{" "}
                   · subió {a.createdByName || "—"} el {when(a.createdAt)} · quitó {a.deletedByName || "—"} el {when(a.deletedAt as string)}

@@ -1,5 +1,6 @@
 "use client";
 
+import LanguageSwitch from "@/components/LanguageSwitch";
 import { TEXT_SIZES, setTextSize, useTextSize } from "@/lib/textSize";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Camera, Loader2, Trash2, X } from "lucide-react";
@@ -472,6 +473,14 @@ export default function ProfileModal({
 
           {/* Se vuelve a montar cuando llega el estado del equipo: así arranca con su 24/7 y su «fuera de horario» reales. */}
           <AvailabilitySettings key={myBadge ? `${myBadge.mode}-${myBadge.manualOff}` : "cargando"} userId={user.id} isLight={isLight} onChanged={onAvailabilityChanged} />
+
+          <div className={`rounded-2xl border p-4 flex items-center justify-between gap-3 ${isLight ? "border-[#1A2219]/10" : "border-[#8D996E]/20"}`}>
+            <div>
+              <p className="text-sm font-semibold">Idioma</p>
+              <p className={`text-[11px] ${muted}`}>Se guarda en este dispositivo.</p>
+            </div>
+            <LanguageSwitch />
+          </div>
 
           <TextSizeSettings isLight={isLight} />
 
