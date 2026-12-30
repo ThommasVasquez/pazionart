@@ -885,7 +885,7 @@ export default function ContentBankSection({
           )}
         </div>
 
-        <div className={`inline-flex p-1 rounded-xl border self-start ${surface}`}>
+        <div className={`inline-flex flex-wrap max-w-full p-1 rounded-xl border self-start ${surface}`}>
           {[
             { id: "vault" as const, label: "Bóveda visual", icon: Sparkles, count: assets.length },
             { id: "calendar" as const, label: "Calendario", icon: Calendar, count: calendar.length },

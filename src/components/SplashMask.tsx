@@ -426,7 +426,7 @@ export default function SplashMask({ onClose, skippable = false, hold = 1.85 }: 
             REVELADO DE MARCA: LOGO TEXTO + LEMA
             ======================================================== */}
         <div ref={textRef} className="opacity-0 flex flex-col items-center mt-5 text-center">
-          <div className="h-7 sm:h-8 md:h-9 flex items-center drop-shadow-md">
+          <div className="h-11 sm:h-13 md:h-15 flex items-center drop-shadow-md">
             <LogoTexto
               className="h-full w-auto"
               fill={activeTheme === "floral" ? "#212B20" : "#F5F2ED"}
@@ -438,7 +438,7 @@ export default function SplashMask({ onClose, skippable = false, hold = 1.85 }: 
           </div>
 
           <span
-            className={`text-[9px] sm:text-[10px] md:text-[11px] font-mono tracking-[0.35em] uppercase mt-2 ${
+            className={`text-[13px] sm:text-[15px] md:text-[17px] font-mono tracking-[0.2em] sm:tracking-[0.3em] whitespace-nowrap uppercase mt-3 ${
               activeTheme === "floral"
                 ? "text-[#A45D41]"
                 : activeTheme === "fogon"
