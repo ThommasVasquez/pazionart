@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import {
   AtSign,
@@ -316,6 +316,40 @@ function AnnouncementMediaViewer({
   );
 }
 
+const DRAFT_KEY = "pz_ann_draft";
+
+type AnnDraft = {
+  title: string;
+  body: string;
+  priority: "normal" | "importante";
+  pinned: boolean;
+  links: AnnouncementLink[];
+  mentions: string[];
+  pollQuestion: string;
+  pollMulti: boolean;
+  pollOptions: string[];
+  deadlineLocal: string;
+  publishLocal: string;
+  expiresLocal: string;
+  savedAt: number;
+};
+
+function readAnnDraft(): AnnDraft | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(DRAFT_KEY);
+    if (!raw) return null;
+    const d = JSON.parse(raw) as AnnDraft;
+    return d && (String(d.title || "").trim() || String(d.body || "").trim()) ? d : null;
+  } catch {
+    return null;
+  }
+}
+
+function normText(s: string): string {
+  return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
 export default function AnnouncementsSection({
   user,
   team,
@@ -344,6 +378,17 @@ export default function AnnouncementsSection({
   const [body, setBody] = useState("");
   const [priority, setPriority] = useState<"normal" | "importante">("normal");
   const [pinned, setPinned] = useState(false);
+
+  const bodyRef = useRef<HTMLTextAreaElement | null>(null);
+  const pendingCaretRef = useRef<number | null>(null);
+
+  // Autocompletar @menciones dentro del texto
+  const [mentionStart, setMentionStart] = useState(-1);
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
+  const [mentionIndex, setMentionIndex] = useState(0);
+
+  // Borrador recuperable (solo anuncios nuevos)
+  const [draftAvailable, setDraftAvailable] = useState<AnnDraft | null>(() => readAnnDraft());
 
   // Power features toggles
   const [showMediaPanel, setShowMediaPanel] = useState(false);
@@ -382,6 +427,48 @@ export default function AnnouncementsSection({
   const inputCls = isLight
     ? "bg-white border-[#1A2219]/15 text-[#1A2219] placeholder:text-[#5A6258]/60"
     : "bg-[#151D14] border-[#8D996E]/25 text-[#F5F2ED] placeholder:text-[#B8B3A8]/50";
+
+  // Reposiciona el cursor tras insertar una mención (que no salte al final).
+  useEffect(() => {
+    const pos = pendingCaretRef.current;
+    if (pos == null) return;
+    pendingCaretRef.current = null;
+    const el = bodyRef.current;
+    if (el) {
+      el.focus();
+      const clamped = Math.min(pos, body.length);
+      try {
+        el.setSelectionRange(clamped, clamped);
+      } catch {}
+    }
+  }, [body]);
+
+  // Autoguarda el borrador mientras se escribe un anuncio nuevo.
+  useEffect(() => {
+    if (editingId || !showComposer) return;
+    if (!title.trim() && !body.trim()) return;
+    const t = setTimeout(() => {
+      try {
+        const draft: AnnDraft = {
+          title,
+          body,
+          priority,
+          pinned,
+          links,
+          mentions,
+          pollQuestion,
+          pollMulti,
+          pollOptions,
+          deadlineLocal,
+          publishLocal,
+          expiresLocal,
+          savedAt: Date.now(),
+        };
+        window.localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+      } catch {}
+    }, 600);
+    return () => clearTimeout(t);
+  }, [editingId, showComposer, title, body, priority, pinned, links, mentions, pollQuestion, pollMulti, pollOptions, deadlineLocal, publishLocal, expiresLocal]);
 
   const loadAnnouncements = async () => {
     try {
@@ -431,15 +518,102 @@ export default function AnnouncementsSection({
     }
   };
 
-  const handleToggleMention = (id: string, displayName: string) => {
-    setMentions((prev) => {
-      if (prev.includes(id)) return prev.filter((x) => x !== id);
-      const tag = `@${displayName.split(" ")[0]}`;
-      if (!body.includes(tag)) {
-        setBody((cur) => (cur ? `${cur} ${tag} ` : `${tag} `));
+  const mentionCandidates =
+    mentionQuery === null
+      ? ([] as { id: string; name: string }[])
+      : [{ id: "all", name: "Todos" }, ...team.map((m) => ({ id: m.id, name: m.name }))]
+          .filter((m) => {
+            const q = normText(mentionQuery);
+            return !q || normText(m.name).includes(q) || (m.id === "all" && "todos".includes(q));
+          })
+          .slice(0, 6);
+
+  const clearMentionMenu = () => {
+    setMentionQuery(null);
+    setMentionStart(-1);
+    setMentionIndex(0);
+  };
+
+  const MENTION_CHAR = /[A-Za-zÁÉÍÓÚáéíóúÑñ0-9_]/;
+
+  const updateMentionFromCaret = (el: HTMLTextAreaElement) => {
+    const caret = el.selectionStart ?? 0;
+    const value = el.value;
+    let i = caret - 1;
+    while (i >= 0 && MENTION_CHAR.test(value.charAt(i))) i--;
+    if (i >= 0 && value.charAt(i) === "@" && (i === 0 || /\s/.test(value.charAt(i - 1)))) {
+      setMentionStart(i);
+      setMentionQuery(value.slice(i + 1, caret));
+      setMentionIndex(0);
+    } else {
+      clearMentionMenu();
+    }
+  };
+
+  const applyMention = (memberId: string, displayName: string, from: number, to: number) => {
+    const tag = `@${displayName.split(" ")[0]}`;
+    const needSpace = from > 0 && !/\s/.test(body.charAt(from - 1));
+    const insert = (needSpace ? " " : "") + tag + " ";
+    setBody(body.slice(0, from) + insert + body.slice(to));
+    setMentions((prev) => (prev.includes(memberId) ? prev : [...prev, memberId]));
+    pendingCaretRef.current = from + insert.length;
+    clearMentionMenu();
+  };
+
+  const chooseMentionFromMenu = (member: { id: string; name: string }) => {
+    const el = bodyRef.current;
+    const caret = el ? el.selectionStart ?? body.length : body.length;
+    const from = mentionStart >= 0 ? mentionStart : caret;
+    applyMention(member.id, member.id === "all" ? "Todos" : member.name, from, caret);
+  };
+
+  const handleBodyKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (mentionQuery === null || mentionCandidates.length === 0) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setMentionIndex((i) => (i + 1) % mentionCandidates.length);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setMentionIndex((i) => (i - 1 + mentionCandidates.length) % mentionCandidates.length);
+    } else if (e.key === "Enter" || e.key === "Tab") {
+      e.preventDefault();
+      chooseMentionFromMenu(mentionCandidates[Math.min(mentionIndex, mentionCandidates.length - 1)]);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      clearMentionMenu();
+    }
+  };
+
+  const handleBodyPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const dt = e.clipboardData;
+    if (!dt) return;
+    const items = Array.from(dt.items || []);
+    for (const it of items) {
+      if (it.kind === "file") {
+        const f = it.getAsFile();
+        if (f && (/^(image|video|audio)\//.test(f.type) || f.type === "application/pdf")) {
+          e.preventDefault();
+          handleSelectMediaFile(f);
+          setShowMediaPanel(true);
+          return;
+        }
       }
-      return [...prev, id];
-    });
+    }
+  };
+
+  const handleToggleMention = (id: string, displayName: string) => {
+    if (mentions.includes(id)) {
+      setMentions((prev) => prev.filter((x) => x !== id));
+      return;
+    }
+    const tag = `@${displayName.split(" ")[0]}`;
+    if (body.includes(tag)) {
+      setMentions((prev) => [...prev, id]);
+      return;
+    }
+    const el = bodyRef.current;
+    const caret = el ? el.selectionStart ?? body.length : body.length;
+    applyMention(id, displayName, caret, caret);
   };
 
   const handleAddLink = () => {
@@ -481,6 +655,37 @@ export default function AnnouncementsSection({
     setShowSchedulePanel(false);
     setMentions([]);
     setShowComposer(false);
+  };
+
+  const restoreDraft = () => {
+    const d = draftAvailable;
+    if (!d) return;
+    setEditingId(null);
+    setTitle(d.title || "");
+    setBody(d.body || "");
+    setPriority(d.priority === "importante" ? "importante" : "normal");
+    setPinned(Boolean(d.pinned));
+    setLinks(Array.isArray(d.links) ? d.links : []);
+    setShowLinksPanel(Boolean(d.links && d.links.length));
+    setMentions(Array.isArray(d.mentions) ? d.mentions : []);
+    setPollQuestion(d.pollQuestion || "");
+    setPollMulti(Boolean(d.pollMulti));
+    setPollOptions(Array.isArray(d.pollOptions) && d.pollOptions.length ? d.pollOptions : ["", ""]);
+    setShowPollPanel(Boolean(d.pollQuestion));
+    setDeadlineLocal(d.deadlineLocal || "");
+    setPublishLocal(d.publishLocal || "");
+    setExpiresLocal(d.expiresLocal || "");
+    setShowSchedulePanel(Boolean(d.deadlineLocal || d.publishLocal || d.expiresLocal));
+    setShowComposer(true);
+    setDraftAvailable(null);
+    if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const discardDraft = () => {
+    try {
+      window.localStorage.removeItem(DRAFT_KEY);
+    } catch {}
+    setDraftAvailable(null);
   };
 
   const handleStartEdit = (ann: AnnouncementItem) => {
@@ -585,6 +790,12 @@ export default function AnnouncementsSection({
       }
 
       resetComposer();
+      if (!editingId) {
+        try {
+          window.localStorage.removeItem(DRAFT_KEY);
+        } catch {}
+        setDraftAvailable(null);
+      }
       await loadAnnouncements();
     } catch (err) {
       setError(
@@ -704,6 +915,33 @@ export default function AnnouncementsSection({
         )}
       </div>
 
+      {draftAvailable && !editingId && !showComposer && (
+        <div className={`p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs ${subSurface}`}>
+          <div className="flex items-center gap-2">
+            <FileText className="w-4 h-4 text-[#A45D41] shrink-0" />
+            <span>
+              Tienes un borrador sin publicar{draftAvailable.title ? ` «${draftAvailable.title}»` : ""}. ¿Lo recuperamos?
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={restoreDraft}
+              className="px-3 py-1.5 rounded-lg bg-[#A45D41] text-[#F5F2ED] font-semibold cursor-pointer"
+            >
+              Recuperar
+            </button>
+            <button
+              type="button"
+              onClick={discardDraft}
+              className={`px-3 py-1.5 rounded-lg border font-medium cursor-pointer ${muted}`}
+            >
+              Descartar
+            </button>
+          </div>
+        </div>
+      )}
+
       {error && (
         <div className="p-3 rounded-xl bg-red-500/12 border border-red-500/25 text-xs text-red-400">
           {error}
@@ -761,14 +999,48 @@ export default function AnnouncementsSection({
             className={`w-full px-4 py-2.5 rounded-xl border text-sm font-medium focus:outline-none focus:border-[#8D996E] ${inputCls}`}
           />
 
-          <textarea
-            rows={4}
-            required
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-            placeholder="Escribe el comunicado aquí... Puedes pegar enlaces (https://...) o tocar los nombres abajo para mencionar a alguien."
-            className={`w-full px-4 py-3 rounded-xl border text-xs leading-relaxed focus:outline-none focus:border-[#8D996E] ${inputCls}`}
-          />
+          <div className="relative">
+            <textarea
+              ref={bodyRef}
+              rows={4}
+              required
+              value={body}
+              onChange={(e) => {
+                setBody(e.target.value);
+                updateMentionFromCaret(e.target);
+              }}
+              onPaste={handleBodyPaste}
+              onKeyDown={handleBodyKeyDown}
+              onKeyUp={(e) => updateMentionFromCaret(e.currentTarget)}
+              onClick={(e) => updateMentionFromCaret(e.currentTarget)}
+              onSelect={(e) => updateMentionFromCaret(e.currentTarget)}
+              onBlur={() => window.setTimeout(clearMentionMenu, 120)}
+              placeholder="Escribe el comunicado aquí... Escribe @ para mencionar, pega enlaces (https://...) o pega una imagen/video."
+              className={`w-full px-4 py-3 rounded-xl border text-xs leading-relaxed focus:outline-none focus:border-[#8D996E] ${inputCls}`}
+            />
+            {mentionQuery !== null && mentionCandidates.length > 0 && (
+              <div className={`absolute z-20 left-2 right-2 mt-1 rounded-xl border shadow-lg overflow-hidden ${surface}`}>
+                {mentionCandidates.map((m, idx) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      chooseMentionFromMenu(m);
+                    }}
+                    className={`w-full flex items-center gap-2 px-3 py-2 text-xs text-left cursor-pointer ${
+                      idx === mentionIndex ? "bg-[#8D996E]/20" : "hover:bg-[#8D996E]/10"
+                    }`}
+                  >
+                    <AtSign className="w-3.5 h-3.5 text-[#A45D41] shrink-0" />
+                    <span className="font-medium truncate">
+                      {m.id === "all" ? "Todos (todo el equipo)" : m.name}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
 
           {/* Selector rápido de @menciones */}
           <div className="space-y-2">
