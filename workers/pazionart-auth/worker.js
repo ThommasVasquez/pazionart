@@ -7,7 +7,7 @@ import { handleFinance } from "./finance.js";
 import { handleTalent, talentDaily } from "./talent.js";
 import { handleCareer } from "./career.js";
 import { handleFicha, fichaDaily } from "./ficha.js";
-import { GUEST_EMAIL, guestGate, handleGuestAccess, resetDemo } from "./invitado.js";
+import { GUEST_EMAIL, GUEST_OPTIONS, demoEnv, guestGate, guestOptions, handleGuestAccess, nightlyDemo, withoutNames } from "./invitado.js";
 import { parseUbl, unzip, RETENTION_TABLE, suggestConcept } from "./einvoice.js";
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { value, configurable: true });
@@ -163,8 +163,6 @@ var PERMISSION_CAPS = {
   canManageSst: "Seguridad y salud en el trabajo (SG-SST)",
   canManageEscnna: "Prevenci\xF3n de ESCNNA: c\xF3digo de conducta, firmas y casos",
   canViewReports: "Reportes y presupuesto",
-  canViewFullAudit: "Bit\xE1cora completa",
-  canViewTeamAudit: "Bit\xE1cora operativa del equipo",
   canManageSignage: "Pantallas TV",
   canAuthorizeOvertime: "Autorizar horas extra: dar el visto bueno antes de que alguien las haga"
 };
@@ -172,9 +170,9 @@ var PERMISSION_CAPS = {
 // Quienes ven todas las fichas laborales si Sergio no dice otra cosa (además de Sandra y Sergio).
 var RECORDS_VIEWER_EMAILS = ["rachel@pazionart.com", "contabilidad@pazionart.com", "alejandro@pazionart.com"];
 var SIGNAGE_DEFAULT_EMAILS = ["sergio@pazionart.com", "rachel@pazionart.com", "contabilidad@pazionart.com"];
-// La cuenta de invitado (GUEST_EMAIL) solo existe en la base de muestra: ahí ve todo, como Dirección.
+// Dueño de la intranet: solo Sergio ve la Bitácora y Permisos. No se puede dar a nadie más, ni al invitado.
 function isPermissionsOwner(row) {
-  return [EXCLUSIVE_AVATAR_EMAIL, GUEST_EMAIL].includes(String(row?.email || "").toLowerCase()) && row?.role === "admin";
+  return String(row?.email || "").toLowerCase() === EXCLUSIVE_AVATAR_EMAIL && row?.role === "admin";
 }
 __name(isPermissionsOwner, "isPermissionsOwner");
 function readPermissions(row) {
@@ -187,7 +185,7 @@ function readPermissions(row) {
   return { modules: pick(p.modules, Object.keys(PERMISSION_MODULES)), caps: pick(p.caps, Object.keys(PERMISSION_CAPS)) };
 }
 __name(readPermissions, "readPermissions");
-// Lo que da el rol, sin los cambios de Sergio.
+// Lo que da el rol, sin los cambios de Sergio. La cuenta de invitado (GUEST_EMAIL) solo existe en la base de muestra.
 function roleCaps(row) {
   const email = String(row.email || "").toLowerCase();
   const isSandra = email === SUPERADMIN_EMAIL && row.role === "superadmin";
@@ -208,8 +206,6 @@ function roleCaps(row) {
     canManageSst: isAdminOrSuper,
     canManageEscnna: isAdminOrSuper,
     canViewReports: seesAll,
-    canViewFullAudit: seesAll,
-    canViewTeamAudit: isAdminOrSuper,
     canManageSignage: SIGNAGE_DEFAULT_EMAILS.includes(email) || email === GUEST_EMAIL,
     canAuthorizeOvertime: seesAll
   };
@@ -254,8 +250,8 @@ function formatUser(row, fallbackLastLoginIso = null) {
     canManageOperations: caps.canManageOperations,
     canManageReservations: caps.canManageReservations,
     canManageLibrary: caps.canManageLibrary,
-    canViewFullAudit: caps.canViewFullAudit,
-    canViewTeamAudit: caps.canViewTeamAudit,
+    canViewFullAudit: isPermissionsOwner(row),
+    canViewTeamAudit: isPermissionsOwner(row),
     canManagePayroll: caps.canManagePayroll,
     canViewAllRecords: caps.canViewAllRecords,
     canManagePayables: caps.canManagePayables,
@@ -267,6 +263,7 @@ function formatUser(row, fallbackLastLoginIso = null) {
     canAuthorizeOvertime: caps.canAuthorizeOvertime,
     canApproveDevices: isDeviceApprover(row),
     canManagePermissions: isPermissionsOwner(row),
+    isTop: isTopAccount(row),
     hiddenModules: hiddenModules(row),
     lastLoginAt: row.last_login_at || fallbackLastLoginIso || null,
     previousLoginAt: row.previous_login_at || null
@@ -530,7 +527,7 @@ async function pushNotificationRows(env, rows) {
       title: r.title,
       body: r.body || "",
       section: r.section || "",
-      url: "/intranet" + (r.section ? "?section=" + encodeURIComponent(r.section) + (r.kind === "chalet_order" ? "&tab=pedido" : "") + (r.kind === "meeting" && r.ref_id ? "&meeting=" + encodeURIComponent(r.ref_id) : "") : ""),
+      url: r.kind === "guest_call" ? "/reunion#" + r.ref_id : "/intranet" + (r.section ? "?section=" + encodeURIComponent(r.section) + (r.kind === "chalet_order" ? "&tab=pedido" : "") + (r.kind === "meeting" && r.ref_id ? "&meeting=" + encodeURIComponent(r.ref_id) : "") : ""),
       urgent: Boolean(r.urgent),
       unread: unreadByUser.get(r.user_id) || 1
     };
@@ -733,7 +730,7 @@ async function notifyTaskDone(env, actor, task, relay) {
 }
 __name(notifyTaskDone, "notifyTaskDone");
 function isDeviceApprover(row) {
-  return [DEVICE_APPROVER_EMAIL, GUEST_EMAIL].includes(String(row?.email || "").toLowerCase()) && row?.role === "admin";
+  return String(row?.email || "").toLowerCase() === DEVICE_APPROVER_EMAIL && row?.role === "admin";
 }
 __name(isDeviceApprover, "isDeviceApprover");
 // Usuario autenticado de cada petición (para la bitácora de actividad).
@@ -837,6 +834,7 @@ async function authenticate(request, env) {
     if (row) await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(tokenHash).run();
     return null;
   }
+  if (env.GUEST_MODE) guestPermissions(env, row);
   let deviceId = row.device_id || null;
   let deviceLabel = row.device_label || "";
   // Sesión de antes de la aprobación de dispositivos: ya estaba autorizada. Su
@@ -925,6 +923,11 @@ async function cleanupSecurityLogs(env) {
 }
 __name(cleanupSecurityLogs, "cleanupSecurityLogs");
 // Módulo que Sergio le ocultó a esta persona: su API también queda cerrada.
+// Los invitados comparten la cuenta de muestra: lo que ve cada uno va en su enlace, no en esa cuenta.
+function guestPermissions(env, row) {
+  if (env.GUEST_ACCESS?.permissions && row?.email === GUEST_EMAIL) row.permissions_json = env.GUEST_ACCESS.permissions;
+}
+__name(guestPermissions, "guestPermissions");
 async function moduleBlock(request, env) {
   if (request.method === "OPTIONS") return null;
   const url = new URL(request.url);
@@ -934,6 +937,7 @@ async function moduleBlock(request, env) {
   if (!token) return null;
   try {
     const row = await env.DB.prepare("SELECT u.email, u.role, u.permissions_json FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? LIMIT 1").bind(await sha256Hex(token)).first();
+    if (env.GUEST_MODE) guestPermissions(env, row);
     if (!row || !hiddenModules(row).includes(mod)) return null;
     return json({ ok: false, error: "No tienes acceso a " + PERMISSION_MODULES[mod].label + ". Habla con Sergio." }, 403, corsHeaders(request));
   } catch (err) {
@@ -3025,8 +3029,8 @@ var ASSISTANT_MANUAL = `GUÍA DE LA INTRANET DE PAZIONART (para responder "cómo
 - Reportes [[reports]] (solo Dirección): ventas, ocupación, gastos y resultado; presupuesto; botón "Excel para el contador".
 - Cuentas por pagar [[payables]] (solo Dirección): facturas de proveedores y servicios, abonos y recordatorios.
 - Vencimientos legales [[compliance]]: permisos, pólizas, RNT, etc., con aviso antes de vencer.
-- Bitácora [[audit]]: historial de cambios.
-- Equipo y cuentas [[users]]: crear cuentas y permisos.
+- Bitácora [[audit]] y Permisos [[permissions]]: solo los ve Sergio; a nadie más le aparecen.
+- Equipo y cuentas [[users]]: crear cuentas y claves. Los roles y permisos los cambia solo Sergio.
 - Notificaciones: campana arriba a la derecha. Se eligen tipos y se activa el push en el celular (instalando la app desde el navegador).
 - La barra izquierda se puede ensanchar arrastrando su borde.`;
 
@@ -4614,8 +4618,10 @@ function meetingVisitorState(m) {
   return meetingIsOpen(m) ? "open" : "ended";
 }
 __name(meetingVisitorState, "meetingVisitorState");
-function meetingGuestKey() {
-  return toHex(crypto.getRandomValues(new Uint8Array(20)));
+// La clave del enlace para visitantes; en las llamadas de un invitado empieza por «demo» y así se busca en la base de muestra.
+function meetingGuestKey(env) {
+  const hex = toHex(crypto.getRandomValues(new Uint8Array(20)));
+  return env?.GUEST_MODE ? "demo" + hex.slice(4) : hex;
 }
 __name(meetingGuestKey, "meetingGuestKey");
 function rtkConfigured(env) {
@@ -4816,6 +4822,16 @@ async function meetingTranscript(env, meetingId) {
   return all.sort((a, b) => ts(a) - ts(b));
 }
 __name(meetingTranscript, "meetingTranscript");
+// Un invitado abrió o programó una llamada: queda ligada a su enlace (otros invitados no la ven) y se avisa a quien lo invitó.
+async function meetingClaimGuest(env, id) {
+  const a = env.GUEST_ACCESS;
+  if (!a) return;
+  await env.DB.prepare("UPDATE meetings SET access_id = COALESCE(access_id, ?), access_name = COALESCE(access_name, ?), guest_key = COALESCE(guest_key, ?) WHERE id = ?").bind(a.id, a.name, meetingGuestKey(env), id).run();
+  const m = await env.DB.prepare("SELECT title, kind, status, scheduled_at, guest_key FROM meetings WHERE id = ?").bind(id).first();
+  const job = a.onCall?.({ key: m.guest_key, title: m.title, kind: m.kind, scheduledAt: m.status === "scheduled" ? m.scheduled_at : null })?.catch((err) => console.error(JSON.stringify({ event: "guest_call_notice_error", message: String(err) })));
+  if (job && env.__ctx?.waitUntil) env.__ctx.waitUntil(job);
+}
+__name(meetingClaimGuest, "meetingClaimGuest");
 // Si el aviso no llegó, se piden al servicio las sesiones de la reunión y sus transcripciones.
 async function meetingFetchTranscripts(env, m) {
   const appId = (await env.DB.prepare("SELECT v FROM realtime_config WHERE k = 'app_id'").first())?.v;
@@ -4927,9 +4943,9 @@ __name(meetingVisitorJoined, "meetingVisitorJoined");
 // Lo que llega de Cloudflare: inicio, entradas y salidas, fin y transcripción.
 async function meetingWebhook(env, ev) {
   const rtkId = ev?.meeting?.id;
-  if (!rtkId) return;
+  if (!rtkId) return true;
   const m = await env.DB.prepare("SELECT * FROM meetings WHERE rtk_meeting_id = ?").bind(rtkId).first();
-  if (!m) return;
+  if (!m) return false;
   const nowIso = new Date().toISOString();
   const pid = String(ev.participant?.customParticipantId || "").split(".")[0];
   const visitor = pid.startsWith("gst_") ? pid : "";
@@ -4965,6 +4981,7 @@ async function meetingWebhook(env, ev) {
       break;
     }
   }
+  return true;
 }
 __name(meetingWebhook, "meetingWebhook");
 // Orden del día: limpia y acota los puntos (título + minutos) que vienen del cliente o de la IA.
@@ -6042,12 +6059,17 @@ async function runNightlyAccounting(env) {
   return r;
 }
 __name(runNightlyAccounting, "runNightlyAccounting");
-var guestDeps = /* @__PURE__ */ __name(() => ({ json, corsHeaders, sha256Hex, makeId, authenticate, logAudit, todayBogotaIso, handle: worker_default.handleFetch }), "guestDeps");
+var guestDeps = /* @__PURE__ */ __name(() => ({ json, corsHeaders, sha256Hex, makeId, authenticate, logAudit, todayBogotaIso, handle: worker_default.handleFetch, moduleBlock, notifyUsers, capLabels: PERMISSION_CAPS,
+  // Quien aprueba los cambios de los invitados: el mismo que autoriza dispositivos.
+  approverId: async (env) => (await env.DB.prepare("SELECT id FROM users WHERE email = ? AND role = 'admin' AND disabled = 0 LIMIT 1").bind(DEVICE_APPROVER_EMAIL).first())?.id || null,
+  videoSetup: async (env, origin) => rtkVisitorPreset(env, await rtkSetup(env, origin))
+}), "guestDeps");
 var worker_default = {
   async scheduled(event, env, ctx) {
     env = { ...env, __ctx: ctx };
     ctx.waitUntil(pushDueNotifications(env).catch((err) => console.error(JSON.stringify({ event: "push_cron_error", message: String(err) }))));
     ctx.waitUntil(meetingSweep(env).catch((err) => console.error(JSON.stringify({ event: "meeting_cron_error", message: String(err) }))));
+    if (env.DEMO_DB) ctx.waitUntil(meetingSweep({ ...demoEnv(env), __ctx: ctx }).catch((err) => console.error(JSON.stringify({ event: "guest_meeting_cron_error", message: String(err) }))));
     const sched = new Date(event.scheduledTime);
     if (sched.getUTCHours() === 13 && sched.getUTCMinutes() < 5) {
       ctx.waitUntil(remindPayables(env).catch((err) => console.error(JSON.stringify({ event: "payables_cron_error", message: String(err) }))));
@@ -6070,7 +6092,7 @@ var worker_default = {
     }
     // 2:30 a. m. en Colombia: la base de muestra de los invitados vuelve a quedar como nueva.
     if (env.DEMO_DB && sched.getUTCHours() === 7 && sched.getUTCMinutes() >= 30 && sched.getUTCMinutes() < 35) {
-      ctx.waitUntil(resetDemo(env, ctx, guestDeps()).catch((err) => console.error(JSON.stringify({ event: "demo_reset_error", message: String(err) }))));
+      ctx.waitUntil(nightlyDemo(env, ctx, guestDeps()).catch((err) => console.error(JSON.stringify({ event: "demo_reset_error", message: String(err) }))));
     }
     if (sched.getUTCHours() === 13 && sched.getUTCMinutes() < 5 && sched.getUTCDay() === 1) {
       ctx.waitUntil(remindBackupDownload(env).catch((err) => console.error(JSON.stringify({ event: "backup_reminder_error", message: String(err) }))));
@@ -6085,7 +6107,7 @@ var worker_default = {
     // Modo invitado: la petición sigue con la base de muestra, nunca con la de la empresa.
     const guest = await guestGate(request, env, ctx, guestDeps());
     if (guest?.response) return guest.response;
-    if (guest) return worker_default.handleFetch(guest.request, guest.env, ctx);
+    if (guest) return withoutNames(await worker_default.handleFetch(guest.request, guest.env, ctx), new URL(request.url).pathname);
     try {
       response = await moduleBlock(request, env);
       if (!response) response = await worker_default.handleFetch(request, env, ctx);
@@ -6330,9 +6352,17 @@ var worker_default = {
           const perms = readPermissions(r);
           return { id: r.id, name: r.name, email: r.email, role: r.role, jobTitle: r.job_title || "", roleCaps: roleCaps(r), caps: perms.caps, modules: perms.modules };
         });
+        // Invitados: cada enlace vigente tiene los suyos (sobre la muestra; Bitácora y Permisos nunca los ven).
+        const guestCaps = { ...roleCaps({ email: GUEST_EMAIL, role: "admin" }), ...Object.fromEntries(Object.keys(GUEST_OPTIONS).map((k) => [k, true])) };
+        const guests = ((await env.DB.prepare("SELECT id, name, expires_at, permissions_json FROM guest_access WHERE revoked_at IS NULL AND expires_at > ? ORDER BY created_at DESC LIMIT 100").bind(new Date().toISOString()).all()).results || []).map((g) => {
+          const perms = readPermissions(g);
+          return { id: g.id, name: g.name, email: "", role: "guest", jobTitle: "", guest: true, expiresAt: g.expires_at, roleCaps: guestCaps, caps: { ...perms.caps, ...guestOptions(g.permissions_json) }, modules: perms.modules };
+        });
         return json({
           ok: true,
           people,
+          guests,
+          guestCaps: Object.entries(GUEST_OPTIONS).map(([id, label]) => ({ id, label })),
           modules: Object.entries(PERMISSION_MODULES).map(([id, m]) => ({ id, label: m.label })),
           caps: Object.entries(PERMISSION_CAPS).map(([id, label]) => ({ id, label }))
         }, 200, cors);
@@ -6347,7 +6377,8 @@ var worker_default = {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
         if (!authUser.canManagePermissions) return json({ ok: false, error: "Solo Sergio administra los permisos." }, 403, cors);
-        const target = await env.DB.prepare("SELECT id, email, name, role, permissions_json FROM users WHERE id = ? LIMIT 1").bind(permMatch[1]).first();
+        const guest = permMatch[1].startsWith("gac_") ? await env.DB.prepare("SELECT id, name, permissions_json FROM guest_access WHERE id = ? AND revoked_at IS NULL").bind(permMatch[1]).first() : null;
+        const target = guest ? { ...guest, email: GUEST_EMAIL, role: "admin" } : await env.DB.prepare("SELECT id, email, name, role, permissions_json FROM users WHERE id = ? LIMIT 1").bind(permMatch[1]).first();
         if (!target) return json({ ok: false, error: "Persona no encontrada." }, 404, cors);
         if (isPermissionsOwner(target)) return json({ ok: false, error: "Tu cuenta siempre tiene todos los permisos." }, 400, cors);
         const body = await request.json().catch(() => null) || {};
@@ -6358,8 +6389,11 @@ var worker_default = {
         const modules = {};
         for (const k of Object.keys(PERMISSION_MODULES)) if (body.modules?.[k] === false) modules[k] = false;
         const before = readPermissions(target);
-        await env.DB.prepare("UPDATE users SET permissions_json = ? WHERE id = ?").bind(JSON.stringify({ modules, caps }), target.id).run();
+        const options = {}, optionsBefore = guest ? guestOptions(guest.permissions_json) : {};
+        if (guest) for (const k of Object.keys(GUEST_OPTIONS)) if (body.caps?.[k] === false) options[k] = false;
+        await env.DB.prepare("UPDATE " + (guest ? "guest_access" : "users") + " SET permissions_json = ? WHERE id = ?").bind(JSON.stringify(guest ? { modules, caps, options } : { modules, caps }), target.id).run();
         const changes = [];
+        if (guest) for (const k of Object.keys(GUEST_OPTIONS)) if (options[k] !== optionsBefore[k]) changes.push((options[k] === false ? "ya no puede: " : "puede: ") + GUEST_OPTIONS[k].split(":")[0]);
         for (const k of Object.keys(PERMISSION_MODULES)) {
           const was = before.modules[k] !== false, now = modules[k] !== false;
           if (was !== now) changes.push((now ? "ve " : "sin ") + PERMISSION_MODULES[k].label);
@@ -6368,8 +6402,8 @@ var worker_default = {
           const was = before.caps[k] ?? base[k], now = caps[k] ?? base[k];
           if (was !== now) changes.push((now ? "puede: " : "ya no puede: ") + PERMISSION_CAPS[k].split(":")[0]);
         }
-        await logAudit(env, authUser, { action: "permissions_updated", category: "users", targetLabel: target.name + " (" + target.email + ")", details: changes.length ? changes.join(" \xB7 ") : "Sin cambios" });
-        return json({ ok: true, caps, modules }, 200, cors);
+        await logAudit(env, authUser, { action: "permissions_updated", category: "users", targetLabel: target.name + (guest ? " (invitado)" : " (" + target.email + ")"), details: changes.length ? changes.join(" \xB7 ") : "Sin cambios" });
+        return json({ ok: true, caps: { ...caps, ...options }, modules }, 200, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "permissions_update_error", message: String(err) }));
         return json({ ok: false, error: "No se pudieron guardar los permisos." }, 500, cors);
@@ -6492,7 +6526,9 @@ var worker_default = {
       const raw = new Uint8Array(await request.arrayBuffer());
       if (!await rtkVerify(env, raw, request.headers.get("rtk-signature"))) return json({ ok: false }, 401, cors);
       try {
-        await meetingWebhook(env, safeJsonParse(new TextDecoder().decode(raw), null));
+        const ev = safeJsonParse(new TextDecoder().decode(raw), null);
+        // Las llamadas de los invitados viven en la base de muestra.
+        if (!await meetingWebhook(env, ev) && env.DEMO_DB) await meetingWebhook({ ...demoEnv(env), __ctx: ctx }, ev);
       } catch (err) {
         console.error(JSON.stringify({ event: "meeting_webhook_error", message: String(err?.message || err) }));
         return json({ ok: false }, 500, cors);
@@ -6510,7 +6546,7 @@ var worker_default = {
         const termsError = () => json({ ok: false, code: "terms", error: "Acepta las normas de uso para entrar a las reuniones." }, 403, cors);
         const notReady = () => json({ ok: false, code: "setup", error: "Las reuniones todav\xEDa no est\xE1n activadas (falta el token del servicio de video)." }, 503, cors);
         const invitedOf = (m) => m.invited ? safeJsonParse(m.invited, []) || [] : null;
-        const canSee = (m, mine) => oversight || m.created_by === authUser.id || !m.invited || invitedOf(m).includes(authUser.id) || mine;
+        const canSee = (m, mine) => (!env.GUEST_ACCESS || !m.access_id || m.access_id === env.GUEST_ACCESS.id) && (oversight || m.created_by === authUser.id || !m.invited || invitedOf(m).includes(authUser.id) || mine);
         const isOpen = meetingIsOpen;
         const out = (m, people, guests) => {
           const acta = safeJsonParse(m.acta_json, null);
@@ -6589,7 +6625,7 @@ var worker_default = {
             }
           }
           if (!title) title = kind === "audio" ? "Llamada del equipo" : "Reuni\xF3n del equipo";
-          const guestKey = body.guests === true && !room ? meetingGuestKey() : null;
+          const guestKey = env.GUEST_ACCESS || body.guests === true && !room ? meetingGuestKey(env) : null;
           if (invited && !invited.length && !guestKey) return json({ ok: false, error: "Invita al menos a una persona." }, 400, cors);
           const plannedMinutes = Number.isFinite(+body.plannedMinutes) && +body.plannedMinutes > 0 ? Math.min(600, Math.round(+body.plannedMinutes)) : null;
           const agenda = normalizeAgenda(body.agenda);
@@ -6601,6 +6637,7 @@ var worker_default = {
             const id2 = makeId("mtg");
             await env.DB.prepare("INSERT INTO meetings (id, title, kind, created_by, invited, status, started_at, scheduled_at, planned_minutes, agenda_json, updated_at) VALUES (?, ?, ?, ?, ?, 'scheduled', ?, ?, ?, ?, ?)").bind(id2, title, kind, authUser.id, invited ? JSON.stringify(invited) : null, nowIso, scheduledAt, plannedMinutes, agendaJson, nowIso).run();
             if (guestKey) await env.DB.prepare("UPDATE meetings SET guest_key = ? WHERE id = ?").bind(guestKey, id2).run();
+            await meetingClaimGuest(env, id2);
             const targets2 = invited || ((await env.DB.prepare("SELECT id FROM users WHERE disabled = 0").all()).results || []).map((u) => u.id);
             const who2 = authUser.name || "Alguien";
             const when2 = new Date(Date.parse(scheduledAt) - 5 * 36e5).toISOString().slice(0, 16).replace("T", " ");
@@ -6633,6 +6670,7 @@ var worker_default = {
           if (room) stmts.push(...chatInsertStmts(env, room.id, authUser.id, { kind: "call", text: kind === "audio" ? "Llamada" : "Videollamada", meetingId: id }, nowIso));
           const res = await env.DB.batch(stmts);
           if (guestKey) await env.DB.prepare("UPDATE meetings SET guest_key = ? WHERE id = ?").bind(guestKey, id).run();
+          await meetingClaimGuest(env, id);
           const who = authUser.name || "Alguien";
           const what = kind === "audio" ? "llamada" : "videollamada";
           const targets = invited || ((await env.DB.prepare("SELECT id FROM users WHERE disabled = 0").all()).results || []).map((u) => u.id);
@@ -6691,7 +6729,7 @@ var worker_default = {
           if (!rtkConfigured(env)) return notReady();
           await rtkVisitorPreset(env, await rtkSetup(env, url.origin));
           if (!m.guest_key) {
-            await env.DB.prepare("UPDATE meetings SET guest_key = ? WHERE id = ? AND guest_key IS NULL").bind(meetingGuestKey(), m.id).run();
+            await env.DB.prepare("UPDATE meetings SET guest_key = ? WHERE id = ? AND guest_key IS NULL").bind(meetingGuestKey(env), m.id).run();
             await logAudit(env, authUser, { action: "meeting_guest_link", category: "messages", targetLabel: m.title, details: "Cre\xF3 un enlace para visitantes" });
           }
           const key = (await env.DB.prepare("SELECT guest_key FROM meetings WHERE id = ?").bind(m.id).first())?.guest_key;
@@ -6720,6 +6758,7 @@ var worker_default = {
           const rtkIdS = createdS.data?.id;
           if (!rtkIdS) return json({ ok: false, error: "El servicio de video no cre\xF3 la sala." }, 502, cors);
           await env.DB.prepare("UPDATE meetings SET status = 'waiting', rtk_meeting_id = ?, started_at = ?, updated_at = ? WHERE id = ?").bind(rtkIdS, nowIso, nowIso, m.id).run();
+          await meetingClaimGuest(env, m.id);
           const invitedS = invitedOf(m);
           const targetsS = invitedS || ((await env.DB.prepare("SELECT id FROM users WHERE disabled = 0").all()).results || []).map((u) => u.id);
           const whoS = authUser.name || "Alguien";
@@ -6734,7 +6773,9 @@ var worker_default = {
           if (!isOpen(m)) return json({ ok: false, code: "ended", error: "Esta reuni\xF3n ya termin\xF3." }, 409, cors);
           const cfg = await rtkSetup(env, url.origin);
           const host = m.created_by === authUser.id || oversight;
-          const mine = people.find((p) => p.user_id === authUser.id);
+          // Los invitados comparten cuenta: cada quien entra como una persona más, con el nombre de su enlace, sin sacar a otro.
+          const shared = env.GUEST_ACCESS;
+          const mine = shared ? null : people.find((p) => p.user_id === authUser.id);
           let token = null, pid = mine?.rtk_participant_id || null;
           if (pid) {
             // Una sola conexión por persona: si ya estaba dentro (otra pestaña, otro equipo o una conexión que quedó colgada), se cierra antes de entrar de nuevo.
@@ -6750,7 +6791,7 @@ var worker_default = {
             const p = await rtkCall(env, "/" + cfg.app_id + "/meetings/" + m.rtk_meeting_id + "/participants", {
               method: "POST",
               // Sin foto, el campo no se envía (no como null).
-              body: JSON.stringify({ custom_participant_id: authUser.id, preset_name: host ? RTK_PRESET_HOST : RTK_PRESET_GUEST, name: authUser.name || "Equipo Pazionart", ...(pic ? { picture: pic } : {}), token: { expires_on: new Date(Date.now() + MEETING_OPEN_MS).toISOString() } })
+              body: JSON.stringify({ custom_participant_id: authUser.id + (shared ? "." + makeId("inv") : ""), preset_name: host ? RTK_PRESET_HOST : RTK_PRESET_GUEST, name: shared?.name || authUser.name || "Equipo Pazionart", ...(pic ? { picture: pic } : {}), token: { expires_on: new Date(Date.now() + MEETING_OPEN_MS).toISOString() } })
             });
             token = p.data?.token || null;
             pid = p.data?.id || null;
@@ -7000,8 +7041,8 @@ var worker_default = {
           const people = (peopleRes.results || []).map((p) => ({ id: p.id, name: p.name, avatarUrl: p.avatar_url || null, jobTitle: p.job_title || "" }));
           // Reuniones en curso que esta persona puede ver (para el aviso en la pestaña Reuniones).
           const liveRow = await env.DB.prepare(
-            "SELECT COUNT(*) AS n FROM meetings WHERE ((status = 'live' AND started_at > ?) OR (status = 'waiting' AND started_at > ?)) AND (? = 1 OR created_by = ? OR invited IS NULL OR invited LIKE ?)"
-          ).bind(new Date(Date.now() - MEETING_OPEN_MS).toISOString(), new Date(Date.now() - MEETING_WAIT_MS).toISOString(), oversight ? 1 : 0, authUser.id, '%"' + authUser.id + '"%').first().catch(() => null);
+            "SELECT COUNT(*) AS n FROM meetings WHERE ((status = 'live' AND started_at > ?) OR (status = 'waiting' AND started_at > ?)) AND (? = 1 OR created_by = ? OR invited IS NULL OR invited LIKE ?)" + (env.GUEST_ACCESS ? " AND (access_id IS NULL OR access_id = ?)" : "")
+          ).bind(new Date(Date.now() - MEETING_OPEN_MS).toISOString(), new Date(Date.now() - MEETING_WAIT_MS).toISOString(), oversight ? 1 : 0, authUser.id, '%"' + authUser.id + '"%', ...(env.GUEST_ACCESS ? [env.GUEST_ACCESS.id] : [])).first().catch(() => null);
           return json({ ok: true, rooms: out, people, me: { id: authUser.id, oversight, terms: { version: Number(termsRow?.version || 0), at: termsRow?.accepted_at || null } }, termsVersion: CHAT_TERMS_VERSION, unreadTotal, meetingsLive: Number(liveRow?.n || 0), serverTime: nowIso }, 200, cors);
         }
 
@@ -11053,6 +11094,8 @@ var worker_default = {
         let nextRole = body?.role !== void 0 ? String(body.role).trim() : target.role;
         if (!nextName) return json({ ok: false, error: "El nombre no puede estar vac\xEDo." }, 400, cors);
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail) || nextEmail === GUEST_EMAIL && target.email !== GUEST_EMAIL) return json({ ok: false, error: "Correo electr\xF3nico inv\xE1lido." }, 400, cors);
+        // De ese correo depende quién manda: ni se le quita a Dirección ni lo toma otra cuenta.
+        if (nextEmail !== target.email && (isTopAccount(target) || isTopAccount({ email: nextEmail }))) return json({ ok: false, error: "El correo de las cuentas de Direcci\xF3n no se cambia." }, 400, cors);
         if (target.email === SUPERADMIN_EMAIL) {
           if (nextDisabled === 1) return json({ ok: false, error: "No puedes desactivar tu propia cuenta administradora." }, 400, cors);
           nextRole = "superadmin";
@@ -12393,27 +12436,11 @@ var worker_default = {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManagePermissions) return json({ ok: false, error: "Solo Sergio ve la bit\xE1cora." }, 403, cors);
         const category = url.searchParams.get("category");
-        let res;
-        if (authUser.canViewFullAudit) {
-          if (category && category !== "all") {
-            res = await env.DB.prepare("SELECT * FROM audit_logs WHERE category = ? ORDER BY created_at DESC LIMIT 150").bind(category).all();
-          } else {
-            res = await env.DB.prepare("SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 150").all();
-          }
-        } else if (authUser.canViewTeamAudit) {
-          if (category && category !== "all") {
-            res = await env.DB.prepare(
-              "SELECT * FROM audit_logs WHERE category = ? AND (category IN ('operations', 'reservations', 'library', 'phones') OR actor_id = ?) ORDER BY created_at DESC LIMIT 150"
-            ).bind(category, authUser.id).all();
-          } else {
-            res = await env.DB.prepare(
-              "SELECT * FROM audit_logs WHERE category IN ('operations', 'reservations', 'library', 'phones') OR actor_id = ? ORDER BY created_at DESC LIMIT 150"
-            ).bind(authUser.id).all();
-          }
-        } else {
-          res = await env.DB.prepare("SELECT * FROM audit_logs WHERE actor_id = ? ORDER BY created_at DESC LIMIT 100").bind(authUser.id).all();
-        }
+        const res = category && category !== "all"
+          ? await env.DB.prepare("SELECT * FROM audit_logs WHERE category = ? ORDER BY created_at DESC LIMIT 150").bind(category).all()
+          : await env.DB.prepare("SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 150").all();
         return json({ ok: true, logs: res.results || [] }, 200, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_audit_error", message: String(err) }));
@@ -12563,13 +12590,13 @@ var worker_default = {
       try {
         const body = await request.json().catch(() => null) || {};
         const key = String(body.key || "");
-        const m = /^[a-f0-9]{40}$/.test(key) ? await env.DB.prepare("SELECT m.*, u.name AS host_name FROM meetings m LEFT JOIN users u ON u.id = m.created_by WHERE m.guest_key = ?").bind(key).first() : null;
+        const m = /^(demo[a-f0-9]{36}|[a-f0-9]{40})$/.test(key) ? await env.DB.prepare("SELECT m.*, u.name AS host_name FROM meetings m LEFT JOIN users u ON u.id = m.created_by WHERE m.guest_key = ?").bind(key).first() : null;
         if (!m) return json({ ok: false, code: "invalid", error: "Este enlace no es v\xE1lido o ya lo desactivaron." }, 404, cors);
         const state = meetingVisitorState(m);
         if (url.pathname === "/api/public/meeting") {
           // Terminada, el enlace ya no cuenta nada de la reuni\xF3n.
           if (state === "ended") return json({ ok: true, state }, 200, cors);
-          return json({ ok: true, state, title: m.title, kind: m.kind, host: m.host_name || "Pazionart", scheduledAt: m.scheduled_at || null }, 200, cors);
+          return json({ ok: true, state, title: m.title, kind: m.kind, host: m.access_name || m.host_name || "Pazionart", scheduledAt: m.scheduled_at || null }, 200, cors);
         }
         if (state === "ended") return json({ ok: false, code: "ended", error: "Esta reuni\xF3n ya termin\xF3 y el enlace dej\xF3 de servir." }, 410, cors);
         if (state === "scheduled") return json({ ok: false, code: "scheduled", error: "La reuni\xF3n todav\xEDa no empieza." }, 409, cors);
@@ -12582,7 +12609,8 @@ var worker_default = {
         await rtkVisitorPreset(env, cfg);
         const base = "/" + cfg.app_id + "/meetings/" + m.rtk_meeting_id;
         let pass = /^[a-f0-9]{40}$/.test(String(body.pass || "")) ? String(body.pass) : "";
-        const back = pass ? await env.DB.prepare("SELECT * FROM meeting_guests WHERE meeting_id = ? AND pass_hash = ? AND name = ?").bind(m.id, await sha256Hex(pass), name).first() : null;
+        let back = pass ? await env.DB.prepare("SELECT * FROM meeting_guests WHERE meeting_id = ? AND pass_hash = ?").bind(m.id, await sha256Hex(pass)).first() : null;
+        if (back && back.name !== name && back.name.replace(/ \d+$/, "") !== name) back = null;
         let token = null;
         if (back?.rtk_participant_id) {
           // Vuelve desde el mismo navegador: se cierra la conexi\xF3n anterior para no aparecer dos veces.
@@ -12592,15 +12620,19 @@ var worker_default = {
         if (!token) {
           const n = Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM meeting_guests WHERE meeting_id = ?").bind(m.id).first())?.n) || 0;
           if (n >= MEETING_MAX_VISITORS) return json({ ok: false, error: "Esta reuni\xF3n ya no recibe m\xE1s visitantes." }, 429, cors);
+          // Dos personas con el mismo nombre: la segunda queda como «Ana 2», para distinguirlas en la sala y en el acta.
+          const taken = new Set(((await env.DB.prepare("SELECT name FROM meeting_guests WHERE meeting_id = ?").bind(m.id).all()).results || []).map((g) => g.name.toLowerCase()));
+          let called = name;
+          for (let k = 2; taken.has(called.toLowerCase()); k++) called = name + " " + k;
           const id = makeId("gst");
           pass = meetingGuestKey();
           const p = await rtkCall(env, base + "/participants", {
             method: "POST",
-            body: JSON.stringify({ custom_participant_id: id, preset_name: RTK_PRESET_VISITOR, name: name + " (visitante)", token: { expires_on: new Date(Date.now() + MEETING_OPEN_MS).toISOString() } })
+            body: JSON.stringify({ custom_participant_id: id, preset_name: RTK_PRESET_VISITOR, name: called + " (visitante)", token: { expires_on: new Date(Date.now() + MEETING_OPEN_MS).toISOString() } })
           });
           token = p.data?.token || null;
           if (!token) return json({ ok: false, error: "El servicio de video no dio acceso. Intenta de nuevo." }, 502, cors);
-          await env.DB.prepare("INSERT INTO meeting_guests (id, meeting_id, name, pass_hash, rtk_participant_id, consent_at) VALUES (?, ?, ?, ?, ?, ?)").bind(id, m.id, name, await sha256Hex(pass), p.data?.id || null, nowIso).run();
+          await env.DB.prepare("INSERT INTO meeting_guests (id, meeting_id, name, pass_hash, rtk_participant_id, consent_at) VALUES (?, ?, ?, ?, ?, ?)").bind(id, m.id, called, await sha256Hex(pass), p.data?.id || null, nowIso).run();
         }
         return json({ ok: true, token, pass, kind: m.kind, title: m.title }, 200, cors);
       } catch (err) {

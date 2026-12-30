@@ -37,6 +37,8 @@ export interface PazionartUser {
   avatarUrl?: string | null;
   canChangeOwnPassword?: boolean;
   canManageUsers?: boolean;
+  /** Cuenta de Dirección. */
+  isTop?: boolean;
   lastLoginAt?: string | null;
   previousLoginAt?: string | null;
 }
@@ -1187,8 +1189,8 @@ export default function AccountModal({
                     {adminUsers.map((u) => {
                       const isSelf =
                         u.id === user.id ||
-                        u.email === "sandra@pazionart.com" ||
-                        u.email === "sergio@pazionart.com";
+                        u.role === "superadmin" ||
+                        Boolean(u.isTop);
                       const isBusy = busyUserId === u.id;
                       const isEditing = editingUserId === u.id;
                       const isResettingPw = resetPwUserId === u.id;

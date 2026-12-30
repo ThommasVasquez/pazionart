@@ -185,7 +185,7 @@ function Visit({ k }: { k: string }) {
             )}
             <div>
               <label htmlFor="visit-name" className="block text-sm font-semibold mb-1.5">
-                Tu nombre
+                Nombre y apellido
               </label>
               <input
                 id="visit-name"
@@ -195,7 +195,7 @@ function Visit({ k }: { k: string }) {
                 autoComplete="name"
                 required
                 minLength={2}
-                placeholder="Como quieres que te vean"
+                placeholder="Así te verán los demás"
                 className={`w-full rounded-xl border px-3.5 py-2.5 text-base focus:outline-none focus:ring-2 focus:ring-[#A45D41]/40 ${field}`}
               />
             </div>

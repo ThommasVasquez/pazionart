@@ -21,8 +21,8 @@ export interface PazionartUser {
   canManageOperations?: boolean;
   canManageReservations?: boolean;
   canManageLibrary?: boolean;
-  canViewFullAudit?: boolean;
-  canViewTeamAudit?: boolean;
+  /** Cuenta de Dirección: solo Sergio la edita. */
+  isTop?: boolean;
   canManagePayroll?: boolean;
   /** Ver la ficha laboral de todos en solo lectura (Sergio la da o la quita en Permisos). */
   canViewAllRecords?: boolean;
@@ -33,7 +33,7 @@ export interface PazionartUser {
   canViewReports?: boolean;
   /** Solo Sergio: autoriza dispositivos y ve la actividad de todo el equipo. */
   canApproveDevices?: boolean;
-  /** Solo Sergio: decide qué módulos ve y qué administra cada persona. */
+  /** Solo Sergio: ve la Bitácora y decide qué módulos ve y qué administra cada persona (e invitados). */
   canManagePermissions?: boolean;
   canManageSignage?: boolean;
   /** Puede dar el visto bueno a horas extra antes de que se hagan. */
@@ -1041,7 +1041,7 @@ export const CONTENT_MOOD_LABELS: Record<string, string> = {
 export const CONTENT_STATUS_LABELS: Record<string, string> = {
   idea: "Idea",
   produccion: "En producción",
-  revision: "Revisión Sandra",
+  revision: "Revisión Dirección",
   aprobado: "Aprobado",
   publicado: "Publicado",
 };
@@ -1502,6 +1502,26 @@ export const SHOP_PAYMENT_LABELS: Record<string, string> = {
 /** La tienda responde en el mismo sitio; en modo invitado, en el servidor de la muestra. */
 const shopBase = () => (isGuestMode() ? getApiBase() : "");
 
+/** Lo que hizo un invitado y espera aprobación (o ya se decidió). */
+export interface GuestChange {
+  id: string;
+  title: string;
+  status: "pendiente" | "aplicando" | "aprobado" | "rechazado" | "error" | "vencido";
+  result: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+}
+export interface GuestChangeDetail extends GuestChange {
+  guest: string;
+  /** [campo, valor] en español. */
+  details: [string, string][];
+}
+
+/** En modo invitado, un cambio que quedó por aprobar se avisa en la franja de arriba, venga de donde venga. */
+export function noteGuestPending(data: unknown) {
+  if ((data as { code?: string } | null)?.code === "guest_pending") window.dispatchEvent(new Event("pz-guest-pending"));
+}
+
 export async function shopFetch<T>(
   path: string,
   options: RequestInit = {}
@@ -1525,6 +1545,7 @@ export async function shopFetch<T>(
     error?: string;
   };
   if (!res.ok || data.ok === false) {
+    noteGuestPending(data);
     throw new Error(data.error || "No se pudo completar la operación en tienda.");
   }
   return data;
@@ -1733,6 +1754,7 @@ export async function intranetFetch<T>(
   };
 
   if (!res.ok || data.ok === false) {
+    noteGuestPending(data);
     throw new IntranetApiError(data.error || "No se pudo completar la solicitud.", res.status, data as Record<string, unknown>);
   }
 

@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { intranetFetch } from "@/lib/intranet";
 
-export type NotificationKind = "mention" | "task_assigned" | "task_done" | "content_assigned" | "apaziona" | "comment" | "reservation" | "payroll" | "payables" | "maintenance" | "compliance" | "inventory" | "chalet_order" | "device_request";
+export type NotificationKind = "mention" | "task_assigned" | "task_done" | "content_assigned" | "apaziona" | "comment" | "reservation" | "payroll" | "payables" | "maintenance" | "compliance" | "inventory" | "chalet_order" | "device_request" | "guest_change" | "guest_call";
 
 export interface NotificationItem {
   id: string;

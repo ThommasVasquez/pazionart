@@ -117,7 +117,8 @@ self.addEventListener("notificationclick", (event) => {
   const target = new URL(url || SHELL_URL, self.location.origin).href;
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
-      const open = list.find((c) => new URL(c.url).pathname.startsWith("/intranet"));
+      // La llamada de un invitado se abre en su propia página, no dentro de la intranet.
+      const open = new URL(target).pathname.startsWith("/intranet") && list.find((c) => new URL(c.url).pathname.startsWith("/intranet"));
       if (open) {
         const params = new URL(target).searchParams;
         open.postMessage({ type: "pz-navigate", section, room: room || null, tab: params.get("tab"), meeting: params.get("meeting") });

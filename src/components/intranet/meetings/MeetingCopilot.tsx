@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  GripVertical,
   Pause,
   Play,
   SkipBack,
@@ -13,6 +14,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import type { AgendaItem } from "@/lib/meetings";
+import { useFloating } from "./useFloating";
 
 const clock = (s: number) => {
   const sign = s < 0 ? "-" : "";
@@ -25,6 +27,7 @@ const clock = (s: number) => {
 /**
  * Copiloto de la reunión: un teleprompter que lleva el orden del día y los tiempos de cada punto.
  * El reloj corre en tu dispositivo; quien dirige la reunión lo usa para marcar el ritmo.
+ * Se arrastra desde su encabezado (o desde la pastilla cuando está minimizado) para que no tape a nadie.
  */
 export default function MeetingCopilot({
   agenda,
@@ -42,6 +45,7 @@ export default function MeetingCopilot({
     : 0;
 
   const [collapsed, setCollapsed] = useState(false);
+  const { attach, style: spot, handle, dragging, wasDragged } = useFloating("pz_copilot_spot");
   const [running, setRunning] = useState(false);
   const [total, setTotal] = useState(0);
   const [per, setPer] = useState<number[]>(() => items.map(() => 0));
@@ -80,33 +84,46 @@ export default function MeetingCopilot({
 
   if (collapsed) {
     return (
-      <button
-        type="button"
-        onClick={() => setCollapsed(false)}
-        className="absolute top-3 right-3 z-20 flex items-center gap-2 rounded-full bg-[#1A231A]/90 backdrop-blur px-3 py-2 text-xs font-semibold text-[#F5F2ED] shadow-lg border border-[#F5F2ED]/10 cursor-pointer"
-        aria-label="Abrir copiloto"
-      >
-        <Sparkles className="w-4 h-4" style={{ color: accent }} />
-        <span className="tabular-nums" style={{ color: overTotal ? accent : undefined }}>
-          {clock(total)}
-          {totalBudget > 0 && <span className="text-[#F5F2ED]/50"> / {clock(totalBudget)}</span>}
-        </span>
-        <ChevronDown className="w-4 h-4 text-[#F5F2ED]/60" />
-      </button>
+      <div ref={attach} style={spot} className="absolute z-20">
+        <button
+          type="button"
+          onClick={() => !wasDragged() && setCollapsed(false)}
+          {...handle}
+          className={`flex items-center gap-2 rounded-full bg-[#1A231A]/90 backdrop-blur pl-2 pr-3 py-2 text-xs font-semibold text-[#F5F2ED] shadow-lg border border-[#F5F2ED]/10 select-none ${dragging ? "cursor-grabbing" : "cursor-pointer"}`}
+          aria-label="Abrir copiloto"
+          title="Toca para abrir; arrastra para mover"
+        >
+          <GripVertical className="w-4 h-4 text-[#F5F2ED]/45" />
+          <Sparkles className="w-4 h-4" style={{ color: accent }} />
+          <span className="tabular-nums" style={{ color: overTotal ? accent : undefined }}>
+            {clock(total)}
+            {totalBudget > 0 && <span className="text-[#F5F2ED]/50"> / {clock(totalBudget)}</span>}
+          </span>
+          <ChevronDown className="w-4 h-4 text-[#F5F2ED]/60" />
+        </button>
+      </div>
     );
   }
 
   return (
-    <div className="absolute top-3 right-3 z-20 w-[min(92vw,340px)] rounded-2xl bg-[#121A11]/95 backdrop-blur text-[#F5F2ED] shadow-2xl border border-[#F5F2ED]/10 overflow-hidden">
-      <div className="flex items-center gap-2 px-3.5 py-2.5 border-b border-[#F5F2ED]/10">
+    <div ref={attach} style={spot} className="absolute z-20 w-[min(92vw,340px)] flex flex-col rounded-2xl bg-[#121A11]/95 backdrop-blur text-[#F5F2ED] shadow-2xl border border-[#F5F2ED]/10 overflow-hidden">
+      <div
+        {...handle}
+        tabIndex={0}
+        role="group"
+        aria-label="Copiloto. Arrástralo o usa las flechas para moverlo"
+        title="Arrastra para mover"
+        className={`shrink-0 flex items-center gap-2 pl-2 pr-3.5 py-2.5 border-b border-[#F5F2ED]/10 select-none ${dragging ? "cursor-grabbing" : "cursor-grab"}`}
+      >
+        <GripVertical className="w-4 h-4 text-[#F5F2ED]/45" />
         <Sparkles className="w-4 h-4" style={{ color: accent }} />
         <p className="flex-1 text-sm font-semibold">Copiloto</p>
-        <button type="button" onClick={() => setCollapsed(true)} className="p-1 rounded-lg hover:bg-[#F5F2ED]/10 cursor-pointer" aria-label="Minimizar copiloto">
+        <button type="button" data-no-drag onClick={() => setCollapsed(true)} className="p-1 rounded-lg hover:bg-[#F5F2ED]/10 cursor-pointer" aria-label="Minimizar copiloto">
           <ChevronUp className="w-4 h-4" />
         </button>
       </div>
 
-      <div className="px-3.5 py-3">
+      <div className="min-h-0 overflow-y-auto px-3.5 py-3" data-lenis-prevent>
         {/* Reloj total */}
         <div className="flex items-end justify-between">
           <div>

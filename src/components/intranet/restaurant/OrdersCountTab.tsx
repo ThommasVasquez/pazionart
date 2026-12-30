@@ -383,7 +383,7 @@ function OrdersView({
         </p>
         <p className={`text-xs mt-0.5 ${muted}`}>
           Al recibir, escribe lo que llegó y lo que costó: entra al inventario como un mercado y actualiza el costo promedio.
-          {!user.canManageOperations && " Recibir pedidos lo hacen Sandra o Sergio."}
+          {!user.canManageOperations && " Recibir pedidos lo hace Dirección."}
         </p>
         {open.length === 0 ? (
           <p className={`text-xs mt-3 ${muted}`}>No hay pedidos pendientes.</p>
@@ -657,7 +657,7 @@ function CountView({
                     </button>
                   </div>
                 ) : (
-                  <p className={`text-[11px] ${muted}`}>Esperando aprobación de Sandra o Sergio.</p>
+                  <p className={`text-[11px] ${muted}`}>Esperando aprobación de Dirección.</p>
                 )}
               </li>
             ))}
@@ -748,7 +748,7 @@ function CountView({
                       items: preview.map((p) => ({ ingredientId: p.i.id, counted: p.counted })),
                     }),
                   }),
-                user.canManageOperations ? "Toma física guardada. Revísala arriba y apruébala." : "Toma física enviada a Sandra y Sergio para aprobación."
+                user.canManageOperations ? "Toma física guardada. Revísala arriba y apruébala." : "Toma física enviada a Dirección para aprobación."
               );
               if (ok) {
                 setValues({});

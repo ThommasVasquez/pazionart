@@ -11,6 +11,7 @@ import {
   Copy,
   Download,
   FileText,
+  Eye,
   Gavel,
   Link2,
   Loader2,
@@ -25,7 +26,7 @@ import {
   Video,
   X,
 } from "lucide-react";
-import type { PazionartUser } from "@/lib/intranet";
+import { isGuestMode, type PazionartUser } from "@/lib/intranet";
 import { actaText, joinMeeting, meetingsApi, type AgendaItem, type Meeting, type MeetingDetail, type MeetingKind, type MeetingsResponse } from "@/lib/meetings";
 import { UserAvatar } from "../ProfileModal";
 import { ChatModal } from "../messages/ChatDialogs";
@@ -575,6 +576,11 @@ function NewMeetingDialog({
       <p className={`mt-4 flex gap-2 text-[11px] ${t.muted}`}>
         <Sparkles className="w-3.5 h-3.5 shrink-0 mt-px" /> La reunión se transcribe y, al terminar, la IA redacta el acta. No se graba el video.
       </p>
+      {isGuestMode() && (
+        <p className={`mt-2 flex gap-2 text-[11px] ${t.muted}`}>
+          <Eye className="w-3.5 h-3.5 shrink-0 mt-px" /> El equipo de la muestra es inventado y no contesta. A Pazionart le llega un aviso para entrar, y puedes compartir el enlace con quien quieras.
+        </p>
+      )}
       {error && <p className="mt-2 text-xs text-red-400">{error}</p>}
     </ChatModal>
   );

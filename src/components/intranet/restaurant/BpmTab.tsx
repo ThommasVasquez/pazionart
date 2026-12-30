@@ -206,7 +206,7 @@ export default function BpmTab({ user, styles }: Props) {
             Sanidad BPM · Resolución 2674 de 2013
           </p>
           <p className={`text-xs mt-0.5 ${muted}`}>
-            Los registros que pide la Secretaría de Salud en una visita. Cada uno queda con fecha, hora y quién lo hizo; solo Sandra o Sergio pueden anularlos.
+            Los registros que pide la Secretaría de Salud en una visita. Cada uno queda con fecha, hora y quién lo hizo; solo Dirección puede anularlos.
           </p>
         </div>
         <span

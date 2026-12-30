@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { Check, KeyRound, Loader2, RotateCcw } from "lucide-react";
-import { ROLE_LABELS, intranetFetch } from "@/lib/intranet";
+import { ROLE_LABELS, formatDateTimeBogota, intranetFetch } from "@/lib/intranet";
 
 interface Person {
   id: string;
@@ -15,6 +15,9 @@ interface Person {
   /** Solo lo que Sergio cambió respecto al rol. */
   caps: Record<string, boolean>;
   modules: Record<string, boolean>;
+  /** Un enlace de invitado (solo ve datos inventados). */
+  guest?: boolean;
+  expiresAt?: string;
 }
 
 interface Option {
@@ -22,7 +25,9 @@ interface Option {
   label: string;
 }
 
-/** Solo Sergio: qué módulos ve y qué administra cada persona. */
+const roleLabel = (p: Person) => (p.guest ? "Invitado" : ROLE_LABELS[p.role] || p.role);
+
+/** Solo Sergio: qué módulos ve y qué administra cada persona, y cada invitado. */
 export default function PermissionsSection({ isLight }: { isLight: boolean }) {
   const surface = isLight ? "bg-white border-[#1A2219]/10 text-[#1A2219]" : "bg-[#1B251A] border-[#8D996E]/15 text-[#F5F2ED]";
   const muted = isLight ? "text-[#5A6258]" : "text-[#B8B3A8]";
@@ -31,6 +36,7 @@ export default function PermissionsSection({ isLight }: { isLight: boolean }) {
   const [people, setPeople] = useState<Person[]>([]);
   const [modules, setModules] = useState<Option[]>([]);
   const [caps, setCaps] = useState<Option[]>([]);
+  const [guestCaps, setGuestCaps] = useState<Option[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [draftModules, setDraftModules] = useState<Record<string, boolean>>({});
   const [draftCaps, setDraftCaps] = useState<Record<string, boolean>>({});
@@ -50,13 +56,18 @@ export default function PermissionsSection({ isLight }: { isLight: boolean }) {
 
   useEffect(() => {
     let alive = true;
-    intranetFetch<{ ok: boolean; people: Person[]; modules: Option[]; caps: Option[] }>("/api/permissions")
+    intranetFetch<{ ok: boolean; people: Person[]; guests: Person[]; guestCaps: Option[]; modules: Option[]; caps: Option[] }>("/api/permissions")
       .then((d) => {
         if (!alive) return;
-        setPeople(d.people);
+        const all = [...d.people, ...d.guests];
+        setPeople(all);
         setModules(d.modules);
         setCaps(d.caps);
-        const first = d.people[0];
+        setGuestCaps(d.guestCaps);
+        // Desde «Invitados» se llega directo al enlace que se quiere ajustar.
+        const wanted = sessionStorage.getItem("pz_permissions_person");
+        sessionStorage.removeItem("pz_permissions_person");
+        const first = all.find((p) => p.id === wanted) || all[0];
         if (first) {
           setSelectedId(first.id);
           setDraftModules({ ...first.modules });
@@ -126,8 +137,8 @@ export default function PermissionsSection({ isLight }: { isLight: boolean }) {
           <KeyRound className="w-7 h-7 text-[#8D996E]" /> Permisos
         </h1>
         <p className={`text-sm mt-1 ${muted}`}>
-          Solo tú decides qué módulos ve cada persona y qué puede administrar. Un módulo apagado desaparece de su menú y el
-          servidor le niega el acceso.
+          Solo tú decides qué módulos ve cada persona y cada invitado, y qué puede administrar. Un módulo apagado desaparece de
+          su menú y el servidor le niega el acceso. La Bitácora y esta página son solo tuyas: no se le pueden dar a nadie.
         </p>
       </div>
 
@@ -147,26 +158,28 @@ export default function PermissionsSection({ isLight }: { isLight: boolean }) {
             >
               {people.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.name}
+                  {p.guest ? `Invitado: ${p.name}` : p.name}
                 </option>
               ))}
             </select>
             <div className="hidden lg:block space-y-0.5">
-              {people.map((p) => {
+              {people.map((p, i) => {
                 const changed = Object.keys(p.caps).length + Object.keys(p.modules).length;
                 return (
+                  <Fragment key={p.id}>
+                  {p.guest && !people[i - 1]?.guest && <p className={`px-3 pt-4 pb-1 text-xs font-semibold ${muted}`}>Invitados</p>}
                   <button
-                    key={p.id}
                     type="button"
                     onClick={() => selectPerson(p)}
                     className={`w-full text-left px-3 py-2 rounded-xl cursor-pointer ${p.id === selectedId ? "bg-[#8D996E]/18" : "hover:bg-[#8D996E]/8"}`}
                   >
                     <span className="block text-sm font-medium truncate">{p.name}</span>
                     <span className={`block text-[11px] ${muted}`}>
-                      {ROLE_LABELS[p.role] || p.role}
+                      {roleLabel(p)}
                       {changed ? ` · ${changed} cambio${changed === 1 ? "" : "s"}` : ""}
                     </span>
                   </button>
+                  </Fragment>
                 );
               })}
             </div>
@@ -177,8 +190,9 @@ export default function PermissionsSection({ isLight }: { isLight: boolean }) {
               <div>
                 <p className="text-lg font-semibold">{person.name}</p>
                 <p className={`text-xs ${muted}`}>
-                  {person.email} · {ROLE_LABELS[person.role] || person.role}
-                  {person.jobTitle ? ` · ${person.jobTitle}` : ""}
+                  {person.guest
+                    ? `Invitado con datos inventados · el enlace vence el ${formatDateTimeBogota(person.expiresAt || "")}`
+                    : `${person.email} · ${roleLabel(person)}${person.jobTitle ? ` · ${person.jobTitle}` : ""}`}
                 </p>
               </div>
               <p className="text-sm font-semibold pt-2">Módulos que ve</p>
@@ -205,14 +219,18 @@ export default function PermissionsSection({ isLight }: { isLight: boolean }) {
 
             <div className={`rounded-2xl border p-5 space-y-3 ${surface}`}>
               <div>
-                <p className="text-sm font-semibold">Qué puede administrar</p>
-                <p className={`text-xs ${muted}`}>Lo marcado «por su rol» es lo que tiene hoy por ser {ROLE_LABELS[person.role] || person.role}.</p>
+                <p className="text-sm font-semibold">{person.guest ? "Qué puede hacer y administrar" : "Qué puede administrar"}</p>
+                <p className={`text-xs ${muted}`}>
+                  {person.guest
+                    ? "Un invitado nuevo lo tiene todo encendido. Siempre es sobre la muestra: nunca ve ni cambia nada de la empresa."
+                    : `Lo marcado «por su rol» es lo que tiene hoy por ser ${roleLabel(person)}.`}
+                </p>
               </div>
               <div className="grid gap-2">
-                {caps.map((c) => {
+                {(person.guest ? [...guestCaps, ...caps] : caps).map((c) => {
                   const on = Boolean(draftCaps[c.id]);
                   const byRole = Boolean(person.roleCaps[c.id]);
-                  const hint = on === byRole ? (byRole ? "Por su rol" : undefined) : on ? "Dado por ti" : "Quitado por ti";
+                  const hint = on === byRole ? (byRole && !person.guest ? "Por su rol" : undefined) : on ? "Dado por ti" : "Quitado por ti";
                   return toggle(
                     on,
                     () => {
@@ -241,7 +259,7 @@ export default function PermissionsSection({ isLight }: { isLight: boolean }) {
                 onClick={resetToRole}
                 className={`inline-flex items-center gap-1.5 text-xs underline cursor-pointer ${muted}`}
               >
-                <RotateCcw className="w-3.5 h-3.5" /> Volver a lo de su rol
+                <RotateCcw className="w-3.5 h-3.5" /> {person.guest ? "Encender todo" : "Volver a lo de su rol"}
               </button>
               {saved && <span className="text-xs text-[#8D996E]">Guardado. Aplica de inmediato; su menú se actualiza cuando recargue la intranet.</span>}
             </div>

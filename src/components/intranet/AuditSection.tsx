@@ -7,12 +7,10 @@ import {
   formatDateTimeBogota,
   intranetFetch,
   type AuditLogItem,
-  type PazionartUser,
 } from "@/lib/intranet";
 import { ActivityPanel, DevicesPanel } from "./SecurityPanels";
 
 interface AuditSectionProps {
-  user: PazionartUser;
   isLight: boolean;
 }
 
@@ -35,13 +33,13 @@ const CATEGORY_LABELS: Record<string, string> = {
   signage: "Pantallas TV",
 };
 
-export default function AuditSection({ user, isLight }: AuditSectionProps) {
+export default function AuditSection({ isLight }: AuditSectionProps) {
   const [logs, setLogs] = useState<AuditLogItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [category, setCategory] = useState("all");
-  // Sergio abre directo en Dispositivos (ahí llegan las solicitudes de acceso).
-  const [tab, setTab] = useState<"devices" | "activity" | "events">(user.canApproveDevices ? "devices" : "events");
+  // Abre directo en Dispositivos (ahí llegan las solicitudes de acceso).
+  const [tab, setTab] = useState<"devices" | "activity" | "events">("devices");
 
   const surface = isLight
     ? "bg-white border-[#1A2219]/10 text-[#1A2219]"
@@ -95,15 +93,12 @@ export default function AuditSection({ user, isLight }: AuditSectionProps) {
         <div>
           <h1 className="text-3xl sm:text-4xl">Bitácora de auditoría</h1>
           <p className={`text-sm mt-1 ${muted}`}>
-            {user.canApproveDevices && tab === "devices"
+            {tab === "devices"
               ? "Quién entra, desde qué dispositivo y ciudad aproximada. Tú autorizas cada dispositivo nuevo."
-              : user.canApproveDevices && tab === "activity"
+              : tab === "activity"
               ? "Todo lo que hace cada persona en la app y la web, con dispositivo y ubicación aproximada."
-              : user.canViewFullAudit
-              ? "Historial completo de inicios de sesión, plataformas y acciones de todo el equipo."
-              : user.canViewTeamAudit
-              ? "Registro operativo del equipo y tu historial personal de accesos."
-              : "Tu historial personal de inicios de sesión y accesos a plataformas."}
+              : "Historial completo de inicios de sesión, plataformas y acciones de todo el equipo."}
+            {" "}Solo la ves tú.
           </p>
         </div>
 
@@ -119,53 +114,49 @@ export default function AuditSection({ user, isLight }: AuditSectionProps) {
         )}
       </div>
 
-      {user.canApproveDevices && (
-        <div className="flex flex-wrap gap-2">
-          {([
-            ["devices", "Dispositivos"],
-            ["activity", "Actividad"],
-            ["events", "Eventos"],
-          ] as const).map(([k, label]) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => setTab(k)}
-              className={`px-4 py-2 rounded-xl text-xs font-semibold border cursor-pointer ${
-                tab === k ? "bg-[#A45D41] text-[#F5F2ED] border-[#A45D41]" : `${surface} ${muted}`
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
+      <div className="flex flex-wrap gap-2">
+        {([
+          ["devices", "Dispositivos"],
+          ["activity", "Actividad"],
+          ["events", "Eventos"],
+        ] as const).map(([k, label]) => (
+          <button
+            key={k}
+            type="button"
+            onClick={() => setTab(k)}
+            className={`px-4 py-2 rounded-xl text-xs font-semibold border cursor-pointer ${
+              tab === k ? "bg-[#A45D41] text-[#F5F2ED] border-[#A45D41]" : `${surface} ${muted}`
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
 
-      {tab === "devices" && user.canApproveDevices && <DevicesPanel isLight={isLight} />}
-      {tab === "activity" && user.canApproveDevices && <ActivityPanel isLight={isLight} />}
+      {tab === "devices" && <DevicesPanel isLight={isLight} />}
+      {tab === "activity" && <ActivityPanel isLight={isLight} />}
 
       {tab === "events" && (
       <>
-      {user.canViewTeamAudit && (
-        <div className="flex flex-wrap gap-2">
-          {Object.entries(CATEGORY_LABELS).map(([k, label]) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => {
-                setCategory(k);
-                void loadLogs(k);
-              }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
-                category === k
-                  ? "bg-[#8D996E] text-[#151D14] border-[#8D996E]"
-                  : `${surface} ${muted}`
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
+      <div className="flex flex-wrap gap-2">
+        {Object.entries(CATEGORY_LABELS).map(([k, label]) => (
+          <button
+            key={k}
+            type="button"
+            onClick={() => {
+              setCategory(k);
+              void loadLogs(k);
+            }}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+              category === k
+                ? "bg-[#8D996E] text-[#151D14] border-[#8D996E]"
+                : `${surface} ${muted}`
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
 
       {error && (
         <div className="p-3 rounded-xl bg-red-500/12 border border-red-500/25 text-xs text-red-400">

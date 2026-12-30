@@ -114,6 +114,7 @@ import CenaSection from "./CenaSection";
 import AuditSection from "./AuditSection";
 import PermissionsSection from "./PermissionsSection";
 import UsersSection from "./UsersSection";
+import GuestBanner from "./GuestBanner";
 import SignageSection from "./SignageSection";
 import PhonesSection from "./PhonesSection";
 
@@ -145,6 +146,7 @@ const DEEP_LINK_SECTIONS: IntranetSectionId[] = [
   "library",
   "phones",
   "mail",
+  "users",
 ];
 
 /** Grupos del menú lateral. Lo que no esté en un grupo (Resumen) va arriba, suelto. */
@@ -1020,12 +1022,12 @@ export default function IntranetShell() {
     ...(user.canManageOperations
       ? [{ id: "compliance" as const, label: "Vencimientos legales", icon: ShieldCheck }]
       : []),
-    { id: "audit", label: "Bitácora", icon: History },
     ...(user.canManageUsers || user.canManageTeam
       ? [{ id: "users" as const, label: "Equipo y cuentas", icon: Users }]
       : []),
+    // Bitácora y Permisos: solo Sergio.
     ...(user.canManagePermissions
-      ? [{ id: "permissions" as const, label: "Permisos", icon: KeyRound }]
+      ? [{ id: "audit" as const, label: "Bitácora", icon: History }, { id: "permissions" as const, label: "Permisos", icon: KeyRound }]
       : []),
   ];
   const navItems = allNavItems.filter((item) => !hidden.has(item.id === "meetings" ? "messages" : item.id));
@@ -1044,6 +1046,11 @@ export default function IntranetShell() {
 
   const openNotification = (n: NotificationItem) => {
     void notif.markRead([n.id]);
+    // Un invitado abrió una llamada: se entra por su enlace, como visitante.
+    if (n.kind === "guest_call") {
+      if (n.ref_id) window.open(`/reunion#${n.ref_id}`, "_blank", "noopener");
+      return;
+    }
     const section = n.section as IntranetSectionId;
     // Un pedido de chalet abre directo «Tomar pedido» para llevarlo y cobrarlo.
     if (n.kind === "chalet_order") sessionStorage.setItem("pz_rest_tab", "pedido");
@@ -1371,14 +1378,7 @@ export default function IntranetShell() {
               onMarkAll={() => void notif.markAllRead()}
             />
           </div>
-          {isGuestMode() && (
-            <p role="note" className={`mb-5 flex items-center gap-2.5 rounded-xl border px-4 py-2.5 text-xs leading-relaxed ${isLight ? "border-[#8D996E]/40 bg-[#8D996E]/12" : "border-[#8D996E]/30 bg-[#8D996E]/12"}`}>
-              <Eye className="w-4 h-4 shrink-0 text-[#8D996E]" />
-              <span>
-                <strong>Modo invitado.</strong> Todo lo que ves es inventado. Prueba lo que quieras, sin escribir datos reales: otros invitados también lo ven y cada noche se borra.
-              </span>
-            </p>
-          )}
+          {isGuestMode() && <GuestBanner isLight={isLight} onRefresh={() => void handlePullRefresh()} />}
           {activeSection === "overview" && !isGuestMode() && <AppInstallCard isLight={isLight} />}
           {activeSection === "overview" && (
             <OverviewSection
@@ -1477,9 +1477,7 @@ export default function IntranetShell() {
             <SignageSection user={user} isLight={isLight} />
           )}
 
-          {activeSection === "audit" && (
-            <AuditSection user={user} isLight={isLight} />
-          )}
+          {activeSection === "audit" && user.canManagePermissions && <AuditSection isLight={isLight} />}
 
           {activeSection === "permissions" && user.canManagePermissions && <PermissionsSection isLight={isLight} />}
 
@@ -1487,6 +1485,7 @@ export default function IntranetShell() {
             <UsersSection
               currentUser={user}
               isLight={isLight}
+              onOpenPermissions={() => handleSelectSection("permissions")}
               onTeamChanged={() => {
                 void loadWorkspaceData();
               }}

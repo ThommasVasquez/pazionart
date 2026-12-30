@@ -41,12 +41,14 @@ interface UsersSectionProps {
   currentUser: PazionartUser;
   isLight: boolean;
   onTeamChanged?: () => void;
+  onOpenPermissions?: () => void;
 }
 
 export default function UsersSection({
   currentUser,
   isLight,
   onTeamChanged,
+  onOpenPermissions,
 }: UsersSectionProps) {
   const [users, setUsers] = useState<PazionartUser[]>([]);
   const [loading, setLoading] = useState(true);
@@ -298,7 +300,7 @@ export default function UsersSection({
             <select
               value={newRole}
               disabled={!currentUser.canManagePermissions}
-              title={currentUser.canManagePermissions ? undefined : "Solo Sergio asigna roles"}
+              title={currentUser.canManagePermissions ? undefined : "Solo el dueño de la intranet asigna roles"}
               onChange={(e) => setNewRole(e.target.value as "user" | "admin")}
               className={`px-3.5 py-2.5 rounded-xl border text-xs disabled:opacity-50 ${inputCls}`}
             >
@@ -325,7 +327,7 @@ export default function UsersSection({
         </form>
       )}
 
-      <GuestAccessPanel isLight={isLight} />
+      {currentUser.canManagePermissions && <GuestAccessPanel isLight={isLight} onOpenPermissions={onOpenPermissions} />}
 
       {loading ? (
         <div className="py-12 flex items-center justify-center gap-2 text-xs">
@@ -341,8 +343,7 @@ export default function UsersSection({
             const isResetting = resetId === u.id;
             const isConfirmDelete = deleteId === u.id;
             const isFullAdmin = Boolean(currentUser.canManageUsers);
-            const isTopTarget =
-              u.role === "superadmin" || u.email === "sandra@pazionart.com" || u.email === "sergio@pazionart.com";
+            const isTopTarget = u.role === "superadmin" || Boolean(u.isTop);
             // Sergio (dueño) también edita y cambia la clave de las cuentas de Dirección; nadie las desactiva ni borra.
             const isProtected = !isSelf && isTopTarget && !currentUser.canManagePermissions;
 
@@ -472,7 +473,7 @@ export default function UsersSection({
                     />
                     <select
                       disabled={isSelf || !currentUser.canManagePermissions}
-                      title={currentUser.canManagePermissions ? undefined : "Solo Sergio asigna roles"}
+                      title={currentUser.canManagePermissions ? undefined : "Solo el dueño de la intranet asigna roles"}
                       value={editRole}
                       onChange={(e) => setEditRole(e.target.value)}
                       className={`px-3 py-2 rounded-lg border text-xs disabled:opacity-50 ${inputCls}`}

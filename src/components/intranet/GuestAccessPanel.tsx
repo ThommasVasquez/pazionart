@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Copy, Eye, Loader2, Plus, RotateCcw } from "lucide-react";
-import { formatDateTimeBogota, guestModeUrl, intranetFetch } from "@/lib/intranet";
+import { Check, Copy, Eye, KeyRound, Loader2, Plus, RotateCcw } from "lucide-react";
+import { formatDateTimeBogota, guestModeUrl, intranetFetch, type GuestChangeDetail } from "@/lib/intranet";
+import GuestChangesPanel from "./GuestChangesPanel";
 import WhatsAppIcon from "@/components/WhatsAppIcon";
 
 interface GuestAccess {
@@ -14,6 +15,10 @@ interface GuestAccess {
   visits: number;
   lastUsedAt: string | null;
 }
+interface Changes {
+  pending: GuestChangeDetail[];
+  decided: GuestChangeDetail[];
+}
 
 const DURATIONS = [
   [1, "1 día"],
@@ -23,8 +28,9 @@ const DURATIONS = [
 ] as const;
 
 /** Enlaces para que alguien de afuera recorra toda la intranet con datos inventados. */
-export default function GuestAccessPanel({ isLight }: { isLight: boolean }) {
+export default function GuestAccessPanel({ isLight, onOpenPermissions }: { isLight: boolean; onOpenPermissions?: () => void }) {
   const [guests, setGuests] = useState<GuestAccess[]>([]);
+  const [changes, setChanges] = useState<Changes>({ pending: [], decided: [] });
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [days, setDays] = useState(7);
@@ -42,11 +48,20 @@ export default function GuestAccessPanel({ isLight }: { isLight: boolean }) {
 
   useEffect(() => {
     let alive = true;
-    intranetFetch<{ guests: GuestAccess[] }>("/api/guest-access")
-      .then((r) => alive && setGuests(r.guests))
-      .catch((err: Error) => alive && setError(err.message));
+    const load = (first: boolean) =>
+      intranetFetch<{ guests: GuestAccess[] } & Changes>("/api/guest-access")
+        .then((r) => {
+          if (!alive) return;
+          setGuests(r.guests);
+          setChanges({ pending: r.pending, decided: r.decided });
+        })
+        .catch((err: Error) => alive && first && setError(err.message));
+    void load(true);
+    // Los cambios de los invitados van llegando: se revisa cada 15 s mientras la página está a la vista.
+    const timer = window.setInterval(() => document.visibilityState === "visible" && void load(false), 15000);
     return () => {
       alive = false;
+      window.clearInterval(timer);
     };
   }, []);
 
@@ -69,7 +84,7 @@ export default function GuestAccessPanel({ isLight }: { isLight: boolean }) {
       setGuests(r.guests);
       setName("");
       setOpen(false);
-      setNotice("Listo. Envíale el enlace; nadie más lo recibe por su cuenta.");
+      setNotice("Listo. Ajusta sus permisos si quieres y envíale el enlace; nadie más lo recibe por su cuenta.");
     });
   };
   const revoke = (id: string) =>
@@ -78,10 +93,28 @@ export default function GuestAccessPanel({ isLight }: { isLight: boolean }) {
       setGuests(r.guests);
       setConfirmId(null);
     });
-  const reset = () =>
-    run("reset", async () => {
+  const reset = () => {
+    if (changes.pending.length && !window.confirm("Hay cambios por aprobar y se perderán. ¿Reiniciar la muestra de todos modos?")) return;
+    void run("reset", async () => {
       await intranetFetch("/api/guest-access/reset", { method: "POST" });
+      setChanges((c) => ({ ...c, pending: [] }));
       setNotice("Los datos de muestra quedaron como al principio.");
+    });
+  };
+  const decide = (ids: string[], approve: boolean, key: string) =>
+    void run(key, async () => {
+      const failed: string[] = [];
+      // De a 25 por vez, en el orden en que los hicieron.
+      for (let i = 0; i < ids.length; i += 25) {
+        const r = await intranetFetch<{ results: { id: string; status: string; result: string | null }[] } & Changes>("/api/guest-access/changes", {
+          method: "POST",
+          body: JSON.stringify({ ids: ids.slice(i, i + 25), decision: approve ? "aprobar" : "rechazar" }),
+        });
+        setChanges({ pending: r.pending, decided: r.decided });
+        failed.push(...r.results.filter((x) => x.status === "error").map((x) => x.result || ""));
+      }
+      if (failed.length) setError(failed.length === 1 ? `No se pudo aplicar: ${failed[0]}` : `${failed.length} cambios no se pudieron aplicar. El motivo está en «Últimos que ya se decidieron».`);
+      else setNotice(approve ? "Aprobado. Ya se ve en la muestra." : "Rechazado. No se aplicó nada.");
     });
   const copy = async (g: GuestAccess) => {
     try {
@@ -101,7 +134,7 @@ export default function GuestAccessPanel({ isLight }: { isLight: boolean }) {
             <Eye className="w-4 h-4 text-[#8D996E]" /> Invitados
           </p>
           <p className={`text-xs mt-1 leading-relaxed ${muted}`}>
-            Recorren todas las funciones con datos inventados: no ven nada de la empresa. Lo que cambien se borra cada noche.
+            Recorren todas las funciones con datos inventados: no ven nada de la empresa. Pueden abrir videollamadas; lo que creen, cambien o borren espera tu aprobación y solo se aplica en la muestra. Qué ve y qué puede hacer cada uno lo decides en Permisos.
           </p>
         </div>
         <button type="button" onClick={() => setOpen(!open)} className={`${chip} shrink-0 self-start`}>
@@ -127,8 +160,10 @@ export default function GuestAccessPanel({ isLight }: { isLight: boolean }) {
       {error && <p className="mt-3 text-xs text-red-400">{error}</p>}
       {notice && <p className="mt-3 text-xs text-emerald-500">{notice}</p>}
 
+      <GuestChangesPanel pending={changes.pending} decided={changes.decided} busy={busy} isLight={isLight} onDecide={decide} />
+
       {guests.length > 0 && (
-        <ul className="mt-4 space-y-2">
+        <ul className="mt-5 space-y-2">
           {guests.map((g) => (
             <li key={g.id} className={`rounded-xl border px-4 py-3 flex flex-col md:flex-row md:items-center gap-3 ${row}`}>
               <div className="min-w-0 flex-1">
@@ -140,6 +175,16 @@ export default function GuestAccessPanel({ isLight }: { isLight: boolean }) {
               <div className="flex flex-wrap items-center gap-2">
                 {!g.expired && (
                   <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sessionStorage.setItem("pz_permissions_person", g.id);
+                        onOpenPermissions?.();
+                      }}
+                      className={chip}
+                    >
+                      <KeyRound className="w-3.5 h-3.5" /> Permisos
+                    </button>
                     <button type="button" onClick={() => void copy(g)} className={chip}>
                       {copied === g.id ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />} {copied === g.id ? "Copiado" : "Copiar enlace"}
                     </button>
@@ -157,7 +202,7 @@ export default function GuestAccessPanel({ isLight }: { isLight: boolean }) {
         </ul>
       )}
       {guests.length > 0 && (
-        <button type="button" onClick={() => void reset()} disabled={busy === "reset"} className={`mt-3 inline-flex items-center gap-1.5 text-[11px] font-semibold cursor-pointer disabled:opacity-50 ${muted}`}>
+        <button type="button" onClick={reset} disabled={busy === "reset"} className={`mt-3 inline-flex items-center gap-1.5 text-[11px] font-semibold cursor-pointer disabled:opacity-50 ${muted}`}>
           {busy === "reset" ? <Loader2 className="w-3 h-3 animate-spin" /> : <RotateCcw className="w-3 h-3" />} Reiniciar los datos de muestra ahora
         </button>
       )}

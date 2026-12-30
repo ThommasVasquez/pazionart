@@ -205,7 +205,7 @@ function ConnectCard({ isLight, webmailUrl, onLinked }: { isLight: boolean; webm
           con tu cuenta.
         </li>
         <li>Ve a <b>Ajustes → Contraseñas de app</b> y crea una nueva.</li>
-        <li>Marca <b>JMAP</b> y elige tu buzón (por ejemplo, admin@pazionart.com).</li>
+        <li>Marca <b>JMAP</b> y elige tu buzón (por ejemplo, nombre@pazionart.com).</li>
         <li>Copia la contraseña que te muestra y pégala aquí.</li>
       </ol>
       <form onSubmit={submit} className="space-y-3">

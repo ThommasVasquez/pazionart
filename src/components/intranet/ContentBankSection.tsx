@@ -1936,7 +1936,7 @@ export default function ContentBankSection({
                               onClick={() => handleUpdateCalStatus(item.id, "aprobado")}
                               className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold cursor-pointer"
                             >
-                              <CheckCircle2 className="w-3.5 h-3.5" /> Aprobar (Sandra)
+                              <CheckCircle2 className="w-3.5 h-3.5" /> Aprobar (Dirección)
                             </button>
                           )}
 

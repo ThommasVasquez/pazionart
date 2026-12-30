@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, AtSign, Bell, CalendarCheck, Wallet, Receipt, ShieldCheck, Wrench, CheckCheck, CheckSquare, Clapperboard, House, MessageCircle, PackageMinus, Smartphone } from "lucide-react";
+import { AlertTriangle, AtSign, Bell, CalendarCheck, Wallet, Receipt, ShieldCheck, Wrench, CheckCheck, CheckSquare, Clapperboard, Eye, House, MessageCircle, PackageMinus, Smartphone, Video } from "lucide-react";
 import { timeAgo, type NotificationItem } from "@/lib/notifications";
 import { PazionartHeart } from "./ApazionaButton";
 
@@ -19,6 +19,8 @@ const KIND_ICON: Record<string, typeof Bell> = {
   inventory: PackageMinus,
   chalet_order: House,
   device_request: Smartphone,
+  guest_change: Eye,
+  guest_call: Video,
 };
 
 interface BellProps {
@@ -168,6 +170,7 @@ function urgentCopy(n: NotificationItem) {
     };
   }
   if (/^Relevo:/.test(n.title)) return { label: "Te toca seguir", byline: who ? `Te lo pasa ${who}` : "Es tu turno en la secuencia", cta: "Ver tarea" };
+  if (n.kind === "guest_call") return { label: "Llamada de un invitado", byline: "Está en modo invitado", cta: "Entrar" };
   return {
     label: URGENT_KIND_LABEL[n.kind] || "Aviso urgente",
     byline: who ? `Aviso de ${who}` : "Aviso",

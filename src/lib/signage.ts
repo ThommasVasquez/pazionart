@@ -1,6 +1,6 @@
 // Cliente de «Pantallas TV»: habla con el worker pazionart-signage
 // (workers/pazionart-signage) usando la misma sesión de la intranet.
-import { getApiBase, getStoredToken, isGuestMode, type PazionartUser } from "@/lib/intranet";
+import { getApiBase, getStoredToken, isGuestMode, noteGuestPending, type PazionartUser } from "@/lib/intranet";
 
 const SIGNAGE_API_BASE = (
   process.env.NEXT_PUBLIC_PAZIONART_SIGNAGE_URL ||
@@ -9,14 +9,8 @@ const SIGNAGE_API_BASE = (
 /** En modo invitado, las pantallas también son de muestra. */
 const signageBase = () => (isGuestMode() ? `${getApiBase()}/demo-tv` : SIGNAGE_API_BASE);
 
-/** Cuentas que ven y gestionan las pantallas (el worker también lo exige). */
-export const SIGNAGE_MANAGER_EMAILS = ["sergio@pazionart.com", "rachel@pazionart.com", "contabilidad@pazionart.com"];
-
-// El servidor ya aplica lo que Sergio decidió en Permisos; la lista queda para sesiones viejas.
-export const canManageSignage = (user: Pick<PazionartUser, "email" | "canManageSignage"> | null | undefined) =>
-  typeof user?.canManageSignage === "boolean"
-    ? user.canManageSignage
-    : SIGNAGE_MANAGER_EMAILS.includes(String(user?.email || "").toLowerCase());
+/** Quién gestiona las pantallas lo decide el servidor (Permisos); el worker también lo exige. */
+export const canManageSignage = (user: Pick<PazionartUser, "canManageSignage"> | null | undefined) => Boolean(user?.canManageSignage);
 
 export const SIGNAGE_DAYS = ["D", "L", "M", "X", "J", "V", "S"] as const;
 export const SIGNAGE_MAX_UPLOAD = 100 * 1024 * 1024;
@@ -81,7 +75,10 @@ export async function signageFetch<T>(path: string, options: RequestInit = {}): 
   }
   const res = await fetch(`${signageBase()}/api/admin${path}`, { ...options, headers });
   const data = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new Error(data.error || "No se pudo completar la solicitud.");
+  if (!res.ok) {
+    noteGuestPending(data);
+    throw new Error(data.error || "No se pudo completar la solicitud.");
+  }
   return data;
 }
 

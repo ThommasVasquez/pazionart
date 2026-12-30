@@ -1,11 +1,14 @@
 // Modo invitado: alguien de afuera recorre TODA la intranet con datos inventados.
 //
 // La llave de un invitado empieza por «inv_». Toda petición con esa llave se atiende con un entorno
-// aparte: otra base de datos (DEMO_DB), sin archivos reales, sin correo, sin avisos y sin video. El
-// código de cada módulo es el mismo; lo que cambia es la base que recibe, así que un invitado no tiene
-// por dónde llegar a la información de la empresa. La base de muestra se rehace cada noche.
+// aparte: otra base de datos (DEMO_DB), sin archivos reales, sin correo y sin avisos. El código de cada
+// módulo es el mismo; lo que cambia es la base que recibe, así que un invitado no tiene por dónde llegar
+// a la información de la empresa. Lo que crea, cambia o borra espera el visto bueno de Sergio
+// (invitado-cambios.js); las videollamadas sí se abren de una vez, y cada enlace solo ve las suyas.
+// La base de muestra se rehace cada noche, salvo que haya cambios por aprobar o recién aprobados.
 import shop from "../pazionart-shop/index.js";
 import signage from "../pazionart-signage/src/index.js";
+import { decideChanges, holdChange, listChanges, needsApproval, ownChanges, rebuildRequest } from "./invitado-cambios.js";
 import { DEMO_EXTRA_SCHEMA, demoMail, demoRows } from "./invitado-datos.js";
 
 export const GUEST_EMAIL = "invitado@muestra.pazionart.com";
@@ -17,10 +20,34 @@ const NO_FILES = "En modo invitado no se suben archivos.";
 // La persona invitada solo mira su propia cuenta: así nadie deja por fuera a los demás invitados.
 const OWN_ACCOUNT = /^\/api\/(me|change-password|push|device|devices)(\/|$)|\/usr_invitado(\/|$)/;
 
-/** Archivos de muestra: solo las fotos públicas del sitio. Nada se guarda ni se borra. */
+// Llamadas nuevas por enlace en 24 horas: usan el servicio de video de verdad.
+const MAX_CALLS = 20;
+/** Lo único que un invitado guarda de verdad: la transcripción de sus llamadas, en una carpeta aparte. */
+const TRANSCRIPT = /^meetings\/mtg_[A-Za-z0-9_]+\/([\w-]+\.json)?$/;
+const FOLDER = "muestra/";
+
+/** Lo que Sergio puede quitarle a un enlace, además de los módulos y permisos de cualquier persona. */
+export const GUEST_OPTIONS = {
+  guestCalls: "Abrir videollamadas",
+  guestChanges: "Proponer cambios: crean, cambian o borran, y esperan tu aprobación"
+};
+const parse = (json) => { try { return JSON.parse(json || "{}") || {}; } catch { return {}; } };
+/** Solo lo que está apagado: { guestCalls: false }. */
+export const guestOptions = (json) => Object.fromEntries(Object.keys(GUEST_OPTIONS).filter((k) => parse(json).options?.[k] === false).map((k) => [k, false]));
+
+/** Los avisos y el asistente nombran a personas del equipo; un invitado lee «Dirección». */
+export async function withoutNames(response, path = "") {
+  if (response.ok && !path.startsWith("/api/assistant") || !(response.headers.get("Content-Type") || "").includes("json")) return response;
+  const text = await response.text();
+  const clean = text.replace(/Solo Sandra (o|y) Sergio/g, "Solo las personas de Dirección").replace(/Sandra (o|y) Sergio|Sergio (o|y) Sandra|\b(Sergio|Sandra)\b/g, "Dirección");
+  return new Response(clean, { status: response.status, headers: response.headers });
+}
+
+/** Archivos de muestra: las fotos públicas del sitio y las transcripciones de las llamadas de invitados. */
 function siteFiles(env) {
   const get = async (key) => {
     const k = String(key || "");
+    if (TRANSCRIPT.test(k)) return env.FILES.get(FOLDER + k);
     if (!/^sitio\/[\w/.-]+$/.test(k) || k.includes("..")) return null;
     const res = await fetch((env.SITE_URL || SITE) + "/images/" + k.slice(6), { cf: { cacheTtl: 86400, cacheEverything: true } }).catch(() => null);
     if (!res?.ok) return null;
@@ -33,22 +60,53 @@ function siteFiles(env) {
     };
   };
   return {
-    get, head: get, put: async () => null, delete: async () => {},
-    list: async (o) => ({ objects: o?.prefix ? [] : [{ key: "sitio/muestra", size: 412e6, uploaded: new Date() }], truncated: false }),
+    get, head: get, delete: async () => {},
+    put: async (key, value, o) => (TRANSCRIPT.test(String(key)) ? env.FILES.put(FOLDER + key, value, o) : null),
+    list: async (o) => {
+      if (TRANSCRIPT.test(String(o?.prefix || ""))) {
+        const found = await env.FILES.list({ prefix: FOLDER + o.prefix });
+        return { objects: found.objects.map((x) => ({ key: x.key.slice(FOLDER.length), size: x.size, uploaded: x.uploaded })), truncated: false };
+      }
+      return { objects: o?.prefix ? [] : [{ key: "sitio/muestra", size: 412e6, uploaded: new Date() }], truncated: false };
+    },
     createMultipartUpload: async () => { throw new Error(NO_FILES); }, resumeMultipartUpload: () => { throw new Error(NO_FILES); }
   };
 }
 
-/** Entorno de muestra. Se arma a mano y desde cero: lo que no está aquí, el invitado no lo tiene. */
-function demoEnv(env) {
+/**
+ * Entorno de muestra. Se arma a mano y desde cero: lo que no está aquí, el invitado no lo tiene.
+ * `access` = { id, name, permissions, onCall }: con qué enlace entró (sus videollamadas solo las ve ese enlace).
+ */
+export function demoEnv(env, access = null) {
   const FILES = siteFiles(env);
   const out = {
-    GUEST_MODE: true, DB: env.DEMO_DB, REGISTROS_DB: env.DEMO_DB, FILES,
-    REALTIME_API_TOKEN: "muestra", REALTIME_API_URL: "https://muestra.invalid",
+    GUEST_MODE: true, GUEST_ACCESS: access, DB: env.DEMO_DB, REGISTROS_DB: env.DEMO_DB, FILES,
     SHOP: { fetch: (r) => shop.fetch(r, { DB: env.DEMO_DB, FILES }) }
   };
-  for (const k of ["GEMINI_API_KEY", "GEMINI_URL", "GEMINI_MODEL", "GEMINI_FALLBACK_MODELS", "GEMINI_THINKING"]) if (env[k]) out[k] = env[k];
+  for (const k of ["GEMINI_API_KEY", "GEMINI_URL", "GEMINI_MODEL", "GEMINI_FALLBACK_MODELS", "GEMINI_THINKING", "REALTIME_API_TOKEN", "REALTIME_API_URL", "CF_ACCOUNT_ID"]) if (env[k]) out[k] = env[k];
   return out;
+}
+
+/** La sala de video es la misma de la empresa: se prepara allá y la muestra solo copia cuál es. */
+async function shareVideo(env, D, origin) {
+  if (!env.REALTIME_API_TOKEN) return;
+  await D.videoSetup(env, origin);
+  const rows = (await env.DB.prepare("SELECT k, v FROM realtime_config").all()).results || [];
+  if (rows.length) await env.DEMO_DB.batch(rows.map((r) => env.DEMO_DB.prepare("INSERT INTO realtime_config (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(r.k, r.v)));
+}
+
+/** Un invitado abrió o programó una llamada: se avisa a quien le dio el enlace y a Sergio, que entran como visitantes. */
+function callNotice(env, D, access) {
+  return async ({ key, title, kind, scheduledAt }) => {
+    if (!key) return;
+    const when = scheduledAt && new Date(Date.parse(scheduledAt)).toLocaleString("es-CO", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit", timeZone: "America/Bogota" });
+    const what = kind === "audio" ? "llamada" : "videollamada";
+    await D.notifyUsers(env, { id: null, name: access.name }, [access.created_by, await D.approverId(env)], {
+      kind: "guest_call", urgent: !scheduledAt, section: "guest_call", refId: key,
+      title: access.name + (scheduledAt ? " programó una " : " abrió una ") + what,
+      body: "«" + title + "», desde el modo invitado. " + (when ? "Es el " + when + "." : "Toca para entrar.")
+    });
+  };
 }
 
 /** La misma petición sin IP, navegador ni dispositivo: un invitado no ve los datos de otro. */
@@ -77,11 +135,6 @@ async function blockedAction(request, path) {
   if (OWN_ACCOUNT.test(path)) return "En modo invitado no se cambia la cuenta de invitado.";
   if (path.startsWith("/api/guest-access")) return "En modo invitado no se crean accesos.";
   if (path.startsWith("/api/ical")) return "En modo invitado no se conectan calendarios de Airbnb o Booking.";
-  if (path === "/api/meetings") {
-    const b = await request.clone().json().catch(() => ({}));
-    return b?.scheduledAt ? null : "En modo invitado no se abren videollamadas. Puedes programar una y ver las actas de muestra.";
-  }
-  if (/^\/api\/meetings\/[^/]+\/(join|start|guest-link|acta)$/.test(path)) return "En modo invitado no se abren videollamadas.";
   if (await hasFiles(request)) return NO_FILES;
   return null;
 }
@@ -131,7 +184,7 @@ export async function guestGate(request, env, ctx, D) {
 
   let access = null;
   if (TOKEN_RE.test(bearer)) {
-    access = await env.DB.prepare("SELECT id, expires_at, last_used_at FROM guest_access WHERE token = ? AND revoked_at IS NULL").bind(bearer).first();
+    access = await env.DB.prepare("SELECT id, name, created_by, expires_at, last_used_at, permissions_json FROM guest_access WHERE token = ? AND revoked_at IS NULL").bind(bearer).first();
     if (access && access.expires_at <= new Date().toISOString()) access = null;
   }
   const ended = () => ({ response: D.json({ ok: false, code: "guest_ended", error: "Este acceso de invitado venció o fue desactivado." }, 401, cors) });
@@ -144,26 +197,75 @@ export async function guestGate(request, env, ctx, D) {
     if (newVisit) ctx.waitUntil(freshen(env.DEMO_DB).catch(() => {}));
   }
 
-  const denv = demoEnv(env);
+  const denv = demoEnv(env, access && { id: access.id, name: access.name, permissions: access.permissions_json, onCall: callNotice(env, D, access) });
   const clean = anonymous(request);
+  const full = url.pathname + url.search;
+  const off = guestOptions(access?.permissions_json);
+  const refuse = (error) => ({ response: D.json({ ok: false, code: "guest_blocked", error }, 403, cors) });
+  const LOOK_ONLY = "Este acceso es solo para mirar.";
   if (tv) {
     const path = url.pathname.slice("/demo-tv".length);
     if (/^\/tv\/[a-z0-9-]+$/.test(path)) return { response: tvPage(path.slice(4)) };
     const admin = path.startsWith("/api/admin/");
     if (admin && request.method !== "OPTIONS") {
       if (!access) return ended();
+      if (parse(access.permissions_json).caps?.canManageSignage === false) return refuse("Este acceso no incluye las pantallas TV.");
       if (await hasFiles(clean)) return { response: D.json({ error: NO_FILES }, 403, cors) };
     }
     if (!admin && !/^\/(media|api\/feed)\//.test(path)) return { response: D.json({ error: "No encontrado" }, 404, cors) };
-    url.pathname = path;
-    return { response: await signage.fetch(new Request(url, clean), { DB: env.DEMO_DB, ACCOUNTS: env.DEMO_DB, MEDIA: denv.FILES, ASSETS: { fetch: () => new Response("", { status: 404 }) } }) };
+    if (admin && await needsApproval(clean, url.pathname)) return off.guestChanges === false ? refuse(LOOK_ONLY) : { response: await holdChange(clean, full, env, ctx, D, access) };
+    return { response: await tvFetch(env, denv, clean) };
   }
 
   if (url.pathname === "/api/logout") return { response: D.json({ ok: true }, 200, cors) };
+  const hidden = access && await D.moduleBlock(clean, denv);
+  if (hidden) return { response: await withoutNames(hidden) };
   if (url.pathname === "/api/mail" || url.pathname.startsWith("/api/mail/")) return { response: mail(url, clean, D, cors) };
   const why = await blockedAction(clean, url.pathname);
   if (why) return { response: D.json({ ok: false, code: "guest_blocked", error: why }, 403, cors) };
+  if (access && url.pathname === "/api/guest-mode/changes" && request.method === "GET") return { response: D.json({ ok: true, changes: await ownChanges(env, access) }, 200, cors) };
+  if (off.guestCalls === false && clean.method === "POST" && /^\/api\/meetings(\/[^/]+\/(start|join|guest-link))?$/.test(url.pathname)) return refuse("Este acceso no incluye videollamadas.");
+  if (await needsApproval(clean, url.pathname)) return off.guestChanges === false ? refuse(LOOK_ONLY) : { response: await holdChange(clean, full, env, ctx, D, access) };
+  if (clean.method === "POST" && /^\/api\/(public\/meeting\/join|meetings(\/[^/]+\/(start|join|guest-link))?)$/.test(url.pathname)) {
+    if (access && /^\/api\/meetings(\/[^/]+\/start)?$/.test(url.pathname)) {
+      const n = Number((await env.DEMO_DB.prepare("SELECT COUNT(*) AS n FROM meetings WHERE access_id = ? AND started_at > ?").bind(access.id, new Date(Date.now() - 864e5).toISOString()).first())?.n) || 0;
+      if (n >= MAX_CALLS) return { response: D.json({ ok: false, code: "guest_blocked", error: "Con este enlace ya se abrieron muchas llamadas hoy. Prueba mañana." }, 429, cors) };
+    }
+    try {
+      await shareVideo(env, D, url.origin);
+    } catch (err) {
+      console.error(JSON.stringify({ event: "guest_video_error", message: String(err?.message || err) }));
+      return { response: D.json({ ok: false, error: "El servicio de video no respondió. Intenta de nuevo." }, 502, cors) };
+    }
+  }
   return { env: denv, request: clean };
+}
+
+/** Pantallas TV de la muestra: el mismo código de la señalización, con la base inventada. */
+function tvFetch(env, denv, request) {
+  const url = new URL(request.url);
+  url.pathname = url.pathname.slice("/demo-tv".length);
+  return signage.fetch(new Request(url, request), { DB: env.DEMO_DB, ACCOUNTS: env.DEMO_DB, MEDIA: denv.FILES, ASSETS: { fetch: () => new Response("", { status: 404 }) } });
+}
+
+/** Una sesión corta de la cuenta de muestra para que los módulos hagan algo en su nombre. */
+async function withSession(env, D, job) {
+  const token = "int_" + D.makeId("muestra");
+  await openSession(env, D, token, new Date(Date.now() + 36e5).toISOString());
+  try {
+    return await job(token);
+  } finally {
+    await env.DEMO_DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await D.sha256Hex(token)).run().catch(() => {});
+  }
+}
+
+/** Cierra las llamadas abiertas de un enlace y deja sin efecto los enlaces de sus visitantes. */
+async function closeCalls(env, ctx, D, accessId) {
+  const open = (await env.DEMO_DB.prepare("SELECT id FROM meetings WHERE access_id = ? AND status IN ('waiting', 'live')").bind(accessId).all()).results || [];
+  await env.DEMO_DB.prepare("UPDATE meetings SET guest_key = NULL WHERE access_id = ?").bind(accessId).run();
+  if (open.length) await withSession(env, D, async (token) => {
+    for (const m of open) await D.handle(new Request("https://muestra.invalid/api/meetings/" + m.id + "/end", { method: "POST", headers: { Authorization: "Bearer " + token } }), demoEnv(env, { id: accessId, name: "" }), ctx);
+  });
 }
 
 /** Correo: un buzón inventado, solo para leer. */
@@ -190,19 +292,30 @@ async function openSession(env, D, token, expiresAt) {
     .bind(await D.sha256Hex(token), epoch(expiresAt), epoch(new Date().toISOString()), GUEST_USER_ID).run();
 }
 
-/** Administrar los accesos (quien maneja Equipo y cuentas). */
+/** Administrar los accesos: solo Sergio decide quién entra, qué ve (Permisos) y qué se aprueba. */
 export async function handleGuestAccess(request, env, ctx, D) {
   const cors = D.corsHeaders(request);
   const url = new URL(request.url);
   const user = await D.authenticate(request, env);
   if (!user) return D.json({ ok: false, error: "No autenticado." }, 401, cors);
-  if (!user.canManageTeam) return D.json({ ok: false, error: "No autorizado." }, 403, cors);
+  if (!user.canManagePermissions) return D.json({ ok: false, error: "Solo Sergio administra a los invitados." }, 403, cors);
   const nowIso = new Date().toISOString();
   const list = async () => {
     const rows = (await env.DB.prepare("SELECT * FROM guest_access WHERE revoked_at IS NULL ORDER BY created_at DESC LIMIT 100").all()).results || [];
     return rows.map((r) => ({ id: r.id, name: r.name, key: r.token.slice(4), expiresAt: r.expires_at, expired: r.expires_at <= nowIso, visits: r.visits, lastUsedAt: r.last_used_at, createdByName: r.created_by_name, createdAt: r.created_at }));
   };
-  if (request.method === "GET" && url.pathname === "/api/guest-access") return D.json({ ok: true, guests: await list() }, 200, cors);
+  if (request.method === "GET" && url.pathname === "/api/guest-access") return D.json({ ok: true, guests: await list(), ...await listChanges(env) }, 200, cors);
+  if (request.method === "POST" && url.pathname === "/api/guest-access/changes") {
+    const body = await request.json().catch(() => null);
+    const ids = [...new Set((Array.isArray(body?.ids) ? body.ids : []).map(String))].slice(0, 25);
+    if (!ids.length || !["aprobar", "rechazar"].includes(body?.decision)) return D.json({ ok: false, error: "Elige qué cambios y si los apruebas o no." }, 400, cors);
+    const denv = demoEnv(env);
+    const results = await withSession(env, D, (token) => decideChanges(env, D, user, ids, body.decision === "aprobar", async (row) => {
+      const req = rebuildRequest(row, token);
+      return row.path.startsWith("/demo-tv/") ? tvFetch(env, denv, req) : D.handle(req, denv, ctx);
+    }));
+    return D.json({ ok: true, results, ...await listChanges(env) }, 200, cors);
+  }
   if (request.method === "POST" && url.pathname === "/api/guest-access") {
     if (!env.DEMO_DB) return D.json({ ok: false, error: "Falta conectar la base de muestra." }, 503, cors);
     const body = await request.json().catch(() => null);
@@ -229,11 +342,23 @@ export async function handleGuestAccess(request, env, ctx, D) {
     const row = await env.DB.prepare("SELECT name, token FROM guest_access WHERE id = ? AND revoked_at IS NULL").bind(m[1]).first();
     if (!row) return D.json({ ok: false, error: "Ese acceso ya no existe." }, 404, cors);
     await env.DB.prepare("UPDATE guest_access SET revoked_at = ? WHERE id = ?").bind(nowIso, m[1]).run();
-    await env.DEMO_DB?.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await D.sha256Hex(row.token)).run().catch(() => {});
+    await env.DB.prepare("UPDATE guest_changes SET status = 'vencido', body = '', result = 'Se desactivó el enlace del invitado.', decided_at = ? WHERE access_id = ? AND status = 'pendiente'").bind(nowIso, m[1]).run();
+    if (env.DEMO_DB) {
+      await env.DEMO_DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await D.sha256Hex(row.token)).run().catch(() => {});
+      await closeCalls(env, ctx, D, m[1]).catch((err) => console.error(JSON.stringify({ event: "guest_calls_close_error", message: String(err) })));
+    }
     await D.logAudit(env, user, { action: "guest_access_revoked", category: "users", targetLabel: row.name, details: "Acceso de invitado desactivado" });
     return D.json({ ok: true, guests: await list() }, 200, cors);
   }
   return D.json({ ok: false, error: "No encontrado." }, 404, cors);
+}
+
+/** Cada noche: la muestra vuelve a quedar como nueva, salvo que haya cambios por aprobar o aprobados hace menos de 7 días. */
+export async function nightlyDemo(env, ctx, D) {
+  const ago = (days) => new Date(Date.now() - days * 864e5).toISOString();
+  await env.DB.prepare("DELETE FROM guest_changes WHERE status NOT IN ('pendiente', 'aplicando') AND created_at < ?").bind(ago(30)).run();
+  const keep = await env.DB.prepare("SELECT 1 FROM guest_changes WHERE (status IN ('pendiente', 'aplicando') AND created_at > ?) OR (status = 'aprobado' AND decided_at > ?) LIMIT 1").bind(ago(7), ago(7)).first();
+  return keep ? { skipped: true } : resetDemo(env, ctx, D);
 }
 
 const quote = (name) => '"' + String(name).replace(/"/g, '""') + '"';
@@ -244,6 +369,17 @@ const quote = (name) => '"' + String(name).replace(/"/g, '""') + '"';
 export async function resetDemo(env, ctx, D) {
   const db = env.DEMO_DB;
   const batch = async (stmts, size = 60) => { for (let i = 0; i < stmts.length; i += size) await db.batch(stmts.slice(i, i + size)); };
+  const nowIso = new Date().toISOString();
+  const guests = (await env.DB.prepare("SELECT id, token, expires_at FROM guest_access WHERE revoked_at IS NULL AND expires_at > ?").bind(nowIso).all()).results || [];
+  // Las llamadas de los invitados con enlace vigente se conservan: si no, una programada para mañana amanecería perdida.
+  const calls = {};
+  for (const [table, where] of [["meetings", "access_id"], ["meeting_people", "meeting_id"], ["meeting_guests", "meeting_id"]]) {
+    const ids = table === "meetings" ? guests.map((g) => g.id) : (calls.meetings || []).map((m) => m.id);
+    calls[table] = ids.length ? (await db.prepare("SELECT * FROM " + table + " WHERE " + where + " IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ids)).all().catch(() => ({}))).results || [] : [];
+  }
+  // Lo que faltaba por aprobar se refería a los datos que se borran: ya no se puede aplicar.
+  await env.DB.prepare("UPDATE guest_changes SET status = 'vencido', body = '', result = 'Se reiniciaron los datos de muestra.', decided_at = ? WHERE status = 'pendiente'").bind(nowIso).run();
+  await env.DB.prepare("UPDATE notifications SET read_at = ? WHERE kind = 'guest_change' AND read_at IS NULL").bind(nowIso).run();
   const objects = "SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '\\_cf%' ESCAPE '\\' AND name NOT LIKE 'd1_%'";
   const old = (await db.prepare(objects + " AND type = 'table'").all()).results || [];
   // Las tablas que dependen de otras se borran primero (llaves foráneas).
@@ -253,9 +389,13 @@ export async function resetDemo(env, ctx, D) {
   const rank = (o) => (o.type === "table" ? (/REFERENCES/i.test(o.sql) ? 1 : 0) : 2);
   await batch([...real.sort((a, b) => rank(a) - rank(b)).map((o) => o.sql), ...DEMO_EXTRA_SCHEMA].map((sql) => db.prepare(sql)));
 
-  const nowIso = new Date().toISOString();
   const stmts = [];
-  for (const [table, rows] of Object.entries(demoRows(D.todayBogotaIso(), nowIso))) {
+  const seed = demoRows(D.todayBogotaIso(), nowIso);
+  // Una llamada de la muestra que un invitado ya abrió no se siembra otra vez con el mismo nombre.
+  const kept = new Set(calls.meetings.map((m) => m.id));
+  for (const [table, key] of [["meetings", "id"], ["meeting_people", "meeting_id"], ["meeting_guests", "meeting_id"]]) seed[table] = [...(seed[table] || []).filter((r) => !kept.has(r[key])), ...calls[table]];
+  seed.realtime_config = (await env.DB.prepare("SELECT k, v FROM realtime_config").all()).results || [];
+  for (const [table, rows] of Object.entries(seed)) {
     const groups = new Map();
     for (const r of rows) {
       const cols = Object.keys(r).filter((c) => r[c] !== undefined);
@@ -272,52 +412,55 @@ export async function resetDemo(env, ctx, D) {
   await batch(stmts, 20);
 
   // Con una sesión interna, los módulos hacen lo suyo: así cada cierre queda con su propio formato.
-  const token = "int_" + D.makeId("muestra");
-  await openSession(env, D, token, new Date(Date.now() + 36e5).toISOString());
   const denv = demoEnv(env);
   const errors = [];
-  const call = async (method, path, body) => {
-    const res = await D.handle(new Request("https://muestra.invalid" + path, { method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined }), denv, ctx);
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) errors.push(path + ": " + res.status + " " + (data.error || ""));
-    return data;
-  };
-  try {
-    const today = D.todayBogotaIso();
-    const day = (n) => new Date(Date.parse(today + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10);
-    // Caja: los seis días anteriores (ayer queda por cerrar, para mostrar el módulo).
-    for (let i = -7; i <= -2; i++) {
-      const d = await call("GET", "/api/cash/day?day=" + day(i));
-      const e = (d.live || d.day || d).expected;
-      if (!e) continue;
-      const short = i === -4 ? 12000 : 0, out = i % 2 ? 35000 : 0;
-      await call("POST", "/api/cash/close", {
-        day: day(i), openingCash: 200000, cashOut: out, cashOuts: out ? [{ kind: "gasto", amount: out, note: "Hielo y domicilio" }] : [],
-        countedCash: Math.max(0, 200000 + e.efectivo + e.mixto - out - short), countedCard: e.tarjeta, countedTransfer: e.transferencia, notes: short ? "Faltó un vuelto de la mesa 4" : ""
-      });
+  await withSession(env, D, async (token) => {
+    const call = async (method, path, body) => {
+      const res = await D.handle(new Request("https://muestra.invalid" + path, { method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined }), denv, ctx);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) errors.push(path + ": " + res.status + " " + (data.error || ""));
+      return data;
+    };
+    try {
+      const today = D.todayBogotaIso();
+      const day = (n) => new Date(Date.parse(today + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+      // Caja: los seis días anteriores (ayer queda por cerrar, para mostrar el módulo).
+      for (let i = -7; i <= -2; i++) {
+        const d = await call("GET", "/api/cash/day?day=" + day(i));
+        const e = (d.live || d.day || d).expected;
+        if (!e) continue;
+        const short = i === -4 ? 12000 : 0, out = i % 2 ? 35000 : 0;
+        await call("POST", "/api/cash/close", {
+          day: day(i), openingCash: 200000, cashOut: out, cashOuts: out ? [{ kind: "gasto", amount: out, note: "Hielo y domicilio" }] : [],
+          countedCash: Math.max(0, 200000 + e.efectivo + e.mixto - out - short), countedCard: e.tarjeta, countedTransfer: e.transferencia, notes: short ? "Faltó un vuelto de la mesa 4" : ""
+        });
+      }
+      // Nómina: las cuatro quincenas anteriores a la actual.
+      const quincenas = [];
+      for (let n = 0, d = today; n < 4; n++) {
+        const first = Number(d.slice(8)) > 15;
+        const prev = first ? d.slice(0, 8) + "10" : new Date(Date.parse(d.slice(0, 8) + "01T12:00:00Z") - 5 * 864e5).toISOString().slice(0, 10);
+        quincenas.unshift(prev.slice(0, 7) + (Number(prev.slice(8)) <= 15 ? "-Q1" : "-Q2"));
+        d = prev;
+      }
+      for (const q of quincenas) await call("POST", "/api/payroll/periods/" + q + "/close", {});
+      // Los pagos fijos del mes se crean solos; los que ya vencieron quedan pagados.
+      const bills = (await call("GET", "/api/payables")).payables || [];
+      for (const b of bills.filter((x) => x.kind === "servicio" && x.status === "pendiente" && x.dueDate && x.dueDate <= today)) {
+        await call("POST", "/api/payables/" + b.id + "/payments", { amountCop: b.balanceCop ?? b.amountCop, paidAt: b.dueDate, method: "transferencia", reference: "Débito" });
+      }
+      await call("GET", "/api/turnovers");
+      const months = [...new Set([-32, 0].map((n) => day(n).slice(0, 7)))];
+      for (const period of months) await call("POST", "/api/accounting/sync", { period });
+    } finally {
+      await db.prepare("DELETE FROM notifications WHERE created_at >= ? AND id NOT LIKE 'ntf_m%'").bind(nowIso).run();
     }
-    // Nómina: las cuatro quincenas anteriores a la actual.
-    const quincenas = [];
-    for (let n = 0, d = today; n < 4; n++) {
-      const first = Number(d.slice(8)) > 15;
-      const prev = first ? d.slice(0, 8) + "10" : new Date(Date.parse(d.slice(0, 8) + "01T12:00:00Z") - 5 * 864e5).toISOString().slice(0, 10);
-      quincenas.unshift(prev.slice(0, 7) + (Number(prev.slice(8)) <= 15 ? "-Q1" : "-Q2"));
-      d = prev;
-    }
-    for (const q of quincenas) await call("POST", "/api/payroll/periods/" + q + "/close", {});
-    // Los pagos fijos del mes se crean solos; los que ya vencieron quedan pagados.
-    const bills = (await call("GET", "/api/payables")).payables || [];
-    for (const b of bills.filter((x) => x.kind === "servicio" && x.status === "pendiente" && x.dueDate && x.dueDate <= today)) {
-      await call("POST", "/api/payables/" + b.id + "/payments", { amountCop: b.balanceCop ?? b.amountCop, paidAt: b.dueDate, method: "transferencia", reference: "Débito" });
-    }
-    await call("GET", "/api/turnovers");
-    const months = [...new Set([-32, 0].map((n) => day(n).slice(0, 7)))];
-    for (const period of months) await call("POST", "/api/accounting/sync", { period });
-  } finally {
-    await db.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await D.sha256Hex(token)).run();
-    await db.prepare("DELETE FROM notifications WHERE created_at >= ? AND id NOT LIKE 'ntf_m%'").bind(nowIso).run();
+  });
+  // Transcripciones de llamadas que ya no existen.
+  if (env.FILES?.list) {
+    const old = ((await env.FILES.list({ prefix: FOLDER + "meetings/" })).objects || []).map((o) => o.key).filter((k) => !kept.has(k.split("/")[2]));
+    if (old.length) await env.FILES.delete(old);
   }
-  const guests = (await env.DB.prepare("SELECT token, expires_at FROM guest_access WHERE revoked_at IS NULL AND expires_at > ?").bind(nowIso).all()).results || [];
   for (const g of guests) await openSession(env, D, g.token, g.expires_at);
   if (errors.length) console.error(JSON.stringify({ event: "demo_reset_partial", errors: errors.slice(0, 12) }));
   return { errors };
