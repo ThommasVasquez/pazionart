@@ -96,6 +96,10 @@ export interface TableRequest {
   createdAt: string;
 }
 
+/** Medios en los que se puede repartir un pago mixto (igual que SPLIT_METHODS en el worker). */
+export const SPLIT_METHODS = ["efectivo", "tarjeta", "transferencia"] as const;
+export type SplitMethod = (typeof SPLIT_METHODS)[number];
+
 export const PAYMENT_LABELS: Record<PaymentMethod, string> = {
   efectivo: "Efectivo",
   tarjeta: "Tarjeta",

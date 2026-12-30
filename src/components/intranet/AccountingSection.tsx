@@ -12,7 +12,7 @@ interface Tone {
   muted: string;
   field: string;
 }
-type Settings = Record<"start_period" | "regime" | "iva_responsable" | "iva_rate" | "inc_responsable" | "inc_rate" | "niif_group" | "ica_alojamiento" | "ica_restaurante" | "ica_comercio" | "fontur_rate" | "provisions" | "iva_period" | "ica_avisos" | "fontur_restaurant" | "taxpayer" | "renta_rate", string>;
+type Settings = Record<"start_period" | "regime" | "iva_responsable" | "iva_rate" | "inc_responsable" | "inc_rate" | "niif_group" | "ica_alojamiento" | "ica_restaurante" | "ica_comercio" | "fontur_rate" | "provisions" | "iva_period" | "ica_avisos" | "fontur_restaurant" | "taxpayer" | "renta_rate" | "acct_merma" | "acct_consumo" | "acct_ajuste" | "acct_faltante" | "acct_sobrante" | "acct_gasto_caja" | "acct_retiro", string>;
 interface TaxDraft {
   kind: string;
   label: string;
@@ -34,6 +34,8 @@ interface Overview {
   income: IncomeStatement;
   periods: Array<{ period: string; status: string; closed_by_name: string | null; closed_at: string | null; reopened_by_name: string | null; reopen_reason: string }>;
   before: boolean;
+  autoSync: { at: string; created: number; replaced: number; annulled: number; errors: string[] } | null;
+  notices: string[];
 }
 interface Entry {
   line: number;
@@ -286,6 +288,18 @@ function SummaryTab({ tone, period, field }: { tone: Tone; period: string; field
             )}
           </div>
         </div>
+        {!closed && !data.before && (
+          <p className={`text-xs ${tone.muted}`}>
+            Cada noche se contabiliza solo lo del día anterior.
+            {data.autoSync && ` Última vez: ${new Date(data.autoSync.at).toLocaleString("es-CO", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "America/Bogota" })}, ${data.autoSync.created + data.autoSync.replaced} ${data.autoSync.created + data.autoSync.replaced === 1 ? "comprobante" : "comprobantes"}.`}
+          </p>
+        )}
+        {data.autoSync && data.autoSync.errors.length > 0 && <Err msg={`La contabilización automática tuvo errores: ${data.autoSync.errors.join(" · ")}`} />}
+        {(data.notices || []).map((t) => (
+          <p key={t} className="text-xs text-amber-500">
+            {t}
+          </p>
+        ))}
         {msg && <p className="text-xs text-emerald-500">{msg}</p>}
         <Err msg={error} />
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -416,7 +430,7 @@ function VouchersTab({ tone, period, field }: { tone: Tone; period: string; fiel
       {list === null ? (
         <Loader2 className="w-5 h-5 animate-spin" />
       ) : list.length === 0 ? (
-        <p className={`text-sm ${tone.muted}`}>No hay comprobantes en este mes. En «Resumen y cierre» usa «Contabilizar el mes».</p>
+        <p className={`text-sm ${tone.muted}`}>No hay comprobantes en este mes. En «Resumen y cierre» usa «Contabilizar el mes», o espera: se contabiliza solo cada noche.</p>
       ) : (
         <div className={`rounded-2xl border divide-y divide-[#8D996E]/12 ${tone.surface}`}>
           {list.map((v) => {
@@ -1047,8 +1061,10 @@ function SettingsTab({ tone, field }: { tone: Tone; field: string }) {
   const [saved, setSaved] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState(false);
+  const [accounts, setAccounts] = useState<Account[]>([]);
   useEffect(() => {
     let active = true;
+    intranetFetch<{ accounts: Account[] }>("/api/accounting/accounts").then((d) => active && setAccounts(d.accounts)).catch(() => {});
     intranetFetch<Overview>(`/api/accounting/overview?period=${getTodayBogota().slice(0, 7)}`)
       .then((d) => {
         if (!active) return;
@@ -1130,6 +1146,36 @@ function SettingsTab({ tone, field }: { tone: Tone; field: string }) {
           </select>
         ) })}
         {F({ k: "renta_rate", label: "Tarifa de renta (%)", hint: "Tarifa general de sociedades: 35 %." })}
+      </div>
+      <div className="space-y-3">
+        <div>
+          <p className="text-sm font-semibold">Cuentas del restaurante y la caja</p>
+          <p className={`text-xs ${tone.muted}`}>Dónde se contabiliza lo que no es venta ni compra. Al cambiar una, los meses abiertos se rehacen con la cuenta nueva.</p>
+        </div>
+        <div className="grid sm:grid-cols-2 gap-4">
+          {([
+            ["acct_merma", "Mermas de cocina"],
+            ["acct_consumo", "Consumo interno del equipo"],
+            ["acct_ajuste", "Diferencias de inventario"],
+            ["acct_faltante", "Faltantes de caja"],
+            ["acct_sobrante", "Sobrantes de caja"],
+            ["acct_gasto_caja", "Gastos menores pagados de la caja"],
+            ["acct_retiro", "Retiros de Dirección"],
+          ] as Array<[keyof Settings, string]>).map(([k, label]) => (
+            <div key={k}>
+              {F({ k, label, children: (
+                <select value={s[k]} onChange={(e) => set(k, e.target.value)} className={`${field} w-full`}>
+                  {!accounts.some((a) => a.code === s[k]) && <option value={s[k]}>{s[k]}</option>}
+                  {accounts.filter((a) => a.level >= 6 && (a.active || a.code === s[k])).map((a) => (
+                    <option key={a.code} value={a.code}>
+                      {a.code} {a.name}
+                    </option>
+                  ))}
+                </select>
+              ) })}
+            </div>
+          ))}
+        </div>
       </div>
       <Err msg={error} />
       <div className="flex items-center gap-3">

@@ -6,7 +6,7 @@ import { buildFinanceExpected, assetByPayable, FINANCE_PUC } from "./finance.js"
 // Plan de cuentas inicial (PUC, Decreto 2650 de 1993, como base práctica). El contador puede agregar o desactivar cuentas.
 export const PUC = {
   "1": "Activo", "11": "Disponible", "1105": "Caja", "110505": "Caja general", "1110": "Bancos", "111005": "Bancos moneda nacional",
-  "13": "Deudores", "1305": "Clientes", "130505": "Clientes nacionales", "1330": "Anticipos y avances", "133005": "Anticipos a proveedores",
+  "13": "Deudores", "1305": "Clientes", "130505": "Clientes nacionales", "1325": "Cuentas por cobrar a socios", "132505": "Retiros de socios por legalizar", "1330": "Anticipos y avances", "133005": "Anticipos a proveedores",
   "1355": "Anticipo de impuestos y contribuciones", "135515": "Retención en la fuente a favor", "135517": "IVA retenido a favor", "135518": "ICA retenido a favor",
   "14": "Inventarios", "1405": "Materias primas", "140505": "Insumos del restaurante", "1435": "Mercancías no fabricadas por la empresa", "143505": "Inventario de la tienda",
   "15": "Propiedades, planta y equipo", "1516": "Construcciones y edificaciones", "151605": "Chalets y edificaciones", "1524": "Equipo de oficina", "152405": "Muebles y enseres",
@@ -28,7 +28,7 @@ export const PUC = {
   "3610": "Pérdida del ejercicio", "361005": "Pérdida del ejercicio", "37": "Resultados de ejercicios anteriores", "3705": "Utilidades acumuladas", "370505": "Utilidades acumuladas",
   "4": "Ingresos", "41": "Ingresos operacionales", "4135": "Comercio al por mayor y al por menor", "413595": "Ventas de la tienda",
   "4140": "Hoteles y restaurantes", "414005": "Alojamiento en chalets", "414006": "Alojamiento exento de IVA (huéspedes extranjeros)", "414010": "Restaurante", "4175": "Devoluciones en ventas", "417595": "Devoluciones y descuentos",
-  "42": "Ingresos no operacionales", "4210": "Financieros", "421005": "Intereses", "4295": "Diversos", "429595": "Otros ingresos",
+  "42": "Ingresos no operacionales", "4210": "Financieros", "421005": "Intereses", "4295": "Diversos", "429553": "Sobrantes de caja", "429595": "Otros ingresos",
   "5": "Gastos", "51": "Gastos operacionales de administración", "5105": "Gastos de personal", "510506": "Sueldos", "510515": "Horas extras y recargos",
   "510518": "Comisiones", "510527": "Auxilio de transporte", "510530": "Cesantías", "510533": "Intereses sobre cesantías", "510536": "Prima de servicios",
   "510539": "Vacaciones", "510551": "Dotación a trabajadores", "510568": "Aportes a ARL", "510569": "Aportes a salud", "510570": "Aportes a pensión",
@@ -36,8 +36,8 @@ export const PUC = {
   "5110": "Honorarios", "511095": "Honorarios", "5115": "Impuestos", "511505": "Industria y comercio", "511595": "Otros impuestos",
   "5120": "Arrendamientos", "512010": "Arrendamiento de construcciones", "5135": "Servicios", "513525": "Acueducto y alcantarillado", "513530": "Energía eléctrica",
   "513535": "Teléfono e internet", "513595": "Otros servicios", "5145": "Mantenimiento y reparaciones", "514510": "Mantenimiento de construcciones",
-  "5195": "Diversos", "519525": "Elementos de aseo y cafetería", "519595": "Otros gastos", "53": "Gastos no operacionales", "5305": "Financieros", "530505": "Gastos bancarios",
-  "530520": "Comisiones de plataformas y datáfono",
+  "5195": "Diversos", "519525": "Elementos de aseo y cafetería", "519560": "Casino y restaurante (alimentación del equipo)", "519595": "Otros gastos", "53": "Gastos no operacionales", "5305": "Financieros", "530505": "Gastos bancarios",
+  "530520": "Comisiones de plataformas y datáfono", "5395": "Gastos diversos", "539595": "Faltantes de caja y otros",
   "6": "Costos de ventas", "61": "Costo de ventas", "6135": "Comercio al por mayor y al por menor", "613595": "Costo de ventas de la tienda",
   "6140": "Hoteles y restaurantes", "614010": "Costo de ventas del restaurante"
 };
@@ -49,7 +49,18 @@ export const VOUCHER_TYPES = {
 export const ACC_DEFAULTS = {
   start_period: "2026-12", regime: "ordinario", iva_responsable: "1", iva_rate: "19", inc_responsable: "1", inc_rate: "8",
   niif_group: "2", ica_alojamiento: "10", ica_restaurante: "10", ica_comercio: "7", fontur_rate: "2.5", provisions: "1",
-  iva_period: "bimestral", ica_avisos: "0", fontur_restaurant: "0", taxpayer: "juridica", renta_rate: "35"
+  iva_period: "bimestral", ica_avisos: "0", fontur_restaurant: "0", taxpayer: "juridica", renta_rate: "35",
+  // Cuentas que confirma el contador (se cambian en Parámetros).
+  acct_merma: "614010", acct_consumo: "519560", acct_ajuste: "614010", acct_faltante: "539595", acct_sobrante: "429553", acct_gasto_caja: "519595", acct_retiro: "132505"
+};
+// En qué se fue el efectivo que salió de la caja. Con `account`, el cierre lo contabiliza; sin ella, ya lo contabiliza el módulo donde se registró.
+export const CASH_OUT_KINDS = {
+  mercado: { label: "Mercado (registrado en Restaurante)" },
+  cuenta: { label: "Pago de una cuenta por pagar" },
+  propinas: { label: "Propinas entregadas al equipo" },
+  banco: { label: "Consignación al banco", account: () => "111005" },
+  gasto: { label: "Gasto menor", account: (st) => st.acct_gasto_caja },
+  retiro: { label: "Retiro de Dirección", account: (st) => st.acct_retiro }
 };
 const CONSUMER = { id: "222222222222", name: "Consumidor final" };
 const nature = (code) => (/^[2-4]/.test(code) ? "C" : "D");
@@ -125,7 +136,46 @@ async function reverseVoucher(D, env, user, v, reason, date) {
 }
 
 // ---- Lo que debería estar contabilizado en un mes, según los módulos de la intranet ----
-const methodAccount = (m) => (m === "efectivo" ? "110505" : m === "credito" ? "130505" : "111005");
+const methodAccount = (m) => (m === "efectivo" ? "110505" : m === "credito" || m === "cargo_chalet" ? "130505" : "111005");
+export const SPLIT_METHODS = ["efectivo", "tarjeta", "transferencia"];
+/** Cobro de una mesa por medio de pago. Un pago mixto se reparte como se anotó al cobrar; sin ese detalle (cuentas viejas) queda «mixto». */
+export function ticketByMethod(t) {
+  const sub = n(t.subtotal_cop), tip = n(t.tip_cop), method = t.payment_method || "efectivo";
+  if (method === "mixto") {
+    let split = null;
+    try { split = JSON.parse(t.payment_split_json || "null"); } catch { /* sin detalle */ }
+    const parts = split ? SPLIT_METHODS.map((k) => [k, n(split[k])]).filter(([, v]) => v > 0) : [];
+    if (parts.length && parts.reduce((a, [, v]) => a + v, 0) === sub + tip) {
+      let left = tip;
+      return parts.map(([k, v], i) => {
+        const tp = i === parts.length - 1 ? left : Math.min(left, R((tip * v) / (sub + tip)));
+        left -= tp;
+        return { method: k, sub: v - tp, tip: tp };
+      });
+    }
+  }
+  return [{ method, sub, tip }];
+}
+/** Centro de costo de una persona según el área de su ficha (o su cargo, si no tiene área). */
+export function payrollCenter(area, jobTitle = "") {
+  const t = String(area || "").trim() || String(jobTitle || "");
+  const x = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  if (/restaur|cocin|\bchef\b|meser|\bbar\b|barman|bartender|barista/.test(x)) return "restaurante";
+  if (/chalet|aloja|hosped|recepci/.test(x)) return "chalets";
+  if (/tienda/.test(x)) return "tienda";
+  if (/fundaci/.test(x)) return "fundacion";
+  if (/casi ?new/.test(x)) return "casinew";
+  return "general";
+}
+// Inventario inicial: lo que se crea con existencias, o la primera vez que se cuenta un insumo. No es ganancia ni pérdida:
+// entra con los saldos iniciales, así que no se contabiliza solo.
+const OPENING_SQL = "(m.reason LIKE 'Inventario inicial%' OR NOT EXISTS (SELECT 1 FROM rest_movements a WHERE a.ingredient_id = m.ingredient_id AND a.id != m.id AND a.created_at < m.created_at))";
+const refKey = (ref, amount) => String(ref || "").toLowerCase().replace(/[^a-z0-9]/g, "") + "|" + n(amount);
+/** Facturas ya registradas a mano en Cuentas por pagar: el mismo mercado no se contabiliza otra vez. */
+async function payableRefs(env) {
+  const rows = (await env.DB.prepare("SELECT invoice_ref, amount_cop FROM payables WHERE status != 'anulada' AND source != 'compra' AND invoice_ref != ''").all().catch(() => ({ results: [] }))).results || [];
+  return new Set(rows.map((r) => refKey(r.invoice_ref, r.amount_cop)).filter((k) => !k.startsWith("|")));
+}
 function payableAccounts(p, st) {
   const cls = String(p.classification || "").toLowerCase();
   const cc = COST_CENTERS[p.company] ? p.company : COST_CENTERS[p.area] ? p.area : "general";
@@ -168,15 +218,16 @@ export async function buildExpected(D, env, period) {
 
   // Restaurante: un comprobante por día. Lo vendido sale de los platos registrados; las formas de pago y propinas, de las cuentas cerradas.
   const dishes = await all("SELECT substr(datetime(created_at, '-5 hours'), 1, 10) AS d, SUM(revenue_cop) AS rev, SUM(cost_cop) AS cost FROM rest_movements WHERE movement_type = 'venta_receta' AND ingredient_id IS NULL AND created_at >= ? AND created_at < ? GROUP BY d", start, end);
-  const tickets = await all("SELECT closed_at, subtotal_cop, tip_cop, payment_method FROM rest_tickets WHERE status = 'cerrada' AND closed_at >= ? AND closed_at < ?", start, end);
+  const tickets = await all("SELECT closed_at, subtotal_cop, tip_cop, payment_method, payment_split_json FROM rest_tickets WHERE status = 'cerrada' AND closed_at >= ? AND closed_at < ?", start, end);
   const restDays = {};
   for (const r of dishes) { const x = restDays[r.d] ||= { rev: 0, cost: 0, methods: {}, tips: {}, ticketSub: 0 }; x.rev += n(r.rev); x.cost += n(r.cost); }
   for (const t of tickets) {
     const d = bogDay(t.closed_at);
     const x = restDays[d] ||= { rev: 0, cost: 0, methods: {}, tips: {}, ticketSub: 0 };
-    const m = t.payment_method || "efectivo";
-    x.methods[m] = (x.methods[m] || 0) + n(t.subtotal_cop);
-    x.tips[m] = (x.tips[m] || 0) + n(t.tip_cop);
+    for (const p of ticketByMethod(t)) {
+      x.methods[p.method] = (x.methods[p.method] || 0) + p.sub;
+      x.tips[p.method] = (x.tips[p.method] || 0) + p.tip;
+    }
     x.ticketSub += n(t.subtotal_cop);
   }
   for (const [d, x] of Object.entries(restDays)) {
@@ -196,6 +247,53 @@ export async function buildExpected(D, env, period) {
       lines.push({ account: "140505", credit: x.cost, cost_center: "restaurante", description: "Salida de insumos" });
     }
     out.push({ key: "rest:" + d, type: "VT", date: d, description: "Ventas del restaurante del " + d, lines });
+  }
+
+  // Mercado pagado de una vez (el de crédito entra por Cuentas por pagar).
+  const buys = await all("SELECT id, purchase_date, supplier_name, payment_method, invoice_ref, total_cop FROM rest_purchases WHERE payment_method != 'credito' AND total_cop > 0 AND purchase_date BETWEEN ? AND ?", from, to);
+  if (buys.length) {
+    const refs = await payableRefs(env);
+    const nits = Object.fromEntries((await all("SELECT name, nit FROM payees WHERE nit != ''")).map((p) => [String(p.name).trim().toLowerCase(), p.nit]));
+    for (const b of buys) {
+      if (refs.has(refKey(b.invoice_ref, b.total_cop))) continue;
+      const third = { third_id: String(nits[String(b.supplier_name || "").trim().toLowerCase()] || "").replace(/[^\d-]/g, ""), third_name: b.supplier_name || "Mercado general" };
+      out.push({ key: "compra:" + b.id, type: "CE", date: b.purchase_date, description: "Mercado · " + third.third_name + (b.invoice_ref ? " · fact. " + b.invoice_ref : ""), lines: [
+        { account: "140505", debit: n(b.total_cop), cost_center: "restaurante", description: "Insumos comprados", ...third },
+        { account: b.payment_method === "efectivo" ? "110505" : "111005", credit: n(b.total_cop), cost_center: "restaurante", description: "Pago " + b.payment_method, ...third }] });
+    }
+  }
+
+  // Salidas de inventario que no son venta: mermas, consumo del equipo y diferencias de conteo, un comprobante por día.
+  const moves = await all("SELECT substr(datetime(m.created_at, '-5 hours'), 1, 10) AS d, m.movement_type AS t, SUM(CASE WHEN m.qty_delta < 0 THEN m.cost_cop ELSE 0 END) AS less, SUM(CASE WHEN m.qty_delta > 0 THEN m.cost_cop ELSE 0 END) AS more FROM rest_movements m WHERE m.movement_type IN ('merma', 'consumo_interno', 'ajuste') AND m.created_at >= ? AND m.created_at < ? AND NOT (m.movement_type = 'ajuste' AND " + OPENING_SQL + ") GROUP BY d, t ORDER BY d, t", start, end);
+  const MOVES = { merma: [st.acct_merma, "Mermas de cocina"], consumo_interno: [st.acct_consumo, "Consumo interno del equipo"], ajuste: [st.acct_ajuste, "Diferencias de inventario"] };
+  const moveDays = {};
+  for (const m of moves) {
+    const [account, label] = MOVES[m.t];
+    const lines = moveDays[m.d] ||= [];
+    if (n(m.less)) lines.push({ account, debit: n(m.less), cost_center: "restaurante", description: label }, { account: "140505", credit: n(m.less), cost_center: "restaurante", description: label });
+    if (n(m.more)) lines.push({ account: "140505", debit: n(m.more), cost_center: "restaurante", description: label + " (sobrante)" }, { account, credit: n(m.more), cost_center: "restaurante", description: label + " (sobrante)" });
+  }
+  for (const [d, lines] of Object.entries(moveDays)) if (lines.length) out.push({ key: "inv:" + d, type: "AJ", date: d, description: "Mermas, consumo interno y ajustes de inventario del " + d, lines });
+
+  // Cierre de caja: diferencias del arqueo y salidas de efectivo que no se registran en otro módulo.
+  const closings = await all("SELECT * FROM cash_closings WHERE day BETWEEN ? AND ?", from, to);
+  for (const c of closings) {
+    const lines = [];
+    // Un mixto sin detalle se contabilizó en bancos: se descuenta de lo que sobró en tarjeta y transferencias.
+    const mixed = n(D.safeJsonParse(c.expected_json, {})?.expected?.mixto);
+    const cash = n(c.diff_cash), bank = n(c.diff_card) + n(c.diff_transfer) - mixed, diff = cash + bank;
+    if (cash) lines.push({ account: "110505", debit: cash, cost_center: "restaurante", description: "Diferencia en efectivo" });
+    if (bank) lines.push({ account: "111005", debit: bank, cost_center: "restaurante", description: "Diferencia en tarjeta y transferencias" });
+    if (diff) lines.push(diff < 0
+      ? { account: st.acct_faltante, debit: -diff, cost_center: "restaurante", description: "Faltante de caja · cerró " + c.closed_by_name }
+      : { account: st.acct_sobrante, credit: diff, cost_center: "restaurante", description: "Sobrante de caja · cerró " + c.closed_by_name });
+    for (const o of D.safeJsonParse(c.cash_out_json, []) || []) {
+      const account = CASH_OUT_KINDS[o.kind]?.account?.(st);
+      if (!account || !n(o.amount)) continue;
+      const label = CASH_OUT_KINDS[o.kind].label + (o.note ? " · " + o.note : "");
+      lines.push({ account, debit: n(o.amount), cost_center: "restaurante", description: label }, { account: "110505", credit: n(o.amount), cost_center: "restaurante", description: label });
+    }
+    if (lines.length) out.push({ key: "caja:" + c.day, type: "AJ", date: c.day, description: "Cierre de caja del " + c.day, lines });
   }
 
   // Tienda: un comprobante por día.
@@ -274,6 +372,7 @@ export async function buildExpected(D, env, period) {
 
   // Nómina: causación de cada quincena cerrada (fecha de fin) y su pago.
   const periods = await all("SELECT id, results_json, closed_at FROM payroll_periods WHERE id LIKE ?", period + "-Q%");
+  const staff = Object.fromEntries((await all("SELECT id, area, job_title FROM employee_records")).map((e) => [e.id, e]));
   for (const pr of periods) {
     const range = D.payrollPeriodRange(pr.id);
     const results = D.safeJsonParse(pr.results_json, []) || [];
@@ -281,7 +380,8 @@ export async function buildExpected(D, env, period) {
     let net = 0;
     for (const r of results) {
       const third = { third_id: r.documentNumber || "", third_name: r.fullName };
-      const cc = "general";
+      // Manda el área que tenía al liquidar la quincena; las quincenas viejas no la guardaban y usan la de la ficha.
+      const cc = payrollCenter(r.area || staff[r.employeeId]?.area, r.jobTitle || staff[r.employeeId]?.job_title);
       const contractor = r.contractType === "prestacion";
       let salarial = 0, aux = 0;
       for (const e of r.earnings || []) {
@@ -340,14 +440,14 @@ export async function buildExpected(D, env, period) {
       { account: "111005", credit: net, cost_center: "general", description: "Transferencias de nómina" }] });
   }
   // Prestaciones pagadas (prima, cesantías, intereses, dotación).
-  const bens = await all("SELECT b.id, b.kind, b.period_label, b.amount_cop, b.paid_at, e.full_name, e.document_number FROM payroll_benefit_payments b LEFT JOIN employee_records e ON e.id = b.employee_id WHERE b.paid_at BETWEEN ? AND ?", from, to);
+  const bens = await all("SELECT b.id, b.kind, b.period_label, b.amount_cop, b.paid_at, e.full_name, e.document_number, e.area, e.job_title FROM payroll_benefit_payments b LEFT JOIN employee_records e ON e.id = b.employee_id WHERE b.paid_at BETWEEN ? AND ?", from, to);
   const BEN = { prima: ["252005", "111005", "Pago de prima"], cesantias: ["251010", "111005", "Consignación de cesantías al fondo"], intereses: ["251505", "111005", "Pago de intereses sobre cesantías"], dotacion: ["510551", "111005", "Dotación"] };
   for (const b of bens) {
     const acc = BEN[b.kind];
     if (!acc || !n(b.amount_cop)) continue;
     const third = { third_id: b.document_number || "", third_name: b.full_name || "" };
     out.push({ key: "ben:" + b.id, type: "CE", date: b.paid_at, description: acc[2] + " " + b.period_label + " · " + (b.full_name || ""), lines: [
-      { account: acc[0], debit: n(b.amount_cop), cost_center: "general", description: acc[2], ...third },
+      { account: acc[0], debit: n(b.amount_cop), cost_center: b.kind === "dotacion" ? payrollCenter(b.area, b.job_title) : "general", description: acc[2], ...third },
       { account: acc[1], credit: n(b.amount_cop), cost_center: "general", description: acc[2], ...third }] });
   }
   // Propinas repartidas por fuera de la nómina.
@@ -361,6 +461,22 @@ export async function buildExpected(D, env, period) {
   out.push(...await buildFinanceExpected(D, env, period, from, to));
   return out.filter((v) => v.date && v.date.slice(0, 7) === period);
 }
+/** Lo que a propósito no se contabiliza solo, para que nadie crea que se perdió. */
+export async function accountingNotices(D, env, period) {
+  const all = async (sql, ...b) => (await env.DB.prepare(sql).bind(...b).all().catch(() => ({ results: [] }))).results || [];
+  const from = period + "-01", to = periodEnd(period);
+  const { start, end } = D.bogotaUtcBounds(from, to);
+  const cop = (v) => "$" + new Intl.NumberFormat("es-CO").format(n(v));
+  const out = [];
+  const [op] = await all("SELECT COUNT(*) AS c, SUM(CASE WHEN m.qty_delta < 0 THEN -m.cost_cop ELSE m.cost_cop END) AS v FROM rest_movements m WHERE m.movement_type = 'ajuste' AND m.created_at >= ? AND m.created_at < ? AND " + OPENING_SQL, start, end);
+  if (n(op?.v)) out.push("Inventario inicial del restaurante por " + cop(op.v) + " (" + n(op.c) + (n(op.c) === 1 ? " insumo" : " insumos") + "): va con los saldos iniciales que registra el contador, no como ganancia.");
+  const buys = await all("SELECT supplier_name, invoice_ref, total_cop FROM rest_purchases WHERE payment_method != 'credito' AND invoice_ref != '' AND purchase_date BETWEEN ? AND ?", from, to);
+  if (buys.length) {
+    const refs = await payableRefs(env);
+    for (const b of buys.filter((x) => refs.has(refKey(x.invoice_ref, x.total_cop)))) out.push("El mercado de " + (b.supplier_name || "Mercado general") + " (fact. " + b.invoice_ref + ", " + cop(b.total_cop) + ") ya está en Cuentas por pagar: se contabiliza una sola vez, por allá.");
+  }
+  return out;
+}
 const CONSUMER_T = { third_id: CONSUMER.id, third_name: CONSUMER.name };
 function guestThird(name, guests) {
   const g = guests.find((x) => x.docNumber) || null;
@@ -368,7 +484,8 @@ function guestThird(name, guests) {
 }
 
 // Lleva el mes al estado que muestran los módulos: comprobantes nuevos, y los que cambiaron se anulan y se rehacen.
-export async function syncPeriod(D, env, user, period) {
+// `before` (AAAA-MM-DD): deja quietos los documentos de ese día en adelante, para no contabilizar un día a medias.
+export async function syncPeriod(D, env, user, period, { before = null } = {}) {
   if ((await periodStatus(env, period)) === "cerrado") throw Object.assign(new Error("El mes " + period + " está cerrado. Reábrelo para contabilizar cambios."), { status: 409 });
   const st = await getAccSettings(env);
   if (period < st.start_period) throw Object.assign(new Error("La contabilidad empieza en " + st.start_period + ". Cámbialo en Parámetros para contabilizar meses anteriores."), { status: 409 });
@@ -377,6 +494,7 @@ export async function syncPeriod(D, env, user, period) {
   const byKey = new Map(current.map((v) => [v.source_key, v]));
   const res = { created: 0, replaced: 0, annulled: 0, unchanged: 0, errors: [] };
   for (const e of expected) {
+    if (before && e.date >= before) { byKey.delete(e.key); continue; }
     const b = balanceLines(e.lines);
     if (!b.balanced) { res.errors.push(e.description + ": no cuadra (" + b.debit + " / " + b.credit + ")"); continue; }
     const hash = await D.sha256Hex(JSON.stringify([e.date, e.type, b.lines.map((l) => [l.account, l.debit, l.credit, l.third_id, l.cost_center])]));
@@ -397,6 +515,31 @@ export async function syncPeriod(D, env, user, period) {
     try { await reverseVoucher(D, env, user, v, "el documento de origen se anuló o se borró", v.date); res.annulled++; } catch (err) { res.errors.push(v.number + ": " + String(err.message || err)); }
   }
   return res;
+}
+
+/** Cada noche: contabiliza hasta ayer el mes en curso y el anterior, si siguen abiertos. */
+export async function nightlyAccounting(D, env) {
+  const user = { id: null, name: "Contabilización automática" };
+  const today = D.todayBogotaIso(), nowIso = new Date().toISOString();
+  const cur = today.slice(0, 7), prev = D.addDaysIso(cur + "-01", -1).slice(0, 7);
+  const st = await getAccSettings(env);
+  const run = { at: nowIso, created: 0, replaced: 0, annulled: 0, errors: [] };
+  for (const period of [prev, cur]) {
+    if (period < st.start_period || (await periodStatus(env, period)) === "cerrado") continue;
+    try {
+      const r = await syncPeriod(D, env, user, period, { before: today });
+      run.created += r.created; run.replaced += r.replaced; run.annulled += r.annulled; run.errors.push(...r.errors);
+    } catch (err) { run.errors.push(period + ": " + String(err.message || err)); }
+  }
+  run.errors = run.errors.slice(0, 10);
+  const last = await lastAutoSync(D, env);
+  await env.DB.prepare("INSERT INTO acc_settings (key, value, updated_by, updated_at) VALUES ('auto_sync_last', ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at").bind(JSON.stringify(run), user.name, nowIso).run();
+  if (run.created + run.replaced + run.annulled + run.errors.length) await D.logAudit(env, user, { action: "accounting_sync", category: "accounting", targetLabel: "Automática", details: run.created + " nuevos, " + run.replaced + " rehechos, " + run.annulled + " anulados" + (run.errors.length ? ", " + run.errors.length + " con error" : "") }).catch(() => {});
+  return { ...run, newErrors: run.errors.length > 0 && JSON.stringify(run.errors) !== JSON.stringify(last?.errors || []) };
+}
+async function lastAutoSync(D, env) {
+  const r = await env.DB.prepare("SELECT value FROM acc_settings WHERE key = 'auto_sync_last'").first().catch(() => null);
+  return r ? D.safeJsonParse(r.value, null) : null;
 }
 
 // ---- Libros ----
@@ -568,7 +711,8 @@ export async function taxDraft(env, kind, fromP, toP) {
 const EXO_1001 = [[/^510(506|515|518|527|595)/, "5001", "Salarios y demás pagos laborales"], [/^5110/, "5002", "Honorarios"], [/^5135|^5145/, "5004", "Servicios"], [/^5120/, "5005", "Arrendamientos"], [/^1405|^1435/, "5007", "Compras de activos movibles (inventarios)"], [/^15/, "5008", "Compras de activos fijos"], [/^5105(72|75|78)/, "5010", "Aportes parafiscales"], [/^510569/, "5011", "Aportes a seguridad social en salud"], [/^5105(68|70)/, "5012", "Aportes a pensión y riesgos laborales"], [/^5[13]/, "5016", "Otros costos y deducciones"]];
 export async function buildExogena(D, env, year) {
   const from = year + "-01-01", to = year + "-12-31";
-  const rows = (await env.DB.prepare("SELECT e.voucher_id, e.account_code AS code, e.third_id, e.third_name, SUM(e.debit) AS d, SUM(e.credit) AS c FROM acc_entries e JOIN acc_vouchers v ON v.id = e.voucher_id WHERE v.date BETWEEN ? AND ? GROUP BY e.voucher_id, e.account_code, e.third_id, e.third_name").bind(from, to).all()).results || [];
+  // Un comprobante anulado en el mismo año y su anulación se compensan: no son pagos. Los movimientos de inventario (inv:) tampoco.
+  const rows = (await env.DB.prepare("SELECT e.voucher_id, e.account_code AS code, e.third_id, e.third_name, SUM(e.debit) AS d, SUM(e.credit) AS c FROM acc_entries e JOIN acc_vouchers v ON v.id = e.voucher_id LEFT JOIN acc_vouchers x ON x.id = COALESCE(v.reversed_by, v.reverses_id) WHERE v.date BETWEEN ? AND ? AND (x.id IS NULL OR x.date NOT BETWEEN ? AND ?) AND COALESCE(v.source_key, x.source_key, '') NOT LIKE 'inv:%' GROUP BY e.voucher_id, e.account_code, e.third_id, e.third_name").bind(from, to, from, to).all()).results || [];
   const payees = (await env.DB.prepare("SELECT nit, name, id_type, address, city FROM payees").all().catch(() => ({ results: [] }))).results || [];
   const pmap = Object.fromEntries(payees.filter((p) => p.nit).map((p) => [String(p.nit).replace(/[^\d]/g, "").slice(0, 10), p]));
   const third = (id, name) => {
@@ -657,7 +801,7 @@ export async function handleAccounting(request, env, url, cors, authUser, D) {
     const pr = await env.DB.prepare("SELECT * FROM acc_periods WHERE period = ?").bind(period).first();
     const st2 = await statements(env, period);
     const closedList = (await env.DB.prepare("SELECT period, status, closed_by_name, closed_at, reopened_by_name, reopened_at, reopen_reason FROM acc_periods ORDER BY period DESC LIMIT 24").all()).results || [];
-    return json({ ok: true, period, settings: st, status: pr?.status === "cerrado" ? "cerrado" : "abierto", periodInfo: pr || null, expected: expected.length, pending, counts, result: st2.income.net, income: st2.income, periods: closedList, before: period < st.start_period }, 200, cors);
+    return json({ ok: true, period, settings: st, status: pr?.status === "cerrado" ? "cerrado" : "abierto", periodInfo: pr || null, expected: expected.length, pending, counts, result: st2.income.net, income: st2.income, periods: closedList, before: period < st.start_period, autoSync: await lastAutoSync(D, env), notices: period >= st.start_period ? await accountingNotices(D, env, period) : [] }, 200, cors);
   }
   if (p === "/api/accounting/sync" && request.method === "POST") {
     const period = String(body.period || "");
@@ -821,6 +965,10 @@ export async function handleAccounting(request, env, url, cors, authUser, D) {
       if (k === "regime" && !["ordinario", "simple"].includes(v)) return json({ ok: false, error: "Régimen inválido." }, 400, cors);
       if (k === "iva_period" && !["bimestral", "cuatrimestral"].includes(v)) return json({ ok: false, error: "Periodo de IVA inválido." }, 400, cors);
       if (k === "taxpayer" && !["juridica", "natural"].includes(v)) return json({ ok: false, error: "Tipo de contribuyente inválido." }, 400, cors);
+      if (k.startsWith("acct_") && v !== cur[k]) {
+        const acc = (await accountMap(env))[v];
+        if (!acc || !acc.active || v.length < 6) return json({ ok: false, error: "La cuenta " + (v || "vacía") + " no existe o está inactiva. Créala primero en el plan de cuentas." }, 400, cors);
+      }
       if (/rate|^ica_/.test(k) && !(Number(v) >= 0 && Number(v) < 100)) return json({ ok: false, error: "Tarifa inválida: " + k }, 400, cors);
       if (v !== cur[k]) { changes.push(k + ": " + cur[k] + " → " + v); stmts.push(env.DB.prepare("INSERT INTO acc_settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at").bind(k, v, authUser.name, nowIso)); }
     }

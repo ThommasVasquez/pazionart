@@ -469,7 +469,7 @@ function EmployeeForm({
         {group(<Briefcase className="w-4 h-4 text-[#A45D41]" />, "Contrato", <>
           {select("contractType", "Tipo de vinculación *", [["indefinido", CONTRACT_TYPE_LABELS.indefinido], ["fijo", CONTRACT_TYPE_LABELS.fijo], ["prestacion", CONTRACT_TYPE_LABELS.prestacion]])}
           {input("jobTitle", "Cargo", { placeholder: "Ej: Mesero, Housekeeping" })}
-          {input("area", "Área", { placeholder: "Ej: Restaurante, Chalets" })}
+          {input("area", "Área (a ella se carga su nómina)", { placeholder: "Restaurante, Chalets, Tienda…" })}
           {input("startDate", "Fecha de ingreso *", { type: "date" })}
           {draft.contractType !== "indefinido" && input("endDate", draft.contractType === "fijo" ? "Fecha de vencimiento" : "Fin del contrato", { type: "date" })}
           {input("monthlyPayCop", isContractor ? "Honorarios mensuales (COP)" : "Salario mensual (COP)", { inputMode: "numeric", placeholder: "Ej: 1800000" })}

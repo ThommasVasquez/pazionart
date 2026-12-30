@@ -24,6 +24,7 @@ import type { RestStyles } from "@/lib/restaurantChef";
 import { QrCodesButton, TableRequestsBar } from "./TableRequestsBar";
 import {
   PAYMENT_LABELS,
+  SPLIT_METHODS,
   ding,
   formatTimeBogota,
   liveItems,
@@ -34,6 +35,7 @@ import {
   useNow,
   useServiceState,
   type PaymentMethod,
+  type SplitMethod,
   type ServiceItem,
   type ServiceTicket,
   CHALET_TABLE_NOS,
@@ -93,6 +95,7 @@ export default function TakeOrderTab({ user, styles, kiosk = false }: Props) {
   const [tipMode, setTipMode] = useState<"none" | "10" | "custom">("none");
   const [tipCustom, setTipCustom] = useState("");
   const [payMethod, setPayMethod] = useState<PaymentMethod | null>(null);
+  const [split, setSplit] = useState<Partial<Record<SplitMethod, string>>>({});
   const [confirmVoid, setConfirmVoid] = useState<string | null>(null);
   const [showClosed, setShowClosed] = useState(false);
   const keySeq = useRef(0);
@@ -233,17 +236,26 @@ export default function TakeOrderTab({ user, styles, kiosk = false }: Props) {
   const tipCop =
     tipMode === "10" ? Math.round(subtotal * 0.1 / 100) * 100 : tipMode === "custom" ? Math.max(0, Number(tipCustom.replace(/\D/g, "")) || 0) : 0;
 
+  const total = subtotal + tipCop;
+  const splitOf = (k: SplitMethod) => Number((split[k] || "").replace(/\D/g, "")) || 0;
+  const splitLeft = total - SPLIT_METHODS.reduce((a, k) => a + splitOf(k), 0);
+  const splitReady = payMethod !== "mixto" || (splitLeft === 0 && SPLIT_METHODS.filter((k) => splitOf(k) > 0).length > 1);
+
   const closeTicket = async () => {
-    if (!ticket || !payMethod) return;
+    if (!ticket || !payMethod || !splitReady) return;
     const table = ticket.table_no;
-    const total = subtotal + tipCop;
     const ok = await run(
-      () => serviceRequest(`/tickets/${ticket.id}/close`, "POST", { paymentMethod: payMethod, tipCop }),
+      () => serviceRequest(`/tickets/${ticket.id}/close`, "POST", {
+          paymentMethod: payMethod,
+          tipCop,
+          ...(payMethod === "mixto" ? { split: Object.fromEntries(SPLIT_METHODS.map((k) => [k, splitOf(k)])) } : {}),
+        }),
       `${tableLabel(table)} cobrada: ${formatCop(total)} (${PAYMENT_LABELS[payMethod]}). Venta registrada.`
     );
     if (ok) {
       setCheckout(false);
       setPayMethod(null);
+      setSplit({});
       setTipMode("none");
       setTipCustom("");
       setSelected(null);
@@ -696,16 +708,33 @@ export default function TakeOrderTab({ user, styles, kiosk = false }: Props) {
                       </button>
                     ))}
                   </div>
+                  {payMethod === "mixto" && (
+                    <div className="mt-2 space-y-1.5">
+                      <p className={`text-xs ${muted}`}>¿Cuánto entró por cada medio?</p>
+                      {SPLIT_METHODS.map((k) => (
+                        <div key={k} className="flex items-center gap-2">
+                          <label htmlFor={`split-${k}`} className="text-xs w-28 shrink-0">{PAYMENT_LABELS[k]}</label>
+                          <input id={`split-${k}`} inputMode="numeric" value={split[k] || ""} onChange={(e) => setSplit((s) => ({ ...s, [k]: e.target.value }))} placeholder="0" className={`min-w-0 flex-1 px-3 py-2 rounded-lg border text-sm ${inputCls}`} />
+                          <button type="button" disabled={splitLeft <= 0} onClick={() => setSplit((s) => ({ ...s, [k]: String(splitOf(k) + splitLeft) }))} className="px-2 py-2 rounded-lg border text-[11px] cursor-pointer disabled:opacity-30">
+                            El resto
+                          </button>
+                        </div>
+                      ))}
+                      <p className={`text-xs ${splitReady ? "text-emerald-500" : "text-amber-500"}`}>
+                        {splitReady ? "Completo." : splitLeft > 0 ? `Faltan ${formatCop(splitLeft)}` : splitLeft < 0 ? `Sobran ${formatCop(-splitLeft)}` : "Reparte entre al menos dos medios."}
+                      </p>
+                    </div>
+                  )}
                 </div>
                 <div className="space-y-1 text-sm">
                   <div className="flex justify-between"><span className={muted}>Subtotal</span><span>{formatCop(subtotal)}</span></div>
                   {tipCop > 0 && <div className="flex justify-between"><span className={muted}>Propina</span><span>{formatCop(tipCop)}</span></div>}
-                  <div className="flex justify-between text-lg font-semibold"><span>Total</span><span>{formatCop(subtotal + tipCop)}</span></div>
+                  <div className="flex justify-between text-lg font-semibold"><span>Total</span><span>{formatCop(total)}</span></div>
                 </div>
                 <div className="grid grid-cols-[1fr_auto] gap-2">
                   <button
                     type="button"
-                    disabled={busy || !payMethod}
+                    disabled={busy || !payMethod || !splitReady}
                     onClick={closeTicket}
                     className={`${btnPad} rounded-xl bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] ${big} font-semibold cursor-pointer disabled:opacity-40`}
                   >

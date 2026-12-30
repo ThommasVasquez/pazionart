@@ -1,4 +1,4 @@
-import { handleAccounting } from "./accounting.js";
+import { handleAccounting, nightlyAccounting, ticketByMethod, CASH_OUT_KINDS, SPLIT_METHODS } from "./accounting.js";
 import { handlePayrollNe } from "./payroll_ne.js";
 import { handleDataProtection, runAutoBackup } from "./datos.js";
 import { handleSst, sstAttachmentLabel } from "./sst.js";
@@ -1603,7 +1603,7 @@ async function computePayrollPeriod(env, periodId) {
     }
     results.push({
       employeeId: e.id, userId: e.user_id || null, fullName: e.full_name, documentType: e.document_type, documentNumber: e.document_number,
-      contractType: e.contract_type, jobTitle: e.job_title, monthlyPayCop: e.monthly_pay_cop, bankName: e.bank_name,
+      contractType: e.contract_type, jobTitle: e.job_title, area: e.area, monthlyPayCop: e.monthly_pay_cop, bankName: e.bank_name,
       bankAccountType: e.bank_account_type, bankAccountLast4: String(e.bank_account_number || "").slice(-4), eps: e.eps, pensionFund: e.pension_fund, ...slip
     });
   }
@@ -3057,7 +3057,7 @@ var ASSISTANT_GUIDE = {
 - Dirección asigna "Encargado", fecha y prioridad. El encargado o Dirección cambian el estado: "En proceso", "Esperando", "Resuelto" (pide "Qué se hizo"), "Descartar" (solo Dirección) o "Reabrir". Se anotan costo y proveedor y, con "Registrar el gasto en Cuentas por pagar", queda la cuenta.
 - Arriba aparecen los chalets que "No se pueden ocupar hasta arreglarlos". Filtro "Todos los lugares".`,
   restaurant: `CONTROL RESTAURANTE [[restaurant]] — pestañas: Tomar pedido, Comandas, Menú del día, Inventario y proyección, Mercado, Recetas y Costos, Ventas y Kardex, Proveedores, Pedidos y conteo, Sanidad BPM, Ingeniería de menú.
-- Tomar pedido (meseros): tocar una mesa libre → "¿Cuántas personas se sientan?" → "Abrir mesa". Buscar o tocar platos; en "Menú del Día" primero "1. Elige la sopa". Nota por plato (ej. sin cebolla). Enviar lo de "Por enviar a cocina" (va a cocina o bar). Cuando sale "Listo para servir", llevarlo y marcar "Servido". Para cerrar: "Cobrar" → medio de pago y propina → confirmar. "Anular mesa" si se abrió por error; anular un plato que ya salió de cocina solo lo hace Dirección.
+- Tomar pedido (meseros): tocar una mesa libre → "¿Cuántas personas se sientan?" → "Abrir mesa". Buscar o tocar platos; en "Menú del Día" primero "1. Elige la sopa". Nota por plato (ej. sin cebolla). Enviar lo de "Por enviar a cocina" (va a cocina o bar). Cuando sale "Listo para servir", llevarlo y marcar "Servido". Para cerrar: "Cobrar" → medio de pago y propina → confirmar; si el pago es "Mixto", anotar cuánto entró por cada medio. "Anular mesa" si se abrió por error; anular un plato que ya salió de cocina solo lo hace Dirección.
 - Fila "🏡 Chalets · se cobra al entregar": pedidos de las tablets de los chalets; el mesero de turno los lleva y cobra al entregar (el domicilio de $20.000 ya va en la cuenta).
 - "Desde la carta QR": pedidos de las mesas (Atendido / Rechazar), "Llama al mesero" y "Pide la cuenta". "Códigos QR": imprimir los de las mesas o "Cambiar código"; "Tablets de los chalets": enlace de cada chalet, pausar pedidos, horario, "Solo con reserva activa ese día" y "Cómo dejar la tablet lista".
 - Comandas (cocina y bar): columnas Nuevas, En preparación y Listas para servir. "Empezar", tocar cada plato cuando está listo, "Ya salió · quitar del tablero". "Marca lo que se acabó": el plato desaparece del menú del mesero. El modo tablet deja la pantalla completa.
@@ -3076,7 +3076,7 @@ var ASSISTANT_GUIDE = {
 - Catálogo: "Nuevo producto": nombre, SKU, categoría, ubicación de exhibición, Inventario propio o Consignación, artesano/proveedor, PVP, costo, existencias, "Alerta stock mínimo", descripción y foto. "+ Stock" → "Unidades que ingresan", costo y nota → "Sumar al inventario".
 - Ventas y caja: cierre del mes por medio de pago, más vendidos, ventas del día; "Anular venta y devolver inventario".`,
   cash: `CIERRE DE CAJA [[cash]]
-- Al final del día: el sistema muestra lo vendido por medio (Efectivo, Tarjeta (datáfono), Transferencias) en restaurante y tienda. En el arqueo se anota la base, las salidas de efectivo (ej. hielo y limones) y lo contado de efectivo, tarjeta y transferencias; muestra las diferencias → "Cerrar caja".
+- Al final del día: el sistema muestra lo vendido por medio (Efectivo, Tarjeta (datáfono), Transferencias) en restaurante y tienda. En el arqueo se anota la base, las salidas de efectivo una por una con "Agregar salida" (mercado, cuenta por pagar, propinas, consignación al banco, gasto menor o retiro de Dirección) y lo contado de efectivo, tarjeta y transferencias; muestra las diferencias → "Cerrar caja".
 - "Otro día" para cerrar o ver otro día; "Cierres anteriores"; Dirección puede "Reabrir".`,
   library: `MANUAL CORPORATIVO [[library]]
 - "Nuevo recurso en manual corporativo": título (ej. Manual de Check-in Chalets), descripción, categoría (manuales, políticas, formatos, brandbook, fotos) y el archivo o un "Enlace externo". Descargar con "Descargar archivo"; eliminar (Dirección).`,
@@ -4962,7 +4962,7 @@ async function computeReport(env, from, to) {
     const x = byDish[k] ||= { name: r.recipe_name, units: 0, revenue: 0, cost: 0 };
     x.units += u; x.revenue += rev; x.cost += cost;
   }
-  const tickets = await all("SELECT closed_at, guests, subtotal_cop, tip_cop, payment_method FROM rest_tickets WHERE status = 'cerrada' AND closed_at >= ? AND closed_at < ?", start, end);
+  const tickets = await all("SELECT closed_at, guests, subtotal_cop, tip_cop, payment_method, payment_split_json FROM rest_tickets WHERE status = 'cerrada' AND closed_at >= ? AND closed_at < ?", start, end);
   const weekday = Array(7).fill(0), hours = Array(24).fill(0), methods = {};
   let tips = 0, guests = 0, ticketSub = 0;
   for (const t of tickets) {
@@ -4970,8 +4970,8 @@ async function computeReport(env, from, to) {
     weekday[local.getUTCDay()] += Number(t.subtotal_cop) || 0;
     hours[local.getUTCHours()] += 1;
     tips += Number(t.tip_cop) || 0; guests += Number(t.guests) || 0; ticketSub += Number(t.subtotal_cop) || 0;
-    const m = t.payment_method || "otro";
-    methods[m] = (methods[m] || 0) + (Number(t.subtotal_cop) || 0);
+    if (!t.payment_method) methods.otro = (methods.otro || 0) + (Number(t.subtotal_cop) || 0);
+    else for (const p of ticketByMethod(t)) methods[p.method] = (methods[p.method] || 0) + p.sub;
   }
 
   // Tienda
@@ -5071,16 +5071,20 @@ __name(computeReport, "computeReport");
 async function computeCashDay(env, day) {
   const { start, end } = bogotaUtcBounds(day, day);
   const all = async (sql, ...b) => (await env.DB.prepare(sql).bind(...b).all().catch(() => ({ results: [] }))).results || [];
-  const tickets = await all("SELECT payment_method, subtotal_cop, tip_cop FROM rest_tickets WHERE status = 'cerrada' AND closed_at >= ? AND closed_at < ?", start, end);
+  const tickets = await all("SELECT payment_method, payment_split_json, subtotal_cop, tip_cop FROM rest_tickets WHERE status = 'cerrada' AND closed_at >= ? AND closed_at < ?", start, end);
+  const [sold] = await all("SELECT COALESCE(SUM(revenue_cop), 0) AS rev FROM rest_movements WHERE movement_type = 'venta_receta' AND ingredient_id IS NULL AND created_at >= ? AND created_at < ?", start, end);
   const sales = await all("SELECT payment_method, total_cop FROM shop_sales WHERE status = 'completada' AND substr(sale_date, 1, 10) = ?", day);
   const open = await all("SELECT table_no FROM rest_tickets WHERE status = 'abierta'");
   const m = { efectivo: 0, tarjeta: 0, transferencia: 0, mixto: 0 };
   const out = { restaurant: { ...m }, tips: { ...m }, shop: { efectivo: 0, tarjeta: 0, transferencia: 0, otros: 0 }, tickets: tickets.length, shopSales: sales.length };
-  for (const t of tickets) {
-    const k = m[t.payment_method] !== void 0 ? t.payment_method : "mixto";
-    out.restaurant[k] += Number(t.subtotal_cop) || 0;
-    out.tips[k] += Number(t.tip_cop) || 0;
+  for (const t of tickets) for (const p of ticketByMethod(t)) {
+    const k = m[p.method] !== void 0 ? p.method : "mixto";
+    out.restaurant[k] += p.sub;
+    out.tips[k] += p.tip;
   }
+  // Ventas registradas sin mesa: la contabilidad las recibe en efectivo, as\xED que la caja tambi\xE9n las espera.
+  out.direct = Math.max(0, Math.round(Number(sold?.rev) || 0) - tickets.reduce((a, t) => a + (Number(t.subtotal_cop) || 0), 0));
+  out.restaurant.efectivo += out.direct;
   for (const r of sales) {
     const k = ["efectivo", "tarjeta", "transferencia"].includes(r.payment_method) ? r.payment_method : "otros";
     out.shop[k] += Number(r.total_cop) || 0;
@@ -5099,7 +5103,7 @@ __name(formatCashAttachment, "formatCashAttachment");
 function formatCashClosing(r) {
   if (!r) return null;
   return {
-    day: r.day, expected: safeJsonParse(r.expected_json, {}), openingCash: r.opening_cash, cashOut: r.cash_out, cashOutNotes: r.cash_out_notes,
+    day: r.day, expected: safeJsonParse(r.expected_json, {}), openingCash: r.opening_cash, cashOut: r.cash_out, cashOutNotes: r.cash_out_notes, cashOuts: safeJsonParse(r.cash_out_json, []),
     countedCash: r.counted_cash, countedCard: r.counted_card, countedTransfer: r.counted_transfer,
     diffCash: r.diff_cash, diffCard: r.diff_card, diffTransfer: r.diff_transfer, diffTotal: r.diff_total,
     notes: r.notes, closedByName: r.closed_by_name, closedAt: r.closed_at
@@ -5941,6 +5945,19 @@ async function syncAllIcalFeeds(env) {
   return out;
 }
 __name(syncAllIcalFeeds, "syncAllIcalFeeds");
+async function runNightlyAccounting(env) {
+  // El mercado a cr\xE9dito entra por Cuentas por pagar: se pasa antes de contabilizar.
+  await syncPayables(env, todayBogotaIso()).catch((err) => console.error(JSON.stringify({ event: "payables_sync_error", message: String(err) })));
+  const r = await nightlyAccounting({ logAudit, makeId, todayBogotaIso, addDaysIso, isIsoDate, safeJsonParse, sha256Hex, payrollPeriodRange, bogotaUtcBounds }, env);
+  if (r.newErrors) {
+    const users = (await env.DB.prepare("SELECT * FROM users WHERE disabled = 0").all()).results || [];
+    await notifyUsers(env, null, users.map((u) => formatUser(u)).filter((u) => u.canManageAccounting).map((u) => u.id), {
+      kind: "task_assigned", title: "La contabilizaci\xF3n autom\xE1tica tuvo errores", body: r.errors.slice(0, 3).join(" \xB7 "), section: "accounting"
+    }).catch(() => {});
+  }
+  return r;
+}
+__name(runNightlyAccounting, "runNightlyAccounting");
 var worker_default = {
   async scheduled(event, env, ctx) {
     env = { ...env, __ctx: ctx };
@@ -5961,6 +5978,10 @@ var worker_default = {
     // 2 a. m. en Colombia: copia de seguridad automática. Los lunes a las 8 a. m., recordarle a Sergio bajar una copia fuera de la nube.
     if (sched.getUTCHours() === 7 && sched.getUTCMinutes() < 5) {
       ctx.waitUntil(runAutoBackup(env, { todayBogotaIso, zipStore }).then((r) => console.log(JSON.stringify({ event: "auto_backup", ...r }))).catch((err) => console.error(JSON.stringify({ event: "auto_backup_error", message: String(err) }))));
+    }
+    // 2:10 a. m. en Colombia: contabilizar solo lo del d\xEDa que termin\xF3 (aparte de la copia, para no compartir sus l\xEDmites).
+    if (sched.getUTCHours() === 7 && sched.getUTCMinutes() >= 10 && sched.getUTCMinutes() < 15) {
+      ctx.waitUntil(runNightlyAccounting(env).then((r) => console.log(JSON.stringify({ event: "auto_accounting", ...r }))).catch((err) => console.error(JSON.stringify({ event: "auto_accounting_error", message: String(err) }))));
     }
     if (sched.getUTCHours() === 13 && sched.getUTCMinutes() < 5 && sched.getUTCDay() === 1) {
       ctx.waitUntil(remindBackupDownload(env).catch((err) => console.error(JSON.stringify({ event: "backup_reminder_error", message: String(err) }))));
@@ -8787,6 +8808,10 @@ var worker_default = {
           const live = await computeCashDay(env, day);
           if (day === today && live.openTables.length) return json({ ok: false, error: "Hay mesas abiertas (" + live.openTables.join(", ") + "). C\xF3bralas o an\xFAlalas antes de cerrar la caja." }, 409, cors);
           const opening = n(body?.openingCash), cashOut = n(body?.cashOut);
+          const cashOuts = (Array.isArray(body?.cashOuts) ? body.cashOuts : []).slice(0, 30).map((o) => ({ kind: String(o?.kind || ""), amount: n(o?.amount), note: String(o?.note || "").trim().slice(0, 120) })).filter((o) => o.amount > 0);
+          if (cashOuts.some((o) => !Object.hasOwn(CASH_OUT_KINDS, o.kind))) return json({ ok: false, error: "Elige en qu\xE9 se us\xF3 cada salida de efectivo." }, 400, cors);
+          if (cashOuts.reduce((a, o) => a + o.amount, 0) !== cashOut) return json({ ok: false, error: "Clasifica las salidas de efectivo una por una. Si no ves la lista, recarga la p\xE1gina." }, 400, cors);
+          if (cashOuts.some((o) => o.kind === "gasto" && !o.note)) return json({ ok: false, error: "Escribe qu\xE9 se compr\xF3 en cada gasto menor." }, 400, cors);
           const cCash = n(body?.countedCash), cCard = n(body?.countedCard), cTransfer = n(body?.countedTransfer);
           const e = live.expected;
           const diffCash = cCash - (opening + e.efectivo - cashOut);
@@ -8795,13 +8820,12 @@ var worker_default = {
           // Lo cobrado como "mixto" se reparte entre los tres medios: el total lo cuadra.
           const diffTotal = cCash - opening + cashOut + cCard + cTransfer - e.total;
           const notes = String(body?.notes || "").trim().slice(0, 500);
-          const cashOutNotes = String(body?.cashOutNotes || "").trim().slice(0, 300);
-          if (cashOut > 0 && !cashOutNotes) return json({ ok: false, error: "Explica en qu\xE9 se usaron las salidas de efectivo." }, 400, cors);
+          const cashOutNotes = cashOuts.map((o) => CASH_OUT_KINDS[o.kind].label + " $" + new Intl.NumberFormat("es-CO").format(o.amount) + (o.note ? " (" + o.note + ")" : "")).join(" \xB7 ").slice(0, 1000);
           if (Math.abs(diffTotal) >= 1000 && !notes) return json({ ok: false, error: "La caja no cuadra: escribe una nota explicando la diferencia." }, 400, cors);
           const nowIso = new Date().toISOString();
           try {
-            await env.DB.prepare("INSERT INTO cash_closings (day, expected_json, opening_cash, cash_out, cash_out_notes, counted_cash, counted_card, counted_transfer, diff_cash, diff_card, diff_transfer, diff_total, notes, closed_by, closed_by_name, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-              .bind(day, JSON.stringify(live), opening, cashOut, cashOutNotes, cCash, cCard, cTransfer, diffCash, diffCard, diffTransfer, diffTotal, notes, authUser.id, authUser.name, nowIso).run();
+            await env.DB.prepare("INSERT INTO cash_closings (day, expected_json, opening_cash, cash_out, cash_out_notes, cash_out_json, counted_cash, counted_card, counted_transfer, diff_cash, diff_card, diff_transfer, diff_total, notes, closed_by, closed_by_name, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+              .bind(day, JSON.stringify(live), opening, cashOut, cashOutNotes, JSON.stringify(cashOuts), cCash, cCard, cTransfer, diffCash, diffCard, diffTransfer, diffTotal, notes, authUser.id, authUser.name, nowIso).run();
           } catch (err) {
             if (String(err).includes("UNIQUE") || String(err).includes("PRIMARY")) return json({ ok: false, error: "La caja de ese d\xEDa ya est\xE1 cerrada." }, 409, cors);
             throw err;
@@ -13226,7 +13250,7 @@ var worker_default = {
             env.DB.prepare("SELECT * FROM rest_tickets WHERE status = 'abierta' ORDER BY table_no ASC").all(),
             env.DB.prepare("SELECT i.* FROM rest_ticket_items i JOIN rest_tickets t ON t.id = i.ticket_id WHERE t.status = 'abierta' ORDER BY i.sent_at ASC").all(),
             env.DB.prepare("SELECT id, name, category, sale_price_cop, available FROM rest_recipes WHERE active = 1 AND sale_price_cop > 0 ORDER BY category ASC, sort_order ASC, name ASC").all(),
-            env.DB.prepare("SELECT id, table_no, waiter_name, subtotal_cop, tip_cop, total_cop, payment_method, closed_by_name, closed_at FROM rest_tickets WHERE status = 'cerrada' AND closed_at >= ? ORDER BY closed_at DESC").bind(dayStart).all(),
+            env.DB.prepare("SELECT id, table_no, waiter_name, subtotal_cop, tip_cop, total_cop, payment_method, payment_split_json, closed_by_name, closed_at FROM rest_tickets WHERE status = 'cerrada' AND closed_at >= ? ORDER BY closed_at DESC").bind(dayStart).all(),
             env.DB.prepare("SELECT * FROM rest_daily_menu_config WHERE id = 1 LIMIT 1").first().catch(() => null),
             env.DB.prepare("SELECT * FROM rest_daily_menus ORDER BY week_no ASC, day_of_week ASC").all().catch(() => ({ results: [] })),
           ]);
@@ -13242,7 +13266,7 @@ var worker_default = {
           for (const c of closed) {
             revenue += Number(c.subtotal_cop || 0);
             tips += Number(c.tip_cop || 0);
-            byMethod[c.payment_method] = (byMethod[c.payment_method] || 0) + Number(c.total_cop || 0);
+            for (const p of ticketByMethod(c)) byMethod[p.method] = (byMethod[p.method] || 0) + p.sub + p.tip;
           }
           // Menú del día activo hoy (Colombia)
           let dailyMenu = null;
@@ -13506,9 +13530,19 @@ var worker_default = {
           const itemsRes = await env.DB.prepare("SELECT * FROM rest_ticket_items WHERE ticket_id = ? AND status != 'anulado'").bind(ticket.id).all();
           const items = itemsRes.results || [];
           if (!items.length) return json({ ok: false, error: "La mesa no tiene platos para cobrar. Anúlala si se fue sin pedir." }, 400, cors);
+          // Pago mixto: cuánto entró por cada medio. Las tablets que aún no se recargan lo envían sin detalle y se acepta.
+          let splitJson = "";
+          if (paymentMethod === "mixto" && body?.split) {
+            const split = Object.fromEntries(SPLIT_METHODS.map((k) => [k, Math.max(0, Math.round(Number(body.split[k]) || 0))]));
+            const due = items.reduce((a, it) => a + Number(it.unit_price_cop || 0) * Number(it.qty || 1), 0) + tipCop;
+            const paid = Object.values(split).reduce((a, v) => a + v, 0);
+            if (paid !== due) return json({ ok: false, error: "Los medios de pago suman $" + paid.toLocaleString("es-CO") + " y la cuenta es de $" + due.toLocaleString("es-CO") + "." }, 400, cors);
+            if (Object.values(split).filter(Boolean).length < 2) return json({ ok: false, error: "Un pago mixto usa al menos dos medios. Si fue uno solo, elígelo." }, 400, cors);
+            splitJson = JSON.stringify(split);
+          }
           // Reclamar la mesa primero: si dos tablets cobran a la vez, solo una registra la venta.
-          const claim = await env.DB.prepare("UPDATE rest_tickets SET status = 'cerrada', closed_at = ?, closed_by_name = ?, payment_method = ?, tip_cop = ?, updated_at = ? WHERE id = ? AND status = 'abierta'")
-            .bind(nowIso, authUser.name, paymentMethod, tipCop, nowIso, ticket.id).run();
+          const claim = await env.DB.prepare("UPDATE rest_tickets SET status = 'cerrada', closed_at = ?, closed_by_name = ?, payment_method = ?, payment_split_json = ?, tip_cop = ?, updated_at = ? WHERE id = ? AND status = 'abierta'")
+            .bind(nowIso, authUser.name, paymentMethod, splitJson, tipCop, nowIso, ticket.id).run();
           if (!claim.meta || claim.meta.changes !== 1) return json({ ok: false, error: "Esta mesa ya fue cobrada o anulada." }, 409, cors);
           let subtotal = 0;
           let cost = 0;

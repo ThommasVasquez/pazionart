@@ -10,6 +10,8 @@ interface CashLive {
   restaurant: Record<Method, number>;
   tips: Record<Method, number>;
   shop: { efectivo: number; tarjeta: number; transferencia: number; otros: number };
+  /** Ventas registradas sin mesa: se esperan en efectivo. */
+  direct?: number;
   tickets: number;
   shopSales: number;
   expected: Record<Method, number> & { total: number };
@@ -211,6 +213,22 @@ function Evidence({
   );
 }
 
+// En qué se fue el efectivo (igual que CASH_OUT_KINDS en workers/pazionart-auth/accounting.js).
+const CASH_OUT_KINDS: Array<[string, string, string]> = [
+  ["mercado", "Mercado", "Regístralo también en Restaurante → Mercado, con pago en efectivo."],
+  ["cuenta", "Pago de una cuenta por pagar", "Marca el pago también en Cuentas por pagar."],
+  ["propinas", "Propinas entregadas al equipo", "El reparto se registra en Nómina → Propinas."],
+  ["banco", "Consignación al banco", ""],
+  ["gasto", "Gasto menor", "Escribe qué se compró."],
+  ["retiro", "Retiro de Dirección", ""],
+];
+interface CashOut {
+  key: number;
+  kind: string;
+  amount: string;
+  note: string;
+}
+
 const toNum = (v: string) => Number(v.replace(/\D/g, "")) || 0;
 
 function addDays(iso: string, n: number) {
@@ -255,8 +273,8 @@ export default function CashSection({ user, isLight }: { user: PazionartUser; is
   const [error, setError] = useState<string | null>(null);
 
   const [opening, setOpening] = useState("");
-  const [cashOut, setCashOut] = useState("");
-  const [cashOutNotes, setCashOutNotes] = useState("");
+  const [outs, setOuts] = useState<CashOut[]>([]);
+  const outKey = useRef(0);
   const [cash, setCash] = useState("");
   const [card, setCard] = useState("");
   const [transfer, setTransfer] = useState("");
@@ -288,17 +306,18 @@ export default function CashSection({ user, isLight }: { user: PazionartUser; is
     setCard("");
     setTransfer("");
     setNotes("");
-    setCashOut("");
-    setCashOutNotes("");
+    setOuts([]);
     setDay(d);
   };
 
   const live = data?.live;
   const e = live?.expected;
-  const expectedCash = e ? toNum(opening) + e.efectivo - toNum(cashOut) : 0;
+  const cashOut = outs.reduce((a, o) => a + toNum(o.amount), 0);
+  const setOut = (key: number, patch: Partial<CashOut>) => setOuts((list) => list.map((o) => (o.key === key ? { ...o, ...patch } : o)));
+  const expectedCash = e ? toNum(opening) + e.efectivo - cashOut : 0;
   const filled = cash !== "" && card !== "" && transfer !== "";
   const diffCash = toNum(cash) - expectedCash;
-  const diffTotal = e ? toNum(cash) - toNum(opening) + toNum(cashOut) + toNum(card) + toNum(transfer) - e.total : 0;
+  const diffTotal = e ? toNum(cash) - toNum(opening) + cashOut + toNum(card) + toNum(transfer) - e.total : 0;
 
   const close = async () => {
     if (!data) return;
@@ -310,8 +329,8 @@ export default function CashSection({ user, isLight }: { user: PazionartUser; is
         body: JSON.stringify({
           day: data.day,
           openingCash: toNum(opening),
-          cashOut: toNum(cashOut),
-          cashOutNotes,
+          cashOut,
+          cashOuts: outs.map((o) => ({ kind: o.kind, amount: toNum(o.amount), note: o.note })).filter((o) => o.amount > 0),
           countedCash: toNum(cash),
           countedCard: toNum(card),
           countedTransfer: toNum(transfer),
@@ -442,6 +461,9 @@ export default function CashSection({ user, isLight }: { user: PazionartUser; is
             {row("Transferencia (con propinas)", e.transferencia)}
             {e.mixto > 0 && row("Pago mixto", e.mixto)}
             {row("Total que debe haber", e.total, true)}
+            {(live.direct || 0) > 0 && (
+              <p className={`text-[11px] mt-2 ${muted}`}>El efectivo incluye {formatCop(live.direct || 0)} de ventas registradas sin mesa. Si las pagaron con tarjeta o transferencia, el total igual cuadra.</p>
+            )}
             <p className={`text-[11px] mt-2 ${muted}`}>
               Propinas incluidas: {formatCop(live.tips.efectivo + live.tips.tarjeta + live.tips.transferencia + live.tips.mixto)}.
               {live.shop.otros > 0 && ` La tienda además vendió ${formatCop(live.shop.otros)} por Wompi o cargo a chalet, que no pasan por caja.`}
@@ -457,20 +479,43 @@ export default function CashSection({ user, isLight }: { user: PazionartUser; is
           <div className={`rounded-2xl border p-5 space-y-4 ${surface}`}>
             <p className="text-sm font-semibold">Arqueo</p>
             <div className="grid grid-cols-2 gap-3">
-              <label className="block">
+              <label className="block col-span-2">
                 {label("Base con la que abrió la caja")}
                 <input inputMode="numeric" value={opening} onChange={(ev) => setOpening(ev.target.value)} placeholder="Ej: 200000" className={field} />
               </label>
-              <label className="block">
-                {label("Salidas de efectivo", "compras, retiros")}
-                <input inputMode="numeric" value={cashOut} onChange={(ev) => setCashOut(ev.target.value)} placeholder="0" className={field} />
-              </label>
-              {toNum(cashOut) > 0 && (
-                <label className="block col-span-2">
-                  {label("¿En qué se usaron?")}
-                  <input value={cashOutNotes} onChange={(ev) => setCashOutNotes(ev.target.value)} placeholder="Ej: hielo y limones" className={field} />
-                </label>
-              )}
+              <div className="col-span-2 space-y-2">
+                {label("Salidas de efectivo", cashOut ? formatCop(cashOut) : "lo que se sacó de la caja hoy")}
+                {outs.map((o) => (
+                  <div key={o.key} className={`rounded-xl border p-2.5 space-y-2 ${isLight ? "border-[#1A2219]/10" : "border-[#8D996E]/15"}`}>
+                    <div className="grid grid-cols-[1fr_auto] sm:grid-cols-[1fr_7rem_auto] gap-2 items-center">
+                      <select aria-label="En qué se usó" value={o.kind} onChange={(ev) => setOut(o.key, { kind: ev.target.value })} className={`${field} col-span-2 sm:col-span-1`}>
+                        {CASH_OUT_KINDS.map(([k, l]) => (
+                          <option key={k} value={k}>
+                            {l}
+                          </option>
+                        ))}
+                      </select>
+                      <input aria-label="Valor" inputMode="numeric" value={o.amount} onChange={(ev) => setOut(o.key, { amount: ev.target.value })} placeholder="Valor" className={field} />
+                      <button type="button" aria-label="Quitar salida" onClick={() => setOuts((list) => list.filter((x) => x.key !== o.key))} className={`p-2 cursor-pointer ${muted}`}>
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <input aria-label="Detalle" value={o.note} onChange={(ev) => setOut(o.key, { note: ev.target.value })} placeholder={o.kind === "gasto" ? "¿Qué se compró? Ej: hielo" : "Detalle (opcional)"} className={field} />
+                    {CASH_OUT_KINDS.find(([k]) => k === o.kind)?.[2] && <p className={`text-[11px] ${muted}`}>{CASH_OUT_KINDS.find(([k]) => k === o.kind)?.[2]}</p>}
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    outKey.current += 1;
+                    const key = outKey.current;
+                    setOuts((list) => [...list, { key, kind: "mercado", amount: "", note: "" }]);
+                  }}
+                  className="px-3 py-1.5 rounded-lg border border-[#8D996E]/30 text-xs font-semibold cursor-pointer"
+                >
+                  + Agregar salida
+                </button>
+              </div>
               <label className="block col-span-2">
                 {label("Efectivo contado en caja", `debería haber ${formatCop(expectedCash)}`)}
                 <input inputMode="numeric" value={cash} onChange={(ev) => setCash(ev.target.value)} className={field} />
