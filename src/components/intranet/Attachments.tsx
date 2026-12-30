@@ -47,6 +47,19 @@ async function shrink(file: File): Promise<{ body: Blob; name: string }> {
   }
 }
 
+/** Sube un archivo como adjunto de un registro (misma ruta que el panel de Archivos). */
+export async function uploadAttachment(kind: AttachmentKind, entityId: string, file: File, note = "") {
+  const { body, name } = await shrink(file);
+  if (body.size > 15 * 1024 * 1024) throw new Error(`«${file.name}» pesa más de 15 MB.`);
+  const res = await fetch(`${getApiBase()}/api/attachments?kind=${kind}&id=${encodeURIComponent(entityId)}&name=${encodeURIComponent(name)}&note=${encodeURIComponent(note)}`, {
+    method: "POST",
+    headers: auth(),
+    body,
+  });
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+  if (!res.ok || !data.ok) throw new Error(data.error || `No se pudo subir «${file.name}».`);
+}
+
 export async function openAttachment(a: { id: string; fileName: string; mime: string }) {
   const inline = /^(application\/pdf|image\/)/.test(a.mime);
   const win = inline ? window.open("", "_blank") : null;
@@ -139,15 +152,7 @@ export default function Attachments({
     setError(null);
     try {
       for (const file of Array.from(files)) {
-        const { body, name } = await shrink(file);
-        if (body.size > 15 * 1024 * 1024) throw new Error(`«${file.name}» pesa más de 15 MB.`);
-        const res = await fetch(`${getApiBase()}/api/attachments?kind=${kind}&id=${encodeURIComponent(entityId)}&name=${encodeURIComponent(name)}&note=${encodeURIComponent(note)}`, {
-          method: "POST",
-          headers: auth(),
-          body,
-        });
-        const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-        if (!res.ok || !data.ok) throw new Error(data.error || `No se pudo subir «${file.name}».`);
+        await uploadAttachment(kind, entityId, file, note);
       }
       setNote("");
       load();

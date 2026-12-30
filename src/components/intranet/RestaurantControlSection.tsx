@@ -51,7 +51,7 @@ import {
   type RestIngredient,
   type RestaurantOverviewData,
 } from "@/lib/intranet";
-import Attachments, { useAttachmentCounts } from "./Attachments";
+import Attachments, { useAttachmentCounts, uploadAttachment } from "./Attachments";
 
 interface RestaurantControlSectionProps {
   user: PazionartUser;
@@ -118,6 +118,7 @@ export default function RestaurantControlSection({
   const [purchPay, setPurchPay] = useState("transferencia");
   const [purchRef, setPurchRef] = useState("");
   const [purchNotes, setPurchNotes] = useState("");
+  const [purchFile, setPurchFile] = useState<File | null>(null);
   const [purchLines, setPurchLines] = useState<
     Array<{ ingredientId: string; qty: string; totalCop: string }>
   >([{ ingredientId: "", qty: "", totalCop: "" }]);
@@ -310,7 +311,7 @@ export default function RestaurantControlSection({
       if (items.length === 0) {
         throw new Error("Agrega al menos un insumo con cantidad mayor a 0.");
       }
-      await intranetFetch("/api/restaurant/purchases", {
+      const created = await intranetFetch<{ ok: boolean; id: string }>("/api/restaurant/purchases", {
         method: "POST",
         body: JSON.stringify({
           purchaseDate: purchDate,
@@ -322,13 +323,23 @@ export default function RestaurantControlSection({
           items,
         }),
       });
+      let fileWarn = "";
+      if (purchFile && created?.id) {
+        try {
+          await uploadAttachment("purchase", created.id, purchFile);
+          setPurchaseDocsTick((t) => t + 1);
+        } catch (upErr) {
+          fileWarn = " (pero la factura no se pudo adjuntar: " + (upErr instanceof Error ? upErr.message : "inténtalo de nuevo") + ")";
+        }
+      }
       setPurchRef("");
       setPurchNotes("");
       setPurchSupName("");
+      setPurchFile(null);
       setPurchLines([{ ingredientId: "", qty: "", totalCop: "" }]);
       setShowPurchaseForm(false);
       await reloadRestaurant();
-      flashNotice("Mercado registrado: stock actualizado y costo promedio recalculado.");
+      flashNotice("Mercado registrado: stock actualizado y costo promedio recalculado." + fileWarn);
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo registrar el mercado.");
     } finally {
@@ -1256,6 +1267,21 @@ export default function RestaurantControlSection({
                       placeholder="Notas del mercado (opcional)"
                       className={`px-3.5 py-2 rounded-xl border text-xs ${inputCls}`}
                     />
+                  </div>
+
+                  <div>
+                    <label className={`flex items-center gap-2 text-xs font-medium mb-1.5 ${muted}`}>
+                      <Paperclip className="w-3.5 h-3.5" /> Factura o soporte (opcional): PDF, Excel o foto de la factura
+                    </label>
+                    <input
+                      type="file"
+                      accept="image/*,application/pdf,.pdf,.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+                      onChange={(e) => setPurchFile(e.target.files?.[0] || null)}
+                      className={`w-full text-xs file:mr-3 file:px-3 file:py-1.5 file:rounded-lg file:border-0 file:bg-[#8D996E]/15 file:text-[#8D996E] file:font-semibold file:cursor-pointer ${muted}`}
+                    />
+                    {purchFile && (
+                      <p className="text-[11px] text-[#8D996E] mt-1">Adjunto: {purchFile.name}</p>
+                    )}
                   </div>
 
                   <div className="flex items-center justify-between pt-2 border-t border-[#8D996E]/12">
