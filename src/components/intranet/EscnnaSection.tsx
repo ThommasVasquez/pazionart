@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "./Bold";
 import { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, Loader2, Plus, ShieldAlert } from "lucide-react";
 import { getTodayBogota, intranetFetch } from "@/lib/intranet";
@@ -367,7 +368,7 @@ function CasesTab({ tone, field, d, refresh }: { tone: Tone; field: string; d: A
               <p className="text-sm font-semibold">Caso del {fmt(c.occurred_at)}{c.place ? ` · ${String(c.place)}` : ""}</p>
               <span className={`text-xs font-semibold ${st[1]}`}>{st[0]}</span>
             </div>
-            <p className={`text-xs line-clamp-2 ${tone.muted}`}>{String(c.description)}</p>
+            <p className={`text-xs line-clamp-2 ${tone.muted}`}><Bold text={String(c.description)} /></p>
             {!c.reported_on && <p className="text-[11px] text-red-400">Sin reportar a las autoridades</p>}
           </button>
         );
@@ -389,7 +390,7 @@ function CaseModal({ tone, field, authorities, c, onClose, onDone }: { tone: Ton
   const { error, busy, save } = useSave(onDone);
   return (
     <Modal title={`Caso del ${fmt(c.occurred_at)}`} tone={tone} onClose={onClose}>
-      <p className={`text-xs whitespace-pre-wrap ${tone.muted}`}>{String(c.description)}</p>
+      <p className={`text-xs whitespace-pre-wrap ${tone.muted}`}><Bold text={String(c.description)} /></p>
       <p className={`text-[11px] ${tone.muted}`}>Reportado por {String(c.reported_by_name)}.</p>
       <div className="grid sm:grid-cols-2 gap-3">
         <Field label="Lugar" muted={tone.muted}><input value={f.place} onChange={(e) => setF({ ...f, place: e.target.value })} className={field} /></Field>

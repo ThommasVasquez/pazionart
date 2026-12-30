@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "./Bold";
 import ImageViewer from "./ImageViewer";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Camera, CheckCircle2, FileText, Loader2, LockOpen, Paperclip, Trash2 } from "lucide-react";
@@ -193,7 +194,7 @@ function Evidence({
               <button type="button" onClick={() => void (a.mime.startsWith("image/") ? openPhoto(a) : openAttachment(a.id))} className="min-w-0 flex items-center gap-2 text-left cursor-pointer">
                 {a.mime === "application/pdf" ? <FileText className="w-4 h-4 shrink-0 text-[#A45D41]" /> : <Camera className="w-4 h-4 shrink-0 text-[#8D996E]" />}
                 <span className="min-w-0">
-                  <span className="block text-sm truncate underline decoration-[#8D996E]/40">{a.note}</span>
+                  <span className="block text-sm truncate underline decoration-[#8D996E]/40"><Bold text={a.note} /></span>
                   <span className={`block text-[11px] ${muted}`}>
                     {a.uploadedByName} ·{" "}
                     {new Date(a.createdAt).toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit", timeZone: "America/Bogota" })}
@@ -460,7 +461,7 @@ export default function CashSection({ user, isLight }: { user: PazionartUser; is
                   Salidas de efectivo: {formatCop(data.closing.cashOut)} · {data.closing.cashOutNotes}
                 </p>
               )}
-              {data.closing.notes && <p>Nota: {data.closing.notes}</p>}
+              {data.closing.notes && <p>Nota: <Bold text={data.closing.notes} /></p>}
             </div>
           )}
         </div>

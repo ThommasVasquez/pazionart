@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "./Bold";
 import { useEffect, useState } from "react";
 import { Archive, CalendarCheck, FileText, Loader2, Plus, RefreshCw, Upload, X } from "lucide-react";
 import { getApiBase, getStoredToken, intranetFetch, type TeamMember } from "@/lib/intranet";
@@ -462,7 +463,7 @@ export default function ComplianceSection({ team, isLight, isOwner = false }: { 
                 <div key={it.id} className={`rounded-2xl border p-4 flex flex-wrap items-start gap-3 ${surface}`}>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="font-semibold">{it.title}</p>
+                      <p className="font-semibold"><Bold text={it.title} /></p>
                       <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${STATE_STYLE[it.state].cls}`}>{STATE_STYLE[it.state].label}</span>
                     </div>
                     <p className={`text-xs mt-1 ${muted}`}>
@@ -474,7 +475,7 @@ export default function ComplianceSection({ team, isLight, isOwner = false }: { 
                       {whenLabel(it)}
                       {it.dueDate && <span className={`font-normal ${muted}`}> · {fmtDate(it.dueDate)}</span>}
                     </p>
-                    {it.notes && <p className={`text-xs mt-1 whitespace-pre-line ${muted}`}>{it.notes}</p>}
+                    {it.notes && <p className={`text-xs mt-1 whitespace-pre-line ${muted}`}><Bold text={it.notes} /></p>}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
                     {it.hasFile ? (

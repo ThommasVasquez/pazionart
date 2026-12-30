@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "../Bold";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Bell, BellOff, Check, ChefHat, CircleSlash, Flame, Loader2, PackageX, Play, WifiOff } from "lucide-react";
 import { REST_RECIPE_CATEGORIES } from "@/lib/intranet";
@@ -310,7 +311,7 @@ export default function KitchenTab({ styles, kiosk = false }: Props) {
                                     }`}
                                   >
                                     {allergy && <AlertTriangle className="w-3.5 h-3.5 inline mr-1 -mt-0.5" />}
-                                    {i.notes}
+                                    <Bold text={i.notes} />
                                   </span>
                                 )}
                               </span>

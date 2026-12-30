@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "./Bold";
 import { useCallback, useEffect, useState } from "react";
 import {
   ArrowLeft,
@@ -237,7 +238,7 @@ export default function FormsManager({ isLight }: { isLight: boolean }) {
               <div key={f.id} className={`rounded-2xl border p-4 ${surface}`}>
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <h3 className="font-semibold truncate">{f.title}</h3>
+                    <h3 className="font-semibold truncate"><Bold text={f.title} /></h3>
                     <p className={`text-xs ${muted}`}>
                       {f.response_count} {f.response_count === 1 ? "respuesta" : "respuestas"} · actualizado{" "}
                       {formatDateTimeBogota(f.updated_at)}
@@ -314,7 +315,7 @@ export default function FormsManager({ isLight }: { isLight: boolean }) {
               <ArrowLeft className="w-4 h-4" /> Volver
             </button>
             <div className="min-w-0">
-              <h3 className="font-semibold truncate">{current.title}</h3>
+              <h3 className="font-semibold truncate"><Bold text={current.title} /></h3>
               <p className={`text-xs ${muted}`}>{responses.length} respuestas</p>
             </div>
           </div>

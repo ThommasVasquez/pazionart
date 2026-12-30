@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "../Bold";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Ban,
@@ -583,7 +584,7 @@ export default function TakeOrderTab({ user, styles, kiosk = false }: Props) {
                         Nota
                       </button>
                     </div>
-                    {l.notes && noteFor !== l.key && <p className="text-xs text-amber-500">“{l.notes}”</p>}
+                    {l.notes && noteFor !== l.key && <p className="text-xs text-amber-500">“<Bold text={l.notes} />”</p>}
                     {noteFor === l.key && (
                       <div className="space-y-1.5">
                         <div className="flex flex-wrap gap-1">
@@ -634,7 +635,7 @@ export default function TakeOrderTab({ user, styles, kiosk = false }: Props) {
                   <div key={i.id} className={`flex items-center gap-2 rounded-lg px-2 py-1.5 ${i.status === "listo" ? "bg-emerald-500/10" : ""}`}>
                     <span className={`flex-1 min-w-0 text-sm ${i.status === "anulado" ? "line-through opacity-60" : ""}`}>
                       <strong>{i.qty}×</strong> {i.name}
-                      {i.notes && <span className="block text-[11px] text-amber-500">“{i.notes}”</span>}
+                      {i.notes && <span className="block text-[11px] text-amber-500">“<Bold text={i.notes} />”</span>}
                     </span>
                     <span className={`text-[10px] px-1.5 py-0.5 rounded ${ITEM_STATUS[i.status].cls}`}>{ITEM_STATUS[i.status].label}</span>
                     {i.status === "listo" && (

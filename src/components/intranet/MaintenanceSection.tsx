@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "./Bold";
 import ImageViewer, { saveImage, type SendDrawing } from "./ImageViewer";
 import { useEffect, useState } from "react";
 import { Camera, Loader2, Plus, Receipt, X } from "lucide-react";
@@ -283,7 +284,7 @@ function Detail({ t, data, team, isLight, onClose, onSaved }: { t: Ticket; data:
         {data.locations[t.location] || t.location} · reportado por {t.reporterName || "—"} el {new Date(t.createdAt).toLocaleDateString("es-CO")}
         {t.source === "alistamiento" && " · desde el alistamiento"}
       </p>
-      {t.description && <p className="text-sm whitespace-pre-line">{t.description}</p>}
+      {t.description && <p className="text-sm whitespace-pre-line"><Bold text={t.description} /></p>}
       <div className="flex flex-wrap gap-2">
         {Array.from({ length: t.photos }, (_, i) => (
           <Photo key={i} id={t.id} index={i} onDraw={!closed && t.photos < 6 ? drawOn : undefined} />
@@ -487,7 +488,7 @@ export default function MaintenanceSection({ team, isLight }: { team: TeamMember
           <p className="font-semibold text-red-400">No se pueden ocupar hasta arreglarlos:</p>
           {blocked.map((t) => (
             <p key={t.id} className="text-xs mt-1">
-              {data?.locations[t.location]} · {t.title}
+              {data?.locations[t.location]} · <Bold text={t.title} />
             </p>
           ))}
         </div>
@@ -529,7 +530,7 @@ export default function MaintenanceSection({ team, isLight }: { team: TeamMember
                   <button key={t.id} type="button" onClick={() => setOpenId(t.id)} className={`w-full text-left rounded-2xl border p-4 flex flex-wrap items-start gap-3 cursor-pointer hover:border-[#A45D41]/40 ${surface}`}>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold">{t.title}</span>
+                        <span className="font-semibold"><Bold text={t.title} /></span>
                         <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${PRIORITY[t.priority].cls}`}>{PRIORITY[t.priority].label}</span>
                         {t.blocksRental && !closed && <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full border bg-red-500/15 text-red-400 border-red-500/30">No ocupar</span>}
                       </div>

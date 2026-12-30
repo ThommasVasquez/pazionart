@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "./Bold";
 import { useEffect, useState } from "react";
 import {
   Check,
@@ -712,7 +713,7 @@ export default function PhonesSection({ user, team, isLight }: PhonesSectionProp
                       .join(" · ")}
                   </p>
                 )}
-                {line.notes && <p className={`text-xs whitespace-pre-line ${muted}`}>{line.notes}</p>}
+                {line.notes && <p className={`text-xs whitespace-pre-line ${muted}`}><Bold text={line.notes} /></p>}
 
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
                   {line.line_type !== "llamadas" && digits && (

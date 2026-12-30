@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "./Bold";
 import { useEffect, useState } from "react";
 import { DatabaseBackup, Loader2, Plus, ShieldCheck } from "lucide-react";
 import { getApiBase, getStoredToken, getTodayBogota, intranetFetch } from "@/lib/intranet";
@@ -122,7 +123,7 @@ export default function DataProtectionPanel({ isLight, isOwner }: { isLight: boo
                 )}
                 <span className={`ml-auto ${muted}`}>Recibida el {fmt(r.receivedOn)}{r.channel ? ` · ${r.channel}` : ""}</span>
               </div>
-              <p>{r.description}</p>
+              <p><Bold text={r.description} /></p>
               {r.extensionReason && <p className={muted}>Prórroga: {r.extensionReason}</p>}
               {r.response && <p className={muted}>Respuesta: {r.response}</p>}
               {r.status === "abierta" && (

@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "./Bold";
 import { useEffect, useState } from "react";
 import {
   AlertTriangle,
@@ -427,7 +428,7 @@ export default function SequencesManager({ user, team, isLight }: { user: Pazion
               {overdue.slice(0, 6).map((t) => (
                 <div key={t.id} className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs ${subSurface}`}>
                   <div className="min-w-0">
-                    <span className="block truncate font-medium">{t.title}</span>
+                    <span className="block truncate font-medium"><Bold text={t.title} /></span>
                     <span className={`block text-[11px] ${muted}`}>{t.seqName} · {memberName(t.assigneeId)}</span>
                   </div>
                   <span className="shrink-0 text-[11px] font-semibold text-red-500">
@@ -867,7 +868,7 @@ function SequenceCard({
                   {st.priority === "urgente" && state !== "done" && (
                     <span className="mr-1.5 align-middle text-[9px] font-bold uppercase px-1 py-0.5 rounded bg-red-600 text-white">Urgente</span>
                   )}
-                  {st.title}
+                  <Bold text={st.title} />
                 </p>
                 <p className={`text-[11px] ${muted}`}>
                   {memberName(st.assigneeId)}

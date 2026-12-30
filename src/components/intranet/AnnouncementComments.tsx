@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "./Bold";
 import { useEffect, useRef, useState } from "react";
 import { Loader2, MessageCircle, Reply, Send, Trash2 } from "lucide-react";
 import ImageViewer, { saveImage, type SendDrawing } from "./ImageViewer";
@@ -321,7 +322,7 @@ export function AnnouncementComments({
             )}
             {c.body && (
               <p className="text-[13px] leading-relaxed whitespace-pre-wrap break-words">
-                <TextWithMentions text={c.body} team={team} isLight={isLight} preferredIds={(c.mentions || []).map((m) => m.id)} />
+                <Bold text={c.body} render={(part) => <TextWithMentions text={part} team={team} isLight={isLight} preferredIds={(c.mentions || []).map((m) => m.id)} />} />
               </p>
             )}
           </div>

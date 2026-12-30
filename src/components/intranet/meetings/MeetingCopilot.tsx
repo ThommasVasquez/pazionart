@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "../Bold";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
@@ -198,7 +199,7 @@ export default function MeetingCopilot({
                     <span className={`w-5 h-5 shrink-0 rounded-full flex items-center justify-center text-[10px] font-bold ${i < current ? "bg-[#A7B585] text-[#121A11]" : i === current ? "bg-[#A45D41] text-white" : "bg-[#F5F2ED]/12 text-[#F5F2ED]/70"}`}>
                       {i < current ? <Check className="w-3 h-3" /> : i + 1}
                     </span>
-                    <span className="flex-1 min-w-0 truncate">{a.title}</span>
+                    <span className="flex-1 min-w-0 truncate"><Bold text={a.title} /></span>
                     {a.minutes > 0 && <span className="text-[#F5F2ED]/45 tabular-nums">{a.minutes}m</span>}
                   </button>
                 </li>

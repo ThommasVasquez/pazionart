@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "./Bold";
 import { useEffect, useState } from "react";
 import {
   ArrowRight,
@@ -360,11 +361,11 @@ export default function OperationsSection({
                                   Urgente
                                 </span>
                               )}
-                              {task.title}
+                              <Bold text={task.title} />
                             </p>
                             {task.description && (
                               <p className={`text-xs mt-1 ${muted}`}>
-                                {task.description}
+                                <Bold text={task.description} />
                               </p>
                             )}
                             <div className={`flex flex-wrap items-center gap-2 mt-2 text-[11px] ${muted}`}>

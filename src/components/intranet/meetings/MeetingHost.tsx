@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "../Bold";
 import { Suspense, lazy, useEffect, useState } from "react";
 import { Loader2, Phone, Sparkles, UserPlus, Video, X } from "lucide-react";
 import { meetingsApi, type AgendaItem, type JoinResponse, type MeetingKind } from "@/lib/meetings";
@@ -164,7 +165,7 @@ export default function MeetingHost({ isLight, onOpenMeeting }: { isLight: boole
         <div className="fixed inset-0 z-[300] flex flex-col bg-[#0F150E] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]" role="dialog" aria-modal="true" aria-label={active.title}>
           <div className="flex items-center gap-2 px-3 py-2 text-[#F5F2ED] border-b border-[#F5F2ED]/10">
             {active.kind === "audio" ? <Phone className="w-4 h-4 text-[#D48B6A]" /> : <Video className="w-4 h-4 text-[#D48B6A]" />}
-            <p className="flex-1 min-w-0 truncate text-sm font-semibold">{active.title}</p>
+            <p className="flex-1 min-w-0 truncate text-sm font-semibold"><Bold text={active.title} /></p>
             <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-[#F5F2ED]/60">
               <Sparkles className="w-3.5 h-3.5" /> Se transcribe para el acta
             </span>

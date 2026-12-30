@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "./Bold";
 import { useEffect, useState } from "react";
 import {
   Calendar,
@@ -1672,7 +1673,7 @@ export default function ContentBankSection({
                               <div className="p-4 space-y-2">
                                 <div className="flex items-start justify-between gap-2">
                                   <p className="text-sm font-semibold leading-snug">
-                                    {asset.title}
+                                    <Bold text={asset.title} />
                                   </p>
                                   {user.canManageLibrary && (
                                     <div className="flex items-center gap-1 shrink-0">
@@ -1717,7 +1718,7 @@ export default function ContentBankSection({
 
                                 {asset.description && (
                                   <p className={`text-xs line-clamp-2 ${muted}`}>
-                                    {asset.description}
+                                    <Bold text={asset.description} />
                                   </p>
                                 )}
 
@@ -1894,7 +1895,7 @@ export default function ContentBankSection({
                       <option value="">Vincular pieza de bóveda (opcional)</option>
                       {assets.map((a) => (
                         <option key={a.id} value={a.id}>
-                          {a.title}
+                          <Bold text={a.title} />
                         </option>
                       ))}
                     </select>
@@ -1942,7 +1943,7 @@ export default function ContentBankSection({
                             <span className="text-[11px] font-semibold uppercase px-2 py-0.5 rounded-md bg-[#A45D41]/15 text-[#A45D41]">
                               {item.platform}
                             </span>
-                            <p className="text-sm font-semibold">{item.title}</p>
+                            <p className="text-sm font-semibold"><Bold text={item.title} /></p>
                           </div>
                           <p className={`text-xs ${muted}`}>
                             {CONTENT_FORMAT_LABELS[item.format] || item.format}
@@ -2001,7 +2002,7 @@ export default function ContentBankSection({
                       {item.copy_text && (
                         <div className={`p-3 rounded-xl border flex items-start justify-between gap-3 ${subSurface}`}>
                           <p className={`text-xs whitespace-pre-wrap leading-relaxed ${muted}`}>
-                            {item.copy_text}
+                            <Bold text={item.copy_text} />
                           </p>
                           <button
                             type="button"
@@ -2119,7 +2120,7 @@ export default function ContentBankSection({
                     <div className="space-y-2">
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <p className="text-sm font-semibold">{c.title}</p>
+                          <p className="text-sm font-semibold"><Bold text={c.title} /></p>
                           <div className="flex items-center gap-1.5 mt-1">
                             <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-md bg-[#8D996E]/15 text-[#8D996E]">
                               {c.category}
@@ -2140,7 +2141,7 @@ export default function ContentBankSection({
                         )}
                       </div>
                       <p className={`text-xs whitespace-pre-wrap leading-relaxed ${muted}`}>
-                        {c.body}
+                        <Bold text={c.body} />
                       </p>
                     </div>
 

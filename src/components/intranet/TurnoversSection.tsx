@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "./Bold";
 import ImageViewer, { saveImage, type SendDrawing } from "./ImageViewer";
 import { useEffect, useState } from "react";
 import { AlertTriangle, Camera, Check, CheckCircle2, ChevronDown, ChevronUp, Loader2, Plus, Sparkles, X } from "lucide-react";
@@ -258,7 +259,7 @@ function Card({ t, data, team, isLight, onChange }: { t: Turnover; data: Data; t
                 {t.completedAt && ` · ${new Date(t.completedAt).toLocaleString("es-CO", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "America/Bogota" })}`}
               </p>
               {t.issues && <p className="text-amber-500">Novedades: {t.issues}</p>}
-              {t.notes && <p>Nota: {t.notes}</p>}
+              {t.notes && <p>Nota: <Bold text={t.notes} /></p>}
             </div>
           ) : (
             <>

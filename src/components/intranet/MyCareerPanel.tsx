@@ -1,5 +1,6 @@
 "use client";
 
+import Bold from "./Bold";
 import { useEffect, useState } from "react";
 import { Award, Flag, Heart, Inbox, Loader2, Plus, Target, TrendingUp } from "lucide-react";
 import { intranetFetch } from "@/lib/intranet";
@@ -223,7 +224,7 @@ function GoalRow({ g, tone, field, onDone }: { g: CareerGoal; tone: Tone; field:
     <div className="border-t border-[#8D996E]/10 pt-2 space-y-1.5 text-xs">
       <div className="flex flex-wrap items-center gap-2">
         <Flag className="w-4 h-4 text-[#A45D41]" />
-        <span className="flex-1 min-w-[10rem] text-sm">{g.title}</span>
+        <span className="flex-1 min-w-[10rem] text-sm"><Bold text={g.title} /></span>
         {g.dueDate && <span className={tone.muted}>para el {fmt(g.dueDate)}</span>}
         <Chip map={GOAL_STATUS} status={g.status} />
       </div>
@@ -300,7 +301,7 @@ export function MyCareerPanel({ tone, field }: { tone: Tone; field: string }) {
           {data.plan.currentRole ? <>Hoy: <b>{data.plan.currentRole}</b></> : "Tu cargo aún no está en la ficha."}
           {data.plan.targetRole && <> → Próximo paso: <b className="text-[#A45D41]">{data.plan.targetRole}</b></>}
         </p>
-        {data.plan.notes && <p className={`text-xs whitespace-pre-wrap ${tone.muted}`}>{data.plan.notes}</p>}
+        {data.plan.notes && <p className={`text-xs whitespace-pre-wrap ${tone.muted}`}><Bold text={data.plan.notes} /></p>}
         {!data.plan.targetRole && !data.goals.length && <p className={`text-xs ${tone.muted}`}>Dirección define contigo tu próximo paso y tus metas, por ejemplo después de tu evaluación de desempeño.</p>}
         {data.goals.length > 0 && <p className="text-xs font-semibold pt-1 flex items-center gap-1.5"><Target className="w-3.5 h-3.5" /> Mis metas</p>}
         {data.goals.map((g) => <GoalRow key={`${g.id}-${g.progress}-${g.note}`} g={g} tone={tone} field={field} onDone={refresh} />)}
@@ -309,7 +310,7 @@ export function MyCareerPanel({ tone, field }: { tone: Tone; field: string }) {
             <p className="text-xs font-semibold pt-2">Capacitaciones sugeridas</p>
             {data.suggested.map((s) => (
               <div key={s.id} className="flex flex-wrap items-center gap-2 text-xs border-t border-[#8D996E]/10 pt-2">
-                <span className="flex-1">{s.title} <span className={tone.muted}>· {s.hours} h · {s.reason}</span></span>
+                <span className="flex-1"><Bold text={s.title} /> <span className={tone.muted}>· {s.hours} h · {s.reason}</span></span>
                 <button type="button" onClick={() => void enroll(s.id)} className={outline}>Inscribirme</button>
               </div>
             ))}
@@ -326,7 +327,7 @@ export function MyCareerPanel({ tone, field }: { tone: Tone; field: string }) {
         {data.recognitions.map((r) => (
           <div key={r.id} className="text-xs border-t border-[#8D996E]/10 pt-2">
             <p><b className="text-[#A45D41]">🌟 {r.value}</b> <span className={tone.muted}>· {r.sourceLabel} · {fmt(r.createdAt)}</span></p>
-            <p className="text-sm">«{r.message}»</p>
+            <p className="text-sm">«<Bold text={r.message} />»</p>
             <p className={tone.muted}>— {r.fromName}</p>
           </div>
         ))}
