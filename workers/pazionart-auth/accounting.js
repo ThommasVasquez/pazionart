@@ -1,3 +1,4 @@
+import { reservationVouchers } from "./abonos.js";
 import { buildFinanceExpected, assetByPayable, FINANCE_PUC } from "./finance.js";
 // Contabilidad por partida doble de Pazionart: plan de cuentas basado en el PUC, comprobantes automáticos
 // desde ventas, reservas, compras, pagos y nómina; comprobantes de ajuste; cierres de mes; libros y estados financieros.
@@ -332,6 +333,8 @@ export async function buildExpected(D, env, period) {
     if (total - base) lines.push({ account: "240805", credit: total - base, cost_center: "chalets", description: "IVA generado " + ivaRate + " %", ...third });
     out.push({ key: "res:" + r.id, type: "FA", date: d, description: "Alojamiento " + r.space_name + " · " + r.guest_name, lines });
   }
+  // Abonos y devoluciones de reservas registrados por el equipo.
+  out.push(...await reservationVouchers(env, from, to, (name, guests) => guestThird(name, D.safeJsonParse(guests, []) || []), methodAccount));
   // Pagos en línea de reservas (Wompi).
   const pays = await all("SELECT reference, product_label, amount_cop, guest_name, updated_at FROM web_payments WHERE status = 'aprobado' AND updated_at >= ? AND updated_at < ?", start, end);
   for (const p of pays) {

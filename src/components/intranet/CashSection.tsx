@@ -6,6 +6,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Camera, CheckCircle2, FileText, Loader2, LockOpen, Paperclip, Trash2 } from "lucide-react";
 import { formatCop, getApiBase, getStoredToken, intranetFetch, type PazionartUser } from "@/lib/intranet";
 
+/** formatCop muestra «—» en cero; aquí el cero también es un dato. */
+const cop = (v: number) => (v ? formatCop(v) : "$ 0");
 type Method = "efectivo" | "tarjeta" | "transferencia" | "mixto";
 
 interface CashLive {
@@ -14,6 +16,8 @@ interface CashLive {
   shop: { efectivo: number; tarjeta: number; transferencia: number; otros: number };
   /** Ventas registradas sin mesa: se esperan en efectivo. */
   direct?: number;
+  /** Abonos de reservas de ese día; negativo si se devolvió o se descontó de una mesa. */
+  stays?: { efectivo: number; tarjeta: number; transferencia: number };
   tickets: number;
   shopSales: number;
   expected: Record<Method, number> & { total: number };
@@ -477,6 +481,11 @@ export default function CashSection({ user, isLight }: { user: PazionartUser; is
             {row("Transferencia (con propinas)", e.transferencia)}
             {e.mixto > 0 && row("Pago mixto", e.mixto)}
             {row("Total que debe haber", e.total, true)}
+            {live.stays && Object.values(live.stays).some(Boolean) && (
+              <p className={`text-xs mt-2 ${muted}`}>
+                Incluye los pagos de reservas: efectivo {cop(live.stays.efectivo)}, tarjeta {cop(live.stays.tarjeta)}, transferencia {cop(live.stays.transferencia)}.
+              </p>
+            )}
             {(live.direct || 0) > 0 && (
               <p className={`text-[11px] mt-2 ${muted}`}>El efectivo incluye {formatCop(live.direct || 0)} de ventas registradas sin mesa. Si las pagaron con tarjeta o transferencia, el total igual cuadra.</p>
             )}
