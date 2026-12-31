@@ -7,6 +7,7 @@ import { handleFinance } from "./finance.js";
 import { handleTalent, talentDaily } from "./talent.js";
 import { handleCareer } from "./career.js";
 import { handleFicha, fichaDaily } from "./ficha.js";
+import { publicSchema, runForm } from "./formularios.js";
 import { GUEST_EMAIL, GUEST_OPTIONS, demoEnv, guestGate, guestOptions, handleGuestAccess, nightlyDemo, withoutNames } from "./invitado.js";
 import { parseUbl, unzip, RETENTION_TABLE, suggestConcept } from "./einvoice.js";
 var __defProp = Object.defineProperty;
@@ -12805,7 +12806,7 @@ var worker_default = {
         const form = await env.DB.prepare("SELECT id, title, description, schema_json, status FROM forms WHERE token = ?").bind(token).first();
         if (!form) return json({ ok: false, error: "Este formulario no existe." }, 404, cors);
         if (form.status !== "open") return json({ ok: false, error: "Este formulario no est\xE1 disponible en este momento.", closed: true }, 403, cors);
-        return json({ ok: true, form: { title: form.title, description: form.description, schema: safeJsonParse(form.schema_json, []) } }, 200, cors);
+        return json({ ok: true, form: { title: form.title, description: form.description, schema: publicSchema(safeJsonParse(form.schema_json, [])) } }, 200, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "public_form_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo cargar el formulario." }, 500, cors);
@@ -12815,14 +12816,16 @@ var worker_default = {
       try {
         const body = await request.json().catch(() => ({})) || {};
         const token = cleanText(body.token, 60);
-        const form = await env.DB.prepare("SELECT id, schema_json, status FROM forms WHERE token = ?").bind(token).first();
+        const form = await env.DB.prepare("SELECT id, title, created_by, schema_json, status FROM forms WHERE token = ?").bind(token).first();
         if (!form) return json({ ok: false, error: "Este formulario no existe." }, 404, cors);
         if (form.status !== "open") return json({ ok: false, error: "Este formulario ya no recibe respuestas." }, 403, cors);
         const schema = safeJsonParse(form.schema_json, []);
         const rawAnswers = body.answers && typeof body.answers === "object" ? body.answers : {};
         const answers = {};
+        // Las preguntas escondidas por una condici\xF3n ni se exigen ni se guardan.
+        const run = runForm(schema, rawAnswers);
         for (const field of schema) {
-          if (!field || field.type === "section") continue;
+          if (!field || field.type === "section" || !run.visible.has(field.id)) continue;
           let v = rawAnswers[field.id];
           if (Array.isArray(v)) v = v.map((x) => cleanText(String(x), 500)).slice(0, 50);
           else v = cleanText(String(v ?? ""), 5e3);
@@ -12835,6 +12838,20 @@ var worker_default = {
         const meta = { ua: cleanText(request.headers.get("User-Agent") || "", 200) };
         await env.DB.prepare("INSERT INTO form_responses (id, form_id, created_at, answers_json, meta_json) VALUES (?, ?, ?, ?, ?)")
           .bind(id, form.id, now, JSON.stringify(answers), JSON.stringify(meta)).run();
+        if (run.notify.length && form.created_by) {
+          // Es una p\xE1gina p\xFAblica: m\xE1ximo 20 avisos por hora de un mismo formulario.
+          const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM notifications WHERE kind = 'form_answer' AND ref_id = ? AND created_at > ?")
+            .bind(form.id, new Date(Date.now() - 36e5).toISOString()).first();
+          if (Number(recent?.n || 0) < 20) {
+            const asked = schema.find((f) => f?.id === run.notify[0]);
+            const said = answers[run.notify[0]];
+            await notifyUsers(env, null, [form.created_by], {
+              kind: "form_answer", section: "cena", refId: form.id,
+              title: "Respuesta para revisar: " + form.title,
+              body: cleanText((asked?.label || "") + ": " + (Array.isArray(said) ? said.join(", ") : said), 300)
+            }).catch((err) => console.error(JSON.stringify({ event: "form_notify_error", message: String(err) })));
+          }
+        }
         return json({ ok: true, id }, 201, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "public_form_submit_error", message: String(err) }));

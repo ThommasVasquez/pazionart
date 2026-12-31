@@ -122,7 +122,7 @@ import PhonesSection from "./PhonesSection";
 const NAV_COLLAPSED_KEY = "pazionart_nav_collapsed";
 /** Secciones a las que se puede llegar por enlace (?section=…). Las restringidas se validan al pintar. */
 const DEEP_LINK_SECTIONS: IntranetSectionId[] = [
-  "overview",
+  "cena", "overview",
   "announcements",
   "messages",
   "content",

@@ -1,6 +1,8 @@
 "use client";
 
 import Bold from "./Bold";
+import FormRules from "./FormRules";
+import FormShare from "./FormShare";
 import { useCallback, useEffect, useState } from "react";
 import {
   ArrowLeft,
@@ -15,6 +17,8 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Share2,
+  Split,
   Trash2,
 } from "lucide-react";
 import {
@@ -72,6 +76,9 @@ export default function FormsManager({ isLight }: { isLight: boolean }) {
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
+  const [sharing, setSharing] = useState<{ title: string; token: string } | null>(null);
+  const closeShare = useCallback(() => setSharing(null), []);
+  const shareBox = sharing && <FormShare {...sharing} isLight={isLight} onClose={closeShare} />;
 
   const [responses, setResponses] = useState<FormResponseRow[]>([]);
   const [respLoading, setRespLoading] = useState(false);
@@ -181,7 +188,12 @@ export default function FormsManager({ isLight }: { isLight: boolean }) {
   const patchField = (id: string, patch: Partial<FormField>) =>
     current && setSchema(current.schema.map((f) => (f.id === id ? { ...f, ...patch } : f)));
   const removeFieldById = (id: string) =>
-    current && setSchema(current.schema.filter((f) => f.id !== id));
+    current &&
+    setSchema(
+      current.schema
+        .filter((f) => f.id !== id)
+        .map((f) => (f.rules ? { ...f, rules: f.rules.map((r) => ({ ...r, targets: r.targets.filter((t) => t !== id) })) } : f))
+    );
   const moveField = (id: string, dir: -1 | 1) => {
     if (!current) return;
     const i = current.schema.findIndex((f) => f.id === id);
@@ -256,8 +268,8 @@ export default function FormsManager({ isLight }: { isLight: boolean }) {
                     <BarChart3 className="w-4 h-4" /> Respuestas
                   </button>
                   {f.status === "open" && (
-                    <button type="button" onClick={() => copyLink(f.token)} className={btn}>
-                      <Link2 className="w-4 h-4" /> Link
+                    <button type="button" onClick={() => setSharing({ title: f.title, token: f.token })} className={btn}>
+                      <Share2 className="w-4 h-4" /> Compartir
                     </button>
                   )}
                 </div>
@@ -265,6 +277,7 @@ export default function FormsManager({ isLight }: { isLight: boolean }) {
             ))}
           </div>
         )}
+        {shareBox}
       </div>
     );
   }
@@ -456,6 +469,9 @@ export default function FormsManager({ isLight }: { isLight: boolean }) {
               <button type="button" onClick={() => copyLink(current.token)} className={`${btn} !py-1`}>
                 {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />} {copied ? "Copiado" : "Copiar"}
               </button>
+              <button type="button" onClick={() => setSharing({ title: current.title, token: current.token })} className={`${btn} !py-1`}>
+                <Share2 className="w-3.5 h-3.5" /> Compartir
+              </button>
             </>
           ) : (
             <span>Pon el formulario en «Abierto» para obtener el link y recibir respuestas.</span>
@@ -476,6 +492,7 @@ export default function FormsManager({ isLight }: { isLight: boolean }) {
           <FieldEditor
             key={f.id}
             field={f}
+            schema={current.schema}
             first={idx === 0}
             last={idx === current.schema.length - 1}
             isLight={isLight}
@@ -502,6 +519,7 @@ export default function FormsManager({ isLight }: { isLight: boolean }) {
           ))}
         </div>
       </div>
+      {shareBox}
     </div>
   );
 }
@@ -509,6 +527,7 @@ export default function FormsManager({ isLight }: { isLight: boolean }) {
 // ---------- Editor de un campo ----------
 function FieldEditor({
   field,
+  schema,
   first,
   last,
   isLight,
@@ -517,6 +536,7 @@ function FieldEditor({
   onMove,
 }: {
   field: FormField;
+  schema: FormField[];
   first: boolean;
   last: boolean;
   isLight: boolean;
@@ -529,12 +549,21 @@ function FieldEditor({
   const inputCls = isLight ? "bg-white border-[#1A2219]/15 text-[#1A2219]" : "bg-[#151D14] border-[#8D996E]/25 text-[#F5F2ED]";
   const iconBtn = "w-8 h-8 rounded-lg flex items-center justify-center hover:bg-black/10 cursor-pointer disabled:opacity-30";
   const options = field.options ?? [];
-  const setOptions = (next: typeof options) => onPatch({ options: next });
+  // Al quitar una opción se van también las condiciones que dependían de ella.
+  const setOptions = (next: typeof options) =>
+    onPatch({ options: next, rules: field.rules?.filter((r) => next.some((o) => o.id === r.value)) });
+  const here = schema.findIndex((f) => f.id === field.id);
+  const shownBy = schema.slice(0, here).filter((f) => f.rules?.some((r) => r.action === "show" && r.targets.includes(field.id)));
 
   return (
-    <div className={`rounded-2xl border p-4 ${surface}`}>
-      <div className="flex items-start gap-2">
-        <div className="flex-1 min-w-0">
+    <div className={`rounded-2xl border p-4 ${surface} ${shownBy.length ? "!border-l-4 !border-l-[#8D996E]" : ""}`}>
+      {shownBy.length > 0 && (
+        <p className="mb-2 text-[11px] font-semibold text-[#8D996E] inline-flex items-center gap-1.5">
+          <Split className="w-3.5 h-3.5 shrink-0" /> <span>Aparece según la respuesta de:</span> <span>{shownBy.map((f) => f.label).join(", ")}</span>
+        </p>
+      )}
+      <div className="flex flex-wrap sm:flex-nowrap items-start gap-2">
+        <div className="flex-1 min-w-[12rem]">
           <input
             value={field.label}
             onChange={(e) => onPatch({ label: e.target.value })}
@@ -548,6 +577,7 @@ function FieldEditor({
             const type = e.target.value as FormFieldType;
             onPatch({
               type,
+              rules: undefined,
               options: typeHasOptions(type) ? (field.options ?? [{ id: uid(), label: "Opción 1" }]) : undefined,
             });
           }}
@@ -620,6 +650,10 @@ function FieldEditor({
           />
           Obligatorio
         </label>
+      )}
+
+      {field.type !== "section" && (
+        <FormRules field={field} schema={schema} isLight={isLight} onChange={(rules) => onPatch({ rules })} />
       )}
     </div>
   );

@@ -8,6 +8,8 @@ import LogoTexto from "@/components/LogoTexto";
 import EnergySoftSignature from "@/components/EnergySoftSignature";
 import { usePreferences } from "@/context/PreferencesContext";
 import { AUTH_API_BASE, type FormField } from "@/lib/intranet";
+import { runForm } from "@/lib/formLogic";
+import Bold from "@/components/intranet/Bold";
 
 interface PublicForm {
   title: string;
@@ -74,10 +76,10 @@ function FormularioInner() {
       return { ...a, [id]: prev.includes(option) ? prev.filter((x) => x !== option) : [...prev, option] };
     });
 
-  const required = useMemo(
-    () => (form?.schema || []).filter((f) => f.type !== "section" && f.required),
-    [form]
-  );
+  // Lo que se muestra depende de lo que se va respondiendo.
+  const run = useMemo(() => runForm(form?.schema || [], answers), [form, answers]);
+  const shown = (form?.schema || []).filter((f) => run.visible.has(f.id));
+  const required = shown.filter((f) => f.type !== "section" && f.required);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -95,7 +97,7 @@ function FormularioInner() {
       const res = await fetch(`${AUTH_API_BASE}/api/public/form/submit`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, answers }),
+        body: JSON.stringify({ token, answers: Object.fromEntries(Object.entries(answers).filter(([id]) => run.visible.has(id))) }),
       });
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
       if (!res.ok || !data.ok) throw new Error(data.error || "No se pudo enviar.");
@@ -111,7 +113,7 @@ function FormularioInner() {
     if (f.type === "section") {
       return (
         <div key={f.id} className="pt-2">
-          <h2 className="text-lg font-semibold border-b border-current/15 pb-1">{f.label}</h2>
+          <h2 className="text-lg font-semibold border-b border-current/15 pb-1"><Bold text={f.label} /></h2>
         </div>
       );
     }
@@ -122,7 +124,7 @@ function FormularioInner() {
     return (
       <div key={f.id}>
         <label className="block text-sm font-semibold mb-1.5">
-          {f.label} {f.required && <span className="text-[#A45D41]">*</span>}
+          <Bold text={f.label} /> {f.required && <span className="text-[#A45D41]">*</span>}
         </label>
         {f.help && <p className={`text-xs mb-2 ${muted}`}>{f.help}</p>}
 
@@ -198,6 +200,11 @@ function FormularioInner() {
             ))}
           </div>
         )}
+        {[...(run.messages[f.id] || []), ...(run.end?.fieldId === f.id && run.end.text ? [run.end.text] : [])].map((m, i) => (
+          <p key={i} aria-live="polite" className="mt-3 rounded-xl bg-[#8D996E]/15 border border-[#8D996E]/30 px-3.5 py-2.5 text-sm whitespace-pre-wrap">
+            <Bold text={m} />
+          </p>
+        ))}
       </div>
     );
   };
@@ -223,15 +230,16 @@ function FormularioInner() {
             <CheckCircle2 className="w-12 h-12 mx-auto text-[#8D996E]" />
             <h2 className="text-xl font-semibold">¡Respuesta enviada!</h2>
             <p className={`text-sm ${muted}`}>Gracias por tomarte el tiempo. Tu respuesta quedó registrada.</p>
+            {run.end?.text && <p className="text-sm whitespace-pre-wrap"><Bold text={run.end.text} /></p>}
           </section>
         ) : form ? (
           <form onSubmit={onSubmit} className="space-y-6" noValidate>
             <header className="space-y-2">
-              <h1 className="text-2xl sm:text-3xl font-semibold">{form.title}</h1>
-              {form.description && <p className={`text-sm whitespace-pre-wrap ${muted}`}>{form.description}</p>}
+              <h1 className="text-2xl sm:text-3xl font-semibold"><Bold text={form.title} /></h1>
+              {form.description && <p className={`text-sm whitespace-pre-wrap ${muted}`}><Bold text={form.description} /></p>}
             </header>
             <div className={`rounded-2xl border p-5 sm:p-6 space-y-5 ${card}`}>
-              {form.schema.map(renderField)}
+              {shown.map(renderField)}
               {form.schema.filter((f) => f.type !== "section").length === 0 && (
                 <p className={`text-sm ${muted}`}>Este formulario todavía no tiene preguntas.</p>
               )}
