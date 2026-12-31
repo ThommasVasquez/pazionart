@@ -2022,12 +2022,20 @@ function plainLower(t) {
   return String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
 }
 __name(plainLower, "plainLower");
-/** Menú del día que toca hoy (rotación de 2 semanas, lunes a viernes). */
+/** Menú del día que toca en una fecha (rotación de 2 semanas, lunes a viernes). */
 async function dailyMenuSlotToday(env, todayIso) {
+  return dailyMenuSlot(await dailyMenuSource(env), todayIso);
+}
+__name(dailyMenuSlotToday, "dailyMenuSlotToday");
+async function dailyMenuSource(env) {
   const [cfg, rows] = await Promise.all([
-    env.DB.prepare("SELECT week1_anchor_monday FROM rest_daily_menu_config WHERE id = 1").first().catch(() => null),
+    env.DB.prepare("SELECT week1_anchor_monday, whatsapp_number, instagram_handle FROM rest_daily_menu_config WHERE id = 1").first().catch(() => null),
     env.DB.prepare("SELECT * FROM rest_daily_menus").all().then((r) => r.results || []).catch(() => [])
   ]);
+  return { cfg, rows };
+}
+__name(dailyMenuSource, "dailyMenuSource");
+function dailyMenuSlot({ cfg, rows }, todayIso) {
   if (!rows.length) return null;
   const ms = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || "")); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : Date.UTC(2026, 11, 14); };
   const mon = (t) => { const d = new Date(t).getUTCDay(); return t - (d === 0 ? 6 : d - 1) * 864e5; };
@@ -2041,7 +2049,44 @@ async function dailyMenuSlotToday(env, todayIso) {
   const list = (raw) => { const v = safeJsonParse(raw, []); return Array.isArray(v) ? v.map((x) => String(x || "").trim()).filter(Boolean) : []; };
   return { soups: list(slot.soups_json), proteins: list(slot.proteins_json), sides: list(slot.sides_json), note: String(slot.special_note || "") };
 }
-__name(dailyMenuSlotToday, "dailyMenuSlotToday");
+__name(dailyMenuSlot, "dailyMenuSlot");
+/** Platos de la intranet que no están en la carta impresa de fin de semana. */
+var NOT_ON_PRINTED_MENU = new Set(["rec_punta_fogon", "rec_trucha_lena"]);
+/**
+ * Página pública pazionart.com/menu: qué hay hoy y los seis días siguientes. De lunes a viernes, el menú
+ * del día que toca en la rotación; sábados, domingos y festivos, la carta de fin de semana.
+ */
+async function publicMenu(env) {
+  const today = todayBogotaIso();
+  const [source, recipes] = await Promise.all([
+    dailyMenuSource(env),
+    env.DB.prepare("SELECT id, name, category, menu_group, description, options_json, sale_price_cop, available FROM rest_recipes WHERE active = 1 ORDER BY sort_order ASC, name ASC").all().then((r) => r.results || [])
+  ]);
+  const ofDay = recipes.filter((r) => r.category === "menu_dia");
+  const prices = [...new Set(ofDay.map((r) => Number(r.sale_price_cop)))];
+  const dishOf = (r) => plainLower(String(r.name).split("\xB7").pop());
+  const soldOut = new Set(ofDay.filter((r) => Number(r.available ?? 1) !== 1).map(dishOf));
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const date = addDaysIso(today, i);
+    const carta = noDailyMenuDay(date);
+    const menu = carta ? null : dailyMenuSlot(source, date);
+    // Lo agotado solo cuenta para hoy.
+    if (menu && i === 0) menu.proteins = menu.proteins.filter((p) => !soldOut.has(plainLower(p)));
+    return { date, carta, holiday: holidayName(date), menu };
+  });
+  const sections = new Map();
+  for (const r of recipes) {
+    if (["menu_dia", "eventos", "cargos"].includes(r.category) || NOT_ON_PRINTED_MENU.has(r.id)) continue;
+    const price = Number(r.sale_price_cop) || 0;
+    // Sin precio solo salen los que ya están así en la carta impresa; lo demás está a medio crear.
+    if (!price && !r.id.startsWith("rec_fds_")) continue;
+    const key = r.category + "|" + (r.menu_group || "");
+    if (!sections.has(key)) sections.set(key, { category: r.category, group: String(r.menu_group || ""), items: [] });
+    sections.get(key).items.push({ id: r.id, name: r.name, description: String(r.description || ""), choices: recipeOptions(r.options_json)?.values || [], price, available: Number(r.available ?? 1) === 1 });
+  }
+  return { today, days, price: prices.length === 1 ? prices[0] : 0, sections: [...sections.values()], whatsapp: source.cfg?.whatsapp_number || "", instagram: source.cfg?.instagram_handle || "" };
+}
+__name(publicMenu, "publicMenu");
 /**
  * Carta de hoy para los chalets: de lunes a viernes, el menú del día (con la sopa a elegir);
  * fines de semana y festivos, la carta de fin de semana (todo lo demás, sin eventos ni cargos).
@@ -3179,7 +3224,7 @@ var ASSISTANT_GUIDE = {
 - Fila "🏡 Chalets · se cobra al entregar": pedidos de las tablets de los chalets; el mesero de turno los lleva y cobra al entregar (el domicilio de $20.000 ya va en la cuenta).
 - "Desde la carta QR": pedidos de las mesas (Atendido / Rechazar), "Llama al mesero" y "Pide la cuenta". "Códigos QR": imprimir los de las mesas o "Cambiar código"; "Tablets de los chalets": enlace de cada chalet, pausar pedidos, horario, "Solo con reserva activa ese día" y "Cómo dejar la tablet lista".
 - Comandas (cocina y bar): columnas Nuevas, En preparación y Listas para servir. "Empezar", tocar cada plato cuando está listo, "Ya salió · quitar del tablero". "Marca lo que se acabó": el plato desaparece del menú del mesero. El modo tablet deja la pantalla completa.
-- Menú del día: rotación de 2 semanas (Semana 1 / Semana 2) con sopas, proteínas y acompañantes, precio y horario en "Ajustes del Menú del Día"; "Copiar para WhatsApp". Solo de lunes a viernes; sábados, domingos y festivos no se ofrece.
+- Menú del día: rotación de 2 semanas (Semana 1 / Semana 2) con sopas, proteínas y acompañantes, precio y horario en "Ajustes del Menú del Día"; "Copiar para WhatsApp". Solo de lunes a viernes; sábados, domingos y festivos no se ofrece. Para compartir con clientes y huéspedes: pazionart.com/menu muestra sola lo que toca hoy y los próximos días (menú del día o carta de fin de semana).
 - Inventario y proyección: valor del inventario, insumos críticos y "Proyector de mercado inteligente" (qué comprar según el consumo diario; se copia la lista). Crear insumo: nombre, categoría, unidad, existencias, mínimo, consumo diario y costo. "Editar / conteo físico" para corregir existencias.
 - Mercado: registrar lo que llegó: proveedor (o "Proveedor libre / Plaza"), pago (Transferencia, Efectivo, Tarjeta, Crédito proveedor), N° de factura o remisión, y cada insumo ("Seleccionar insumo...", cantidad, "Valor total COP", "Agregar otro insumo") → suma existencias y actualiza el costo promedio.
 - Recetas y Costos: "Crear ficha técnica de plato o bebida": nombre, "Precio de venta carta", "Añadir ingrediente" con la cantidad por plato → muestra Costo plato y Food Cost → "Guardar receta". El lápiz edita nombre, precio, descripción, grupo en la carta y opciones ("El cliente elige", ej. Sabor: Mora, Mango). Sin precio no aparece en la carta.
@@ -8483,6 +8528,14 @@ var worker_default = {
       }
       const replacement = d.replaced_by ? await env.DB.prepare("SELECT number FROM issued_documents WHERE id = ?").bind(d.replaced_by).first() : null;
       return json({ ok: true, document: { kind: d.kind, kindLabel: ISSUED_KINDS[d.kind]?.label || d.kind, number: d.number, code: d.code, title: d.title, holder: maskName(d.holder_name), issuedAt: d.issued_at, status, replacedBy: replacement?.number || null, summary: safeJsonParse(d.summary_json, []) || [] } }, 200, { ...cors, "Cache-Control": "no-store" });
+    }
+    if (url.pathname === "/api/public/menu" && request.method === "GET") {
+      try {
+        return json({ ok: true, ...await publicMenu(env) }, 200, { ...cors, "Cache-Control": "no-store" });
+      } catch (err) {
+        console.error(JSON.stringify({ event: "public_menu_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo cargar el men\xFA." }, 500, cors);
+      }
     }
     if (url.pathname === "/api/public/carta" || url.pathname.startsWith("/api/public/carta/")) {
       try {
