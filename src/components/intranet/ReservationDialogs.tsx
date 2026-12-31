@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Home, Loader2, UtensilsCrossed } from "lucide-react";
 import { IntranetApiError, PAZIONART_SPACES, RESERVATION_STATUS_LABELS, formatCop, getTodayBogota, intranetFetch, type ReservationItem } from "@/lib/intranet";
+import type { StayRequest } from "./StayRequestsPanel";
 import { Field, Modal, fmt, outline, primary } from "./talentUi";
 
 type Tone = React.ComponentProps<typeof Modal>["tone"];
@@ -28,13 +29,14 @@ function useEscape(onClose: () => void) {
   }, [onClose]);
 }
 
-/** Registrar una reserva (con su abono) o editar una que ya existe. */
-export function ReservationFormModal({ reservation: r, tone, onClose, onSaved }: { reservation: ReservationItem | null; tone: Tone; onClose: () => void; onSaved: () => void }) {
+/** Registrar una reserva (con su abono) o editar una que ya existe. Con `request`, lo que llenó el huésped ya viene puesto. */
+export function ReservationFormModal({ reservation: r, request: q, tone, onClose, onSaved }: { reservation: ReservationItem | null; request?: StayRequest; tone: Tone; onClose: () => void; onSaved: () => void }) {
   const today = getTodayBogota();
   const [f, setF] = useState({
-    type: r?.type || "chalet", spaceName: r?.space_name || (PAZIONART_SPACES.chalet[0].name as string), guestName: r?.guest_name || "", guestContact: r?.guest_contact || "", guestsCount: String(r?.guests_count || 2),
-    checkIn: r?.check_in || today, checkOut: r ? r.check_out || "" : plusDay(today), timeSlot: r?.time_slot || "", source: r?.source || "whatsapp", status: r?.status || "confirmada",
-    total: r?.total_cop ? dots(String(r.total_cop)) : "", notes: r?.notes || "", deposit: "", method: "transferencia", paidOn: today, reference: "",
+    type: r?.type || "chalet", spaceName: r?.space_name || q?.chalet || (PAZIONART_SPACES.chalet[0].name as string),
+    guestName: r?.guest_name || (q ? `${q.guests[0].firstName} ${q.guests[0].lastName}` : ""), guestContact: r?.guest_contact || q?.phone || "", guestsCount: String(r?.guests_count || q?.guests.length || 2),
+    checkIn: r?.check_in || q?.check_in || today, checkOut: r ? r.check_out || "" : q?.check_out || plusDay(today), timeSlot: r?.time_slot || "", source: r?.source || (q?.heard_from === "instagram" ? "instagram" : q?.heard_from === "web" ? "directo" : "whatsapp"), status: r?.status || "confirmada",
+    total: r?.total_cop ? dots(String(r.total_cop)) : "", notes: r?.notes || q?.notes || "", deposit: "", method: "transferencia", paidOn: today, reference: "",
   });
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -59,6 +61,7 @@ export function ReservationFormModal({ reservation: r, tone, onClose, onSaved }:
           ...(r ? {} : { type: f.type }), spaceName: f.spaceName, guestName: f.guestName, guestContact: f.guestContact, guestsCount: Number(f.guestsCount) || 1,
           checkIn: f.checkIn, checkOut: chalet ? f.checkOut || null : null, timeSlot: f.timeSlot, source: f.source, status: f.status, totalCop: total, notes: f.notes,
           ...(!r && num(f.deposit) ? { deposit: { amount: num(f.deposit), method: f.method, paidOn: f.paidOn, reference: f.reference } } : {}),
+          ...(q ? { requestId: q.id } : {}),
           ...(allowClash ? { allowClash: true } : {}),
         }),
       });
@@ -73,7 +76,8 @@ export function ReservationFormModal({ reservation: r, tone, onClose, onSaved }:
   return (
     <Modal title={r ? "Editar reserva" : "Registrar reserva"} tone={tone} onClose={close}>
       <form onSubmit={(e) => { e.preventDefault(); if (!busy) void save(); }} className="space-y-4">
-        {!r && (
+        {q && <p className={`text-sm rounded-xl border p-3 ${tone.surface}`}>Estos datos los llenó el huésped. Revisa, pon el valor y el abono, y guarda. Su check-in queda hecho.</p>}
+        {!r && !q && (
           <div className="grid grid-cols-2 gap-2">
             {(["chalet", "restaurante"] as const).map((t) => (
               <button key={t} type="button" aria-pressed={f.type === t} onClick={() => patch({ type: t, spaceName: PAZIONART_SPACES[t][0].name, timeSlot: t === "chalet" ? "" : "19:30" })}

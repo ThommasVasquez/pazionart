@@ -30,6 +30,7 @@ import GuestMessagesPanel from "./GuestMessagesPanel";
 import GuestRegistryPanel from "./GuestRegistryPanel";
 import SeasonsPanel from "./SeasonsPanel";
 import { ReservationFormModal, ReservationPaymentsModal, balanceOf } from "./ReservationDialogs";
+import StayRequestsPanel, { type StayRequest } from "./StayRequestsPanel";
 import { outline } from "./talentUi";
 
 interface ReservationsSectionProps {
@@ -50,6 +51,8 @@ export default function ReservationsSection({
 
   // Ventanas: «nueva» crea una reserva; los pagos se siguen por id para que se actualicen al recargar.
   const [editing, setEditing] = useState<ReservationItem | "nueva" | null>(null);
+  const [request, setRequest] = useState<StayRequest | null>(null);
+  const [requestsTick, setRequestsTick] = useState(0);
   const [payingId, setPayingId] = useState<string | null>(null);
 
   const surface = isLight
@@ -122,6 +125,7 @@ export default function ReservationsSection({
     setError(null);
     try {
       await intranetFetch(`/api/reservations/${encodeURIComponent(r.id)}`, { method: "DELETE" });
+      setRequestsTick((n) => n + 1);
       await loadReservations();
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo eliminar.");
@@ -188,6 +192,8 @@ export default function ReservationsSection({
           </button>
         )}
       </div>
+
+      {user.canManageReservations && <StayRequestsPanel tone={tone} surface={surface} refreshKey={requestsTick} onRegister={setRequest} onLinked={() => void loadReservations()} />}
 
       {/* Estado de los 3 chalets hoy */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -401,6 +407,15 @@ export default function ReservationsSection({
           tone={tone}
           onClose={() => setEditing(null)}
           onSaved={() => { setEditing(null); void loadReservations(); }}
+        />
+      )}
+      {request && (
+        <ReservationFormModal
+          reservation={null}
+          request={request}
+          tone={tone}
+          onClose={() => { setRequest(null); setRequestsTick((n) => n + 1); }}
+          onSaved={() => { setRequest(null); setRequestsTick((n) => n + 1); void loadReservations(); }}
         />
       )}
       {paying && <ReservationPaymentsModal key={paying.id} reservation={paying} tone={tone} onClose={() => setPayingId(null)} onChanged={loadReservations} />}
