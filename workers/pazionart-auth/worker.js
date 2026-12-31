@@ -7,6 +7,7 @@ import { handleFinance } from "./finance.js";
 import { handlePublicBilling, isBillingReference, applyBillingPayment, remindReceivables } from "./cotizaciones.js";
 import { remindRecurring } from "./proyeccion.js";
 import { cashFromReservations, cleanPayment, firstPaymentStmt, handleReservationPayments, reservationMoney, withPayments } from "./abonos.js";
+import { cleanStayRequests, handlePublicStayRequest, handleStayRequests, requestStmts, requestTaken } from "./registros.js";
 import { handleTalent, talentDaily } from "./talent.js";
 import { handleCareer } from "./career.js";
 import { handleFicha, fichaDaily } from "./ficha.js";
@@ -3218,6 +3219,7 @@ var ASSISTANT_GUIDE = {
 - Pestaña "Horas para nómina": por quincena calcula horas ordinarias, extras, nocturnas y dominicales/festivas de cada persona; desde ahí se pasan a Nómina como novedades.`,
   reservations: `RESERVAS [[reservations]] (registran y ven datos de huéspedes Sandra y Sergio)
 - "Registrar reserva" (arriba a la derecha) abre una ventana: Chalet o Restaurante; espacio (Chalet Susurros, Aroma o Bruma; o Mesa Restaurante, Cena Especial, Evento Privado); huésped; celular/WhatsApp o correo; llegada y salida (o la hora en restaurante); personas; canal; estado; "Valor total" de toda la estadía; notas. Si ya pagó algo: "¿Cuánto abonó?", con qué pagó, cuándo y una referencia (ej. Nequi) → "Guardar reserva". Si el chalet está ocupado esos días avisa y pregunta si guardar igual.
+- "Registros por confirmar" (arriba, cuando hay): lo que llenan los huéspedes en pazionart.com/registro-chalets ("Copiar link" para mandárselo). "Registrar reserva" abre la ventana con chalet, fechas, huésped, WhatsApp, personas y notas (decoración, desayuno, pedidos) ya puestos: solo falta el valor y el abono. Si ya habías anotado esa reserva, "Es esta reserva" le pasa los datos a la que existe. El check-in de todas las personas (TRA y SIRE) queda hecho. "Descartar" lo quita; se puede recuperar por 30 días.
 - Cada reserva muestra Abonado y Saldo. "Registrar pago": Abono (o "Todo el saldo"), Devolución, y en restaurante "Aplicar a la cuenta" cuando la mesa se cobró completa y ya había abonado. Ahí mismo está la lista de pagos y "Anular" con motivo.
 - Los pagos entran solos al cierre de caja de ese día y a la contabilidad: no se registran también en Cartera ni en Cotizaciones. Con la caja de ese día ya cerrada, se usa la fecha de hoy o se reabre el cierre.
 - "Editar" (lápiz) cambia fechas, valor, contacto o notas. Lista: filtrar por tipo y estado; cambiar estado (pendiente, confirmada, check-in, check-out, cancelada); eliminar (una reserva con pagos no se borra: se cancela).
@@ -6274,6 +6276,7 @@ var worker_default = {
     }
     // 2:30 a. m. en Colombia: la base de muestra de los invitados vuelve a quedar como nueva.
     if (env.DEMO_DB && sched.getUTCHours() === 7 && sched.getUTCMinutes() >= 30 && sched.getUTCMinutes() < 35) {
+      ctx.waitUntil(cleanStayRequests(env).catch((err) => console.error(JSON.stringify({ event: "stay_requests_clean_error", message: String(err) }))));
       ctx.waitUntil(nightlyDemo(env, ctx, guestDeps()).catch((err) => console.error(JSON.stringify({ event: "demo_reset_error", message: String(err) }))));
     }
     if (sched.getUTCHours() === 13 && sched.getUTCMinutes() < 5 && sched.getUTCDay() === 1) {
@@ -8736,6 +8739,15 @@ var worker_default = {
       }
     }
 
+    // ---- Registro de huéspedes (pazionart.com/registro-chalets) ----
+    if (url.pathname === "/api/public/stay-request" && request.method === "POST") {
+      try {
+        return await handlePublicStayRequest(request, env, cors, { json, makeId, isIsoDate, addDaysIso, todayBogotaIso, cleanGuest, cleanText, formatUser, notifyUsers, tripReasons: GUEST_TRIP_REASONS }, ctx);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "stay_request_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo enviar. Intenta de nuevo." }, 500, cors);
+      }
+    }
     // ---- Portal del huésped (público, por enlace) ----
     const portalMatch = url.pathname.match(/^\/api\/public\/guest\/([A-Za-z0-9_-]{20,40})(\/checkin|\/survey)?$/);
     if (portalMatch) {
@@ -12555,7 +12567,15 @@ var worker_default = {
         const insert = env.DB.prepare(
           "INSERT INTO reservations (id, type, space_name, guest_name, guest_contact, guests_count, check_in, check_out, time_slot, source, status, total_cop, notes, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         ).bind(id, type, spaceName, guestName, guestContact, guestsCount, checkIn, checkOut, timeSlot, source, status, totalCop, notes, authUser.id, nowIso, nowIso);
-        await env.DB.batch([insert, ...(deposit ? [firstPaymentStmt(env, { makeId }, authUser, id, deposit, nowIso)] : [])]);
+        const fromRequest = body?.requestId ? type === "chalet" ? await requestStmts(env, body.requestId, id, authUser, nowIso) : { error: "Ese registro es de un chalet." } : null;
+        if (fromRequest?.error) return json({ ok: false, error: fromRequest.error }, 409, cors);
+        try {
+          await env.DB.batch([insert, ...(fromRequest?.stmts || []), ...(deposit ? [firstPaymentStmt(env, { makeId }, authUser, id, deposit, nowIso)] : [])]);
+        } catch (err) {
+          const taken = body?.requestId ? await requestTaken(env, body.requestId) : null;
+          if (taken) return json({ ok: false, error: taken }, 409, cors);
+          throw err;
+        }
         await logAudit(env, authUser, {
           action: "reservation_created",
           category: "reservations",
@@ -12566,6 +12586,17 @@ var worker_default = {
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_res_create_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo guardar la reserva." }, 500, cors);
+      }
+    }
+    if (/^\/api\/reservations\/requests(\/|$)/.test(url.pathname)) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageReservations) return json({ ok: false, error: "No autorizado." }, 403, cors);
+        return await handleStayRequests(request, env, url, cors, authUser, { json, safeJsonParse, logAudit });
+      } catch (err) {
+        console.error(JSON.stringify({ event: "stay_requests_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo abrir el registro." }, 500, cors);
       }
     }
     if (/^\/api\/reservations\/[A-Za-z0-9_-]+\/payments(\/|$)/.test(url.pathname)) {
@@ -12635,6 +12666,11 @@ var worker_default = {
         const existing = await env.DB.prepare("SELECT space_name, guest_name FROM reservations WHERE id = ? LIMIT 1").bind(resMatch[1]).first();
         if (!existing) return json({ ok: false, error: "Reserva no encontrada." }, 404, cors);
         const gone = await env.DB.prepare("DELETE FROM reservations WHERE id = ? AND id NOT IN (SELECT reservation_id FROM reservation_payments)").bind(resMatch[1]).run();
+        // Si sali\xF3 de un registro del hu\xE9sped, el registro vuelve a la lista por si se borr\xF3 por error.
+        if (gone.meta.changes) {
+          const back = await env.DB.prepare("UPDATE stay_requests SET status = 'nueva', reservation_id = NULL, handled_by_name = NULL, handled_at = NULL WHERE reservation_id = ?").bind(resMatch[1]).run();
+          if (back.meta.changes) await env.DB.prepare("DELETE FROM guest_checkins WHERE reservation_id = ?").bind(resMatch[1]).run();
+        }
         if (!gone.meta.changes) return json({ ok: false, error: "Esta reserva tiene pagos registrados: no se borra. C\xE1mbiala a Cancelada." }, 409, cors);
         await logAudit(env, authUser, {
           action: "reservation_deleted",

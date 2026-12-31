@@ -46,7 +46,7 @@ const AREAS = [
   ["/api/phones", "Números y WhatsApp", ["phone_lines"]],
   ["/api/price-seasons", "Temporadas y precios", ["price_seasons"]],
   ["/api/reports", "Reportes y presupuesto", []],
-  ["/api/reservations", "Reservas", ["reservations"]],
+  ["/api/reservations", "Reservas", ["reservations", "stay_requests"]],
   ["/api/restaurant/recipes", "Restaurante: recetas", ["rest_recipes"]], ["/api/restaurant/ingredients", "Restaurante: inventario", ["rest_ingredients"]],
   ["/api/restaurant/suppliers", "Restaurante: proveedores", ["rest_suppliers"]], ["/api/restaurant/purchases", "Restaurante: registrar mercado", []],
   ["/api/restaurant/sales", "Restaurante: venta", []], ["/api/restaurant/waste", "Restaurante: mermas", []],
@@ -69,7 +69,7 @@ const AREAS = [
 /** Última parte de la ruta → qué quiso hacer. */
 const ACTIONS = {
   close: "Cerrar", sync: "Contabilizar", annul: "Anular", vote: "Votar", comments: "Comentar", apaziona: "Reaccionar", react: "Reaccionar", messages: "Enviar un mensaje",
-  forward: "Reenviar", hide: "Ocultar", cancel: "Cancelar", payments: "Registrar un pago", publish: "Publicar", sign: "Firmar", verify: "Verificar", ack: "Confirmar", discard: "Descartar",
+  forward: "Reenviar", hide: "Ocultar", cancel: "Cancelar", payments: "Registrar un pago", publish: "Publicar", sign: "Firmar", verify: "Verificar", ack: "Confirmar", discard: "Descartar", restore: "Recuperar", link: "Unir",
   apply: "Aplicar", "copy-week": "Copiar la semana", issue: "Emitir", "delete-note": "Anular", renew: "Renovar", expense: "Registrar el gasto", rotate: "Cambiar el código",
   "seed-starter": "Cargar la lista inicial", prepare: "Preparar", decide: "Decidir", restock: "Reabastecer", sales: "Registrar una venta", purchases: "Registrar una compra", waste: "Registrar una merma",
   counts: "Registrar un conteo", batch: "Enviar a cocina", tickets: "Abrir una mesa", swap: "Cambiar un plato", settings: "Cambiar los ajustes", requests: "Atender una solicitud",
@@ -86,7 +86,7 @@ const FIELDS = {
   paymentMethod: "Medio de pago", method: "Medio de pago", paidAt: "Pagado el", reference: "Referencia", supplierName: "Proveedor", payeeName: "Beneficiario", concept: "Concepto", invoiceRef: "Factura", company: "Empresa",
   guestName: "Huésped", customerName: "Cliente", spaceName: "Chalet", chalet: "Chalet", chalets: "Chalets", checkIn: "Llegada", checkOut: "Salida", guestsCount: "Personas", guests: "Personas", timeSlot: "Horario", source: "Origen",
   hours: "Horas", breakMinutes: "Descanso (min)", openingCash: "Base de caja", countedCash: "Efectivo contado", countedCard: "Tarjetas", countedTransfer: "Transferencias", cashOut: "Salidas de caja", location: "Lugar", channel: "Canal",
-  emoji: "Reacción", icon: "Ícono", visibility: "Visibilidad", topic: "Tema", members: "Integrantes", mentions: "Menciones", audience: "Para quién", important: "Importante", pinned: "Fijado", publishAt: "Se publica", pct: "Porcentaje",
+  requestId: "Registro del huésped", emoji: "Reacción", icon: "Ícono", visibility: "Visibilidad", topic: "Tema", members: "Integrantes", mentions: "Menciones", audience: "Para quién", important: "Importante", pinned: "Fijado", publishAt: "Se publica", pct: "Porcentaje",
   score: "Puntaje", ratings: "Calificaciones", answers: "Respuestas", decision: "Decisión", response: "Respuesta", active: "Activo", disabled: "Desactivado", available: "Disponible", required: "Obligatorio", url: "Enlace",
   externalUrl: "Enlace", guestContact: "Contacto", contactName: "Contacto", contact: "Contacto", monthlyPayCop: "Salario", cashOuts: "Salidas de caja", caps: "Puede administrar", modules: "Módulos ocultos", ingredientId: "Insumo", recipeId: "Plato", supplierId: "Proveedor",
   productId: "Producto", reservationId: "Reserva", payeeId: "Beneficiario", serviceId: "Servicio", folderId: "Carpeta", parentId: "Dentro de", playlist_id: "Lista", trainingId: "Capacitación", movementType: "Movimiento", handle: "Usuario", servings: "Porciones",
