@@ -236,10 +236,35 @@ export function chatFormat(text: string): ChatFmtNode[] {
   return out;
 }
 
+/**
+ * Accesos directos a módulos. Se guardan como [[modulo|Nombre]]; al escribir se ven como «#Nombre».
+ * El nombre viaja en el mensaje para que avisos, búsqueda y listas lo muestren sin saber de módulos.
+ */
+export interface ChatShortcut {
+  id: string;
+  label: string;
+}
+export const CHAT_SHORTCUT_RE = /(\[\[[a-z_]{2,30}\|[^\][|\n]{1,60}\]\])/g;
+export function parseShortcut(part: string): ChatShortcut | null {
+  const m = /^\[\[([a-z_]{2,30})\|([^\][|\n]{1,60})\]\]$/.exec(part);
+  return m ? { id: m[1], label: m[2] } : null;
+}
+/** «#Cierre de caja» → [[cash|Cierre de caja]]. Si un nombre contiene a otro, gana el más largo. */
+export function encodeShortcuts(text: string, list: ChatShortcut[]): string {
+  if (!text.includes("#") || !list.length) return text;
+  const byLabel = new Map(list.map((s) => [s.label.toLowerCase(), s]));
+  const names = list.map((s) => escapeRe(s.label)).sort((a, b) => b.length - a.length);
+  return text.replace(new RegExp(`(^|[^\\p{L}\\p{N}#&/])#(${names.join("|")})(?![\\p{L}\\p{N}])`, "giu"), (all, before: string, name: string) => {
+    const s = byLabel.get(name.toLowerCase());
+    return s ? `${before}[[${s.id}|${s.label}]]` : all;
+  });
+}
+export const decodeShortcuts = (text: string) => text.replace(CHAT_SHORTCUT_RE, (p) => `#${parseShortcut(p)?.label ?? ""}`);
+
 const flatFormat = (nodes: ChatFmtNode[]): string => nodes.map((n) => ("v" in n ? n.v : flatFormat(n.c))).join("");
 
 /** Para vistas previas: el texto sin las marcas de formato. */
-export const stripChatFormat = (text: string) => flatFormat(chatFormat(text || ""));
+export const stripChatFormat = (text: string) => flatFormat(chatFormat((text || "").replace(CHAT_SHORTCUT_RE, (p) => parseShortcut(p)?.label ?? "")));
 
 /** Direcciones web dentro de un texto: con https:// o empezando por www. */
 export const CHAT_LINK_RE = /((?:https?:\/\/|\bwww\.)[^\s<]+)/gi;

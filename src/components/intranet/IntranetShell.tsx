@@ -1411,7 +1411,7 @@ export default function IntranetShell() {
             />
           )}
 
-          {activeSection === "messages" && <MessagesSection user={user} team={team} isLight={isLight} onUnread={setChatUnread} />}
+          {activeSection === "messages" && <MessagesSection user={user} team={team} isLight={isLight} onUnread={setChatUnread} shortcuts={navItems.filter((n) => n.id !== "messages").map((n) => ({ id: n.id, label: n.label }))} onOpenModule={(id) => handleSelectSection(id as IntranetSectionId)} />}
 
           {activeSection === "announcements" && (
             <AnnouncementsSection

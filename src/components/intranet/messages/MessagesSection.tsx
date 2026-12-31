@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Bell, BellOff, Check, CheckCheck, ChevronDown, EyeOff, GitBranch, Globe2, Loader2, Lock, MailOpen, MessageSquareDot, MessagesSquare, Pin, PinOff, Plus, Search, ShieldCheck, Video } from "lucide-react";
 import type { PazionartUser, TeamMember } from "@/lib/intranet";
-import { chatApi, chatDrafts, chatListTime, chatPeerId, chatRoomTitle, chatTypingText, type ChatRoom, type ChatRoomsResponse } from "@/lib/chat";
+import { chatApi, chatDrafts, chatListTime, chatPeerId, chatRoomTitle, chatTypingText, type ChatRoom, type ChatRoomsResponse, type ChatShortcut } from "@/lib/chat";
 import { UserAvatar } from "../ProfileModal";
 import ChatThread from "./ChatThread";
 import { ChatModal, NewChatDialog, NewRoomDialog, RoomSettingsDialog } from "./ChatDialogs";
@@ -22,12 +22,16 @@ export default function MessagesSection({
   team,
   isLight,
   onUnread,
+  shortcuts,
+  onOpenModule,
 }: {
   user: PazionartUser;
   /** Equipo con correo, cargo y teléfono (para la tarjeta de una mención). */
   team: TeamMember[];
   isLight: boolean;
   onUnread?: (n: number) => void;
+  shortcuts: ChatShortcut[];
+  onOpenModule: (id: string) => void;
 }) {
   const t = chatTheme(isLight);
   const [data, setData] = useState<ChatRoomsResponse | null>(null);
@@ -469,6 +473,8 @@ export default function MessagesSection({
             onBack={() => setActiveId(null)}
             onOpenSettings={() => setDialog({ kind: "settings" })}
             onRead={() => void refresh()}
+            shortcuts={shortcuts}
+            onOpenModule={onOpenModule}
           />
         ) : activeId && !data ? (
           <p className={`m-auto flex items-center gap-2 text-xs ${t.muted}`}>
