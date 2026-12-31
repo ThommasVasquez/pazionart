@@ -1,3 +1,5 @@
+import { withFormCard } from "./_form-card.js";
+
 /**
  * Links propios de los formularios: pazionart.com/<slug>.
  * Una página que exista siempre gana. Solo cuando la dirección daría 404 se busca un formulario
@@ -10,7 +12,7 @@ export async function onRequest(context) {
   const slug = String(params.slug || "").toLowerCase();
   if (!/^[a-z0-9](?:[a-z0-9-]{1,38})[a-z0-9]$/.test(slug)) return page;
   try {
-    const form = await env.DB.prepare("SELECT 1 AS ok FROM forms WHERE slug = ? LIMIT 1").bind(slug).first();
+    const form = await env.DB.prepare("SELECT title, description, status FROM forms WHERE slug = ? LIMIT 1").bind(slug).first();
     if (!form) return page;
     const shell = await env.ASSETS.fetch(new Request(new URL("/formulario", request.url), { method: request.method }));
     if (!shell.ok) return page;
@@ -18,7 +20,7 @@ export async function onRequest(context) {
     headers.set("Cache-Control", "no-store");
     headers.set("X-Robots-Tag", "noindex");
     headers.delete("ETag");
-    return new Response(shell.body, { status: 200, headers });
+    return withFormCard(new Response(shell.body, { status: 200, headers }), form);
   } catch (err) {
     console.error(JSON.stringify({ event: "form_slug_error", message: String(err) }));
     return page;
