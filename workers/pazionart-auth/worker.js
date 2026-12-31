@@ -9,6 +9,7 @@ import { handleCareer } from "./career.js";
 import { handleFicha, fichaDaily } from "./ficha.js";
 import { cleanFormFiles, handleFormFiles, handleFormSlug, publicFormFile, publicSchema, runForm } from "./formularios.js";
 import { GUEST_EMAIL, GUEST_OPTIONS, demoEnv, guestGate, guestOptions, handleGuestAccess, nightlyDemo, withoutNames } from "./invitado.js";
+import { cleanLinkPreviews, linkImage, linkPreview, savedPreviews } from "./links.js";
 import { parseUbl, unzip, RETENTION_TABLE, suggestConcept } from "./einvoice.js";
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { value, configurable: true });
@@ -4459,6 +4460,7 @@ function chatMsgOut(m, transcriptOk) {
     editedAt: deleted ? null : m.edited_at || null,
     forwarded: Boolean(m.forwarded),
     meetingId: m.meeting_id || null,
+    noPreview: Boolean(m.no_preview),
     createdAt: m.created_at,
     deleted
   };
@@ -4555,8 +4557,8 @@ function chatInsertStmts(env, roomId, userId, f, nowIso) {
   return [
     env.DB.prepare("UPDATE chat_rooms SET last_seq = last_seq + 1, updated_at = ? WHERE id = ?").bind(nowIso, roomId),
     env.DB.prepare(
-      "INSERT INTO chat_messages (room_id, seq, user_id, kind, text, reply_to, file_key, file_name, file_mime, file_size, width, height, duration_ms, mentions, forwarded, meeting_id, created_at) VALUES (?, (SELECT last_seq FROM chat_rooms WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *"
-    ).bind(roomId, roomId, userId, f.kind || "text", f.text || "", f.replyTo || null, f.fileKey || null, f.fileName || null, f.fileMime || null, f.fileSize || null, f.width || null, f.height || null, f.durationMs || null, f.mentions?.length ? JSON.stringify(f.mentions) : null, f.forwarded ? 1 : 0, f.meetingId || null, nowIso),
+      "INSERT INTO chat_messages (room_id, seq, user_id, kind, text, reply_to, file_key, file_name, file_mime, file_size, width, height, duration_ms, mentions, forwarded, meeting_id, no_preview, created_at) VALUES (?, (SELECT last_seq FROM chat_rooms WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *"
+    ).bind(roomId, roomId, userId, f.kind || "text", f.text || "", f.replyTo || null, f.fileKey || null, f.fileName || null, f.fileMime || null, f.fileSize || null, f.width || null, f.height || null, f.durationMs || null, f.mentions?.length ? JSON.stringify(f.mentions) : null, f.forwarded ? 1 : 0, f.meetingId || null, f.noPreview ? 1 : 0, nowIso),
     env.DB.prepare(
       "INSERT INTO chat_members (room_id, user_id, is_member, delivered_seq, read_seq, joined_at) VALUES (?, ?, 0, (SELECT last_seq FROM chat_rooms WHERE id = ?), (SELECT last_seq FROM chat_rooms WHERE id = ?), ?) ON CONFLICT(room_id, user_id) DO UPDATE SET delivered_seq = MAX(delivered_seq, excluded.delivered_seq), read_seq = MAX(read_seq, excluded.read_seq)"
     ).bind(roomId, userId, roomId, roomId, nowIso),
@@ -6205,6 +6207,7 @@ var worker_default = {
       ctx.waitUntil(remindMaintenance(env).catch((err) => console.error(JSON.stringify({ event: "maintenance_cron_error", message: String(err) }))));
       ctx.waitUntil(remindLowStock(env).catch((err) => console.error(JSON.stringify({ event: "low_stock_cron_error", message: String(err) }))));
       ctx.waitUntil(cleanupSecurityLogs(env).catch((err) => console.error(JSON.stringify({ event: "security_cleanup_error", message: String(err) }))));
+      ctx.waitUntil(cleanLinkPreviews(env).catch((err) => console.error(JSON.stringify({ event: "link_cleanup_error", message: String(err) }))));
       ctx.waitUntil(cleanupAssistantFiles(env).catch((err) => console.error(JSON.stringify({ event: "assistant_cleanup_error", message: String(err) }))));
     }
     // 2 a. m. en Colombia: copia de seguridad automática. Los lunes a las 8 a. m., recordarle a Sergio bajar una copia fuera de la nube.
@@ -7036,6 +7039,8 @@ var worker_default = {
       }
       return new Response(null, { status: 204, headers: cors });
     }
+    const linkImageMatch = url.pathname.match(/^\/api\/link-image\/([0-9a-f]{32})$/);
+    if (linkImageMatch && request.method === "GET") return await linkImage(env, linkImageMatch[1], cors);
     if (url.pathname.startsWith("/api/chat/")) {
       try {
         const authUser = await authenticate(request, env);
@@ -7268,6 +7273,11 @@ var worker_default = {
           return json({ ok: true, id }, 201, cors);
         }
 
+        // La tarjeta de un link (imagen, t\xEDtulo y descripci\xF3n).
+        if (url.pathname === "/api/chat/link" && request.method === "GET") {
+          return json({ ok: true, preview: await linkPreview(env, url.searchParams.get("url"), url.origin) }, 200, cors);
+        }
+
         const roomMatch = url.pathname.match(/^\/api\/chat\/rooms\/(crm_[A-Za-z0-9]{4,40})(\/messages|\/join|\/typing|\/search|\/icon)?$/);
         if (roomMatch) {
           const rc = await chatLoadRoom(env, authUser, roomMatch[1]);
@@ -7312,7 +7322,12 @@ var worker_default = {
             const pageIds = [...new Set([...rows, ...changed].map((m) => m.id))];
             const reactMap = await chatReactionsFor(env, pageIds);
             const hiddenSet = new Set((pageIds.length ? await chatByIds(env, "SELECT message_id FROM chat_hidden WHERE user_id = ? AND message_id IN (?)", pageIds, authUser.id) : []).map((r) => r.message_id));
-            const fmt = (m) => ({ ...chatMsgOut(m, myText.has(m.id)), reactions: reactMap.get(m.id) || [] });
+            // Las tarjetas de links ya guardadas viajan con el mensaje; si algo falla, el chat sigue igual.
+            const links = await savedPreviews(env, [...rows, ...changed], url.origin).catch((err) => {
+              console.error(JSON.stringify({ event: "link_previews_error", message: String(err) }));
+              return {};
+            });
+            const fmt = (m) => ({ ...chatMsgOut(m, myText.has(m.id)), link: links[m.id], reactions: reactMap.get(m.id) || [] });
             return json({
               ok: true,
               room: roomOut(room, parent, level, me, members, 0),
@@ -7361,7 +7376,7 @@ var worker_default = {
             if (level === "hidden") return json({ ok: false, error: "Est\xE1s en modo invisible. \xDAnete a la sala para escribir." }, 403, cors);
             if (!await termsOk()) return termsError();
             const ct = request.headers.get("Content-Type") || "";
-            let text = "", replyTo = null, file = null, declared = "", width = null, height = null, durationMs = null, wantedMentions = [];
+            let text = "", replyTo = null, file = null, declared = "", width = null, height = null, durationMs = null, wantedMentions = [], noPreview = false;
             if (ct.includes("multipart/form-data")) {
               const form = await request.formData().catch(() => null);
               if (!form) return json({ ok: false, error: "No lleg\xF3 el archivo." }, 400, cors);
@@ -7379,6 +7394,7 @@ var worker_default = {
               text = String(body?.text || "");
               replyTo = body?.replyTo;
               wantedMentions = body?.mentions;
+              noPreview = body?.noPreview === true;
             }
             text = text.replace(/\r\n/g, "\n").trim().slice(0, 4e3);
             if (!text && !file) return json({ ok: false, error: "Escribe un mensaje." }, 400, cors);
@@ -7402,7 +7418,7 @@ var worker_default = {
               if (kind !== "voice") durationMs = null;
               await env.FILES.put(fileKey, buf, { httpMetadata: { contentType: type.mime } });
             }
-            const res = await env.DB.batch(chatInsertStmts(env, room.id, authUser.id, { kind, text, replyTo, fileKey, fileName, fileMime, fileSize, width, height, durationMs, mentions }, nowIso));
+            const res = await env.DB.batch(chatInsertStmts(env, room.id, authUser.id, { kind, text, replyTo, fileKey, fileName, fileMime, fileSize, width, height, durationMs, mentions, noPreview }, nowIso));
             const msg = res[1]?.results?.[0];
             if (!msg) return json({ ok: false, error: "No se pudo enviar." }, 500, cors);
             const targets = await chatMentionTargets(env, room, parent, authUser.id, mentions);
@@ -7669,7 +7685,7 @@ var worker_default = {
                 fileKey = "chat/" + tc.room.id + "/" + crypto.randomUUID() + "." + (String(msg.file_key).split(".").pop() || "bin");
                 await env.FILES.put(fileKey, await obj.arrayBuffer(), { httpMetadata: { contentType: msg.file_mime || "application/octet-stream" } });
               }
-              const res = await env.DB.batch(chatInsertStmts(env, tc.room.id, authUser.id, { kind: msg.kind, text: msg.text, fileKey, fileName: msg.file_name, fileMime: msg.file_mime, fileSize: msg.file_size, width: msg.width, height: msg.height, durationMs: msg.duration_ms, forwarded: true }, nowIso));
+              const res = await env.DB.batch(chatInsertStmts(env, tc.room.id, authUser.id, { kind: msg.kind, text: msg.text, fileKey, fileName: msg.file_name, fileMime: msg.file_mime, fileSize: msg.file_size, width: msg.width, height: msg.height, durationMs: msg.duration_ms, forwarded: true, noPreview: msg.no_preview }, nowIso));
               const fm = res[1]?.results?.[0];
               if (fm) {
                 done.push(tc.room.id);

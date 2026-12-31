@@ -121,9 +121,24 @@ export interface ChatMessage {
   reactions?: ChatReaction[];
   editedAt?: string | null;
   forwarded?: boolean;
+  /** Quien lo envió quitó la tarjeta del link. */
+  noPreview?: boolean;
+  /** Tarjeta del primer link (null: la página no tiene; sin definir: hay que pedirla). */
+  link?: ChatLink | null;
   tempId?: string;
   failed?: string;
   localUrl?: string;
+}
+
+/** Vista previa de un link: lo que la página dice de sí misma. */
+export interface ChatLink {
+  title: string;
+  description: string;
+  site: string;
+  video: boolean;
+  image: string | null;
+  width: number | null;
+  height: number | null;
 }
 
 /** Una reacción y quiénes la pusieron (cada persona pone una sola). */
@@ -226,6 +241,20 @@ const flatFormat = (nodes: ChatFmtNode[]): string => nodes.map((n) => ("v" in n 
 /** Para vistas previas: el texto sin las marcas de formato. */
 export const stripChatFormat = (text: string) => flatFormat(chatFormat(text || ""));
 
+/** Direcciones web dentro de un texto: con https:// o empezando por www. */
+export const CHAT_LINK_RE = /((?:https?:\/\/|\bwww\.)[^\s<]+)/gi;
+/** La dirección sin la puntuación que la sigue: «mira https://x.co.» → https://x.co */
+export function trimLink(raw: string): string {
+  return raw.replace(/[.,;:!?'"»”)\]}*_~`]+$/, (end) => (end[0] === ")" && raw.includes("(") ? ")" : ""));
+}
+export const linkHref = (raw: string) => (/^www\./i.test(raw) ? `https://${raw}` : raw);
+/** El primer link de un mensaje, que es el que lleva tarjeta (la misma regla que links.js en el servidor). */
+export function firstLink(text: string): string | null {
+  const m = /(?:^|[^\w@./-])((?:https?:\/\/|www\.)[^\s<]+)/i.exec(text);
+  const raw = m && trimLink(m[1]);
+  return raw && /\.[a-z]/i.test(raw) ? linkHref(raw) : null;
+}
+
 /** La otra persona de un chat directo. */
 export function chatPeerId(room: ChatRoom, meId: string): string | null {
   return room.direct ? (room.members || []).find((id) => id !== meId) || null : null;
@@ -283,16 +312,17 @@ export const chatApi = {
       .join("&");
     return intranetFetch<ChatMessagesResponse>(`/api/chat/rooms/${enc(roomId)}/messages${q ? `?${q}` : ""}`);
   },
-  sendText: (roomId: string, text: string, replyTo: number | null, mentions: string[] = []) =>
+  sendText: (roomId: string, text: string, replyTo: number | null, mentions: string[] = [], noPreview = false) =>
     intranetFetch<{ message: ChatMessage; receipt: ChatReceipt | null }>(`/api/chat/rooms/${enc(roomId)}/messages`, {
       method: "POST",
-      body: JSON.stringify({ text, replyTo, mentions }),
+      body: JSON.stringify({ text, replyTo, mentions, noPreview }),
     }),
   sendFile: (roomId: string, form: FormData) =>
     intranetFetch<{ message: ChatMessage; receipt: ChatReceipt | null }>(`/api/chat/rooms/${enc(roomId)}/messages`, {
       method: "POST",
       body: form,
     }),
+  linkPreview: (url: string) => intranetFetch<{ preview: ChatLink | null }>(`/api/chat/link?url=${enc(url)}`),
   createRoom: (body: { title: string; topic?: string; icon?: string; visibility: "public" | "private"; members?: string[]; parentId?: string | null }) =>
     intranetFetch<{ id: string }>("/api/chat/rooms", { method: "POST", body: JSON.stringify(body) }),
   updateRoom: (roomId: string, body: Record<string, unknown>) =>

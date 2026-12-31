@@ -70,6 +70,10 @@ import {
   type ChatSearchHit,
   type ChatTyping,
   chatDraft,
+  CHAT_LINK_RE,
+  firstLink,
+  linkHref,
+  trimLink,
   saveChatDraft,
 } from "@/lib/chat";
 import { ChatModal, ForwardDialog, MessageInfoDialog, ReactionsDialog } from "./ChatDialogs";
@@ -77,6 +81,7 @@ import ImageAnnotator from "./ImageAnnotator";
 import { VoicePlayer, playVoice, useVoiceRecorder } from "./VoiceNote";
 import { chatTheme, nameColor } from "./theme";
 import { APAZIONA, MORE_REACTIONS, QUICK_REACTIONS, ReactionGlyph, reactionLabel } from "./reactions";
+import { LinkCard, LinkDraft, useLinkPreview } from "./LinkCard";
 import { RoomAvatar } from "./RoomAvatar";
 import { MentionHoverCard } from "../MentionHoverCard";
 import type { TeamMember } from "@/lib/intranet";
@@ -151,15 +156,18 @@ function Linkified({ text, mentions }: { text: string; mentions?: MentionStyle }
     return <Fragment key={key}>{out}</Fragment>;
   };
   const leaf = (v: string, key: string) =>
-    v.split(/(https?:\/\/[^\s<]+)/g).map((p, j) =>
-      /^https?:\/\//.test(p) ? (
-        <a key={`${key}-${j}`} href={p} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
-          {p}
-        </a>
-      ) : (
-        plain(p, `${key}-${j}`)
-      )
-    );
+    v.split(CHAT_LINK_RE).map((p, j) => {
+      if (j % 2 === 0) return plain(p, `${key}-${j}`);
+      const link = trimLink(p);
+      return (
+        <Fragment key={`${key}-${j}`}>
+          <a href={linkHref(link)} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+            {link}
+          </a>
+          {p.slice(link.length)}
+        </Fragment>
+      );
+    });
   const render = (nodes: ChatFmtNode[], key: string): ReactNode[] =>
     nodes.map((n, i) => {
       const k = `${key}.${i}`;
@@ -400,6 +408,8 @@ export default function ChatThread({
   const [text, setText] = useState(() => chatDraft(meId, room.id));
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [staged, setStaged] = useState<File[]>([]);
+  /** El link cuya tarjeta se quitó con la X antes de enviar. */
+  const [noLink, setNoLink] = useState<string | null>(null);
   const [action, setAction] = useState<ChatMessage | null>(null);
   const [actionAt, setActionAt] = useState(0);
   const openAction = (m: ChatMessage) => {
@@ -476,6 +486,13 @@ export default function ChatThread({
       return p ? [{ id, name: p.name }] : [];
     });
 
+  const draftFound = !editing && !staged.length ? firstLink(text) : null;
+  const draftUrl = draftFound && draftFound !== noLink ? draftFound : null;
+  const draftLink = useLinkPreview(draftUrl, undefined, 600);
+  const onGrow = useCallback(() => {
+    const el = listRef.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  }, []);
   const atBottom = () => {
     const el = listRef.current;
     return !el || el.scrollHeight - el.scrollTop - el.clientHeight < 140;
@@ -728,11 +745,11 @@ export default function ChatThread({
     }
   };
 
-  const sendText = async (body: string, reply: number | null, tempId?: string) => {
+  const sendText = async (body: string, reply: number | null, noPreview = false, tempId?: string) => {
     const mentions = chatMentionIds(body, audience, canMentionAll);
-    const id = tempId || addTemp({ kind: "text", text: body, replyTo: reply, mentions });
+    const id = tempId || addTemp({ kind: "text", text: body, replyTo: reply, mentions, noPreview });
     try {
-      settle(id, await chatApi.sendText(room.id, body, reply, mentions));
+      settle(id, await chatApi.sendText(room.id, body, reply, mentions, noPreview));
     } catch (err) {
       settle(id, null, err);
     }
@@ -788,7 +805,7 @@ export default function ChatThread({
     setMsgs((prev) => prev.map((x) => (x.tempId === m.tempId ? { ...x, failed: undefined } : x)));
     const b = retryBlobs.current.get(m.tempId);
     if (b) void sendBlob(b.blob, b.name, b.opts, m.tempId);
-    else void sendText(m.text, m.replyTo, m.tempId);
+    else void sendText(m.text, m.replyTo, m.noPreview, m.tempId);
   };
 
   const detectMention = (el: HTMLTextAreaElement) => {
@@ -827,9 +844,13 @@ export default function ChatThread({
     saveChatDraft(meId, room.id, "");
     setReplyTo(null);
     setStaged([]);
+    setNoLink(null);
     requestAnimationFrame(() => autosize(inputRef.current));
     inputRef.current?.focus();
-    if (!files.length) return sendText(body, reply);
+    if (!files.length) {
+      const link = firstLink(body);
+      return sendText(body, reply, Boolean(link && link === noLink));
+    }
     for (let i = 0; i < files.length; i++) await sendFile(files[i], i === 0 ? body : "", i === 0 ? reply : null);
   };
 
@@ -903,12 +924,12 @@ export default function ChatThread({
 
   const saveEdit = async (m: ChatMessage, body: string) => {
     const mentions = chatMentionIds(body, audience, canMentionAll);
-    patchMsg(m.id, { text: body, mentions, editedAt: new Date().toISOString() });
+    patchMsg(m.id, { text: body, mentions, link: undefined, editedAt: new Date().toISOString() });
     try {
       const r = await chatApi.edit(m.id, body, mentions);
       patchMsg(m.id, r.message);
     } catch (err) {
-      patchMsg(m.id, { text: m.text, mentions: m.mentions, editedAt: m.editedAt });
+      patchMsg(m.id, { text: m.text, mentions: m.mentions, link: m.link, editedAt: m.editedAt });
       setNotice(err instanceof Error ? err.message : "No se pudo editar.");
     }
   };
@@ -1095,6 +1116,7 @@ export default function ChatThread({
         onTranscribe={() => onTranscribe(m)}
         onRetry={() => retry(m)}
         onVoiceEnded={() => onVoiceEnded(m)}
+        onGrow={onGrow}
       />
     );
     prev = m;
@@ -1319,6 +1341,9 @@ export default function ChatThread({
                 </span>
               ))}
             </div>
+          )}
+          {draftLink && draftUrl && (
+            <LinkDraft url={draftUrl} link={draftLink} cls={t.sub} closeCls={t.hover} muted={t.muted} onClose={() => setNoLink(draftUrl)} />
           )}
           {mq && mentionCandidates.length > 0 && !voice.recording && (
             <ul role="listbox" aria-label="Mencionar a" className={`mx-1 mb-2 max-h-56 overflow-y-auto rounded-2xl border p-1 ${t.sheet}`}>
@@ -1669,6 +1694,7 @@ function MessageRow({
   onTranscribe,
   onRetry,
   onVoiceEnded,
+  onGrow,
 }: {
   m: ChatMessage;
   mine: boolean;
@@ -1697,6 +1723,7 @@ function MessageRow({
   onTranscribe: () => Promise<void>;
   onRetry: () => void;
   onVoiceEnded: () => void;
+  onGrow: () => void;
 }) {
   const t = chatTheme(isLight);
   const press = useRef<{ timer: number; x: number; y: number } | null>(null);
@@ -1714,6 +1741,13 @@ function MessageRow({
     if (s?.on && dx >= SWIPE_AT) onReply();
     setDx(0);
   };
+  const linkUrl = m.kind === "text" && !m.deleted && !m.noPreview ? firstLink(m.text) : null;
+  const link = useLinkPreview(linkUrl, m.link);
+  // La tarjeta llega después del mensaje: si se estaba abajo, se sigue abajo.
+  const hasLink = Boolean(link);
+  useLayoutEffect(() => {
+    if (hasLink) onGrow();
+  }, [hasLink, onGrow]);
   const showName = !mine && !grouped && !direct;
   const reactions = m.deleted ? [] : m.reactions || [];
   const reactCount = reactions.reduce((n, r) => n + r.users.length, 0);
@@ -1923,6 +1957,11 @@ function MessageRow({
               </p>
             )}
           </>
+        ) : link && linkUrl ? (
+          <div className="w-[300px] max-w-full">
+            <LinkCard url={linkUrl} link={link} mine={mine} isLight={isLight} />
+            {written}
+          </div>
         ) : (
           written
         )}
