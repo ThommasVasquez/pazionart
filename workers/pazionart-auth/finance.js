@@ -1,4 +1,5 @@
 // Cartera (cuentas por cobrar), conciliación bancaria y activos fijos. Todo se contabiliza solo en la contabilidad.
+import { handleQuotes, publicToken } from "./cotizaciones.js";
 
 const R = Math.round;
 const n = (v) => R(Number(v) || 0);
@@ -17,8 +18,8 @@ export const FINANCE_PUC = {
   "516020": "Depreciación de equipo de cómputo", "516035": "Depreciación de flota y equipo de transporte",
   "5310": "Pérdida en venta y retiro de bienes", "531015": "Retiro de propiedades, planta y equipo", "530515": "Gravamen a los movimientos financieros (4x1000)"
 };
-const INCOME = { "414005": "Alojamiento", "414010": "Restaurante y eventos", "413595": "Tienda", "429595": "Otros ingresos" };
-const TAX = { none: ["Sin impuesto", 0, null], iva: ["IVA 19 %", 19, "240805"], inc: ["Impuesto al consumo 8 %", 8, "249505"] };
+export const INCOME = { "414005": "Alojamiento", "414010": "Restaurante y eventos", "413595": "Tienda", "429595": "Otros ingresos" };
+export const TAX = { none: ["Sin impuesto", 0, null], iva: ["IVA 19 %", 19, "240805"], inc: ["Impuesto al consumo 8 %", 8, "249505"] };
 const ADJUST = { "530505": "Comisiones y gastos bancarios", "530515": "4x1000 (GMF)", "421005": "Intereses ganados", "429595": "Otro ingreso", "519595": "Otro gasto" };
 const methodAcc = (m) => (m === "efectivo" ? "110505" : "111005");
 const monthsBetween = (a, b) => (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5, 7)) - Number(a.slice(5, 7));
@@ -52,11 +53,19 @@ export async function buildFinanceExpected(D, env, period, from, to) {
     if (t[2] && n(i.tax_cop)) lines.push({ account: t[2], credit: n(i.tax_cop), cost_center: i.cost_center, description: t[0], ...third });
     out.push({ key: "ar:" + i.id, type: "VT", date: i.issue_date, description: "Venta a crédito · " + i.customer_name + " · " + i.concept, lines });
   }
-  for (const p of await all("SELECT p.*, i.customer_name, i.customer_nit, i.cost_center FROM ar_payments p JOIN ar_invoices i ON i.id = p.invoice_id WHERE i.status != 'anulada' AND p.paid_on BETWEEN ? AND ?", from, to)) {
+  // Lo que pagaron antes del día de la venta (anticipos) se cruza ese día con la cuenta del cliente.
+  for (const a of await all("SELECT i.id, i.customer_name, i.customer_nit, i.cost_center, i.concept, i.issue_date, SUM(p.amount_cop) AS advance FROM ar_invoices i JOIN ar_payments p ON p.invoice_id = i.id AND p.paid_on < i.issue_date WHERE i.status != 'anulada' AND i.issue_date BETWEEN ? AND ? GROUP BY i.id", from, to)) {
+    const third = { third_id: String(a.customer_nit || "").replace(/[^\d-]/g, ""), third_name: a.customer_name };
+    out.push({ key: "aradv:" + a.id, type: "AJ", date: a.issue_date, description: "Cruce del anticipo de " + a.customer_name + " · " + a.concept, lines: [
+      { account: "280505", debit: n(a.advance), cost_center: a.cost_center, description: "Anticipo aplicado a la venta", ...third },
+      { account: "130505", credit: n(a.advance), cost_center: a.cost_center, description: "Anticipo aplicado a la venta", ...third }] });
+  }
+  for (const p of await all("SELECT p.*, i.customer_name, i.customer_nit, i.cost_center, i.issue_date FROM ar_payments p JOIN ar_invoices i ON i.id = p.invoice_id WHERE i.status != 'anulada' AND p.paid_on BETWEEN ? AND ?", from, to)) {
     const third = { third_id: String(p.customer_nit || "").replace(/[^\d-]/g, ""), third_name: p.customer_name };
-    out.push({ key: "arpay:" + p.id, type: "RC", date: p.paid_on, description: "Abono de " + p.customer_name + (p.reference ? " · " + p.reference : ""), lines: [
+    const early = p.paid_on < p.issue_date;
+    out.push({ key: "arpay:" + p.id, type: "RC", date: p.paid_on, description: (early ? "Anticipo de " : "Abono de ") + p.customer_name + (p.reference ? " · " + p.reference : ""), lines: [
       { account: methodAcc(p.method), debit: n(p.amount_cop), cost_center: p.cost_center, description: "Abono a cartera (" + p.method + ")", ...third },
-      { account: "130505", credit: n(p.amount_cop), cost_center: p.cost_center, description: "Abono a cartera", ...third }] });
+      { account: early ? "280505" : "130505", credit: n(p.amount_cop), cost_center: p.cost_center, description: early ? "Anticipo recibido antes de la venta" : "Abono a cartera", ...third }] });
   }
   // Ajustes del extracto que no estaban en libros (comisiones, 4x1000, intereses).
   for (const l of await all("SELECT * FROM bank_lines WHERE adjust_account IS NOT NULL AND status = 'ajuste' AND line_date BETWEEN ? AND ?", from, to)) {
@@ -178,6 +187,9 @@ export async function handleFinance(request, env, url, cors, authUser, D) {
   const all = async (sql, ...b) => (await env.DB.prepare(sql).bind(...b).all()).results || [];
   const body = request.method === "GET" ? {} : await request.json().catch(() => ({}));
 
+  const quoted = p.startsWith("/api/finance/quotes") ? await handleQuotes(request, env, url, cors, authUser, D, body) : null;
+  if (quoted) return quoted;
+
   // ---- Cartera ----
   if (p === "/api/finance/receivables" && request.method === "GET") {
     const inv = await all("SELECT * FROM ar_invoices ORDER BY status = 'abierta' DESC, due_date LIMIT 500");
@@ -203,8 +215,8 @@ export async function handleFinance(request, env, url, cors, authUser, D) {
     const tax = TAX[body.tax] ? body.tax : "none";
     const taxCop = R((sub * TAX[tax][1]) / 100);
     const id = D.makeId("ar");
-    await env.DB.prepare("INSERT INTO ar_invoices (id, customer_name, customer_nit, customer_contact, concept, reference, cost_center, income_account, tax, issue_date, due_date, subtotal_cop, tax_cop, total_cop, notes, created_by_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(id, customer, str(body.customerNit, 20), str(body.customerContact, 120), concept, str(body.reference, 40), str(body.costCenter, 20) || "general", INCOME[body.incomeAccount] ? body.incomeAccount : "429595", tax, issue, due, sub, taxCop, sub + taxCop, str(body.notes, 1000), authUser.name, nowIso, nowIso).run();
+    await env.DB.prepare("INSERT INTO ar_invoices (id, customer_name, customer_nit, customer_contact, concept, reference, cost_center, income_account, tax, issue_date, due_date, subtotal_cop, tax_cop, total_cop, notes, created_by_name, created_at, updated_at, token) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(id, customer, str(body.customerNit, 20), str(body.customerContact, 120), concept, str(body.reference, 40), str(body.costCenter, 20) || "general", INCOME[body.incomeAccount] ? body.incomeAccount : "429595", tax, issue, due, sub, taxCop, sub + taxCop, str(body.notes, 1000), authUser.name, nowIso, nowIso, publicToken(env)).run();
     await audit("receivable_created", customer + " · " + concept, "Total " + (sub + taxCop) + " · vence " + due);
     return json({ ok: true, id }, 200, cors);
   }
@@ -219,6 +231,7 @@ export async function handleFinance(request, env, url, cors, authUser, D) {
       if (reason.length < 5) return json({ ok: false, error: "Escribe el motivo." }, 400, cors);
       if (paid) return json({ ok: false, error: "Tiene abonos: no se puede anular." }, 409, cors);
       await env.DB.prepare("UPDATE ar_invoices SET status = 'anulada', void_reason = ?, updated_at = ? WHERE id = ?").bind(reason, nowIso, i.id).run();
+      if (i.quote_id) await env.DB.prepare("UPDATE quotes SET status = 'anulada', decision_note = ?, updated_at = ? WHERE id = ?").bind(reason, nowIso, i.quote_id).run();
       await audit("receivable_voided", i.customer_name + " · " + i.concept, reason);
       return json({ ok: true }, 200, cors);
     }

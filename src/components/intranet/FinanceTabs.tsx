@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Loader2, Plus, RefreshCw, Upload } from "lucide-react";
+import { Copy, Loader2, Mail, MessageCircle, Plus, RefreshCw, Upload } from "lucide-react";
 import { formatCop, getTodayBogota, intranetFetch } from "@/lib/intranet";
+import { billingLink, mailTo, whatsappTo } from "@/lib/billing";
 
-interface Tone {
+export interface Tone {
   isLight: boolean;
   surface: string;
   muted: string;
@@ -12,13 +13,13 @@ interface Tone {
 }
 type Row = Record<string, string | number | null>;
 const btn = "inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-50";
-const primary = `${btn} bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED]`;
-const outline = `${btn} border border-[#8D996E]/30`;
-const COST_CENTERS: Record<string, string> = { chalets: "Chalets", restaurante: "Restaurante", tienda: "Tienda", fundacion: "Fundación", casinew: "Casi New", general: "General" };
-const fmt = (iso: string | number | null) => (iso ? new Date(String(iso).slice(0, 10) + "T12:00:00Z").toLocaleDateString("es-CO", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "—");
-const num = (s: string) => Number(String(s).replace(/[^\d-]/g, "")) || 0;
+export const primary = `${btn} bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED]`;
+export const outline = `${btn} border border-[#8D996E]/30`;
+export const COST_CENTERS: Record<string, string> = { chalets: "Chalets", restaurante: "Restaurante", tienda: "Tienda", fundacion: "Fundación", casinew: "Casi New", general: "General" };
+export const fmt = (iso: string | number | null) => (iso ? new Date(String(iso).slice(0, 10) + "T12:00:00Z").toLocaleDateString("es-CO", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "—");
+export const num = (s: string) => Number(String(s).replace(/[^\d-]/g, "")) || 0;
 
-function F({ label, muted, children, span = 1 }: { label: string; muted: string; children: React.ReactNode; span?: number }) {
+export function F({ label, muted, children, span = 1 }: { label: string; muted: string; children: React.ReactNode; span?: number }) {
   return (
     <label className={`block ${span > 1 ? "sm:col-span-2" : ""}`}>
       <span className={`block text-[11px] mb-1 ${muted}`}>{label}</span>
@@ -27,7 +28,7 @@ function F({ label, muted, children, span = 1 }: { label: string; muted: string;
   );
 }
 
-function useLoad<T>(path: string) {
+export function useLoad<T>(path: string) {
   const [tick, setTick] = useState(0);
   const [state, setState] = useState<{ key: string; data: T | null; error: string | null } | null>(null);
   const key = `${path}|${tick}`;
@@ -43,7 +44,7 @@ function useLoad<T>(path: string) {
   return { data: state?.data || null, error: state?.error || null, loading: state?.key !== key, refresh: () => setTick((t) => t + 1) };
 }
 
-async function call(path: string, method: string, body: unknown) {
+export async function call(path: string, method: string, body: unknown) {
   try {
     await intranetFetch(path, { method, body: JSON.stringify(body) });
     return null;
@@ -87,6 +88,16 @@ export function ReceivablesTab({ tone, field }: { tone: Tone; field: string }) {
     const e = await call(`/api/finance/receivables/${id}/void`, "POST", { reason });
     if (e) window.alert(e);
     refresh();
+  };
+  const reminder = (i: ArData["items"][number]) =>
+    `Hola, ${i.customer_name}. ${i.daysOverdue > 0 ? `Te recordamos que tienes un saldo de ${formatCop(i.balance)} con Pazionart que venció el ${fmt(i.due_date)}` : `Tu saldo con Pazionart es de ${formatCop(i.balance)} y vence el ${fmt(i.due_date)}`}: ${i.concept}. Aquí puedes ver el detalle y pagar en línea: ${billingLink(String(i.token))}`;
+  const copy = async (token: string) => {
+    try {
+      await navigator.clipboard.writeText(billingLink(token));
+      window.alert("Link de pago copiado.");
+    } catch {
+      window.prompt("Copia el link:", billingLink(token));
+    }
   };
   const total = Object.values(data.aging).reduce((a, v) => a + v, 0);
   const items = data.items.filter((i) => show === "todas" || i.balance > 0);
@@ -138,7 +149,14 @@ export function ReceivablesTab({ tone, field }: { tone: Tone; field: string }) {
             </p>
           </div>
           {i.balance > 0 && i.status !== "anulada" && (
-            <div className="flex gap-1.5">
+            <div className="flex flex-wrap gap-1.5">
+              {i.token && (
+                <>
+                  <a href={whatsappTo(String(i.customer_contact || ""), reminder(i))} target="_blank" rel="noreferrer" className={outline}><MessageCircle className="w-3.5 h-3.5" /> Recordar</a>
+                  <a href={mailTo(String(i.customer_contact || ""), `${i.concept} · Pazionart`, reminder(i))} aria-label="Recordar por correo" title="Recordar por correo" className={outline}><Mail className="w-3.5 h-3.5" /></a>
+                  <button type="button" onClick={() => void copy(String(i.token))} className={outline}><Copy className="w-3.5 h-3.5" /> Link de pago</button>
+                </>
+              )}
               <button type="button" onClick={() => void pay(String(i.id), i.balance)} className={primary}>Abono</button>
               {i.paid === 0 && <button type="button" onClick={() => void voidIt(String(i.id))} className={`${outline} text-red-400`}>Anular</button>}
             </div>

@@ -31,7 +31,7 @@ const AREAS = [
   ["/api/data-protection", "Protección de datos", ["data_requests"]],
   ["/api/escnna", "Prevención ESCNNA", ["escnna_cases"]],
   ["/api/ficha", "Ficha laboral", ["employee_credentials"]],
-  ["/api/finance", "Finanzas", ["ar_invoices", "bank_lines", "fixed_assets"]],
+  ["/api/finance", "Finanzas", ["quotes", "ar_invoices", "bank_lines", "fixed_assets"]],
   ["/api/forms", "Formularios", ["forms"]],
   ["/api/guest-messages", "Mensajes a huéspedes", ["reservations"]],
   ["/api/guests", "Huéspedes", ["reservations"]],

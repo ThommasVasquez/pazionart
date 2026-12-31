@@ -71,7 +71,7 @@ export function publicSchema(schema) {
 const SITE = "https://pazionart.com";
 /** Direcciones del sitio. Aparte se le pregunta al sitio en vivo, por si después se crean otras. */
 const TAKEN = new Set((
-  "intranet carta menu chalets restaurante registro huesped reunion subir formulario verificar reserva-confirmada cena-fotos logo " +
+  "intranet carta menu chalets restaurante registro huesped reunion subir formulario verificar cobro reserva-confirmada cena-fotos logo " +
   "politica-de-cookies politica-de-privacidad api images brand og cena-modal index 404 not-found admin login"
 ).split(" "));
 
