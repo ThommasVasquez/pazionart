@@ -30,6 +30,7 @@ import {
   type FormField,
   type FormFieldType,
   type FormResponseRow,
+  type FormRule,
   type FormStatus,
   type FormSummary,
 } from "@/lib/intranet";
@@ -189,6 +190,8 @@ export default function FormsManager({ isLight }: { isLight: boolean }) {
     current && setSchema([...current.schema, newField(type)]);
   const patchField = (id: string, patch: Partial<FormField>) =>
     current && setSchema(current.schema.map((f) => (f.id === id ? { ...f, ...patch } : f)));
+  const patchRules = (id: string, update: (rules: FormRule[]) => FormRule[]) =>
+    setCurrent((c) => c && { ...c, schema: c.schema.map((f) => (f.id === id ? { ...f, rules: update(f.rules ?? []) } : f)) });
   const removeFieldById = (id: string) =>
     current &&
     setSchema(
@@ -493,12 +496,14 @@ export default function FormsManager({ isLight }: { isLight: boolean }) {
         {current.schema.map((f, idx) => (
           <FieldEditor
             key={f.id}
+            formId={current.id}
             field={f}
             schema={current.schema}
             first={idx === 0}
             last={idx === current.schema.length - 1}
             isLight={isLight}
             onPatch={(patch) => patchField(f.id, patch)}
+            onRules={(update) => patchRules(f.id, update)}
             onRemove={() => removeFieldById(f.id)}
             onMove={(dir) => moveField(f.id, dir)}
           />
@@ -528,21 +533,25 @@ export default function FormsManager({ isLight }: { isLight: boolean }) {
 
 // ---------- Editor de un campo ----------
 function FieldEditor({
+  formId,
   field,
   schema,
   first,
   last,
   isLight,
   onPatch,
+  onRules,
   onRemove,
   onMove,
 }: {
+  formId: string;
   field: FormField;
   schema: FormField[];
   first: boolean;
   last: boolean;
   isLight: boolean;
   onPatch: (patch: Partial<FormField>) => void;
+  onRules: (update: (rules: FormRule[]) => FormRule[]) => void;
   onRemove: () => void;
   onMove: (dir: -1 | 1) => void;
 }) {
@@ -655,7 +664,7 @@ function FieldEditor({
       )}
 
       {field.type !== "section" && (
-        <FormRules field={field} schema={schema} isLight={isLight} onChange={(rules) => onPatch({ rules })} />
+        <FormRules formId={formId} field={field} schema={schema} isLight={isLight} onChange={onRules} />
       )}
     </div>
   );

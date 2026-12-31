@@ -10,6 +10,7 @@ import { usePreferences } from "@/context/PreferencesContext";
 import { AUTH_API_BASE, type FormField } from "@/lib/intranet";
 import { runForm } from "@/lib/formLogic";
 import Bold from "@/components/intranet/Bold";
+import FormItems from "@/components/FormItems";
 
 interface PublicForm {
   token: string;
@@ -208,10 +209,11 @@ function FormularioInner() {
             ))}
           </div>
         )}
-        {[...(run.messages[f.id] || []), ...(run.end?.fieldId === f.id && run.end.text ? [run.end.text] : [])].map((m, i) => (
-          <p key={i} aria-live="polite" className="mt-3 rounded-xl bg-[#8D996E]/15 border border-[#8D996E]/30 px-3.5 py-2.5 text-sm whitespace-pre-wrap">
-            <Bold text={m} />
-          </p>
+        {[...(run.messages[f.id] || []), ...(run.end?.fieldId === f.id && (run.end.text || run.end.items.length) ? [run.end] : [])].map((m, i) => (
+          <div key={i} aria-live="polite" className="mt-3 space-y-3 rounded-xl bg-[#8D996E]/15 border border-[#8D996E]/30 px-3.5 py-3 text-sm">
+            {m.text && <p className="whitespace-pre-wrap"><Bold text={m.text} /></p>}
+            {m.items.length > 0 && <FormItems items={m.items} token={form?.token || ""} />}
+          </div>
         ))}
       </div>
     );
@@ -239,6 +241,7 @@ function FormularioInner() {
             <h2 className="text-xl font-semibold">¡Respuesta enviada!</h2>
             <p className={`text-sm ${muted}`}>Gracias por tomarte el tiempo. Tu respuesta quedó registrada.</p>
             {run.end?.text && <p className="text-sm whitespace-pre-wrap"><Bold text={run.end.text} /></p>}
+            {!!run.end?.items.length && <div className="text-left"><FormItems items={run.end.items} token={form?.token || ""} /></div>}
           </section>
         ) : form ? (
           <form onSubmit={onSubmit} className="space-y-6" noValidate>
