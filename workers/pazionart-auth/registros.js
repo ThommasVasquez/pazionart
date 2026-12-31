@@ -2,14 +2,51 @@
 // la reserva, el check-in (TRA y SIRE) y las notas. Los registros descartados se borran a los 30 días.
 const CHALETS = ["Chalet Aroma", "Chalet Bruma", "Chalet Susurros"];
 const DECORATION = { no: "No", estandar: "Decoración estándar", especial: "Decoración especial" };
-const HEARD = { instagram: "Instagram", facebook: "Facebook", tiktok: "TikTok", web: "la página web", otro: "otro medio" };
+/** Los primeros registros guardaron estas claves; ahora se guarda la opción tal como la leyó el huésped. */
+const HEARD = { instagram: "Instagram", facebook: "Facebook", tiktok: "TikTok", web: "Página web", otro: "Otro" };
+const heardLabel = (v) => (Object.hasOwn(HEARD, v) ? HEARD[v] : v);
 const MAX_PER_HOUR = 40;
+
+// ---- El formulario «Registro chalets» de Formularios ----
+// De ahí salen las opciones de «¿Por dónde llegaste a nosotros?», que el equipo edita, y quienes lo llenaron antes de esta página.
+const parse = (s, other) => { try { return JSON.parse(s) ?? other; } catch { return other; } };
+const isSourceQuestion = (q) => Boolean(q.options?.length) && /llegaste|conociste|enteraste|supiste/i.test(q.label || "");
+async function teamForm(env) {
+  const f = await env.DB.prepare("SELECT id, schema_json FROM forms WHERE slug = 'registro-chalets'").first();
+  return f ? { id: f.id, schema: parse(f.schema_json, []) } : null;
+}
+/** Las opciones que ve el huésped; vacío si el equipo quitó la pregunta. Sin formulario, las de siempre. */
+const sourceOptions = (form) => form ? (form.schema.find(isSourceQuestion)?.options || []).map((o) => String(o.label || "").trim().slice(0, 60)).filter(Boolean).slice(0, 15) : Object.values(HEARD);
+
+/** GET /api/public/stay-request */
+export const stayRequestOptions = async (env) => ({ ok: true, heard: sourceOptions(await teamForm(env)) });
+
+/** Lo que sirve para una reserva de una respuesta del formulario, que cambia de preguntas: se busca por su tipo o su texto. */
+function fromAnswers(r, schema) {
+  const answers = parse(r.answers_json, {});
+  const list = schema.map((q) => ({ type: q.type, label: q.label || "", text: [answers[q.id] ?? ""].flat().join(", ").trim(), source: isSourceQuestion(q) })).filter((q) => q.text);
+  const find = (ok) => list.find(ok)?.text || "";
+  const names = list.filter((q) => q.type === "short_text" && /nombre/i.test(q.label)).map((q) => q.text.slice(0, 120));
+  return {
+    id: OLD + r.id, filled_on: new Date(Date.parse(r.created_at) - 5 * 36e5).toISOString().slice(0, 10), source: find((q) => q.source),
+    guests: names.map((n) => ({ firstName: n, lastName: "" })),
+    phone: (find((q) => q.type === "phone") || find((q) => /whats|celular|tel[eé]fono/i.test(q.label)) || find((q) => q.type === "email")).slice(0, 120),
+    notes: [find((q) => /decoraci/i.test(q.label)) && "Decoración: " + find((q) => /decoraci/i.test(q.label)), find((q) => q.source) && "Nos conoció por: " + find((q) => q.source)].filter(Boolean).join(" · ").slice(0, 600)
+  };
+}
+const OLD = "resp.";
+/** Respuestas de los últimos 90 días que todavía no son una reserva (o cuya reserva se borró). */
+async function oldAnswers(env, form) {
+  if (!form) return [];
+  const rows = (await env.DB.prepare("SELECT f.id, f.created_at, f.answers_json FROM form_responses f WHERE f.form_id = ? AND f.created_at > ? AND NOT EXISTS (SELECT 1 FROM reservations r WHERE r.id = json_extract(f.meta_json, '$.reservation_id')) ORDER BY f.created_at DESC LIMIT 100").bind(form.id, new Date(Date.now() - 90 * 864e5).toISOString()).all()).results || [];
+  return rows.map((r) => fromAnswers(r, form.schema)).filter((q) => q.guests.length);
+}
 
 /** Lo que pidió el huésped, en una sola nota para la reserva. */
 export function requestNotes(q) {
   return [
     q.decoration !== "no" ? DECORATION[q.decoration] + (q.decoration_note ? ": " + q.decoration_note : "") : "",
-    q.breakfast ? "Con desayuno" : "", q.arrival_time ? "Llega a las " + q.arrival_time : "", q.requests, HEARD[q.heard_from] ? "Nos conoció por " + HEARD[q.heard_from] : ""
+    q.breakfast ? "Con desayuno" : "", q.arrival_time ? "Llega a las " + q.arrival_time : "", q.requests, q.heard_from ? "Nos conoció por: " + heardLabel(q.heard_from) : ""
   ].filter(Boolean).join(" · ").slice(0, 600);
 }
 
@@ -48,11 +85,13 @@ export async function handlePublicStayRequest(request, env, cors, D, ctx) {
   if (phone.replace(/\D/g, "").length < 7) return fail("Escribe tu número de WhatsApp.");
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail("El correo no es válido.");
   const decoration = DECORATION[b.decoration] ? b.decoration : "no";
+  const heard = heardLabel(String(b.heardFrom || "").trim());
+  const known = heard ? [...Object.values(HEARD), ...sourceOptions(await teamForm(env))].includes(heard) : false;
   const id = D.makeId("srq");
   // La llave evita duplicados si se toca dos veces; el tope por hora frena los envíos masivos.
   const res = await env.DB.prepare("INSERT INTO stay_requests (id, client_key, chalet, check_in, check_out, guests_json, phone, email, trip_reason, next_destination, arrival_time, decoration, decoration_note, breakfast, requests, heard_from, lang, consent_at, rules_at, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM stay_requests WHERE created_at > ?) < " + MAX_PER_HOUR + " ON CONFLICT(client_key) DO NOTHING")
     .bind(id, key, b.chalet, b.checkIn, b.checkOut, JSON.stringify(guests), phone, email, D.tripReasons.includes(b.tripReason) ? b.tripReason : "", D.cleanText(b.nextDestination, 80), /^([01]\d|2[0-3]):[0-5]\d$/.test(String(b.arrivalTime || "")) ? b.arrivalTime : "",
-      decoration, decoration === "especial" ? D.cleanText(b.decorationNote, 200) : "", b.breakfast ? 1 : 0, D.cleanText(b.requests, 300), Object.hasOwn(HEARD, b.heardFrom) ? b.heardFrom : "", b.lang === "en" ? "en" : "es", nowIso, nowIso, nowIso, new Date(Date.now() - 36e5).toISOString()).run();
+      decoration, decoration === "especial" ? D.cleanText(b.decorationNote, 200) : "", b.breakfast ? 1 : 0, D.cleanText(b.requests, 300), known ? heard : "", b.lang === "en" ? "en" : "es", nowIso, nowIso, nowIso, new Date(Date.now() - 36e5).toISOString()).run();
   if (!res.meta.changes) {
     const dup = await env.DB.prepare("SELECT 1 FROM stay_requests WHERE client_key = ?").bind(key).first();
     return dup ? D.json({ ok: true }, 200, cors) : fail("Estamos recibiendo muchos registros. Escríbenos por WhatsApp, por favor.", 429);
@@ -77,6 +116,7 @@ const doneStmt = (env, q, reservationId, user, nowIso) => env.DB.prepare("UPDATE
 
 /** Para crear la reserva desde un registro: { error } o las sentencias que van en el mismo lote. */
 export async function requestStmts(env, requestId, reservationId, user, nowIso) {
+  if (String(requestId).startsWith(OLD)) return { stmts: [env.DB.prepare("UPDATE form_responses SET meta_json = json_set(COALESCE(meta_json, '{}'), '$.reservation_id', ?) WHERE id = ?").bind(reservationId, String(requestId).slice(OLD.length))] };
   const q = await env.DB.prepare("SELECT * FROM stay_requests WHERE id = ?").bind(String(requestId)).first();
   if (!q) return { error: "Ese registro ya no existe." };
   if (q.status !== "nueva") return { error: "Ese registro ya lo atendió " + (q.handled_by_name || "alguien del equipo") + "." };
@@ -95,7 +135,10 @@ export async function handleStayRequests(request, env, url, cors, user, D) {
   if (url.pathname === "/api/reservations/requests" && request.method === "GET") {
     const rows = (await env.DB.prepare("SELECT * FROM stay_requests WHERE status = 'nueva' OR (status = 'descartada' AND handled_at > ?) ORDER BY check_in, created_at LIMIT 200").bind(new Date(Date.now() - 30 * 864e5).toISOString()).all()).results || [];
     const busy = rows.length ? (await env.DB.prepare("SELECT r.id, r.space_name, r.guest_name, r.check_in, COALESCE(r.check_out, date(r.check_in, '+1 day')) AS check_out, r.created_by, (SELECT 1 FROM guest_checkins c WHERE c.reservation_id = r.id) AS checked FROM reservations r WHERE r.type = 'chalet' AND r.status != 'cancelada' AND COALESCE(r.check_out, date(r.check_in, '+1 day')) > ?").bind(rows.map((q) => q.check_in).sort()[0]).all()).results || [] : [];
-    return D.json({ ok: true, requests: rows.map(({ client_key, guests_json, ...q }) => ({
+    const form = await teamForm(env), previous = await oldAnswers(env, form);
+    const sources = {};
+    for (const r of (await env.DB.prepare("SELECT heard_from AS s, COUNT(*) AS n FROM stay_requests WHERE heard_from != '' AND status != 'descartada' GROUP BY heard_from").all()).results || []) sources[heardLabel(r.s)] = (sources[heardLabel(r.s)] || 0) + r.n;
+    return D.json({ ok: true, previous, sources: Object.entries(sources).sort((a, b) => b[1] - a[1]), requests: rows.map(({ client_key, guests_json, ...q }) => ({
       ...q, guests: D.safeJsonParse(guests_json, []), notes: requestNotes(q),
       // Reservas del mismo chalet en esas fechas: puede ser la suya, ya anotada, o de otra persona.
       overlaps: busy.filter((r) => r.space_name === q.chalet && r.check_in < q.check_out && r.check_out > q.check_in).map((r) => ({ id: r.id, guest_name: r.guest_name, check_in: r.check_in, check_out: r.check_out, can_link: !r.checked && !(r.created_by === "ical" && /^Bloqueo /.test(r.guest_name || "")) }))

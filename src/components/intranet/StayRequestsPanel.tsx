@@ -19,16 +19,28 @@ export interface StayRequest {
   guests: { firstName: string; lastName: string }[];
   overlaps: { id: string; guest_name: string; check_in: string; check_out: string; can_link: boolean }[];
 }
+/** Quien llenó el formulario anterior: no traía chalet, fechas ni check-in. */
+export type OldAnswer = Pick<StayRequest, "id" | "phone" | "notes" | "guests"> & { filled_on: string; source: string };
+export interface StayRequests { requests: StayRequest[]; previous: OldAnswer[]; sources: [string, number][] }
+export const loadStayRequests = () => intranetFetch<StayRequests>("/api/reservations/requests");
 
 /** Lo que llenaron los huéspedes en pazionart.com/registro-chalets y todavía no es una reserva. */
 export default function StayRequestsPanel({ tone, surface, refreshKey, onRegister, onLinked }: { tone: Tone; surface: string; refreshKey: number; onRegister: (q: StayRequest) => void; onLinked: () => void }) {
   const [list, setList] = useState<StayRequest[]>([]);
+  const [sources, setSources] = useState<[string, number][]>([]);
   const [showOld, setShowOld] = useState(false);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const load = useCallback(() => intranetFetch<{ requests: StayRequest[] }>("/api/reservations/requests").then((d) => setList(d.requests || [])).catch((e) => setError((e as Error).message)), []);
+  const load = useCallback(() => loadStayRequests().then((d) => { setList(d.requests || []); setSources(d.sources || []); }).catch((e) => setError((e as Error).message)), []);
   useEffect(() => { void load(); }, [load, refreshKey]);
+  // El huésped puede enviar su registro con esta sección ya abierta.
+  useEffect(() => {
+    const again = () => { if (document.visibilityState === "visible") void load(); };
+    const timer = window.setInterval(again, 60000);
+    document.addEventListener("visibilitychange", again);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", again); };
+  }, [load]);
 
   const act = async (q: StayRequest, action: "link" | "discard" | "restore", body: object = {}) => {
     setBusy(true);
@@ -75,6 +87,7 @@ export default function StayRequestsPanel({ tone, surface, refreshKey, onRegiste
           <div>
             <p role="heading" aria-level={2} className="text-sm font-semibold">Registros por confirmar{fresh.length > 0 && <span className="ml-2 px-1.5 py-0.5 rounded-full bg-[#A45D41] text-[#F5F2ED] text-[10px]">{fresh.length}</span>}</p>
             <p className={`text-xs ${tone.muted}`}>El huésped llena sus datos con el link y aquí solo pones el valor y el abono.</p>
+            {sources.length > 0 && <p className={`text-xs mt-1 ${tone.muted}`}><span>Por dónde llegan:</span> <span data-no-i18n>{sources.map(([s, n]) => `${s} ${n}`).join(" · ")}</span></p>}
           </div>
         </div>
         <button type="button" onClick={() => void copy()} className={outline}>{copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />} {copied ? "Copiado" : "Copiar link"}</button>

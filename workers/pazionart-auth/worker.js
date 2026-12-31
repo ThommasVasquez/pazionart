@@ -7,7 +7,7 @@ import { handleFinance } from "./finance.js";
 import { handlePublicBilling, isBillingReference, applyBillingPayment, remindReceivables } from "./cotizaciones.js";
 import { remindRecurring } from "./proyeccion.js";
 import { cashFromReservations, cleanPayment, firstPaymentStmt, handleReservationPayments, reservationMoney, withPayments } from "./abonos.js";
-import { cleanStayRequests, handlePublicStayRequest, handleStayRequests, requestStmts, requestTaken } from "./registros.js";
+import { cleanStayRequests, handlePublicStayRequest, handleStayRequests, requestStmts, requestTaken, stayRequestOptions } from "./registros.js";
 import { handleTalent, talentDaily } from "./talent.js";
 import { handleCareer } from "./career.js";
 import { handleFicha, fichaDaily } from "./ficha.js";
@@ -3219,7 +3219,7 @@ var ASSISTANT_GUIDE = {
 - Pestaña "Horas para nómina": por quincena calcula horas ordinarias, extras, nocturnas y dominicales/festivas de cada persona; desde ahí se pasan a Nómina como novedades.`,
   reservations: `RESERVAS [[reservations]] (registran y ven datos de huéspedes Sandra y Sergio)
 - "Registrar reserva" (arriba a la derecha) abre una ventana: Chalet o Restaurante; espacio (Chalet Susurros, Aroma o Bruma; o Mesa Restaurante, Cena Especial, Evento Privado); huésped; celular/WhatsApp o correo; llegada y salida (o la hora en restaurante); personas; canal; estado; "Valor total" de toda la estadía; notas. Si ya pagó algo: "¿Cuánto abonó?", con qué pagó, cuándo y una referencia (ej. Nequi) → "Guardar reserva". Si el chalet está ocupado esos días avisa y pregunta si guardar igual.
-- "Registros por confirmar" (arriba, cuando hay): lo que llenan los huéspedes en pazionart.com/registro-chalets ("Copiar link" para mandárselo). "Registrar reserva" abre la ventana con chalet, fechas, huésped, WhatsApp, personas y notas (decoración, desayuno, pedidos) ya puestos: solo falta el valor y el abono. Si ya habías anotado esa reserva, "Es esta reserva" le pasa los datos a la que existe. El check-in de todas las personas (TRA y SIRE) queda hecho. "Descartar" lo quita; se puede recuperar por 30 días.
+- "Registros por confirmar" (arriba, cuando hay): lo que llenan los huéspedes en pazionart.com/registro-chalets ("Copiar link" para mandárselo). "Registrar reserva" abre la ventana con chalet, fechas, huésped, WhatsApp, personas y notas (decoración, desayuno, pedidos) ya puestos: solo falta el valor y el abono. Si ya habías anotado esa reserva, "Es esta reserva" le pasa los datos a la que existe. También puedes empezar por "Registrar reserva" y elegir en "¿Ya llenó el registro?" a la persona. Las opciones de "¿Por dónde llegaste a nosotros?" de esa página se agregan, cambian o quitan en Formularios → Registro chalets. El check-in de todas las personas (TRA y SIRE) queda hecho. "Descartar" lo quita; se puede recuperar por 30 días.
 - Cada reserva muestra Abonado y Saldo. "Registrar pago": Abono (o "Todo el saldo"), Devolución, y en restaurante "Aplicar a la cuenta" cuando la mesa se cobró completa y ya había abonado. Ahí mismo está la lista de pagos y "Anular" con motivo.
 - Los pagos entran solos al cierre de caja de ese día y a la contabilidad: no se registran también en Cartera ni en Cotizaciones. Con la caja de ese día ya cerrada, se usa la fecha de hoy o se reabre el cierre.
 - "Editar" (lápiz) cambia fechas, valor, contacto o notas. Lista: filtrar por tipo y estado; cambiar estado (pendiente, confirmada, check-in, check-out, cancelada); eliminar (una reserva con pagos no se borra: se cancela).
@@ -8740,6 +8740,10 @@ var worker_default = {
     }
 
     // ---- Registro de huéspedes (pazionart.com/registro-chalets) ----
+    if (url.pathname === "/api/public/stay-request" && request.method === "GET") {
+      // Si algo falla, la página muestra las opciones de siempre.
+      return json(await stayRequestOptions(env).catch(() => ({ ok: false })), 200, cors);
+    }
     if (url.pathname === "/api/public/stay-request" && request.method === "POST") {
       try {
         return await handlePublicStayRequest(request, env, cors, { json, makeId, isIsoDate, addDaysIso, todayBogotaIso, cleanGuest, cleanText, formatUser, notifyUsers, tripReasons: GUEST_TRIP_REASONS }, ctx);
