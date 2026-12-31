@@ -406,7 +406,7 @@ export default function ReservationsSection({
           reservation={editing === "nueva" ? null : editing}
           tone={tone}
           onClose={() => setEditing(null)}
-          onSaved={() => { setEditing(null); void loadReservations(); }}
+          onSaved={() => { setEditing(null); setRequestsTick((n) => n + 1); void loadReservations(); }}
         />
       )}
       {request && (

@@ -21,7 +21,9 @@ interface Person { firstName: string; lastName: string; docType: string; docNumb
 const person = (): Person => ({ firstName: "", lastName: "", docType: "", docNumber: "", nationality: "CO", birthDate: "", residenceCity: "", residenceCountry: "" });
 const CHALETS = [["aroma", "Chalet Aroma"], ["bruma", "Chalet Bruma"], ["susurros", "Chalet Susurros"]] as const;
 const REASONS = ["vacaciones", "evento", "visita_familiar", "negocios", "salud", "otro"] as const;
-const HEARD = ["instagram", "facebook", "tiktok", "web", "otro"] as const;
+/** Se editan en Formularios → Registro chalets; estas quedan si no se pueden leer. */
+const HEARD = ["Instagram", "Facebook", "TikTok", "Página web", "Otro"];
+const HEARD_EN: Record<string, string> = { "Página web": "Website", Otro: "Other" };
 const MAX_PEOPLE = 12;
 
 const T = {
@@ -36,7 +38,7 @@ const T = {
     phone: "WhatsApp", email: "Correo (opcional)", contact: "¿Cómo te contactamos?",
     extras: "Para recibirte mejor", decoration: "¿Quieres decoración?", deco: { no: "No", estandar: "Estándar", especial: "Especial" }, decoNote: "¿Qué celebran y cómo la imaginas?", breakfast: "¿Quieres desayuno?", yes: "Sí", no: "No",
     price: "Te confirmamos el valor por WhatsApp.", time: "¿A qué hora llegas? (opcional)", reason: "Motivo del viaje", next: "¿Hacia dónde sigues después?",
-    reasons: { vacaciones: "Vacaciones o descanso", evento: "Celebración o evento", visita_familiar: "Visita familiar", negocios: "Trabajo", salud: "Salud", otro: "Otro" }, requests: "¿Algo más? Alergias, mascota, placa del carro (opcional)", heard: "¿Por dónde llegaste a nosotros? (opcional)", heardFrom: { instagram: "Instagram", facebook: "Facebook", tiktok: "TikTok", web: "Página web", otro: "Otro" },
+    reasons: { vacaciones: "Vacaciones o descanso", evento: "Celebración o evento", visita_familiar: "Visita familiar", negocios: "Trabajo", salud: "Salud", otro: "Otro" }, requests: "¿Algo más? Alergias, mascota, placa del carro (opcional)", heard: "¿Por dónde llegaste a nosotros? (opcional)",
     rules: "Lo importante", points: ["La reserva se confirma con el pago del 100% por anticipado.", "Tu mascota es bienvenida, siempre bajo tu cuidado.", "Todos los huéspedes deben traer su documento."],
     fullRules: "Leer el reglamento y el código de conducta", never: "Queda prohibido", cancel: "Si cancelas", code: "Prevención de la explotación sexual de menores (ESCNNA)",
     acceptRules: "Leí y acepto el reglamento y el código de conducta contra la explotación sexual de niñas, niños y adolescentes.",
@@ -56,7 +58,7 @@ const T = {
     phone: "WhatsApp", email: "Email (optional)", contact: "How can we reach you?",
     extras: "So we can welcome you", decoration: "Would you like decoration?", deco: { no: "No", estandar: "Standard", especial: "Special" }, decoNote: "What are you celebrating, and how do you picture it?", breakfast: "Would you like breakfast?", yes: "Yes", no: "No",
     price: "We'll confirm the price on WhatsApp.", time: "What time will you arrive? (optional)", reason: "Purpose of trip", next: "Where are you going next?",
-    reasons: { vacaciones: "Vacation", evento: "Celebration or event", visita_familiar: "Visiting family", negocios: "Work", salud: "Health", otro: "Other" }, requests: "Anything else? Allergies, pet, vehicle plate (optional)", heard: "How did you find us? (optional)", heardFrom: { instagram: "Instagram", facebook: "Facebook", tiktok: "TikTok", web: "Website", otro: "Other" },
+    reasons: { vacaciones: "Vacation", evento: "Celebration or event", visita_familiar: "Visiting family", negocios: "Work", salud: "Health", otro: "Other" }, requests: "Anything else? Allergies, pet, vehicle plate (optional)", heard: "How did you find us? (optional)",
     rules: "Good to know", points: ["Your booking is confirmed once 100% is paid in advance.", "Your pet is welcome, always under your care.", "Every guest must bring their ID."],
     fullRules: "Read the house rules and code of conduct (in Spanish)", never: "Queda prohibido", cancel: "Si cancelas", code: "Prevención de la explotación sexual de menores (ESCNNA)",
     acceptRules: "I have read and accept the house rules and the code of conduct against the sexual exploitation of children and adolescents.",
@@ -99,6 +101,7 @@ export default function RegistroChaletsPage() {
   // Los nombres de los países dependen del navegador: la lista completa aparece cuando la página ya abrió.
   const countries: [string, string][] = today ? allCountries : [["CO", "Colombia"]];
   const [f, setF] = useState({ chalet: "", checkIn: "", checkOut: "", phone: "", email: "", decoration: "no", decorationNote: "", breakfast: "no", arrivalTime: "", tripReason: "", nextDestination: "", requests: "", heardFrom: "", website: "" });
+  const [heard, setHeard] = useState(HEARD);
   const [people, setPeople] = useState<Person[]>([person()]);
   const [rules, setRules] = useState(false);
   const [consent, setConsent] = useState(false);
@@ -110,6 +113,11 @@ export default function RegistroChaletsPage() {
   // La fecha sale del reloj de quien abre la página, no del momento en que se publicó el sitio.
   // eslint-disable-next-line react-hooks/set-state-in-effect -- solo se conoce en el navegador
   useEffect(() => setToday(bogotaToday()), []);
+  useEffect(() => {
+    let active = true;
+    fetch(`${getApiBase()}/api/public/stay-request`).then((r) => r.json()).then((d) => active && Array.isArray(d.heard) && setHeard(d.heard)).catch(() => {});
+    return () => { active = false; };
+  }, []);
   const slug = CHALETS.find(([, name]) => name === f.chalet)?.[0] || "";
   useEffect(() => {
     if (!slug) return;
@@ -255,12 +263,12 @@ export default function RegistroChaletsPage() {
                 <label><span className={label}>{t.time}</span><input type="time" value={f.arrivalTime} onChange={set("arrivalTime")} className={field} /></label>
                 {foreign && <label className="sm:col-span-2"><span className={label}>{t.next}</span><input required maxLength={80} value={f.nextDestination} onChange={set("nextDestination")} className={field} /></label>}
               </div>
-              <label className="block"><span className={label}>{t.heard}</span>
+              {heard.length > 0 && <label className="block"><span className={label}>{t.heard}</span>
                 <select value={f.heardFrom} onChange={set("heardFrom")} className={field}>
                   <option value="">{t.choose}</option>
-                  {HEARD.map((k) => <option key={k} value={k}>{t.heardFrom[k]}</option>)}
+                  {heard.map((k) => <option key={k} value={k}>{(en && HEARD_EN[k]) || k}</option>)}
                 </select>
-              </label>
+              </label>}
               <label className="block"><span className={label}>{t.requests}</span><textarea rows={2} maxLength={300} value={f.requests} onChange={set("requests")} className={field} /></label>
             </fieldset>
 

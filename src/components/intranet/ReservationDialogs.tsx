@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Home, Loader2, UtensilsCrossed } from "lucide-react";
 import { IntranetApiError, PAZIONART_SPACES, RESERVATION_STATUS_LABELS, formatCop, getTodayBogota, intranetFetch, type ReservationItem } from "@/lib/intranet";
-import type { StayRequest } from "./StayRequestsPanel";
+import { loadStayRequests, type OldAnswer, type StayRequest, type StayRequests } from "./StayRequestsPanel";
 import { Field, Modal, fmt, outline, primary } from "./talentUi";
 
 type Tone = React.ComponentProps<typeof Modal>["tone"];
@@ -29,21 +29,40 @@ function useEscape(onClose: () => void) {
   }, [onClose]);
 }
 
-/** Registrar una reserva (con su abono) o editar una que ya existe. Con `request`, lo que llenó el huésped ya viene puesto. */
-export function ReservationFormModal({ reservation: r, request: q, tone, onClose, onSaved }: { reservation: ReservationItem | null; request?: StayRequest; tone: Tone; onClose: () => void; onSaved: () => void }) {
+const fullName = (q: OldAnswer | StayRequest) => `${q.guests[0].firstName} ${q.guests[0].lastName}`.trim();
+
+/** Registrar una reserva (con su abono) o editar una que ya existe. Con `request`, lo que llenó el huésped ya viene puesto; si no, se puede elegir aquí. */
+export function ReservationFormModal({ reservation: r, request, tone, onClose, onSaved }: { reservation: ReservationItem | null; request?: StayRequest; tone: Tone; onClose: () => void; onSaved: () => void }) {
   const today = getTodayBogota();
-  const [f, setF] = useState({
+  const [picked, setPicked] = useState<StayRequest | OldAnswer | null>(request || null);
+  const q = picked && "chalet" in picked ? picked : null;
+  const [filled, setFilled] = useState<StayRequests | null>(null);
+  const start = (p: StayRequest | OldAnswer | null) => { const q = p && "chalet" in p ? p : null, from = q ? q.heard_from : (p as OldAnswer | null)?.source || ""; return {
     type: r?.type || "chalet", spaceName: r?.space_name || q?.chalet || (PAZIONART_SPACES.chalet[0].name as string),
-    guestName: r?.guest_name || (q ? `${q.guests[0].firstName} ${q.guests[0].lastName}` : ""), guestContact: r?.guest_contact || q?.phone || "", guestsCount: String(r?.guests_count || q?.guests.length || 2),
-    checkIn: r?.check_in || q?.check_in || today, checkOut: r ? r.check_out || "" : q?.check_out || plusDay(today), timeSlot: r?.time_slot || "", source: r?.source || (q?.heard_from === "instagram" ? "instagram" : q?.heard_from === "web" ? "directo" : "whatsapp"), status: r?.status || "confirmada",
-    total: r?.total_cop ? dots(String(r.total_cop)) : "", notes: r?.notes || q?.notes || "", deposit: "", method: "transferencia", paidOn: today, reference: "",
-  });
+    guestName: r?.guest_name || (p ? fullName(p) : ""), guestContact: r?.guest_contact || p?.phone || "", guestsCount: String(r?.guests_count || p?.guests.length || 2),
+    checkIn: r?.check_in || q?.check_in || today, checkOut: r ? r.check_out || "" : q?.check_out || plusDay(today), timeSlot: r?.time_slot || "", source: r?.source || (/instagram/i.test(from) ? "instagram" : /\bweb\b/i.test(from) ? "directo" : "whatsapp"), status: r?.status || "confirmada",
+    total: r?.total_cop ? dots(String(r.total_cop)) : "", notes: r?.notes || p?.notes || "", deposit: "", method: "transferencia", paidOn: today, reference: "",
+  }; };
+  const [f, setF] = useState(() => start(picked));
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const field = inputClass(tone);
   const patch = (p: Partial<typeof f>) => { setF((x) => ({ ...x, ...p })); setDirty(true); };
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => patch({ [k]: e.target.value });
+  const asks = !r && !request;
+  useEffect(() => {
+    if (!asks) return;
+    let active = true;
+    loadStayRequests().then((d) => active && setFilled({ ...d, requests: d.requests.filter((x) => x.status === "nueva") })).catch(() => {});
+    return () => { active = false; };
+  }, [asks]);
+  const choose = (id: string) => {
+    const p = filled?.requests.find((x) => x.id === id) || filled?.previous.find((x) => x.id === id) || null;
+    setPicked(p);
+    // El valor, el abono y, si el registro no los trae, el chalet y las fechas se quedan como estaban.
+    setF((x) => ({ ...start(p), total: x.total, deposit: x.deposit, method: x.method, paidOn: x.paidOn, reference: x.reference, ...(p && !("chalet" in p) ? { spaceName: x.spaceName, checkIn: x.checkIn, checkOut: x.checkOut } : {}) }));
+  };
   const close = () => { if (!busy && (!dirty || window.confirm("¿Cerrar sin guardar? Se pierde lo que escribiste."))) onClose(); };
   useEscape(close);
   const chalet = f.type === "chalet";
@@ -61,7 +80,7 @@ export function ReservationFormModal({ reservation: r, request: q, tone, onClose
           ...(r ? {} : { type: f.type }), spaceName: f.spaceName, guestName: f.guestName, guestContact: f.guestContact, guestsCount: Number(f.guestsCount) || 1,
           checkIn: f.checkIn, checkOut: chalet ? f.checkOut || null : null, timeSlot: f.timeSlot, source: f.source, status: f.status, totalCop: total, notes: f.notes,
           ...(!r && num(f.deposit) ? { deposit: { amount: num(f.deposit), method: f.method, paidOn: f.paidOn, reference: f.reference } } : {}),
-          ...(q ? { requestId: q.id } : {}),
+          ...(picked && chalet ? { requestId: picked.id } : {}),
           ...(allowClash ? { allowClash: true } : {}),
         }),
       });
@@ -77,7 +96,8 @@ export function ReservationFormModal({ reservation: r, request: q, tone, onClose
     <Modal title={r ? "Editar reserva" : "Registrar reserva"} tone={tone} onClose={close}>
       <form onSubmit={(e) => { e.preventDefault(); if (!busy) void save(); }} className="space-y-4">
         {q && <p className={`text-sm rounded-xl border p-3 ${tone.surface}`}>Estos datos los llenó el huésped. Revisa, pon el valor y el abono, y guarda. Su check-in queda hecho.</p>}
-        {!r && !q && (
+        {picked && !q && <p className={`text-sm rounded-xl border p-3 ${tone.surface}`}>Estos datos salen del formulario anterior, que no pedía chalet ni fechas: elígelos aquí.</p>}
+        {!r && !picked && (
           <div className="grid grid-cols-2 gap-2">
             {(["chalet", "restaurante"] as const).map((t) => (
               <button key={t} type="button" aria-pressed={f.type === t} onClick={() => patch({ type: t, spaceName: PAZIONART_SPACES[t][0].name, timeSlot: t === "chalet" ? "" : "19:30" })}
@@ -88,6 +108,15 @@ export function ReservationFormModal({ reservation: r, request: q, tone, onClose
           </div>
         )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {asks && chalet && filled && filled.requests.length + filled.previous.length > 0 && (
+            <Field label="¿Ya llenó el registro?" muted={tone.muted} wide>
+              <select value={picked?.id || ""} onChange={(e) => choose(e.target.value)} className={field}>
+                <option value="">Elige a la persona o escribe los datos abajo</option>
+                {filled.requests.map((x) => <option key={x.id} value={x.id} data-no-i18n>{`${fullName(x)} · ${x.chalet} · ${fmt(x.check_in)} al ${fmt(x.check_out)}`}</option>)}
+                {filled.previous.length > 0 && <optgroup label="Formulario anterior">{filled.previous.map((x) => <option key={x.id} value={x.id} data-no-i18n>{`${fullName(x)} · ${fmt(x.filled_on)}`}</option>)}</optgroup>}
+              </select>
+            </Field>
+          )}
           <Field label="Lugar" muted={tone.muted}>
             <select value={f.spaceName} onChange={set("spaceName")} className={field}>
               {!spaces.some((s) => s.name === f.spaceName) && <option value={f.spaceName}>{f.spaceName}</option>}
