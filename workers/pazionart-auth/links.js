@@ -197,6 +197,13 @@ export async function savedPreviews(env, rows, origin) {
   return found;
 }
 
+/** Un formulario cambió: su tarjeta guardada se vuelve a buscar la próxima vez que alguien la vea. */
+export async function renewFormCards(env, token, ...slugs) {
+  const urls = ["https://pazionart.com/formulario?f=" + token, ...slugs.filter(Boolean).map((s) => "https://pazionart.com/" + s)];
+  await env.DB.prepare("UPDATE link_previews SET fetched_at = '2000-01-01T00:00:00.000Z' WHERE url IN (" + urls.map(() => "?").join(",") + ")").bind(...urls).run()
+    .catch((err) => console.error(JSON.stringify({ event: "form_card_error", message: String(err) })));
+}
+
 export async function linkImage(env, id, cors) {
   const obj = await env.FILES.get("link-previews/" + id);
   if (!obj) return new Response(null, { status: 404, headers: cors });

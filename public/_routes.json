@@ -5,7 +5,7 @@
     "/", "/_next/*", "/images/*", "/brand/*", "/og/*", "/cena-modal/*",
     "/favicon.ico", "/favicon.svg", "/robots.txt", "/sitemap.xml", "/llms.txt", "/llms-full.txt",
     "/app-guard.js", "/intranet-sw.js", "/intranet.webmanifest", "/carta.webmanifest",
-    "/intranet", "/carta", "/menu", "/chalets", "/restaurante", "/registro", "/huesped", "/reunion", "/subir", "/formulario",
+    "/intranet", "/carta", "/menu", "/chalets", "/restaurante", "/registro", "/huesped", "/reunion", "/subir",
     "/verificar", "/reserva-confirmada", "/cena-fotos", "/logo", "/politica-de-cookies", "/politica-de-privacidad"
   ]
 }

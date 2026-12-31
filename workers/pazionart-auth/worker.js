@@ -9,7 +9,7 @@ import { handleCareer } from "./career.js";
 import { handleFicha, fichaDaily } from "./ficha.js";
 import { cleanFormFiles, handleFormFiles, handleFormSlug, publicFormFile, publicSchema, runForm } from "./formularios.js";
 import { GUEST_EMAIL, GUEST_OPTIONS, demoEnv, guestGate, guestOptions, handleGuestAccess, nightlyDemo, withoutNames } from "./invitado.js";
-import { cleanLinkPreviews, linkImage, linkPreview, savedPreviews } from "./links.js";
+import { cleanLinkPreviews, linkImage, linkPreview, renewFormCards, savedPreviews } from "./links.js";
 import { parseUbl, unzip, RETENTION_TABLE, suggestConcept } from "./einvoice.js";
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { value, configurable: true });
@@ -12776,6 +12776,7 @@ var worker_default = {
           if (sub === "files") return await handleFormFiles(request, env, form, formsMatch[3] || null, (data, status) => json(data, status, cors), cors);
           if (sub === "slug") {
             const res = await handleFormSlug(request, env, form, (data, status) => json(data, status, cors));
+            if (request.method === "PUT" && res.ok) await renewFormCards(env, form.token, form.slug, (await res.clone().json()).slug);
             if (request.method === "PUT" && res.ok) await logAudit(env, authUser, { action: "form_link", category: "content", targetLabel: form.title, details: "Cambi\xF3 el link del formulario" });
             return res;
           }
@@ -12803,6 +12804,7 @@ var worker_default = {
             const status = ["draft", "open", "closed"].includes(body.status) ? body.status : form.status;
             await env.DB.prepare("UPDATE forms SET title=?, description=?, schema_json=?, settings_json=?, status=?, updated_at=? WHERE id=?")
               .bind(title, description, JSON.stringify(schema), JSON.stringify(settings), status, now, formId).run();
+            if (title !== form.title || description !== form.description || status !== form.status) await renewFormCards(env, form.token, form.slug);
             ctx.waitUntil(cleanFormFiles(env, formId, JSON.stringify(schema)).catch((err) => console.error(JSON.stringify({ event: "form_files_cleanup_error", message: String(err) }))));
             return json({ ok: true }, 200, cors);
           }
