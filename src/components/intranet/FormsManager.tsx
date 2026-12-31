@@ -69,6 +69,13 @@ const newField = (type: FormFieldType): FormField => ({
   options: typeHasOptions(type) ? [{ id: uid(), label: "Opción 1" }] : undefined,
 });
 
+/** Pregunta lista para saber por dónde llegó la gente. Al agregarla, sus opciones se cambian como en cualquier otra. */
+const sourceField = (): FormField => ({
+  ...newField("single_choice"),
+  label: "¿Por dónde llegaste a nosotros?",
+  options: ["Instagram", "Facebook", "TikTok", "Página web"].map((label) => ({ id: uid(), label })),
+});
+
 export default function FormsManager({ isLight }: { isLight: boolean }) {
   const [view, setView] = useState<"list" | "edit" | "responses">("list");
   const [forms, setForms] = useState<FormSummary[]>([]);
@@ -187,8 +194,7 @@ export default function FormsManager({ isLight }: { isLight: boolean }) {
 
   // ---- Edición de campos (sobre current.schema) ----
   const setSchema = (schema: FormField[]) => current && setCurrent({ ...current, schema });
-  const addField = (type: FormFieldType) =>
-    current && setSchema([...current.schema, newField(type)]);
+  const addField = (field: FormField) => current && setSchema([...current.schema, field]);
   const patchField = (id: string, patch: Partial<FormField>) =>
     current && setSchema(current.schema.map((f) => (f.id === id ? { ...f, ...patch } : f)));
   const patchRules = (id: string, update: (rules: FormRule[]) => FormRule[]) =>
@@ -542,10 +548,13 @@ export default function FormsManager({ isLight }: { isLight: boolean }) {
         <p className={`text-xs font-semibold mb-2 ${muted}`}>Agregar campo</p>
         <div className="flex flex-wrap gap-2">
           {FIELD_TYPES.map((t) => (
-            <button key={t.type} type="button" onClick={() => addField(t.type)} className={`${btn} !py-1.5`}>
+            <button key={t.type} type="button" onClick={() => addField(newField(t.type))} className={`${btn} !py-1.5`}>
               <Plus className="w-3.5 h-3.5" /> {t.label}
             </button>
           ))}
+          <button type="button" onClick={() => addField(sourceField())} title="Pregunta lista: Instagram, Facebook, TikTok y página web. Las opciones se pueden cambiar." className={`${btn} !py-1.5`}>
+            <Plus className="w-3.5 h-3.5" /> ¿Por dónde llegaste?
+          </button>
         </div>
       </div>
       {shareBox}
