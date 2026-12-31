@@ -5,7 +5,7 @@
  * - El diccionario es `intranet-en.json` (español → inglés). «{0}», «{1}»… son las partes que cambian.
  * - Un texto que no está en el diccionario se queda en español.
  * - Lo que escribe la gente no se traduce: se salta todo lo que esté en `SKIP`. Para excluir algo más,
- *   poner `data-no-i18n` en el elemento.
+ *   poner `data-no-i18n` en el elemento; `data-i18n` hace lo contrario (un nombre de módulo dentro de un mensaje).
  */
 type Dict = Record<string, string>;
 type Pattern = { re: RegExp; en: string; order: number[]; weight: number; anchored: boolean };
@@ -145,7 +145,7 @@ export function translateDom(root: HTMLElement, dict: Dict): () => void {
 
   const doText = (node: Text) => {
     const parent = node.parentElement;
-    if (!parent || parent.tagName === "TEXTAREA" || parent.closest(SKIP)) return;
+    if (!parent || parent.tagName === "TEXTAREA" || (parent.closest(SKIP) && !parent.hasAttribute("data-i18n"))) return;
     const now = node.data;
     if (texts.get(node)?.en === now) return;
     const forced = parent.getAttribute("data-en");

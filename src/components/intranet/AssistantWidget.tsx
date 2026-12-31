@@ -56,8 +56,8 @@ function suggestionsFor(user: PazionartUser): string[] {
 /** Negrita, listas con "- " y enlaces [[seccion]] a partes de la intranet. Todo lo demás es texto plano. */
 function RichText({ text, sections, onNavigate, linkCls }: { text: string; sections: Map<string, string>; onNavigate: (id: IntranetSectionId) => void; linkCls: string }) {
   const inline = (line: string, key: string): ReactNode[] =>
-    line.split(/(\*\*[^*]+\*\*|\[\[[a-z_]+\]\])/g).map((part, i) => {
-      const bold = part.match(/^\*\*([^*]+)\*\*$/);
+    line.split(/(\*\*[^*]+\*\*|(?<![\w*])\*[^\s*](?:[^*]*[^\s*])?\*(?![\w*])|\[\[[a-z_]+\]\])/g).map((part, i) => {
+      const bold = part.match(/^\*{1,2}([^*]+)\*{1,2}$/);
       if (bold) return <strong key={key + i}>{bold[1]}</strong>;
       const link = part.match(/^\[\[([a-z_]+)\]\]$/);
       if (link) {
@@ -87,7 +87,8 @@ function RichText({ text, sections, onNavigate, linkCls }: { text: string; secti
     const item = line.match(/^\s*[-*•]\s+(.*)$/);
     if (item) return void list.push(item[1]);
     flush(k);
-    if (line.trim()) blocks.push(<p key={"p" + k}>{inline(line, `p${k}-`)}</p>);
+    const note = line.trim().match(/^\*(\([^*]+\)\.?)\*$/);
+    if (line.trim()) blocks.push(<p key={"p" + k} className={note ? "italic" : undefined}>{inline(note ? note[1] : line, `p${k}-`)}</p>);
   });
   flush(-1);
   return <div className="space-y-1.5">{blocks}</div>;

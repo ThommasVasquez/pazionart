@@ -4428,7 +4428,8 @@ __name(chatMarkStmts, "chatMarkStmts");
 // En vistas previas y avisos se quitan las marcas.
 var CHAT_FMT = ["\\*", "_", "~"].map((m) => new RegExp("(^|[\\s(¡¿\"'«[{*_~-])" + m + "(?=\\S)([^" + m + "\\n]*?\\S)" + m + "(?=$|[\\s.,;:!?)\"'»\\]}…*_~-])", "g"));
 function chatStripFormat(text) {
-  let s = String(text || "").replace(/```([\s\S]*?)```/g, "$1").replace(/`([^`\n]+)`/g, "$1");
+  // [[modulo|Nombre]]: acceso directo a un m\xF3dulo; en avisos y listas se lee solo el nombre.
+  let s = String(text || "").replace(/\[\[[a-z_]{2,30}\|([^\][|\n]{1,60})\]\]/g, "$1").replace(/```([\s\S]*?)```/g, "$1").replace(/`([^`\n]+)`/g, "$1");
   for (let i = 0; i < 3; i++) for (const re of CHAT_FMT) s = s.replace(re, "$1$2");
   return s;
 }

@@ -1,9 +1,10 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowDown,
   ArrowLeft,
+  ArrowRight,
   ArrowUp,
   Ban,
   Camera,
@@ -20,6 +21,7 @@ import {
   GitBranch,
   Globe2,
   Info,
+  LayoutGrid,
   Loader2,
   Lock,
   Mic,
@@ -71,6 +73,11 @@ import {
   type ChatTyping,
   chatDraft,
   CHAT_LINK_RE,
+  CHAT_SHORTCUT_RE,
+  decodeShortcuts,
+  encodeShortcuts,
+  parseShortcut,
+  type ChatShortcut,
   firstLink,
   linkHref,
   trimLink,
@@ -87,6 +94,28 @@ import { MentionHoverCard } from "../MentionHoverCard";
 import type { TeamMember } from "@/lib/intranet";
 
 const IMAGE_TYPES = /^image\/(jpeg|png|webp|gif|heic|heif)$/i;
+
+/** Módulos que esta persona puede abrir, para los accesos directos. */
+const Shortcuts = createContext<{ labels: Map<string, string>; open: (id: string) => void }>({ labels: new Map(), open: () => {} });
+
+/** Botón a un módulo dentro de un mensaje, como los del asistente. Sin permiso, queda el nombre con un candado. */
+function ShortcutChip({ to, mine, isLight }: { to: ChatShortcut; mine: boolean; isLight: boolean }) {
+  const { labels, open } = useContext(Shortcuts);
+  const label = labels.get(to.id);
+  const cls = "inline-flex items-center gap-1 mx-0.5 px-2 py-0.5 rounded-full text-xs font-semibold align-baseline whitespace-normal text-left";
+  if (!label)
+    return (
+      <span className={`${cls} opacity-60 ${mine ? "bg-white/12" : "bg-[#8D996E]/15"}`} title="No tienes acceso a este módulo">
+        <Lock className="w-3 h-3 shrink-0" /> <span data-i18n>{to.label}</span>
+      </span>
+    );
+  const tone = mine ? "bg-white/20 text-white hover:bg-white/30" : isLight ? "bg-[#8D996E]/25 text-[#3E4A2C] hover:bg-[#8D996E]/40" : "bg-[#8D996E]/25 text-[#C5CCAE] hover:bg-[#8D996E]/40";
+  return (
+    <button type="button" onClick={() => open(to.id)} className={`${cls} cursor-pointer ${tone}`}>
+      <span data-i18n>{label}</span> <ArrowRight className="w-3 h-3 shrink-0" />
+    </button>
+  );
+}
 
 type MentionName = { id: string; name: string };
 /** Cómo se ve «@Nombre» en la burbuja; si me nombran a mí, además resaltado. */
@@ -133,7 +162,7 @@ async function prepareImage(file: File): Promise<{ blob: Blob; width: number; he
 
 /** Enlaces clicables dentro del texto. */
 /** Texto del mensaje: formato como en WhatsApp, enlaces que se abren y «@Nombre» resaltado. */
-function Linkified({ text, mentions }: { text: string; mentions?: MentionStyle }) {
+function Linkified({ text, mentions, mine = false, isLight = false }: { text: string; mentions?: MentionStyle; mine?: boolean; isLight?: boolean }) {
   const re = mentions?.names.length ? chatMentionRegex(mentions.names.map((n) => n.name)) : null;
   const idOf = new Map((mentions?.names || []).map((n) => [n.name, n.id]));
   const plain = (p: string, key: string): ReactNode => {
@@ -156,6 +185,11 @@ function Linkified({ text, mentions }: { text: string; mentions?: MentionStyle }
     return <Fragment key={key}>{out}</Fragment>;
   };
   const leaf = (v: string, key: string) =>
+    v.split(CHAT_SHORTCUT_RE).map((p, j) => {
+      const to = j % 2 ? parseShortcut(p) : null;
+      return to ? <ShortcutChip key={`${key}s${j}`} to={to} mine={mine} isLight={isLight} /> : <Fragment key={`${key}s${j}`}>{links(p, `${key}s${j}`)}</Fragment>;
+    });
+  const links = (v: string, key: string) =>
     v.split(CHAT_LINK_RE).map((p, j) => {
       if (j % 2 === 0) return plain(p, `${key}-${j}`);
       const link = trimLink(p);
@@ -349,7 +383,12 @@ export default function ChatThread({
   onBack,
   onOpenSettings,
   onRead,
+  shortcuts,
+  onOpenModule,
 }: {
+  /** Módulos de esta persona, para enviar y abrir accesos directos. */
+  shortcuts: ChatShortcut[];
+  onOpenModule: (id: string) => void;
   room: ChatRoom;
   /** Todas las conversaciones (para reenviar). */
   rooms: ChatRoom[];
@@ -417,7 +456,7 @@ export default function ChatThread({
     setAction(m);
   };
   // «@» en el cuadro de texto: lista de personas para mencionar.
-  const [mq, setMq] = useState<{ start: number; end: number; query: string } | null>(null);
+  const [mq, setMq] = useState<{ start: number; end: number; query: string; module?: boolean } | null>(null);
   const [mIdx, setMIdx] = useState(0);
   // «@todos» solo en conversaciones y ramas con más de una persona más.
   const canMentionAll = !info.direct && audience.length > 1;
@@ -426,13 +465,19 @@ export default function ChatThread({
     const fold = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
     const q = fold(mq.query);
     const starts = (p: ChatPerson) => fold(p.name).split(/\s+/).some((w) => w.startsWith(q));
+    if (mq.module)
+      return shortcuts
+        .map((s): ChatPerson => ({ id: s.id, name: s.label, avatarUrl: null, jobTitle: "" }))
+        .filter((s) => !q || starts(s) || fold(s.name).includes(q))
+        .sort((a, b) => Number(starts(b)) - Number(starts(a)));
     const people = audience
       .filter((p) => !q || starts(p) || fold(p.name).includes(q))
       .sort((a, b) => Number(starts(b)) - Number(starts(a)) || a.name.localeCompare(b.name, "es"))
       .slice(0, 6);
     const all: ChatPerson = { id: CHAT_MENTION_ALL, name: CHAT_MENTION_ALL_NAME, avatarUrl: null, jobTitle: `Avisa a las ${audience.length} personas de este chat` };
     return canMentionAll && CHAT_MENTION_ALL_NAME.startsWith(q) ? [all, ...people] : people;
-  }, [mq, audience, canMentionAll]);
+  }, [mq, audience, canMentionAll, shortcuts]);
+  const shortcutCtx = useMemo(() => ({ labels: new Map(shortcuts.map((s) => [s.id, s.label])), open: onOpenModule }), [shortcuts, onOpenModule]);
   const [viewer, setViewer] = useState<ChatMessage | null>(null);
   const [annotate, setAnnotate] = useState<{ m: ChatMessage; src: string } | null>(null);
   const [infoMsg, setInfoMsg] = useState<ChatMessage | null>(null);
@@ -811,12 +856,27 @@ export default function ChatThread({
   const detectMention = (el: HTMLTextAreaElement) => {
     const caret = el.selectionStart ?? el.value.length;
     const m = audience.length ? el.value.slice(0, caret).match(/(^|\s)@([^\s@]{0,24})$/) : null;
-    setMq(m ? { start: caret - m[2].length - 1, end: caret, query: m[2] } : null);
+    const s = m ? null : el.value.slice(0, caret).match(/(^|\s)#([^\s#]{0,24})$/);
+    const hit = m || s;
+    setMq(hit ? { start: caret - hit[2].length - 1, end: caret, query: hit[2], module: Boolean(s) } : null);
     setMIdx(0);
+  };
+  /** Botón de accesos: escribe «#» donde está el cursor y abre la lista. */
+  const openShortcuts = () => {
+    const el = inputRef.current;
+    const at = el?.selectionStart ?? text.length;
+    const add = at > 0 && !/\s/.test(text[at - 1]) ? " #" : "#";
+    const next = text.slice(0, at) + add + text.slice(at);
+    caretTo.current = at + add.length;
+    setText(next);
+    if (!editing) saveChatDraft(meId, room.id, next);
+    setMq({ start: at + add.length - 1, end: at + add.length, query: "", module: true });
+    setMIdx(0);
+    el?.focus();
   };
   const pickMention = (p: ChatPerson) => {
     if (!mq) return;
-    const insert = `@${p.name} `;
+    const insert = `${mq.module ? "#" : "@"}${p.name} `;
     const pos = mq.start + insert.length;
     caretTo.current = pos;
     setText(text.slice(0, mq.start) + insert + text.slice(mq.end));
@@ -824,7 +884,7 @@ export default function ChatThread({
   };
 
   const submit = async () => {
-    const body = text.trim();
+    const body = encodeShortcuts(text.trim(), shortcuts);
     if (editing) {
       const m = editing;
       if (!body && m.kind === "text") return;
@@ -918,8 +978,9 @@ export default function ChatThread({
     setAction(null);
     setReplyTo(null);
     setEditing(m);
-    setText(m.text);
-    caretTo.current = m.text.length;
+    const shown = decodeShortcuts(m.text);
+    setText(shown);
+    caretTo.current = shown.length;
   };
 
   const saveEdit = async (m: ChatMessage, body: string) => {
@@ -1125,6 +1186,7 @@ export default function ChatThread({
   const empty = !loading && !error && !msgs.length;
 
   return (
+    <Shortcuts.Provider value={shortcutCtx}>
     <div className="flex flex-col h-full min-h-0">
       {/* Encabezado */}
       <div className={`flex items-center gap-2 px-3 sm:px-4 py-3 border-b ${t.line}`}>
@@ -1346,7 +1408,7 @@ export default function ChatThread({
             <LinkDraft url={draftUrl} link={draftLink} cls={t.sub} closeCls={t.hover} muted={t.muted} onClose={() => setNoLink(draftUrl)} />
           )}
           {mq && mentionCandidates.length > 0 && !voice.recording && (
-            <ul role="listbox" aria-label="Mencionar a" className={`mx-1 mb-2 max-h-56 overflow-y-auto rounded-2xl border p-1 ${t.sheet}`}>
+            <ul role="listbox" aria-label={mq.module ? "Acceso directo a" : "Mencionar a"} className={`mx-1 mb-2 max-h-56 overflow-y-auto rounded-2xl border p-1 ${t.sheet}`}>
               {mentionCandidates.map((p, i) => (
                 <li key={p.id}>
                   <button
@@ -1357,7 +1419,11 @@ export default function ChatThread({
                     onClick={() => pickMention(p)}
                     className={`w-full flex items-center gap-3 px-2 py-1.5 rounded-xl text-left cursor-pointer ${i === mIdx ? t.active : t.hover}`}
                   >
-                    {p.id === CHAT_MENTION_ALL ? (
+                    {mq.module ? (
+                      <span className={`w-7 h-7 shrink-0 rounded-full flex items-center justify-center ${t.active}`}>
+                        <ArrowRight className="w-3.5 h-3.5" aria-hidden />
+                      </span>
+                    ) : p.id === CHAT_MENTION_ALL ? (
                       <span className={`w-7 h-7 shrink-0 rounded-full flex items-center justify-center ${t.active}`}>
                         <Users className="w-4 h-4" aria-hidden />
                       </span>
@@ -1403,6 +1469,9 @@ export default function ChatThread({
                   </button>
                   <button type="button" onClick={() => photoRef.current?.click()} className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center cursor-pointer ${t.hover} ${t.muted}`} aria-label="Foto" title="Foto o cámara">
                     <Camera className="w-5 h-5" />
+                  </button>
+                  <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={openShortcuts} className={`w-10 h-10 shrink-0 rounded-full items-center justify-center cursor-pointer ${text ? "hidden sm:flex" : "flex"} ${t.hover} ${t.muted}`} aria-label="Acceso directo a un módulo" title="Acceso directo a un módulo (o escribe #)">
+                    <LayoutGrid className="w-5 h-5" />
                   </button>
                 </>
               )}
@@ -1451,7 +1520,7 @@ export default function ChatThread({
                 }}
                 rows={1}
                 maxLength={4000}
-                placeholder={staged.length ? "Agrega un mensaje (opcional)" : "Escribe un mensaje"}
+                placeholder={window.innerWidth < 640 ? "Mensaje" : staged.length ? "Agrega un mensaje (opcional)" : "Escribe un mensaje"}
                 aria-label="Mensaje"
                 className={`flex-1 min-w-0 resize-none max-h-36 px-4 py-2.5 rounded-3xl border text-sm outline-none ${t.input}`}
               />
@@ -1537,7 +1606,7 @@ export default function ChatThread({
               <ActionBtn icon={Forward} label="Reenviar" onClick={() => { setForwarding(action); setAction(null); }} t={t} />
             )}
             {action.text && !action.deleted && action.kind !== "call" && (
-              <ActionBtn icon={Copy} label="Copiar texto" onClick={() => { void navigator.clipboard?.writeText(action.text); setAction(null); }} t={t} />
+              <ActionBtn icon={Copy} label="Copiar texto" onClick={() => { void navigator.clipboard?.writeText(decodeShortcuts(action.text)); setAction(null); }} t={t} />
             )}
             {action.transcript && (
               <ActionBtn icon={Copy} label="Copiar transcripción" onClick={() => { void navigator.clipboard?.writeText(action.transcript || ""); setAction(null); }} t={t} />
@@ -1590,7 +1659,7 @@ export default function ChatThread({
           </div>
           {viewer.text && (
             <p className="px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 text-sm text-center whitespace-pre-wrap break-words">
-              <Linkified text={viewer.text} mentions={{ names: mentionNamesOf(viewer), meId, cls: "font-semibold text-[#FFE3CF]", meCls: "rounded px-0.5 bg-white/15" }} />
+              <Linkified text={viewer.text} mine mentions={{ names: mentionNamesOf(viewer), meId, cls: "font-semibold text-[#FFE3CF]", meCls: "rounded px-0.5 bg-white/15" }} />
             </p>
           )}
         </div>
@@ -1639,6 +1708,7 @@ export default function ChatThread({
         />
       )}
     </div>
+    </Shortcuts.Provider>
   );
 }
 
@@ -1792,7 +1862,7 @@ function MessageRow({
   // La hora va en el último renglón si cabe; si no, baja al siguiente.
   const written = (
     <div className="flow-root text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-      <Linkified text={m.text} mentions={mentions} />
+      <Linkified text={m.text} mentions={mentions} mine={mine} isLight={isLight} />
       {meta(`float-right ml-3 mt-[7px] -mb-0.5 ${metaTone}`)}
     </div>
   );
@@ -1953,7 +2023,7 @@ function MessageRow({
             </button>
             {m.text && (
               <p className="pt-1.5 text-sm whitespace-pre-wrap break-words">
-                <Linkified text={m.text} mentions={mentions} />
+                <Linkified text={m.text} mentions={mentions} mine={mine} isLight={isLight} />
               </p>
             )}
           </>
