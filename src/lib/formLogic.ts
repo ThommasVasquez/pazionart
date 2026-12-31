@@ -1,10 +1,10 @@
 import { runForm as run } from "../../workers/pazionart-auth/formularios.js";
-import type { FormField } from "@/lib/intranet";
+import type { FormField, FormItem } from "@/lib/intranet";
 
 export interface FormRun {
   visible: Set<string>;
-  messages: Record<string, string[]>;
-  end: { fieldId: string; text: string } | null;
+  messages: Record<string, { text: string; items: FormItem[] }[]>;
+  end: { fieldId: string; text: string; items: FormItem[] } | null;
   notify: string[];
 }
 

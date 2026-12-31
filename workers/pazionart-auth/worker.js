@@ -7,7 +7,7 @@ import { handleFinance } from "./finance.js";
 import { handleTalent, talentDaily } from "./talent.js";
 import { handleCareer } from "./career.js";
 import { handleFicha, fichaDaily } from "./ficha.js";
-import { handleFormSlug, publicSchema, runForm } from "./formularios.js";
+import { cleanFormFiles, handleFormFiles, handleFormSlug, publicFormFile, publicSchema, runForm } from "./formularios.js";
 import { GUEST_EMAIL, GUEST_OPTIONS, demoEnv, guestGate, guestOptions, handleGuestAccess, nightlyDemo, withoutNames } from "./invitado.js";
 import { parseUbl, unzip, RETENTION_TABLE, suggestConcept } from "./einvoice.js";
 var __defProp = Object.defineProperty;
@@ -12669,7 +12669,7 @@ var worker_default = {
       }
     }
     // ===== Creador de formularios (módulo Formularios) =====
-    const formsMatch = url.pathname.match(/^\/api\/forms(?:\/([^/]+))?(?:\/(responses|slug))?\/?$/);
+    const formsMatch = url.pathname.match(/^\/api\/forms(?:\/([^/]+))?(?:\/(responses|slug|files)(?:\/([0-9a-f]{32}))?)?\/?$/);
     if (formsMatch) {
       const authUser = await authenticate(request, env);
       if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
@@ -12704,6 +12704,7 @@ var worker_default = {
         if (formId) {
           const form = await env.DB.prepare("SELECT * FROM forms WHERE id = ?").bind(formId).first();
           if (!form) return json({ ok: false, error: "Formulario no encontrado." }, 404, cors);
+          if (sub === "files") return await handleFormFiles(request, env, form, formsMatch[3] || null, (data, status) => json(data, status, cors), cors);
           if (sub === "slug") {
             const res = await handleFormSlug(request, env, form, (data, status) => json(data, status, cors));
             if (request.method === "PUT" && res.ok) await logAudit(env, authUser, { action: "form_link", category: "content", targetLabel: form.title, details: "Cambi\xF3 el link del formulario" });
@@ -12733,11 +12734,13 @@ var worker_default = {
             const status = ["draft", "open", "closed"].includes(body.status) ? body.status : form.status;
             await env.DB.prepare("UPDATE forms SET title=?, description=?, schema_json=?, settings_json=?, status=?, updated_at=? WHERE id=?")
               .bind(title, description, JSON.stringify(schema), JSON.stringify(settings), status, now, formId).run();
+            ctx.waitUntil(cleanFormFiles(env, formId, JSON.stringify(schema)).catch((err) => console.error(JSON.stringify({ event: "form_files_cleanup_error", message: String(err) }))));
             return json({ ok: true }, 200, cors);
           }
           if (!sub && request.method === "DELETE") {
             await env.DB.prepare("DELETE FROM form_responses WHERE form_id = ?").bind(formId).run();
             await env.DB.prepare("DELETE FROM forms WHERE id = ?").bind(formId).run();
+            await cleanFormFiles(env, formId, null).catch((err) => console.error(JSON.stringify({ event: "form_files_cleanup_error", message: String(err) })));
             await logAudit(env, authUser, { action: "form_delete", category: "content", targetLabel: form.title, details: "Elimin\xF3 un formulario y sus respuestas" });
             return json({ ok: true }, 200, cors);
           }
@@ -12816,6 +12819,15 @@ var worker_default = {
       } catch (err) {
         console.error(JSON.stringify({ event: "public_form_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo cargar el formulario." }, 500, cors);
+      }
+    }
+    const formFile = url.pathname.match(/^\/api\/public\/form\/file\/([\w-]{6,60})\/([0-9a-f]{32})$/);
+    if (formFile && request.method === "GET") {
+      try {
+        return await publicFormFile(request, env, formFile[1], formFile[2], (data, status) => json(data, status, cors), cors);
+      } catch (err) {
+        console.error(JSON.stringify({ event: "public_form_file_error", message: String(err) }));
+        return json({ ok: false, error: "Archivo no disponible." }, 500, cors);
       }
     }
     if (url.pathname === "/api/public/form/submit" && request.method === "POST") {

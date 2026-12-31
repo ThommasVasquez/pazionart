@@ -2022,6 +2022,10 @@ export interface FormFieldOption {
 }
 export type FormRuleOp = "is" | "not" | "gte" | "lte" | "answered";
 export type FormRuleAction = "show" | "message" | "end" | "notify";
+/** Lo que acompaña el mensaje de una condición. */
+export type FormItem =
+  | { id: string; kind: "file"; name: string; mime: string; size: number }
+  | { id: string; kind: "link"; name: string; url: string };
 /** «Si responde… entonces…». La lógica está en workers/pazionart-auth/formularios.js. */
 export interface FormRule {
   id: string;
@@ -2031,6 +2035,7 @@ export interface FormRule {
   action: FormRuleAction;
   targets: string[];
   text: string;
+  items?: FormItem[];
 }
 export interface FormField {
   id: string;
