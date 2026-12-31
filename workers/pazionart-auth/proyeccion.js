@@ -91,7 +91,7 @@ export async function cashflow(env, D, months) {
     for (let on = r.next_on, k = 0; on <= end && k < 40 && !(r.ends_on && on > r.ends_on); on = nextDate(on, r.day, r.every_months), k++) add("in", "repetidos", "Cobros que se repiten", monthOf(D.addDaysIso(on, n(r.pay_days))), v);
   }
   let unpriced = 0;
-  for (const r of await all("SELECT r.guest_name, r.created_by, r.check_in, r.total_cop, COALESCE((SELECT SUM(amount_cop) FROM web_payments WHERE reservation_id = r.id AND status = 'aprobado'), 0) AS paid FROM reservations r WHERE r.status NOT IN ('cancelada', 'check_out') AND r.check_in BETWEEN ? AND ?", today, end)) {
+  for (const r of await all("SELECT r.guest_name, r.created_by, r.check_in, r.total_cop, COALESCE((SELECT SUM(amount_cop) FROM web_payments WHERE reservation_id = r.id AND status = 'aprobado'), 0) + COALESCE((SELECT SUM(CASE kind WHEN 'abono' THEN amount_cop WHEN 'devolucion' THEN -amount_cop ELSE 0 END) FROM reservation_payments WHERE reservation_id = r.id AND voided_at IS NULL), 0) AS paid FROM reservations r WHERE r.status NOT IN ('cancelada', 'check_out') AND r.check_in BETWEEN ? AND ?", today, end)) {
     if (r.created_by === "ical" && /^Bloqueo /.test(r.guest_name || "")) continue;
     if (!n(r.total_cop)) { unpriced++; continue; }
     add("in", "reservas", "Reservas ya hechas", r.check_in.slice(0, 7), Math.max(0, n(r.total_cop) - n(r.paid)));

@@ -6,6 +6,7 @@ import { handleEscnna, escnnaAttachmentLabel } from "./escnna.js";
 import { handleFinance } from "./finance.js";
 import { handlePublicBilling, isBillingReference, applyBillingPayment, remindReceivables } from "./cotizaciones.js";
 import { remindRecurring } from "./proyeccion.js";
+import { cashFromReservations, cleanPayment, firstPaymentStmt, handleReservationPayments, reservationMoney, withPayments } from "./abonos.js";
 import { handleTalent, talentDaily } from "./talent.js";
 import { handleCareer } from "./career.js";
 import { handleFicha, fichaDaily } from "./ficha.js";
@@ -2891,6 +2892,7 @@ async function buildAccountantWorkbook(env, from, to) {
   // Chalets
   const resv = await all("SELECT space_name, guest_name, guests_count, check_in, check_out, source, created_by, status, total_cop FROM reservations WHERE type = 'chalet' AND status != 'cancelada' AND check_in BETWEEN ? AND ? AND NOT (created_by = 'ical' AND guest_name LIKE 'Bloqueo %') ORDER BY check_in", from, to);
   const web = await all("SELECT reference, product_label, mode, amount_cop, guest_name, dates_text, wompi_transaction_id, updated_at FROM web_payments WHERE status = 'aprobado' AND updated_at >= ? AND updated_at < ? ORDER BY updated_at", start, end);
+  const deposits = await all("SELECT p.*, r.space_name, r.guest_name, r.check_in FROM reservation_payments p JOIN reservations r ON r.id = p.reservation_id WHERE p.voided_at IS NULL AND p.paid_on BETWEEN ? AND ? ORDER BY p.paid_on, p.created_at", from, to);
   // Gastos
   const paid = await all("SELECT pp.paid_at, pp.amount_cop, pp.method, pp.reference, p.payee_name, p.concept, p.invoice_ref, p.kind, p.area, p.location, p.nit, p.company, p.classification FROM payable_payments pp JOIN payables p ON p.id = pp.payable_id WHERE pp.paid_at BETWEEN ? AND ? ORDER BY pp.paid_at", from, to);
   const purch = await all("SELECT purchase_date, supplier_name, invoice_ref, payment_method, total_cop, notes FROM rest_purchases WHERE purchase_date BETWEEN ? AND ? AND (payment_method != 'credito' OR purchase_date < ?) ORDER BY purchase_date", from, to, PAYABLES_SINCE);
@@ -2961,6 +2963,11 @@ async function buildAccountantWorkbook(env, from, to) {
       name: "Pagos web", heading: "Pagos web aprobados (Wompi)", tab: "8D996E", total: true,
       columns: [{ h: "Fecha", w: 18 }, { h: "Referencia", w: 22 }, { h: "Transacción Wompi", w: 22 }, { h: "Producto", w: 20 }, { h: "Tipo", w: 10 }, { h: "Cliente", w: 24 }, { h: "Fechas", w: 22 }, { h: "Valor", w: 14, money: true }],
       rows: web.map((w) => [bog(w.updated_at), w.reference, w.wompi_transaction_id || "", w.product_label, w.mode === "deposit" ? "Anticipo" : "Total", w.guest_name, w.dates_text || "", n(w.amount_cop)])
+    },
+    {
+      name: "Abonos de reservas", heading: "Abonos y devoluciones de reservas", tab: "8D996E", total: true,
+      columns: [{ h: "Fecha", w: 12 }, { h: "Movimiento", w: 26 }, { h: "Lugar", w: 20 }, { h: "Cliente", w: 26 }, { h: "Llegada", w: 12 }, { h: "Medio", w: 14 }, { h: "Referencia", w: 26 }, { h: "Registró", w: 20 }, { h: "Valor", w: 14, money: true }],
+      rows: deposits.map((x) => [x.paid_on, x.kind === "abono" ? "Abono" : x.kind === "devolucion" ? "Devolución" : "Aplicado a la cuenta", x.space_name, x.guest_name, x.check_in, RES_PAY_METHODS[x.method] || x.method, x.reference || "", x.created_by_name, x.kind === "abono" ? n(x.amount_cop) : -n(x.amount_cop)])
     },
     {
       name: "Gastos pagados", heading: "Gastos pagados", tab: "1A2219", total: true,
@@ -3210,8 +3217,10 @@ var ASSISTANT_GUIDE = {
 - "Copiar semana anterior" copia todos los turnos. "Publicar y avisar" manda a cada persona la notificación con su horario.
 - Pestaña "Horas para nómina": por quincena calcula horas ordinarias, extras, nocturnas y dominicales/festivas de cada persona; desde ahí se pasan a Nómina como novedades.`,
   reservations: `RESERVAS [[reservations]] (registran y ven datos de huéspedes Sandra y Sergio)
-- "Nueva reserva interna": tipo Chalet o Restaurante; espacio (Chalet Susurros, Chalet Aroma, Chalet Bruma; o Mesa Restaurante, Cena Especial, Evento Privado); nombre completo del huésped; celular/WhatsApp o correo; personas; llegada y check-out (o la hora en restaurante); canal (Directo / Web, WhatsApp, Airbnb, Booking, Instagram); valor total (sugiere el precio de la temporada); notas (decoración, alergias, hora de llegada) → "Guardar reserva". Si se cruza con otra del mismo chalet sale "⚠️ Fechas cruzadas".
-- Lista: filtrar por tipo y estado; cambiar estado (pendiente, confirmada, check-in, check-out, cancelada); eliminar.
+- "Registrar reserva" (arriba a la derecha) abre una ventana: Chalet o Restaurante; espacio (Chalet Susurros, Aroma o Bruma; o Mesa Restaurante, Cena Especial, Evento Privado); huésped; celular/WhatsApp o correo; llegada y salida (o la hora en restaurante); personas; canal; estado; "Valor total" de toda la estadía; notas. Si ya pagó algo: "¿Cuánto abonó?", con qué pagó, cuándo y una referencia (ej. Nequi) → "Guardar reserva". Si el chalet está ocupado esos días avisa y pregunta si guardar igual.
+- Cada reserva muestra Abonado y Saldo. "Registrar pago": Abono (o "Todo el saldo"), Devolución, y en restaurante "Aplicar a la cuenta" cuando la mesa se cobró completa y ya había abonado. Ahí mismo está la lista de pagos y "Anular" con motivo.
+- Los pagos entran solos al cierre de caja de ese día y a la contabilidad: no se registran también en Cartera ni en Cotizaciones. Con la caja de ese día ya cerrada, se usa la fecha de hoy o se reabre el cierre.
+- "Editar" (lápiz) cambia fechas, valor, contacto o notas. Lista: filtrar por tipo y estado; cambiar estado (pendiente, confirmada, check-in, check-out, cancelada); eliminar (una reserva con pagos no se borra: se cancela).
 - "Calendarios de Airbnb y Booking": copiar nuestro enlace y pegarlo en la plataforma, traer el enlace de la plataforma y pegarlo aquí; se sincroniza cada 15 minutos o con "Sincronizar ahora".
 - "Temporadas y tarifas": "Nueva temporada" con nombre, primera y última noche, mínimo de noches y precio por noche de cada chalet ("Marcar todas" aplica a los tres). La web cobra con esas tarifas.
 - "Check-in y encuestas": "Próximas y en curso" muestra si el huésped hizo el check-in en línea; "Detalle del huésped" con nombre, documento, nacionalidad, nacimiento y residencia (para SIRE/TRA). Copia el enlace del huésped para mandárselo. Encuestas de salida con "Marcar atendido". "Ajustes": horas de check-in y check-out, lo que ve el huésped (cómo llegar, parqueadero, a quién llamar) y el enlace de reseñas de Google.
@@ -3333,6 +3342,7 @@ var TASK_AREAS = ["chalets", "restaurante", "recepcion", "redes", "mantenimiento
 var RES_SOURCES = ["directo", "airbnb", "booking", "whatsapp", "instagram"];
 var RES_STATUSES = ["pendiente", "confirmada", "check_in", "check_out", "cancelada"];
 var RES_SOURCE_LABELS = { directo: "Directo / Web", airbnb: "Airbnb", booking: "Booking", whatsapp: "WhatsApp", instagram: "Instagram" };
+var RES_PAY_METHODS = { efectivo: "Efectivo", transferencia: "Transferencia", tarjeta: "Tarjeta" };
 var RES_STATUS_LABELS = { pendiente: "Pendiente", confirmada: "Confirmada", check_in: "Check-in", check_out: "Check-out", cancelada: "Cancelada" };
 var MAINT_STATUS_LABELS = { abierto: "Abierto", en_proceso: "En proceso", esperando: "Esperando", resuelto: "Resuelto", descartado: "Descartado" };
 var PAY_METHOD_LABELS = { transferencia: "Transferencia", efectivo: "Efectivo", tarjeta: "Tarjeta", pse: "PSE", debito_automatico: "Débito automático", otro: "Otro" };
@@ -3393,8 +3403,12 @@ function assistantApiTools(u) {
     t.push({ name: "proponer_reserva", description: "Propone registrar una reserva interna de chalet o de restaurante. Revisa que no se cruce con otra.", parameters: { type: "object", properties: {
       tipo: { type: "string", enum: ["chalet", "restaurante"] }, lugar: { type: "string", enum: [...Object.keys(CHALET_SPACES), ...Object.keys(REST_SPACES)] }, huesped: { type: "string" }, contacto: { type: "string", description: "Celular / WhatsApp o correo" },
       personas: { type: "integer" }, llegada: { type: "string", description: "AAAA-MM-DD (o fecha del restaurante)" }, salida: { type: "string", description: "AAAA-MM-DD (solo chalets)" }, hora: { type: "string", description: "Restaurante, ej. 7:30 p. m." },
-      canal: { type: "string", enum: RES_SOURCES }, estado: { type: "string", enum: ["pendiente", "confirmada"] }, valor: { type: "number", description: "Valor total en pesos" }, notas: { type: "string" }
+      canal: { type: "string", enum: RES_SOURCES }, estado: { type: "string", enum: ["pendiente", "confirmada"] }, valor: { type: "number", description: "Valor total en pesos" }, notas: { type: "string" },
+      abono: { type: "number", description: "Lo que ya abonó, en pesos" }, abono_medio: { type: "string", enum: Object.keys(RES_PAY_METHODS), description: "Nequi, Daviplata y Bancolombia son transferencia" }, abono_fecha: { type: "string", description: "AAAA-MM-DD; hoy si no se dice" }, abono_referencia: { type: "string", description: "Ej. Nequi" }
     }, required: ["tipo", "lugar", "huesped", "llegada"] } });
+    t.push({ name: "proponer_abono_reserva", description: "Propone registrar un abono o el pago del saldo de una reserva que ya existe, o una devolución al huésped. Lo pagado nunca se escribe solo en las notas.", parameters: { type: "object", properties: {
+      reserva_id: { type: "string", description: "id de reservas_chalets" }, tipo: { type: "string", enum: ["abono", "devolucion"] }, valor: { type: "number" }, medio: { type: "string", enum: Object.keys(RES_PAY_METHODS), description: "Nequi, Daviplata y Bancolombia son transferencia" }, fecha: { type: "string", description: "AAAA-MM-DD; hoy si no se dice" }, referencia: { type: "string" }
+    }, required: ["reserva_id", "valor", "medio"] } });
     t.push({ name: "proponer_cambiar_reserva", description: "Propone cambiar una reserva: estado (confirmar, check-in, check-out, cancelar), fechas, personas, valor, contacto o notas.", parameters: { type: "object", properties: {
       reserva_id: { type: "string", description: "id de reservas_chalets" }, estado: { type: "string", enum: RES_STATUSES }, llegada: { type: "string" }, salida: { type: "string" }, personas: { type: "integer" }, valor: { type: "number" }, contacto: { type: "string" }, notas: { type: "string" }
     }, required: ["reserva_id"] } });
@@ -3509,11 +3523,16 @@ async function runAssistantApiTool(env, u, name, args, ctx) {
         if (Number(args?.personas) > 4) warning = (warning ? warning + " " : "") + "Son muchas personas para un chalet; revisa.";
       }
       const total = Math.max(0, Math.round(num(args?.valor) || 0));
+      const paidNow = Math.max(0, Math.round(num(args?.abono) || 0));
+      if (paidNow && !RES_PAY_METHODS[args?.abono_medio]) return { error: "Pregunta con qué pagó el abono: efectivo, transferencia o tarjeta." };
+      if (paidNow && chalet && !total) return { error: "Para registrar el abono falta el valor total de la reserva." };
+      if (paidNow && total && paidNow > total) return { error: "El abono no puede ser mayor que el valor total." };
+      const deposit = paidNow ? { amount: paidNow, method: args.abono_medio, paidOn: isIsoDate(args?.abono_fecha || "") ? args.abono_fecha : todayBogotaIso(), reference: clean(args?.abono_referencia, 120) } : null;
       const source = RES_SOURCES.includes(args?.canal) ? args.canal : "directo", status = args?.estado === "pendiente" ? "pendiente" : "confirmada";
       return proposeApiAction(env, u, ctx, {
         title: "Nueva reserva", section: "reservations", done: "Reserva guardada: " + space + " · " + guest + ".", warning,
-        fields: [["Lugar", space], ["Huésped", guest], ["Contacto", clean(args?.contacto, 120)], ["Personas", args?.personas ? Math.round(args.personas) : null], [chalet ? "Llega" : "Fecha", humanDate(args.llegada)], ["Sale", chalet ? humanDate(args.salida) : null], ["Hora", chalet ? null : clean(args?.hora, 40)], ["Canal", RES_SOURCE_LABELS[source]], ["Estado", RES_STATUS_LABELS[status]], ["Valor", total ? copText(total) : null], ["Notas", clean(args?.notas, 600)]],
-        calls: [{ method: "POST", path: "/api/reservations", body: { type: chalet ? "chalet" : "restaurante", spaceName: space, guestName: guest, guestContact: clean(args?.contacto, 120), guestsCount: Math.max(1, Math.round(Number(args?.personas) || 2)), checkIn: args.llegada, checkOut: chalet ? args.salida : null, timeSlot: chalet ? "" : clean(args?.hora, 40), source, status, totalCop: total, notes: clean(args?.notas, 600) } }]
+        fields: [["Lugar", space], ["Huésped", guest], ["Contacto", clean(args?.contacto, 120)], ["Personas", args?.personas ? Math.round(args.personas) : null], [chalet ? "Llega" : "Fecha", humanDate(args.llegada)], ["Sale", chalet ? humanDate(args.salida) : null], ["Hora", chalet ? null : clean(args?.hora, 40)], ["Canal", RES_SOURCE_LABELS[source]], ["Estado", RES_STATUS_LABELS[status]], ["Valor", total ? copText(total) : null], ["Abono", deposit ? copText(deposit.amount) + " · " + RES_PAY_METHODS[deposit.method] + " · " + humanDate(deposit.paidOn) : null], ["Saldo", deposit && total ? copText(total - deposit.amount) : null], ["Notas", clean(args?.notas, 600)]],
+        calls: [{ method: "POST", path: "/api/reservations", body: { type: chalet ? "chalet" : "restaurante", spaceName: space, guestName: guest, guestContact: clean(args?.contacto, 120), guestsCount: Math.max(1, Math.round(Number(args?.personas) || 2)), checkIn: args.llegada, checkOut: chalet ? args.salida : null, timeSlot: chalet ? "" : clean(args?.hora, 40), source, status, totalCop: total, notes: clean(args?.notas, 600), ...(deposit ? { deposit } : {}), ...(warning ? { allowClash: true } : {}) } }]
       });
     }
     case "proponer_cambiar_reserva": {
@@ -3535,7 +3554,22 @@ async function runAssistantApiTool(env, u, name, args, ctx) {
         const clash = await env.DB.prepare("SELECT guest_name, check_in, check_out FROM reservations WHERE id != ? AND type = 'chalet' AND space_name = ? AND status != 'cancelada' AND check_in < ? AND COALESCE(check_out, check_in) > ? LIMIT 1").bind(r.id, r.space_name, co, ci).first();
         if (clash) warning = "Las nuevas fechas se cruzan con " + clash.guest_name + " (" + clash.check_in + " a " + clash.check_out + ").";
       }
-      return proposeApiAction(env, u, ctx, { title: body.status === "cancelada" ? "Cancelar reserva" : "Cambiar reserva", section: "reservations", done: body.status === "cancelada" ? "Reserva cancelada." : "Reserva actualizada.", fields, warning, calls: [{ method: "PATCH", path: "/api/reservations/" + r.id, body }] });
+      return proposeApiAction(env, u, ctx, { title: body.status === "cancelada" ? "Cancelar reserva" : "Cambiar reserva", section: "reservations", done: body.status === "cancelada" ? "Reserva cancelada." : "Reserva actualizada.", fields, warning, calls: [{ method: "PATCH", path: "/api/reservations/" + r.id, body: warning ? { ...body, allowClash: true } : body }] });
+    }
+    case "proponer_abono_reserva": {
+      const r = await env.DB.prepare("SELECT * FROM reservations WHERE id = ?").bind(clean(args?.reserva_id, 60)).first();
+      if (!r) return { error: "No encontré esa reserva. Búscala primero con reservas_chalets." };
+      const amount = Math.round(num(args?.valor) || 0), kind = args?.tipo === "devolucion" ? "devolucion" : "abono";
+      if (amount <= 0) return { error: "Falta cuánto fue." };
+      if (!RES_PAY_METHODS[args?.medio]) return { error: "Pregunta el medio de pago: efectivo, transferencia o tarjeta." };
+      if (kind === "abono" && r.type === "chalet" && !r.total_cop) return { error: "La reserva no tiene valor total. Propón primero cambiarlo con proponer_cambiar_reserva." };
+      const on = isIsoDate(args?.fecha || "") ? args.fecha : todayBogotaIso();
+      const { paid } = await reservationMoney(env, r.id);
+      const left = r.total_cop - paid - (kind === "abono" ? amount : -amount);
+      if (kind === "abono" && r.total_cop && left < 0) return { error: "El saldo es " + copText(r.total_cop - paid) + ": el abono no puede ser mayor." };
+      return proposeApiAction(env, u, ctx, { title: kind === "abono" ? "Registrar abono" : "Registrar devolución", section: "reservations", done: (kind === "abono" ? "Abono registrado: " : "Devolución registrada: ") + copText(amount) + ".",
+        fields: [["Reserva", r.space_name + " · " + r.guest_name + " · " + humanDate(r.check_in)], [kind === "abono" ? "Abono" : "Devolución", copText(amount)], ["Medio", RES_PAY_METHODS[args.medio]], ["Fecha", humanDate(on)], ["Referencia", clean(args?.referencia, 120)], ["Saldo", r.total_cop ? (left ? copText(left) : "Queda pagada") : null]],
+        calls: [{ method: "POST", path: "/api/reservations/" + r.id + "/payments", body: { kind, amount, method: args.medio, paidOn: on, reference: clean(args?.referencia, 120) } }] });
     }
     case "proponer_actualizar_arreglo": {
       const tk = await env.DB.prepare("SELECT t.*, us.name AS assignee_name FROM maintenance_tickets t LEFT JOIN users us ON us.id = t.assignee_id WHERE t.id = ?").bind(clean(args?.arreglo_id, 60)).first();
@@ -3738,13 +3772,14 @@ async function runAssistantTool(env, u, name, args, ctx = { files: new Map(), ac
     case "reservas_chalets": {
       const [d, h] = rangeOf();
       const rows = await all("SELECT r.*, c.completed_at AS checkin_at FROM reservations r LEFT JOIN guest_checkins c ON c.reservation_id = r.id WHERE r.status != 'cancelada' AND r.check_in <= ? AND COALESCE(r.check_out, r.check_in) >= ? ORDER BY r.check_in LIMIT 60", h, d);
+      const money = u.canManageReservations ? await withPayments(env, rows) : rows;
       return {
         desde: d, hasta: h,
-        reservas: rows.map((r) => {
+        reservas: money.map((r) => {
           const bloqueo = r.created_by === "ical" && /^Bloqueo /.test(r.guest_name || "");
           const base = { tipo: r.type, lugar: r.space_name, llegada: r.check_in, salida: r.check_out || null, hora: r.time_slot || null, personas: r.guests_count || null, estado: bloqueo ? "bloqueo de calendario" : r.status };
           if (!u.canManageReservations || bloqueo) return base;
-          return { id: r.id, ...base, huesped: r.guest_name, canal: r.created_by === "web" ? "web" : r.source || "directo", valor: R(r.total_cop), check_in_hecho: Boolean(r.checkin_at) };
+          return { id: r.id, ...base, huesped: r.guest_name, canal: r.created_by === "web" ? "web" : r.source || "directo", valor: R(r.total_cop), abonado: R(r.paid_cop), saldo: r.total_cop ? Math.max(0, R(r.total_cop) - R(r.paid_cop)) : null, check_in_hecho: Boolean(r.checkin_at) };
         })
       };
     }
@@ -5321,7 +5356,9 @@ async function computeCashDay(env, day) {
     const k = ["efectivo", "tarjeta", "transferencia"].includes(r.payment_method) ? r.payment_method : "otros";
     out.shop[k] += Number(r.total_cop) || 0;
   }
-  const by = (k) => out.restaurant[k] + out.tips[k] + (out.shop[k] || 0);
+  // Abonos de reservas recibidos ese d\xEDa (y lo que se devolvi\xF3 en efectivo o se descont\xF3 de una mesa).
+  out.stays = await cashFromReservations(env, day);
+  const by = (k) => out.restaurant[k] + out.tips[k] + (out.shop[k] || 0) + (out.stays[k] || 0);
   out.expected = { efectivo: by("efectivo"), tarjeta: by("tarjeta"), transferencia: by("transferencia"), mixto: by("mixto") };
   out.expected.total = out.expected.efectivo + out.expected.tarjeta + out.expected.transferencia + out.expected.mixto;
   out.openTables = open.map((r) => r.table_no);
@@ -6011,12 +6048,19 @@ function todayBogotaIso() {
   return new Date(Date.now() - 5 * 3600 * 1e3).toISOString().slice(0, 10);
 }
 __name(todayBogotaIso, "todayBogotaIso");
-async function findChaletOverlap(env, spaceName, checkIn, checkOut, exceptFeedId) {
+async function findChaletOverlap(env, spaceName, checkIn, checkOut, exceptFeedId, exceptId = "") {
   return env.DB.prepare(
-    "SELECT id, source, check_in, check_out FROM reservations WHERE type = 'chalet' AND space_name = ? AND status != 'cancelada' AND check_in < ? AND COALESCE(check_out, date(check_in, '+1 day')) > ?" + (exceptFeedId ? " AND (ical_feed_id IS NULL OR ical_feed_id != ?)" : "") + " LIMIT 1"
-  ).bind(...[spaceName, checkOut, checkIn, ...(exceptFeedId ? [exceptFeedId] : [])]).first();
+    "SELECT id, source, guest_name, check_in, check_out FROM reservations WHERE type = 'chalet' AND space_name = ? AND status != 'cancelada' AND check_in < ? AND COALESCE(check_out, date(check_in, '+1 day')) > ?" + (exceptFeedId ? " AND (ical_feed_id IS NULL OR ical_feed_id != ?)" : "") + " AND id != ? LIMIT 1"
+  ).bind(...[spaceName, checkOut, checkIn, ...(exceptFeedId ? [exceptFeedId] : []), exceptId]).first();
 }
 __name(findChaletOverlap, "findChaletOverlap");
+/** Aviso si un chalet ya est\xE1 ocupado esos d\xEDas; quien registra decide si guarda igual. */
+async function chaletClash(env, r, exceptId) {
+  if (r.type !== "chalet" || r.status === "cancelada") return null;
+  const c = await findChaletOverlap(env, r.space, r.checkIn, r.checkOut || addDaysIso(r.checkIn, 1), null, exceptId);
+  return c && r.space + " ya est\xE1 ocupado: " + c.guest_name + ", del " + c.check_in + " al " + (c.check_out || c.check_in) + ".";
+}
+__name(chaletClash, "chaletClash");
 async function ensureIcalFeeds(env) {
   const existing = await env.DB.prepare("SELECT chalet, platform FROM ical_feeds").all();
   const have = new Set((existing.results || []).map((r) => r.chalet + ":" + r.platform));
@@ -6135,7 +6179,11 @@ async function syncIcalFeed(env, feed) {
       }
     }
     for (const [uid, r] of existing) {
-      if (!seen.has(uid) && (r.check_out || r.check_in) > today) stmts.push(env.DB.prepare("DELETE FROM reservations WHERE id = ?").bind(r.id));
+      if (!seen.has(uid) && (r.check_out || r.check_in) > today) {
+        // Si ya tiene abonos no se borra: queda cancelada, para devolver o decidir qu\xE9 hacer con esa plata.
+        stmts.push(env.DB.prepare("UPDATE reservations SET status = 'cancelada', ical_feed_id = NULL, external_uid = NULL, updated_at = ? WHERE id = ? AND id IN (SELECT reservation_id FROM reservation_payments)").bind(nowIso, r.id));
+        stmts.push(env.DB.prepare("DELETE FROM reservations WHERE id = ? AND id NOT IN (SELECT reservation_id FROM reservation_payments)").bind(r.id));
+      }
     }
     stmts.push(env.DB.prepare("UPDATE ical_feeds SET last_sync_at = ?, last_status = 'ok', last_error = '', events_count = ?, updated_at = ? WHERE id = ?").bind(nowIso, events.length, nowIso, feed.id));
     for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
@@ -10707,7 +10755,10 @@ var worker_default = {
           }
           const nowIso = new Date().toISOString();
           await env.DB.prepare("UPDATE ical_feeds SET import_url = ?, last_status = '', last_error = '', updated_at = ? WHERE id = ?").bind(importUrl, nowIso, feed.id).run();
-          if (!importUrl) await env.DB.prepare("DELETE FROM reservations WHERE ical_feed_id = ?").bind(feed.id).run();
+          if (!importUrl) {
+            await env.DB.prepare("DELETE FROM reservations WHERE ical_feed_id = ? AND id NOT IN (SELECT reservation_id FROM reservation_payments)").bind(feed.id).run();
+            await env.DB.prepare("UPDATE reservations SET ical_feed_id = NULL, external_uid = NULL WHERE ical_feed_id = ?").bind(feed.id).run();
+          }
           await logAudit(env, authUser, { action: "ical_feed_updated", category: "reservations", targetLabel: ICAL_CHALETS[feed.chalet] + " \xB7 " + ICAL_PLATFORMS[feed.platform], details: importUrl ? "Calendario conectado" : "Calendario desconectado" });
           const result = importUrl ? await syncIcalFeed(env, { ...feed, import_url: importUrl, last_sync_at: null }) : { ok: true };
           return json({ ok: true, result }, 200, cors);
@@ -12462,8 +12513,8 @@ var worker_default = {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
-        const res = await env.DB.prepare("SELECT * FROM reservations ORDER BY check_in DESC, created_at DESC LIMIT 200").all();
-        return json({ ok: true, reservations: res.results || [] }, 200, cors);
+        const rows = (await env.DB.prepare("SELECT * FROM reservations ORDER BY check_in DESC, created_at DESC LIMIT 200").all()).results || [];
+        return json({ ok: true, reservations: authUser.canManageReservations ? await withPayments(env, rows) : rows }, 200, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_res_get_error", message: String(err) }));
         return json({ ok: false, error: "Error cargando reservas." }, 500, cors);
@@ -12488,21 +12539,44 @@ var worker_default = {
         const totalCop = Math.max(0, Math.round(Number(body?.totalCop) || 0));
         const notes = String(body?.notes || "").trim().slice(0, 600);
         if (!spaceName || !guestName || !checkIn) return json({ ok: false, error: "Completa espacio, nombre del hu\xE9sped y fecha." }, 400, cors);
+        if (!isIsoDate(checkIn) || checkOut && !isIsoDate(checkOut)) return json({ ok: false, error: "Revisa las fechas." }, 400, cors);
+        if (checkOut && checkOut <= checkIn) return json({ ok: false, error: "La salida tiene que ser despu\xE9s de la llegada." }, 400, cors);
+        const deposit = body?.deposit ? await cleanPayment(env, { isIsoDate }, { ...body.deposit, kind: "abono" }, todayBogotaIso()) : null;
+        if (deposit?.error) return json({ ok: false, error: deposit.error }, 400, cors);
+        if (deposit && status === "cancelada") return json({ ok: false, error: "Una reserva cancelada no puede recibir abonos." }, 400, cors);
+        if (deposit && type === "chalet" && !totalCop) return json({ ok: false, error: "Escribe el valor total de la reserva." }, 400, cors);
+        if (deposit && totalCop && deposit.amount > totalCop) return json({ ok: false, error: "El abono no puede ser mayor que el valor de la reserva." }, 400, cors);
+        if (!body?.allowClash) {
+          const clash = await chaletClash(env, { type, status, space: spaceName, checkIn, checkOut }, "");
+          if (clash) return json({ ok: false, clash: true, error: clash }, 409, cors);
+        }
         const nowIso = (/* @__PURE__ */ new Date()).toISOString();
         const id = makeId("rsv");
-        await env.DB.prepare(
+        const insert = env.DB.prepare(
           "INSERT INTO reservations (id, type, space_name, guest_name, guest_contact, guests_count, check_in, check_out, time_slot, source, status, total_cop, notes, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-        ).bind(id, type, spaceName, guestName, guestContact, guestsCount, checkIn, checkOut, timeSlot, source, status, totalCop, notes, authUser.id, nowIso, nowIso).run();
+        ).bind(id, type, spaceName, guestName, guestContact, guestsCount, checkIn, checkOut, timeSlot, source, status, totalCop, notes, authUser.id, nowIso, nowIso);
+        await env.DB.batch([insert, ...(deposit ? [firstPaymentStmt(env, { makeId }, authUser, id, deposit, nowIso)] : [])]);
         await logAudit(env, authUser, {
           action: "reservation_created",
           category: "reservations",
           targetLabel: spaceName + " \xB7 " + guestName,
-          details: checkIn + (checkOut ? " a " + checkOut : "") + (timeSlot ? " (" + timeSlot + ")" : "") + " \xB7 " + source
+          details: checkIn + (checkOut ? " a " + checkOut : "") + (timeSlot ? " (" + timeSlot + ")" : "") + " \xB7 " + source + (deposit ? " \xB7 abon\xF3 $ " + new Intl.NumberFormat("es-CO").format(deposit.amount) : "")
         });
         return json({ ok: true, id }, 201, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_res_create_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo guardar la reserva." }, 500, cors);
+      }
+    }
+    if (/^\/api\/reservations\/[A-Za-z0-9_-]+\/payments(\/|$)/.test(url.pathname)) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageReservations) return json({ ok: false, error: "No autorizado." }, 403, cors);
+        return await handleReservationPayments(request, env, url, cors, authUser, { json, makeId, isIsoDate, todayBogotaIso, logAudit });
+      } catch (err) {
+        console.error(JSON.stringify({ event: "reservation_payment_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo guardar el pago." }, 500, cors);
       }
     }
     const resMatch = url.pathname.match(/^\/api\/reservations\/([A-Za-z0-9_-]+)$/);
@@ -12526,6 +12600,18 @@ var worker_default = {
         const nextSource = ["directo", "airbnb", "booking", "whatsapp", "instagram"].includes(body?.source) ? body.source : existing.source;
         const nextTotal = body?.totalCop !== void 0 ? Math.max(0, Math.round(Number(body.totalCop) || 0)) : existing.total_cop;
         const nextNotes = body?.notes !== void 0 ? String(body.notes).trim().slice(0, 600) : existing.notes;
+        if (!nextSpace || !nextGuest) return json({ ok: false, error: "Completa espacio, nombre del hu\xE9sped y fecha." }, 400, cors);
+        const moved = nextSpace !== existing.space_name || nextCheckIn !== existing.check_in || nextCheckOut !== existing.check_out;
+        if (moved && (!isIsoDate(nextCheckIn) || nextCheckOut && !isIsoDate(nextCheckOut))) return json({ ok: false, error: "Revisa las fechas." }, 400, cors);
+        if (moved && nextCheckOut && nextCheckOut <= nextCheckIn) return json({ ok: false, error: "La salida tiene que ser despu\xE9s de la llegada." }, 400, cors);
+        if (nextTotal !== existing.total_cop) {
+          const { paid } = await reservationMoney(env, id);
+          if (paid > nextTotal && (nextTotal || existing.type === "chalet")) return json({ ok: false, error: "Ya hay $ " + new Intl.NumberFormat("es-CO").format(paid) + " abonados: el valor no puede ser menor." }, 409, cors);
+        }
+        if ((moved || existing.status === "cancelada" && nextStatus !== "cancelada") && !body?.allowClash) {
+          const clash = await chaletClash(env, { type: existing.type, status: nextStatus, space: nextSpace, checkIn: nextCheckIn, checkOut: nextCheckOut }, id);
+          if (clash) return json({ ok: false, clash: true, error: clash }, 409, cors);
+        }
         await env.DB.prepare(
           "UPDATE reservations SET space_name = ?, guest_name = ?, guest_contact = ?, guests_count = ?, check_in = ?, check_out = ?, time_slot = ?, source = ?, status = ?, total_cop = ?, notes = ?, updated_at = ? WHERE id = ?"
         ).bind(nextSpace, nextGuest, nextContact, nextGuests, nextCheckIn, nextCheckOut, nextTimeSlot, nextSource, nextStatus, nextTotal, nextNotes, (/* @__PURE__ */ new Date()).toISOString(), id).run();
@@ -12548,7 +12634,8 @@ var worker_default = {
         if (!authUser.canManageReservations) return json({ ok: false, error: "No autorizado." }, 403, cors);
         const existing = await env.DB.prepare("SELECT space_name, guest_name FROM reservations WHERE id = ? LIMIT 1").bind(resMatch[1]).first();
         if (!existing) return json({ ok: false, error: "Reserva no encontrada." }, 404, cors);
-        await env.DB.prepare("DELETE FROM reservations WHERE id = ?").bind(resMatch[1]).run();
+        const gone = await env.DB.prepare("DELETE FROM reservations WHERE id = ? AND id NOT IN (SELECT reservation_id FROM reservation_payments)").bind(resMatch[1]).run();
+        if (!gone.meta.changes) return json({ ok: false, error: "Esta reserva tiene pagos registrados: no se borra. C\xE1mbiala a Cancelada." }, 409, cors);
         await logAudit(env, authUser, {
           action: "reservation_deleted",
           category: "reservations",

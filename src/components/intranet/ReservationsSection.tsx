@@ -10,6 +10,8 @@ import {
   Trash2,
   Users,
   UtensilsCrossed,
+  CircleDollarSign,
+  Pencil,
 } from "lucide-react";
 import {
   PAZIONART_SPACES,
@@ -18,6 +20,7 @@ import {
   formatShortDate,
   getTodayBogota,
   intranetFetch,
+  IntranetApiError,
   type PazionartUser,
   type ReservationItem,
 } from "@/lib/intranet";
@@ -26,6 +29,8 @@ import ReservationPricePanel from "./ReservationPricePanel";
 import GuestMessagesPanel from "./GuestMessagesPanel";
 import GuestRegistryPanel from "./GuestRegistryPanel";
 import SeasonsPanel from "./SeasonsPanel";
+import { ReservationFormModal, ReservationPaymentsModal, balanceOf } from "./ReservationDialogs";
+import { outline } from "./talentUi";
 
 interface ReservationsSectionProps {
   user: PazionartUser;
@@ -39,25 +44,13 @@ export default function ReservationsSection({
   const [reservations, setReservations] = useState<ReservationItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
 
   const [filterType, setFilterType] = useState<"all" | "chalet" | "restaurante">("all");
   const [filterStatus, setFilterStatus] = useState<string>("all");
-  const [showForm, setShowForm] = useState(false);
 
-  // Formulario nueva reserva
-  const [type, setType] = useState<"chalet" | "restaurante">("chalet");
-  const [spaceName, setSpaceName] = useState<string>(PAZIONART_SPACES.chalet[0].name);
-  const [guestName, setGuestName] = useState("");
-  const [guestContact, setGuestContact] = useState("");
-  const [guestsCount, setGuestsCount] = useState(2);
-  const [checkIn, setCheckIn] = useState(getTodayBogota());
-  const [checkOut, setCheckOut] = useState("");
-  const [timeSlot, setTimeSlot] = useState("15:00");
-  const [source, setSource] = useState<ReservationItem["source"]>("directo");
-  const [status, setStatus] = useState<ReservationItem["status"]>("confirmada");
-  const [totalCop, setTotalCop] = useState<string>("280000");
-  const [notes, setNotes] = useState("");
+  // Ventanas: «nueva» crea una reserva; los pagos se siguen por id para que se actualicen al recargar.
+  const [editing, setEditing] = useState<ReservationItem | "nueva" | null>(null);
+  const [payingId, setPayingId] = useState<string | null>(null);
 
   const surface = isLight
     ? "bg-white border-[#1A2219]/10 text-[#1A2219]"
@@ -110,76 +103,33 @@ export default function ReservationsSection({
     };
   }, []);
 
-  const handleTypeChange = (nextType: "chalet" | "restaurante") => {
-    setType(nextType);
-    const first = PAZIONART_SPACES[nextType][0];
-    setSpaceName(first.name);
-    setTotalCop(first.rate ? String(first.rate) : "");
-    setTimeSlot(nextType === "chalet" ? "15:00" : "19:30");
-  };
-
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
+  const handleStatusChange = async (id: string, nextStatus: ReservationItem["status"], allowClash = false): Promise<void> => {
     setError(null);
-    try {
-      await intranetFetch("/api/reservations", {
-        method: "POST",
-        body: JSON.stringify({
-          type,
-          spaceName,
-          guestName,
-          guestContact,
-          guestsCount,
-          checkIn,
-          checkOut: type === "chalet" ? checkOut || null : null,
-          timeSlot,
-          source,
-          status,
-          totalCop: Number(totalCop) || 0,
-          notes,
-        }),
-      });
-      setGuestName("");
-      setGuestContact("");
-      setNotes("");
-      setShowForm(false);
-      await loadReservations();
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "No se pudo guardar la reserva."
-      );
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleStatusChange = async (
-    id: string,
-    nextStatus: ReservationItem["status"]
-  ) => {
     try {
       await intranetFetch(`/api/reservations/${encodeURIComponent(id)}`, {
         method: "PATCH",
-        body: JSON.stringify({ status: nextStatus }),
+        body: JSON.stringify({ status: nextStatus, ...(allowClash ? { allowClash: true } : {}) }),
       });
       await loadReservations();
     } catch (err) {
+      if (err instanceof IntranetApiError && err.data.clash && !allowClash && window.confirm(`${err.message}\n\n¿Guardar de todas formas?`)) return handleStatusChange(id, nextStatus, true);
       setError(err instanceof Error ? err.message : "No se pudo actualizar.");
     }
   };
 
-  const handleDelete = async (id: string) => {
+  const handleDelete = async (r: ReservationItem) => {
+    if (!window.confirm(`¿Eliminar la reserva de ${r.guest_name}?`)) return;
+    setError(null);
     try {
-      await intranetFetch(`/api/reservations/${encodeURIComponent(id)}`, {
-        method: "DELETE",
-      });
+      await intranetFetch(`/api/reservations/${encodeURIComponent(r.id)}`, { method: "DELETE" });
       await loadReservations();
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo eliminar.");
     }
   };
 
+  const paying = reservations.find((r) => r.id === payingId);
+  const tone = { isLight, muted, surface: subSurface, field: inputCls };
   const today = getTodayBogota();
   const chaletsToday = PAZIONART_SPACES.chalet.map((ch) => {
     const active = reservations.find(
@@ -230,11 +180,11 @@ export default function ReservationsSection({
         {user.canManageReservations && (
           <button
             type="button"
-            onClick={() => setShowForm(!showForm)}
+            onClick={() => setEditing("nueva")}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] text-xs font-semibold cursor-pointer self-start sm:self-auto"
           >
             <Plus className="w-4 h-4" />
-            {showForm ? "Cerrar formulario" : "Registrar reserva"}
+            Registrar reserva
           </button>
         )}
       </div>
@@ -285,201 +235,6 @@ export default function ReservationsSection({
         <div className="p-3 rounded-xl bg-red-500/12 border border-red-500/25 text-xs text-red-400">
           {error}
         </div>
-      )}
-
-      {/* Formulario crear reserva */}
-      {showForm && user.canManageReservations && (
-        <form
-          onSubmit={handleCreate}
-          className={`rounded-2xl border p-5 space-y-4 ${surface}`}
-        >
-          <div className="flex items-center justify-between gap-3 flex-wrap">
-            <p className="text-sm font-semibold">Nueva reserva interna</p>
-            <div className={`inline-flex p-1 rounded-xl border ${subSurface}`}>
-              <button
-                type="button"
-                onClick={() => handleTypeChange("chalet")}
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
-                  type === "chalet"
-                    ? "bg-[#8D996E] text-[#151D14]"
-                    : muted
-                }`}
-              >
-                <Home className="w-3.5 h-3.5" /> Chalet
-              </button>
-              <button
-                type="button"
-                onClick={() => handleTypeChange("restaurante")}
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
-                  type === "restaurante"
-                    ? "bg-[#A45D41] text-[#F5F2ED]"
-                    : muted
-                }`}
-              >
-                <UtensilsCrossed className="w-3.5 h-3.5" /> Restaurante
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            <select
-              value={spaceName}
-              onChange={(e) => {
-                setSpaceName(e.target.value);
-                const found = PAZIONART_SPACES[type].find(
-                  (s) => s.name === e.target.value
-                );
-                if (found && found.rate) setTotalCop(String(found.rate));
-              }}
-              className={`px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
-            >
-              {PAZIONART_SPACES[type].map((s) => (
-                <option key={s.name} value={s.name}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-
-            <input
-              type="text"
-              required
-              value={guestName}
-              onChange={(e) => setGuestName(e.target.value)}
-              placeholder="Nombre completo del huésped"
-              className={`px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
-            />
-
-            <input
-              type="text"
-              value={guestContact}
-              onChange={(e) => setGuestContact(e.target.value)}
-              placeholder="Celular / WhatsApp o correo"
-              className={`px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
-            />
-
-            <div>
-              <label className={`block text-[11px] mb-1 ${muted}`}>
-                {type === "chalet" ? "Check-in" : "Fecha de reserva"}
-              </label>
-              <input
-                type="date"
-                required
-                value={checkIn}
-                onChange={(e) => setCheckIn(e.target.value)}
-                className={`w-full px-3.5 py-2 rounded-xl border text-xs ${inputCls}`}
-              />
-            </div>
-
-            {type === "chalet" ? (
-              <div>
-                <label className={`block text-[11px] mb-1 ${muted}`}>
-                  Check-out
-                </label>
-                <input
-                  type="date"
-                  value={checkOut}
-                  onChange={(e) => setCheckOut(e.target.value)}
-                  className={`w-full px-3.5 py-2 rounded-xl border text-xs ${inputCls}`}
-                />
-              </div>
-            ) : (
-              <div>
-                <label className={`block text-[11px] mb-1 ${muted}`}>
-                  Hora
-                </label>
-                <input
-                  type="time"
-                  value={timeSlot}
-                  onChange={(e) => setTimeSlot(e.target.value)}
-                  className={`w-full px-3.5 py-2 rounded-xl border text-xs ${inputCls}`}
-                />
-              </div>
-            )}
-
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className={`block text-[11px] mb-1 ${muted}`}>
-                  Personas
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={80}
-                  value={guestsCount}
-                  onChange={(e) => setGuestsCount(Number(e.target.value) || 1)}
-                  className={`w-full px-3 py-2 rounded-xl border text-xs ${inputCls}`}
-                />
-              </div>
-              <div>
-                <label className={`block text-[11px] mb-1 ${muted}`}>
-                  Valor (COP)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  step={10000}
-                  value={totalCop}
-                  onChange={(e) => setTotalCop(e.target.value)}
-                  placeholder="0"
-                  className={`w-full px-3 py-2 rounded-xl border text-xs ${inputCls}`}
-                />
-              </div>
-            </div>
-
-            <select
-              value={source}
-              onChange={(e) =>
-                setSource(e.target.value as ReservationItem["source"])
-              }
-              className={`px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
-            >
-              <option value="directo">Canal: Directo / Web</option>
-              <option value="whatsapp">Canal: WhatsApp</option>
-              <option value="airbnb">Canal: Airbnb</option>
-              <option value="booking">Canal: Booking</option>
-              <option value="instagram">Canal: Instagram</option>
-            </select>
-
-            <select
-              value={status}
-              onChange={(e) =>
-                setStatus(e.target.value as ReservationItem["status"])
-              }
-              className={`px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
-            >
-              {Object.entries(RESERVATION_STATUS_LABELS).map(([k, v]) => (
-                <option key={k} value={k}>
-                  Estado: {v}
-                </option>
-              ))}
-            </select>
-
-            <input
-              type="text"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Notas (decoración, alergias, horario llegada...)"
-              className={`px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
-            />
-          </div>
-
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setShowForm(false)}
-              className={`px-4 py-2 rounded-xl border text-xs cursor-pointer ${subSurface}`}
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="px-4 py-2 rounded-xl bg-[#8D996E] text-[#151D14] text-xs font-semibold cursor-pointer disabled:opacity-50"
-            >
-              {saving ? "Guardando..." : "Guardar reserva"}
-            </button>
-          </div>
-        </form>
       )}
 
       {/* Filtros */}
@@ -578,14 +333,30 @@ export default function ReservationsSection({
                   )}
                 </div>
 
+                {user.canManageReservations && (r.paid_cop || 0) > 0 && (
+                  <p className="text-xs flex flex-wrap gap-x-3 tabular-nums">
+                    <span>Abonado <b>{formatCop(r.paid_cop || 0)}</b></span>
+                    {r.status === "cancelada" ? null : r.total_cop > 0 && balanceOf(r) === 0 ? (
+                      <span className="font-semibold text-emerald-500">Pagada</span>
+                    ) : r.total_cop > 0 ? (
+                      <span className="text-amber-500">Saldo <b>{formatCop(balanceOf(r))}</b></span>
+                    ) : null}
+                  </p>
+                )}
+
                 {r.notes && (
                   <p className={`text-xs pt-1 ${muted}`}>Nota: <Bold text={r.notes} /></p>
                 )}
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 {user.canManageReservations ? (
                   <>
+                    {!(r.created_by === "ical" && r.guest_name.startsWith("Bloqueo ")) && (
+                      <button type="button" onClick={() => setPayingId(r.id)} className={outline}>
+                        <CircleDollarSign className="w-4 h-4" /> {r.status === "cancelada" || (r.total_cop > 0 && balanceOf(r) === 0) ? "Ver pagos" : "Registrar pago"}
+                      </button>
+                    )}
                     <select
                       value={r.status}
                       onChange={(e) =>
@@ -602,9 +373,12 @@ export default function ReservationsSection({
                         </option>
                       ))}
                     </select>
+                    <button type="button" onClick={() => setEditing(r)} title="Editar reserva" aria-label="Editar reserva" className={`p-2 rounded-lg cursor-pointer hover:bg-[#8D996E]/15 ${muted}`}>
+                      <Pencil className="w-4 h-4" />
+                    </button>
                     <button
                       type="button"
-                      onClick={() => handleDelete(r.id)}
+                      onClick={() => void handleDelete(r)}
                       title="Eliminar reserva"
                       className="p-2 rounded-lg text-red-400 hover:bg-red-500/12 cursor-pointer"
                     >
@@ -621,6 +395,15 @@ export default function ReservationsSection({
           ))}
         </div>
       )}
+      {editing && (
+        <ReservationFormModal
+          reservation={editing === "nueva" ? null : editing}
+          tone={tone}
+          onClose={() => setEditing(null)}
+          onSaved={() => { setEditing(null); void loadReservations(); }}
+        />
+      )}
+      {paying && <ReservationPaymentsModal key={paying.id} reservation={paying} tone={tone} onClose={() => setPayingId(null)} onChanged={loadReservations} />}
     </div>
   );
 }

@@ -427,6 +427,25 @@ export interface ReservationItem {
   created_by: string;
   created_at: string;
   ical_feed_id?: string | null;
+  /** Solo llegan a quien administra reservas. */
+  payments?: ReservationPayment[];
+  paid_cop?: number;
+  /** Lo abonado aquí que sigue sin devolver ni aplicar a una cuenta. */
+  held_cop?: number;
+  web_paid_cop?: number;
+}
+
+export interface ReservationPayment {
+  id: string;
+  kind: "abono" | "devolucion" | "aplicado";
+  paid_on: string;
+  amount_cop: number;
+  method: "efectivo" | "transferencia" | "tarjeta";
+  reference: string;
+  created_by_name: string;
+  voided_at: string | null;
+  voided_by_name: string | null;
+  void_reason: string | null;
 }
 
 export interface LibraryFileItem {
@@ -739,6 +758,10 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   ical_cross_detected: "Fechas cruzadas entre plataformas",
   reservation_updated: "Reserva actualizada",
   reservation_deleted: "Reserva eliminada",
+  reservation_payment: "Abono de reserva registrado",
+  reservation_refund: "Devolución de reserva registrada",
+  reservation_deposit_applied: "Abono aplicado a la cuenta",
+  reservation_payment_voided: "Pago de reserva anulado",
   file_uploaded: "Documento agregado",
   file_deleted: "Documento eliminado",
   content_uploaded: "Pieza subida a la Biblioteca de contenido",

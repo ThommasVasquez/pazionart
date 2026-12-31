@@ -107,6 +107,13 @@ export function demoRows(today, nowIso) {
       i = to + (rnd() < 0.55 ? 0 : 1 + Math.floor(rnd() * 3));
     }
   });
+  // Las reservas directas abonan la mitad al reservar y pagan el resto al llegar.
+  stays.filter((s) => !["airbnb", "booking"].includes(s.source)).forEach((s, i) => {
+    const pay = (day, amount, method, reference) => add("reservation_payments", { id: id("rpay"), reservation_id: s.id, kind: "abono", paid_on: d(day), amount_cop: amount, method, reference, created_by: L, created_by_name: NAME[L], created_at: t(day, "10:05") });
+    const half = Math.round(s.total_cop / 2);
+    pay(Math.min(s.from, 0) - 6, half, "transferencia", "Nequi");
+    if (s.from < 0) pay(s.from, s.total_cop - half, i % 3 ? "transferencia" : "tarjeta", "");
+  });
   const future = stays.filter((s) => s.from > 3);
   if (future[0]) future[0].notes = "Celebran aniversario";
   [[0, "Mesa para la familia Bernal", 6, "7:00 p. m."], [0, "Carolina Mejía", 2, "8:00 p. m."], [1, "Grupo de ciclistas", 12, "12:30 p. m."], [3, "Cumpleaños de Tomás", 9, "7:30 p. m."]].forEach(([dd, guest_name, guests_count, time_slot]) => add("reservations", { id: id("rsv"), type: "restaurante", space_name: "Restaurante", guest_name, guest_contact: "3000001234", guests_count, check_in: d(dd), check_out: null, time_slot, source: "whatsapp", status: "confirmada", total_cop: 0, notes: "", created_by: L, created_at: t(-2, "10:00"), updated_at: t(-2, "10:00") }));
