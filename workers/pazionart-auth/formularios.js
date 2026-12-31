@@ -65,3 +65,54 @@ export function runForm(schema, answers) {
 export function publicSchema(schema) {
   return list(schema).map((f) => (Array.isArray(f?.rules) ? { ...f, rules: f.rules.filter((r) => r?.action !== "notify") } : f));
 }
+
+// ---- Link propio: pazionart.com/<slug> (lo atiende functions/[slug].js en el sitio) ----
+const SITE = "https://pazionart.com";
+/** Direcciones del sitio. Aparte se le pregunta al sitio en vivo, por si después se crean otras. */
+const TAKEN = new Set((
+  "intranet carta chalets restaurante registro huesped reunion subir formulario verificar reserva-confirmada cena-fotos logo " +
+  "politica-de-cookies politica-de-privacidad api images brand og cena-modal index 404 not-found admin login"
+).split(" "));
+
+/** «Encuesta de Navidad» → «encuesta-de-navidad» */
+export function cleanSlug(raw) {
+  return String(raw || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "");
+}
+
+/** Por qué no se puede usar ese link; null si está libre. */
+async function slugProblem(env, slug, formId) {
+  if (slug.length < 3) return "El link debe tener al menos 3 letras o números.";
+  if (TAKEN.has(slug)) return "Ese link ya lo usa una página del sitio. Prueba con otro.";
+  const other = await env.DB.prepare("SELECT id, title FROM forms WHERE slug = ? LIMIT 1").bind(slug).first();
+  if (other) return other.id === formId ? null : "Ese link ya lo usa el formulario «" + other.title + "».";
+  try {
+    const res = await fetch(SITE + "/" + slug, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(4000) });
+    if (res.status < 400) return "Ese link ya lo usa una página del sitio. Prueba con otro.";
+  } catch { /* si el sitio no contesta, queda la lista de arriba */ }
+  return null;
+}
+
+/** /api/forms/:id/slug — GET ?value= dice si está libre; PUT { slug } lo cambia ("" lo quita). */
+export async function handleFormSlug(request, env, form, reply) {
+  if (request.method === "GET") {
+    const slug = cleanSlug(new URL(request.url).searchParams.get("value"));
+    const problem = await slugProblem(env, slug, form.id);
+    return reply({ ok: true, slug, free: !problem, reason: problem || "" }, 200);
+  }
+  if (request.method !== "PUT") return reply({ ok: false, error: "Solicitud no válida." }, 400);
+  const raw = String((await request.json().catch(() => ({})))?.slug || "").trim();
+  const slug = cleanSlug(raw);
+  if (raw) {
+    const problem = await slugProblem(env, slug, form.id);
+    if (problem) return reply({ ok: false, error: problem }, 409);
+  }
+  try {
+    await env.DB.prepare("UPDATE forms SET slug = ?, updated_at = ? WHERE id = ?").bind(slug || null, new Date().toISOString(), form.id).run();
+  } catch (err) {
+    // Dos personas lo pidieron a la vez: la base solo acepta a la primera.
+    if (/UNIQUE/i.test(String(err))) return reply({ ok: false, error: "Ese link ya lo usa otro formulario." }, 409);
+    throw err;
+  }
+  return reply({ ok: true, slug: slug || null }, 200);
+}

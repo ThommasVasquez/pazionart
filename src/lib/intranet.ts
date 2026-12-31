@@ -2045,6 +2045,8 @@ export type FormStatus = "draft" | "open" | "closed";
 export interface FormSummary {
   id: string;
   token: string;
+  /** Link propio: pazionart.com/<slug>. */
+  slug: string | null;
   title: string;
   description: string;
   status: FormStatus;
@@ -2056,6 +2058,8 @@ export interface FormSummary {
 export interface FormDef {
   id: string;
   token: string;
+  /** Link propio: pazionart.com/<slug>. */
+  slug: string | null;
   title: string;
   description: string;
   schema: FormField[];
@@ -2064,6 +2068,14 @@ export interface FormDef {
   created_at: string;
   updated_at: string;
   response_count: number;
+}
+/** Link para responder: el propio si tiene; si no, el largo (que siempre funciona). */
+export function formLink(form: { token: string; slug: string | null }): string {
+  return `${window.location.origin}/${form.slug || `formulario?f=${form.token}`}`;
+}
+/** Así queda el link que se escribe: sin tildes, espacios ni mayúsculas (igual que en el servidor). */
+export function cleanFormSlug(raw: string): string {
+  return raw.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "");
 }
 export interface FormResponseRow {
   id: string;

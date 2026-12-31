@@ -3,6 +3,7 @@
 import Bold from "./Bold";
 import FormRules from "./FormRules";
 import FormShare from "./FormShare";
+import FormSlug from "./FormSlug";
 import { useCallback, useEffect, useState } from "react";
 import {
   ArrowLeft,
@@ -24,6 +25,7 @@ import {
 import {
   intranetFetch,
   formatDateTimeBogota,
+  formLink,
   type FormDef,
   type FormField,
   type FormFieldType,
@@ -76,7 +78,7 @@ export default function FormsManager({ isLight }: { isLight: boolean }) {
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
-  const [sharing, setSharing] = useState<{ title: string; token: string } | null>(null);
+  const [sharing, setSharing] = useState<{ title: string; token: string; slug: string | null } | null>(null);
   const closeShare = useCallback(() => setSharing(null), []);
   const shareBox = sharing && <FormShare {...sharing} isLight={isLight} onClose={closeShare} />;
 
@@ -204,8 +206,7 @@ export default function FormsManager({ isLight }: { isLight: boolean }) {
     setSchema(copy);
   };
 
-  const copyLink = (token: string) => {
-    const url = `${window.location.origin}/formulario?f=${token}`;
+  const copyLink = (url: string) => {
     navigator.clipboard?.writeText(url).then(() => {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
@@ -268,7 +269,7 @@ export default function FormsManager({ isLight }: { isLight: boolean }) {
                     <BarChart3 className="w-4 h-4" /> Respuestas
                   </button>
                   {f.status === "open" && (
-                    <button type="button" onClick={() => setSharing({ title: f.title, token: f.token })} className={btn}>
+                    <button type="button" onClick={() => setSharing({ title: f.title, token: f.token, slug: f.slug })} className={btn}>
                       <Share2 className="w-4 h-4" /> Compartir
                     </button>
                   )}
@@ -413,7 +414,7 @@ export default function FormsManager({ isLight }: { isLight: boolean }) {
   }
 
   // =================== EDICIÓN (constructor) ===================
-  const link = `${typeof window !== "undefined" ? window.location.origin : ""}/formulario?f=${current.token}`;
+  const link = formLink(current);
   return (
     <div className="space-y-4">
       {/* Barra superior */}
@@ -466,16 +467,17 @@ export default function FormsManager({ isLight }: { isLight: boolean }) {
             <>
               <Link2 className="w-4 h-4" />
               <span className="font-mono break-all">{link}</span>
-              <button type="button" onClick={() => copyLink(current.token)} className={`${btn} !py-1`}>
+              <button type="button" onClick={() => copyLink(link)} className={`${btn} !py-1`}>
                 {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />} {copied ? "Copiado" : "Copiar"}
               </button>
-              <button type="button" onClick={() => setSharing({ title: current.title, token: current.token })} className={`${btn} !py-1`}>
+              <button type="button" onClick={() => setSharing({ title: current.title, token: current.token, slug: current.slug })} className={`${btn} !py-1`}>
                 <Share2 className="w-3.5 h-3.5" /> Compartir
               </button>
             </>
           ) : (
             <span>Pon el formulario en «Abierto» para obtener el link y recibir respuestas.</span>
           )}
+          <FormSlug key={current.id} formId={current.id} slug={current.slug} isLight={isLight} onSaved={(slug) => setCurrent((c) => (c ? { ...c, slug } : c))} />
           {savedAt && <span className="ml-auto">Guardado ✓</span>}
         </div>
       </div>

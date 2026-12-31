@@ -137,6 +137,7 @@ async function blockedAction(request, path) {
   if (path.startsWith("/api/ical")) return "En modo invitado no se conectan calendarios de Airbnb o Booking.";
   // La contraseña no puede quedar escrita en un cambio por aprobar.
   if (/^\/api\/content\/folders\/[^/]+\/password$/.test(path)) return "En modo invitado no se ponen contraseñas a las carpetas.";
+  if (/^\/api\/forms\/[^/]+\/slug$/.test(path)) return "En modo invitado no se cambian los links de los formularios.";
   if (await hasFiles(request)) return NO_FILES;
   return null;
 }

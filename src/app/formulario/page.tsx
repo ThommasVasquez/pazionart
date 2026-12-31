@@ -12,6 +12,7 @@ import { runForm } from "@/lib/formLogic";
 import Bold from "@/components/intranet/Bold";
 
 interface PublicForm {
+  token: string;
   title: string;
   description: string;
   schema: FormField[];
@@ -20,7 +21,14 @@ type AnswerMap = Record<string, string | string[]>;
 
 function FormularioInner() {
   const params = useSearchParams();
-  const token = params.get("f") || "";
+  // El link propio (pazionart.com/mi-encuesta) muestra esta misma página: el formulario va en la dirección.
+  const [query] = useState(() => {
+    if (typeof window === "undefined") return "";
+    const token = params.get("f");
+    if (token) return `t=${encodeURIComponent(token)}`;
+    const slug = window.location.pathname.replace(/^\/+|\/+$/g, "");
+    return slug && slug !== "formulario" ? `s=${encodeURIComponent(slug)}` : "";
+  });
   const { theme } = usePreferences();
   const isLight = theme === "light";
 
@@ -33,7 +41,7 @@ function FormularioInner() {
 
   useEffect(() => {
     let active = true;
-    if (!token) {
+    if (!query) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- sin enlace no hay nada que cargar
       setLoading(false);
       setLoadError("Este enlace no es válido.");
@@ -41,7 +49,7 @@ function FormularioInner() {
     }
     (async () => {
       try {
-        const res = await fetch(`${AUTH_API_BASE}/api/public/form?t=${encodeURIComponent(token)}`);
+        const res = await fetch(`${AUTH_API_BASE}/api/public/form?${query}`);
         const data = (await res.json().catch(() => ({}))) as { ok?: boolean; form?: PublicForm; error?: string };
         if (!active) return;
         if (!res.ok || !data.ok || !data.form) {
@@ -58,7 +66,7 @@ function FormularioInner() {
     return () => {
       active = false;
     };
-  }, [token]);
+  }, [query]);
 
   const page = isLight ? "bg-[#F5F2ED] text-[#1A2219]" : "bg-[#212B20] text-[#F5F2ED]";
   const card = isLight ? "bg-white border-[#1A2219]/10" : "bg-[#1B251A] border-[#8D996E]/20";
@@ -97,7 +105,7 @@ function FormularioInner() {
       const res = await fetch(`${AUTH_API_BASE}/api/public/form/submit`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, answers: Object.fromEntries(Object.entries(answers).filter(([id]) => run.visible.has(id))) }),
+        body: JSON.stringify({ token: form?.token, answers: Object.fromEntries(Object.entries(answers).filter(([id]) => run.visible.has(id))) }),
       });
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
       if (!res.ok || !data.ok) throw new Error(data.error || "No se pudo enviar.");
