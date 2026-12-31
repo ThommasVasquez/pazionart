@@ -2,7 +2,7 @@
 
 import Bold from "./Bold";
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, AtSign, Bell, CalendarCheck, Wallet, Receipt, ShieldCheck, Wrench, CheckCheck, CheckSquare, Clapperboard, Eye, House, MessageCircle, PackageMinus, Smartphone, Video } from "lucide-react";
+import { AlertTriangle, AtSign, Bell, CalendarCheck, Wallet, HandCoins, Receipt, ShieldCheck, Wrench, CheckCheck, CheckSquare, Clapperboard, Eye, House, MessageCircle, PackageMinus, Smartphone, Video } from "lucide-react";
 import { timeAgo, type NotificationItem } from "@/lib/notifications";
 import { PazionartHeart } from "./ApazionaButton";
 
@@ -15,6 +15,7 @@ const KIND_ICON: Record<string, typeof Bell> = {
   reservation: CalendarCheck,
   payroll: Wallet,
   payables: Receipt,
+  receivables: HandCoins,
   maintenance: Wrench,
   compliance: ShieldCheck,
   inventory: PackageMinus,
@@ -153,6 +154,7 @@ const URGENT_KIND_LABEL: Record<string, string> = {
   inventory: "Inventario",
   meeting: "Reunión",
   payables: "Cuentas por pagar",
+  receivables: "Cobros a clientes",
   reservation: "Reserva",
 };
 

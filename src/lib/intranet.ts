@@ -13,7 +13,7 @@ export interface PazionartUser {
   avatarUrl?: string | null;
   jobTitle?: string;
   phone?: string;
-  notifyPrefs?: Partial<Record<"mention" | "task_assigned" | "task_done" | "comment" | "apaziona" | "content_assigned" | "reservation" | "payroll" | "payables" | "maintenance" | "compliance" | "inventory" | "chalet_order" | "chat", boolean>>;
+  notifyPrefs?: Partial<Record<"mention" | "task_assigned" | "task_done" | "comment" | "apaziona" | "content_assigned" | "reservation" | "payroll" | "payables" | "receivables" | "maintenance" | "compliance" | "inventory" | "chalet_order" | "chat", boolean>>;
   canChangeOwnPassword?: boolean;
   canManageUsers?: boolean;
   canManageTeam?: boolean;
@@ -633,6 +633,11 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   accounting_export: "Libros contables descargados",
   accounting_exogena_export: "Información exógena descargada",
   einvoice_read: "Factura electrónica leída",
+  quote_created: "Cotización creada",
+  quote_updated: "Cotización modificada",
+  quote_approved: "Cotización aprobada",
+  quote_rejected: "Cotización no aprobada",
+  quote_voided: "Cotización anulada",
   receivable_created: "Cuenta por cobrar registrada",
   receivable_payment: "Abono a cartera",
   receivable_voided: "Cuenta por cobrar anulada",

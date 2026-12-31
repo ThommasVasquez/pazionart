@@ -5,6 +5,7 @@ import { Ban, BookOpen, ChevronDown, ChevronRight, Download, Loader2, Lock, Plus
 import { formatCop, getApiBase, getStoredToken, getTodayBogota, intranetFetch } from "@/lib/intranet";
 import { LETTERHEAD_CSS, letterheadFoot, letterheadTop } from "@/lib/letterhead";
 import { AssetsTab, BankTab, ReceivablesTab } from "./FinanceTabs";
+import { QuotesTab } from "@/components/intranet/QuotesTab";
 
 interface Tone {
   isLight: boolean;
@@ -106,6 +107,7 @@ const TABS = [
   { id: "libros", label: "Libros" },
   { id: "estados", label: "Estados financieros" },
   { id: "impuestos", label: "Impuestos" },
+  { id: "cotizaciones", label: "Cotizaciones" },
   { id: "cartera", label: "Cartera" },
   { id: "bancos", label: "Bancos" },
   { id: "activos", label: "Activos fijos" },
@@ -182,6 +184,7 @@ export default function AccountingSection({ isLight }: { isLight: boolean }) {
       {tab === "estados" && <StatementsTab tone={tone} period={period} />}
       {tab === "impuestos" && <TaxesTab tone={tone} period={period} field={field} />}
       {tab === "cuentas" && <AccountsTab tone={tone} field={field} />}
+      {tab === "cotizaciones" && <QuotesTab tone={tone} field={field} />}
       {tab === "cartera" && <ReceivablesTab tone={tone} field={field} />}
       {tab === "bancos" && <BankTab tone={tone} field={field} period={period} />}
       {tab === "activos" && <AssetsTab tone={tone} field={field} />}

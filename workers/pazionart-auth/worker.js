@@ -4,6 +4,7 @@ import { handleDataProtection, runAutoBackup } from "./datos.js";
 import { handleSst, sstAttachmentLabel } from "./sst.js";
 import { handleEscnna, escnnaAttachmentLabel } from "./escnna.js";
 import { handleFinance } from "./finance.js";
+import { handlePublicBilling, isBillingReference, applyBillingPayment, remindReceivables } from "./cotizaciones.js";
 import { handleTalent, talentDaily } from "./talent.js";
 import { handleCareer } from "./career.js";
 import { handleFicha, fichaDaily } from "./ficha.js";
@@ -374,7 +375,7 @@ __name(registerRecipeSale, "registerRecipeSale");
 // Claves: secretos VAPID_PUBLIC_KEY (base64url, 65 bytes) y VAPID_PRIVATE_JWK.
 // ===========================================================================
 var PUSH_HOSTS = [/(^|\.)fcm\.googleapis\.com$/, /(^|\.)push\.apple\.com$/, /(^|\.)push\.services\.mozilla\.com$/, /(^|\.)notify\.windows\.com$/];
-var NOTIFY_PREF_KINDS = ["mention", "task_assigned", "comment", "apaziona", "content_assigned", "reservation", "payroll", "payables", "maintenance", "compliance", "inventory", "chalet_order", "chat", "task_done"];
+var NOTIFY_PREF_KINDS = ["mention", "task_assigned", "comment", "apaziona", "content_assigned", "reservation", "payroll", "payables", "receivables", "maintenance", "compliance", "inventory", "chalet_order", "chat", "task_done"];
 // Precios oficiales de reservas web (COP). Deben coincidir con lo que muestra la página.
 var WEB_BOOKING_PRICES = {
   susurros: { code: "SUSURR", label: "Chalet Susurros", full: 28e4, deposit: 14e4 },
@@ -3151,6 +3152,7 @@ var ASSISTANT_MANUAL = `GUÍA DE LA INTRANET DE PAZIONART (para responder "cómo
 - Manual corporativo [[library]]: documentos y políticas.
 - Nómina [[payroll]]: Dirección liquida quincenas (novedades, incapacidades, extras, propinas como pago no salarial, prestaciones). Cada persona ve "Mi ficha laboral" y sus desprendibles. Ahí está el reparto de propinas.
 - Reportes [[reports]] (solo Dirección): ventas, ocupación, gastos y resultado; presupuesto; botón "Excel para el contador".
+- Contabilidad [[accounting]]: libros, impuestos, bancos y activos. En la pestaña «Cotizaciones» se hace una cotización con ítems, impuesto, anticipo y vigencia; se envía por WhatsApp, correo o link; el cliente la aprueba y paga en línea con Wompi, y ahí mismo queda la cuenta por cobrar y su contabilidad. En «Cartera» están las cuentas por cobrar, con link de pago y recordatorio listo para enviar. La cotización no es factura electrónica.
 - Cuentas por pagar [[payables]] (solo Dirección): facturas de proveedores y servicios, abonos y recordatorios.
 - Vencimientos legales [[compliance]]: permisos, pólizas, RNT, etc., con aviso antes de vencer.
 - Bitácora [[audit]] y Permisos [[permissions]]: solo los ve Sergio; a nadie más le aparecen.
@@ -6187,6 +6189,7 @@ async function runNightlyAccounting(env) {
   return r;
 }
 __name(runNightlyAccounting, "runNightlyAccounting");
+var billingDeps = () => ({ json, sha256Hex, todayBogotaIso, addDaysIso, isIsoDate, notifyUsers, formatUser });
 var guestDeps = /* @__PURE__ */ __name(() => ({ json, corsHeaders, sha256Hex, makeId, authenticate, logAudit, todayBogotaIso, handle: worker_default.handleFetch, moduleBlock, notifyUsers, capLabels: PERMISSION_CAPS,
   // Quien aprueba los cambios de los invitados: el mismo que autoriza dispositivos.
   approverId: async (env) => (await env.DB.prepare("SELECT id FROM users WHERE email = ? AND role = 'admin' AND disabled = 0 LIMIT 1").bind(DEVICE_APPROVER_EMAIL).first())?.id || null,
@@ -6201,6 +6204,7 @@ var worker_default = {
     const sched = new Date(event.scheduledTime);
     if (sched.getUTCHours() === 13 && sched.getUTCMinutes() < 5) {
       ctx.waitUntil(remindPayables(env).catch((err) => console.error(JSON.stringify({ event: "payables_cron_error", message: String(err) }))));
+      ctx.waitUntil(remindReceivables(env, billingDeps()).catch((err) => console.error(JSON.stringify({ event: "receivables_cron_error", message: String(err) }))));
       ctx.waitUntil(remindTurnovers(env).catch((err) => console.error(JSON.stringify({ event: "turnovers_cron_error", message: String(err) }))));
       ctx.waitUntil(talentDaily(env, { todayBogotaIso, notifyUsers, managerIds: async (e) => ((await e.DB.prepare("SELECT * FROM users WHERE disabled = 0").all()).results || []).map((r) => formatUser(r)).filter((u) => u.canManagePayroll).map((u) => u.id) }).then((r) => console.log(JSON.stringify({ event: "talent_daily", ...r }))).catch((err) => console.error(JSON.stringify({ event: "talent_cron_error", message: String(err) }))));
       ctx.waitUntil(fichaDaily(env, { todayBogotaIso, notifyUsers, managerIds: async (e) => ((await e.DB.prepare("SELECT * FROM users WHERE disabled = 0").all()).results || []).map((r) => formatUser(r)).filter((u) => u.canManagePayroll).map((u) => u.id) }).then((r) => console.log(JSON.stringify({ event: "ficha_daily", ...r }))).catch((err) => console.error(JSON.stringify({ event: "ficha_cron_error", message: String(err) }))));
@@ -10805,6 +10809,14 @@ var worker_default = {
         return json({ ok: false, error: "Error con las temporadas." }, 500, cors);
       }
     }
+    if (url.pathname === "/api/public/cobro" || url.pathname.startsWith("/api/public/cobro/")) {
+      try {
+        return await handlePublicBilling(request, env, url, cors, billingDeps());
+      } catch (err) {
+        console.error(JSON.stringify({ event: "billing_error", message: String(err), stack: String(err?.stack || "").slice(0, 600) }));
+        return json({ ok: false, error: "No se pudo abrir el documento. Intenta de nuevo." }, 500, cors);
+      }
+    }
     if (request.method === "POST" && url.pathname === "/api/public/wompi/checkout") {
       try {
         if (!env.WOMPI_INTEGRITY_SECRET) {
@@ -10864,6 +10876,11 @@ var worker_default = {
         }
         const tx = evt?.data?.transaction;
         if (evt?.event !== "transaction.updated" || !tx?.reference) return json({ ok: true }, 200, cors);
+        // Pago de una cotizaci\xF3n o cuenta por cobrar (no es una reserva).
+        if (isBillingReference(tx.reference)) {
+          await applyBillingPayment(env, billingDeps(), tx);
+          return json({ ok: true }, 200, cors);
+        }
         const pay = await env.DB.prepare("SELECT * FROM web_payments WHERE reference = ? LIMIT 1").bind(String(tx.reference)).first();
         if (!pay) return json({ ok: true }, 200, cors);
         if (pay.status === "aprobado") return json({ ok: true }, 200, cors);
