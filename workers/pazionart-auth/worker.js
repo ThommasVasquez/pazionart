@@ -5,6 +5,7 @@ import { handleSst, sstAttachmentLabel } from "./sst.js";
 import { handleEscnna, escnnaAttachmentLabel } from "./escnna.js";
 import { handleFinance } from "./finance.js";
 import { handlePublicBilling, isBillingReference, applyBillingPayment, remindReceivables } from "./cotizaciones.js";
+import { remindRecurring } from "./proyeccion.js";
 import { handleTalent, talentDaily } from "./talent.js";
 import { handleCareer } from "./career.js";
 import { handleFicha, fichaDaily } from "./ficha.js";
@@ -3152,7 +3153,7 @@ var ASSISTANT_MANUAL = `GUÍA DE LA INTRANET DE PAZIONART (para responder "cómo
 - Manual corporativo [[library]]: documentos y políticas.
 - Nómina [[payroll]]: Dirección liquida quincenas (novedades, incapacidades, extras, propinas como pago no salarial, prestaciones). Cada persona ve "Mi ficha laboral" y sus desprendibles. Ahí está el reparto de propinas.
 - Reportes [[reports]] (solo Dirección): ventas, ocupación, gastos y resultado; presupuesto; botón "Excel para el contador".
-- Contabilidad [[accounting]]: libros, impuestos, bancos y activos. En la pestaña «Cotizaciones» se hace una cotización con ítems, impuesto, anticipo y vigencia; se envía por WhatsApp, correo o link; el cliente la aprueba y paga en línea con Wompi, y ahí mismo queda la cuenta por cobrar y su contabilidad. En «Cartera» están las cuentas por cobrar, con link de pago y recordatorio listo para enviar. La cotización no es factura electrónica.
+- Contabilidad [[accounting]]: libros, impuestos, bancos y activos. En la pestaña «Cotizaciones» se hace una cotización con ítems, impuesto, anticipo y vigencia; se envía por WhatsApp, correo o link; el cliente la aprueba y paga en línea con Wompi, y ahí mismo queda la cuenta por cobrar y su contabilidad. En «Cartera» están las cuentas por cobrar, con link de pago y recordatorio listo para enviar, y los «Cobros que se repiten» (cada mes, trimestre, etc.), que crean solos la cuenta por cobrar. En «Ganancia por evento» se le suman a cada venta sus costos (facturas de Cuentas por pagar u otros) para ver cuánto dejó. En «Proyección de caja» se ve cuánta plata entraría, saldría y quedaría cada mes. La cotización no es factura electrónica.
 - Cuentas por pagar [[payables]] (solo Dirección): facturas de proveedores y servicios, abonos y recordatorios.
 - Vencimientos legales [[compliance]]: permisos, pólizas, RNT, etc., con aviso antes de vencer.
 - Bitácora [[audit]] y Permisos [[permissions]]: solo los ve Sergio; a nadie más le aparecen.
@@ -6204,7 +6205,7 @@ var worker_default = {
     const sched = new Date(event.scheduledTime);
     if (sched.getUTCHours() === 13 && sched.getUTCMinutes() < 5) {
       ctx.waitUntil(remindPayables(env).catch((err) => console.error(JSON.stringify({ event: "payables_cron_error", message: String(err) }))));
-      ctx.waitUntil(remindReceivables(env, billingDeps()).catch((err) => console.error(JSON.stringify({ event: "receivables_cron_error", message: String(err) }))));
+      ctx.waitUntil(remindRecurring(env, billingDeps()).catch((err) => console.error(JSON.stringify({ event: "recurring_cron_error", message: String(err) }))).then(() => remindReceivables(env, billingDeps())).catch((err) => console.error(JSON.stringify({ event: "receivables_cron_error", message: String(err) }))));
       ctx.waitUntil(remindTurnovers(env).catch((err) => console.error(JSON.stringify({ event: "turnovers_cron_error", message: String(err) }))));
       ctx.waitUntil(talentDaily(env, { todayBogotaIso, notifyUsers, managerIds: async (e) => ((await e.DB.prepare("SELECT * FROM users WHERE disabled = 0").all()).results || []).map((r) => formatUser(r)).filter((u) => u.canManagePayroll).map((u) => u.id) }).then((r) => console.log(JSON.stringify({ event: "talent_daily", ...r }))).catch((err) => console.error(JSON.stringify({ event: "talent_cron_error", message: String(err) }))));
       ctx.waitUntil(fichaDaily(env, { todayBogotaIso, notifyUsers, managerIds: async (e) => ((await e.DB.prepare("SELECT * FROM users WHERE disabled = 0").all()).results || []).map((r) => formatUser(r)).filter((u) => u.canManagePayroll).map((u) => u.id) }).then((r) => console.log(JSON.stringify({ event: "ficha_daily", ...r }))).catch((err) => console.error(JSON.stringify({ event: "ficha_cron_error", message: String(err) }))));
@@ -9409,7 +9410,7 @@ var worker_default = {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
-        return await handleFinance(request, env, url, cors, authUser, { json, logAudit, makeId, todayBogotaIso, addDaysIso, isIsoDate });
+        return await handleFinance(request, env, url, cors, authUser, { json, logAudit, makeId, todayBogotaIso, addDaysIso, isIsoDate, computeReport, tipLabel: NOVELTY_TYPES.propina.label });
       } catch (err) {
         console.error(JSON.stringify({ event: "finance_error", message: String(err), stack: String(err?.stack || "").slice(0, 600) }));
         return json({ ok: false, error: "Error en cartera, bancos o activos." }, 500, cors);

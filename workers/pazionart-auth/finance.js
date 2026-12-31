@@ -1,5 +1,6 @@
 // Cartera (cuentas por cobrar), conciliación bancaria y activos fijos. Todo se contabiliza solo en la contabilidad.
 import { handleQuotes, publicToken } from "./cotizaciones.js";
+import { handleProjection } from "./proyeccion.js";
 
 const R = Math.round;
 const n = (v) => R(Number(v) || 0);
@@ -189,6 +190,8 @@ export async function handleFinance(request, env, url, cors, authUser, D) {
 
   const quoted = p.startsWith("/api/finance/quotes") ? await handleQuotes(request, env, url, cors, authUser, D, body) : null;
   if (quoted) return quoted;
+  const projected = /^\/api\/finance\/(recurring|events|cashflow)(\/|$)/.test(p) ? await handleProjection(request, env, url, cors, authUser, D, body) : null;
+  if (projected) return projected;
 
   // ---- Cartera ----
   if (p === "/api/finance/receivables" && request.method === "GET") {

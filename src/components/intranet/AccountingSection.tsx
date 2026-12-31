@@ -5,6 +5,7 @@ import { Ban, BookOpen, ChevronDown, ChevronRight, Download, Loader2, Lock, Plus
 import { formatCop, getApiBase, getStoredToken, getTodayBogota, intranetFetch } from "@/lib/intranet";
 import { LETTERHEAD_CSS, letterheadFoot, letterheadTop } from "@/lib/letterhead";
 import { AssetsTab, BankTab, ReceivablesTab } from "./FinanceTabs";
+import { CashflowTab, EventsTab } from "@/components/intranet/ProjectionTabs";
 import { QuotesTab } from "@/components/intranet/QuotesTab";
 
 interface Tone {
@@ -109,6 +110,8 @@ const TABS = [
   { id: "impuestos", label: "Impuestos" },
   { id: "cotizaciones", label: "Cotizaciones" },
   { id: "cartera", label: "Cartera" },
+  { id: "eventos", label: "Ganancia por evento" },
+  { id: "proyeccion", label: "Proyección de caja" },
   { id: "bancos", label: "Bancos" },
   { id: "activos", label: "Activos fijos" },
   { id: "cuentas", label: "Plan de cuentas" },
@@ -171,7 +174,10 @@ export default function AccountingSection({ isLight }: { isLight: boolean }) {
           <button
             key={t.id}
             type="button"
-            onClick={() => setTab(t.id)}
+            onClick={(e) => {
+              setTab(t.id);
+              e.currentTarget.scrollIntoView({ block: "nearest", inline: "center" });
+            }}
             className={`px-3.5 py-2 text-sm font-semibold whitespace-nowrap border-b-2 -mb-px cursor-pointer ${tab === t.id ? "border-[#A45D41] text-[#A45D41]" : `border-transparent ${tone.muted}`}`}
           >
             {t.label}
@@ -186,6 +192,8 @@ export default function AccountingSection({ isLight }: { isLight: boolean }) {
       {tab === "cuentas" && <AccountsTab tone={tone} field={field} />}
       {tab === "cotizaciones" && <QuotesTab tone={tone} field={field} />}
       {tab === "cartera" && <ReceivablesTab tone={tone} field={field} />}
+      {tab === "eventos" && <EventsTab tone={tone} field={field} />}
+      {tab === "proyeccion" && <CashflowTab tone={tone} field={field} />}
       {tab === "bancos" && <BankTab tone={tone} field={field} period={period} />}
       {tab === "activos" && <AssetsTab tone={tone} field={field} />}
       {tab === "parametros" && (
