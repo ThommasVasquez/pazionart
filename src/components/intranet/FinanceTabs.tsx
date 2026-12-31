@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Copy, Loader2, Mail, MessageCircle, Plus, RefreshCw, Upload } from "lucide-react";
 import { formatCop, getTodayBogota, intranetFetch } from "@/lib/intranet";
 import { billingLink, mailTo, whatsappTo } from "@/lib/billing";
+import { RecurringCard } from "@/components/intranet/ProjectionTabs";
 
 export interface Tone {
   isLight: boolean;
@@ -131,6 +132,7 @@ export function ReceivablesTab({ tone, field }: { tone: Tone; field: string }) {
           {err && <span className="text-xs text-red-400">{err}</span>}
         </div>
       </div>
+      <RecurringCard tone={tone} field={field} income={data.income} taxes={data.taxes} onCreated={refresh} />
       <div className="flex gap-2 text-xs">
         {(["abiertas", "todas"] as const).map((k) => <button key={k} type="button" onClick={() => setShow(k)} className={`px-3 py-1.5 rounded-full border cursor-pointer ${show === k ? "border-[#8D996E] bg-[#8D996E]/20" : "border-[#8D996E]/20"}`}>{k === "abiertas" ? "Con saldo" : "Todas"}</button>)}
       </div>
