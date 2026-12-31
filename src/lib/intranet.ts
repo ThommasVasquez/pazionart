@@ -2020,6 +2020,18 @@ export interface FormFieldOption {
   id: string;
   label: string;
 }
+export type FormRuleOp = "is" | "not" | "gte" | "lte" | "answered";
+export type FormRuleAction = "show" | "message" | "end" | "notify";
+/** «Si responde… entonces…». La lógica está en workers/pazionart-auth/formularios.js. */
+export interface FormRule {
+  id: string;
+  op: FormRuleOp;
+  /** En preguntas con opciones, el id de la opción. */
+  value: string;
+  action: FormRuleAction;
+  targets: string[];
+  text: string;
+}
 export interface FormField {
   id: string;
   type: FormFieldType;
@@ -2027,6 +2039,7 @@ export interface FormField {
   help?: string;
   required?: boolean;
   options?: FormFieldOption[];
+  rules?: FormRule[];
 }
 export type FormStatus = "draft" | "open" | "closed";
 export interface FormSummary {
