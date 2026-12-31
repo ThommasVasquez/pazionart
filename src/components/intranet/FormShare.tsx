@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
+import { formLink } from "@/lib/intranet";
 import { Check, Copy, Download, MessageCircle, X } from "lucide-react";
 
 /** Ventana para compartir el link de un formulario: copiar, WhatsApp y código QR. */
-export default function FormShare({ title, token, isLight, onClose }: { title: string; token: string; isLight: boolean; onClose: () => void }) {
-  const link = `${window.location.origin}/formulario?f=${token}`;
+export default function FormShare({ title, token, slug, isLight, onClose }: { title: string; token: string; slug: string | null; isLight: boolean; onClose: () => void }) {
+  const link = formLink({ token, slug });
   const plain = title.replace(/\*/g, "");
   const [qr, setQr] = useState("");
   const [copied, setCopied] = useState(false);

@@ -7,7 +7,7 @@ import { handleFinance } from "./finance.js";
 import { handleTalent, talentDaily } from "./talent.js";
 import { handleCareer } from "./career.js";
 import { handleFicha, fichaDaily } from "./ficha.js";
-import { publicSchema, runForm } from "./formularios.js";
+import { handleFormSlug, publicSchema, runForm } from "./formularios.js";
 import { GUEST_EMAIL, GUEST_OPTIONS, demoEnv, guestGate, guestOptions, handleGuestAccess, nightlyDemo, withoutNames } from "./invitado.js";
 import { parseUbl, unzip, RETENTION_TABLE, suggestConcept } from "./einvoice.js";
 var __defProp = Object.defineProperty;
@@ -12669,7 +12669,7 @@ var worker_default = {
       }
     }
     // ===== Creador de formularios (módulo Formularios) =====
-    const formsMatch = url.pathname.match(/^\/api\/forms(?:\/([^/]+))?(?:\/(responses))?\/?$/);
+    const formsMatch = url.pathname.match(/^\/api\/forms(?:\/([^/]+))?(?:\/(responses|slug))?\/?$/);
     if (formsMatch) {
       const authUser = await authenticate(request, env);
       if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
@@ -12679,7 +12679,7 @@ var worker_default = {
       try {
         if (!formId && request.method === "GET") {
           const res = await env.DB.prepare(
-            `SELECT f.id, f.token, f.title, f.description, f.status, f.created_by_name, f.created_at, f.updated_at,
+            `SELECT f.id, f.token, f.slug, f.title, f.description, f.status, f.created_by_name, f.created_at, f.updated_at,
                     (SELECT COUNT(*) FROM form_responses r WHERE r.form_id = f.id) AS response_count
              FROM forms f ORDER BY f.updated_at DESC LIMIT 500`
           ).all();
@@ -12704,6 +12704,11 @@ var worker_default = {
         if (formId) {
           const form = await env.DB.prepare("SELECT * FROM forms WHERE id = ?").bind(formId).first();
           if (!form) return json({ ok: false, error: "Formulario no encontrado." }, 404, cors);
+          if (sub === "slug") {
+            const res = await handleFormSlug(request, env, form, (data, status) => json(data, status, cors));
+            if (request.method === "PUT" && res.ok) await logAudit(env, authUser, { action: "form_link", category: "content", targetLabel: form.title, details: "Cambi\xF3 el link del formulario" });
+            return res;
+          }
           if (sub === "responses" && request.method === "GET") {
             const res = await env.DB.prepare("SELECT id, created_at, answers_json FROM form_responses WHERE form_id = ? ORDER BY created_at DESC LIMIT 5000").bind(formId).all();
             const responses = (res.results || []).map((r) => ({ id: r.id, created_at: r.created_at, answers: safeJsonParse(r.answers_json, {}) }));
@@ -12713,7 +12718,7 @@ var worker_default = {
           if (!sub && request.method === "GET") {
             const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM form_responses WHERE form_id = ?").bind(formId).first();
             return json({ ok: true, form: {
-              id: form.id, token: form.token, title: form.title, description: form.description,
+              id: form.id, token: form.token, slug: form.slug || null, title: form.title, description: form.description,
               schema: safeJsonParse(form.schema_json, []), settings: safeJsonParse(form.settings_json, {}),
               status: form.status, created_at: form.created_at, updated_at: form.updated_at,
               response_count: Number(count?.n || 0)
@@ -12802,11 +12807,12 @@ var worker_default = {
     if (url.pathname === "/api/public/form" && request.method === "GET") {
       try {
         const token = url.searchParams.get("t") || "";
-        if (!token) return json({ ok: false, error: "Formulario no encontrado." }, 404, cors);
-        const form = await env.DB.prepare("SELECT id, title, description, schema_json, status FROM forms WHERE token = ?").bind(token).first();
+        const slug = (url.searchParams.get("s") || "").toLowerCase();
+        if (!token && !slug) return json({ ok: false, error: "Formulario no encontrado." }, 404, cors);
+        const form = await env.DB.prepare("SELECT id, token, title, description, schema_json, status FROM forms WHERE " + (token ? "token" : "slug") + " = ?").bind(token || slug).first();
         if (!form) return json({ ok: false, error: "Este formulario no existe." }, 404, cors);
         if (form.status !== "open") return json({ ok: false, error: "Este formulario no est\xE1 disponible en este momento.", closed: true }, 403, cors);
-        return json({ ok: true, form: { title: form.title, description: form.description, schema: publicSchema(safeJsonParse(form.schema_json, [])) } }, 200, cors);
+        return json({ ok: true, form: { token: form.token, title: form.title, description: form.description, schema: publicSchema(safeJsonParse(form.schema_json, [])) } }, 200, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "public_form_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo cargar el formulario." }, 500, cors);
