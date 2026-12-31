@@ -6,6 +6,7 @@ import Link from "next/link";
 import { CheckCircle2, ChevronDown, Loader2, Plus, Trash2 } from "lucide-react";
 import LogoTexto from "@/components/LogoTexto";
 import EnergySoftSignature from "@/components/EnergySoftSignature";
+import StayMenuPicker, { type MenuPick } from "@/components/StayMenuPicker";
 import { usePreferences } from "@/context/PreferencesContext";
 import { getApiBase } from "@/lib/intranet";
 import { PRIVACY_POLICY_PATH } from "@/lib/legal";
@@ -36,7 +37,7 @@ const T = {
     city: "Ciudad de residencia", cityOther: "Ciudad de residencia (si es otra)", country: "País de residencia", add: "Agregar acompañante", remove: "Quitar", choose: "Elige…",
     minor: "Es menor de edad: trae su registro civil o tarjeta de identidad. Si no viene con sus padres, también necesita una autorización firmada en notaría.",
     phone: "WhatsApp", email: "Correo (opcional)", contact: "¿Cómo te contactamos?",
-    extras: "Para recibirte mejor", decoration: "¿Quieres decoración?", deco: { no: "No", estandar: "Estándar", especial: "Especial" }, decoNote: "¿Qué celebran y cómo la imaginas?", breakfast: "¿Quieres desayuno?", yes: "Sí", no: "No",
+    extras: "Para recibirte mejor", decoration: "¿Quieres decoración?", deco: { no: "No", estandar: "Estándar", especial: "Especial" }, decoNote: "¿Qué celebran y cómo la imaginas?", breakfast: "¿Quieres desayuno?", menu: "¿Quieres algo de la carta?", yes: "Sí", no: "No",
     price: "Te confirmamos el valor por WhatsApp.", time: "¿A qué hora llegas? (opcional)", reason: "Motivo del viaje", next: "¿Hacia dónde sigues después?",
     reasons: { vacaciones: "Vacaciones o descanso", evento: "Celebración o evento", visita_familiar: "Visita familiar", negocios: "Trabajo", salud: "Salud", otro: "Otro" }, requests: "¿Algo más? Alergias, mascota, placa del carro (opcional)", heard: "¿Por dónde llegaste a nosotros? (opcional)",
     rules: "Lo importante", points: ["La reserva se confirma con el pago del 100% por anticipado.", "Tu mascota es bienvenida, siempre bajo tu cuidado.", "Todos los huéspedes deben traer su documento."],
@@ -44,7 +45,7 @@ const T = {
     acceptRules: "Leí y acepto el reglamento y el código de conducta contra la explotación sexual de niñas, niños y adolescentes.",
     consent: "Autorizo a Pazionart a tratar mis datos, y los de mis acompañantes con su permiso, para la reserva y los registros que exige la ley (Tarjeta de Registro de Alojamiento y Migración Colombia), según la", policy: "política de privacidad",
     send: "Enviar registro", sending: "Enviando…", error: "No se pudo enviar. Revisa tu conexión e intenta de nuevo.",
-    done: (n: string) => `¡Listo, ${n}!`, doneText: "Recibimos tu registro. Si falta algo, te escribimos por WhatsApp.", menu: "Mira la carta del restaurante", write: "Escribirnos por WhatsApp",
+    done: (n: string) => `¡Listo, ${n}!`, doneText: "Recibimos tu registro. Si falta algo, te escribimos por WhatsApp.", write: "Escribirnos por WhatsApp",
     docs: { CC: "Cédula de ciudadanía", CE: "Cédula de extranjería", PA: "Pasaporte", TI: "Tarjeta de identidad", RC: "Registro civil", PPT: "PPT", PEP: "PEP", DE: "Documento extranjero" },
   },
   en: {
@@ -56,7 +57,7 @@ const T = {
     city: "City of residence", cityOther: "City of residence (if different)", country: "Country of residence", add: "Add companion", remove: "Remove", choose: "Choose…",
     minor: "This guest is a minor: bring their birth certificate or ID. If their parents aren't coming, they also need a notarized authorization.",
     phone: "WhatsApp", email: "Email (optional)", contact: "How can we reach you?",
-    extras: "So we can welcome you", decoration: "Would you like decoration?", deco: { no: "No", estandar: "Standard", especial: "Special" }, decoNote: "What are you celebrating, and how do you picture it?", breakfast: "Would you like breakfast?", yes: "Yes", no: "No",
+    extras: "So we can welcome you", decoration: "Would you like decoration?", deco: { no: "No", estandar: "Standard", especial: "Special" }, decoNote: "What are you celebrating, and how do you picture it?", breakfast: "Would you like breakfast?", menu: "Would you like anything from our menu?", yes: "Yes", no: "No",
     price: "We'll confirm the price on WhatsApp.", time: "What time will you arrive? (optional)", reason: "Purpose of trip", next: "Where are you going next?",
     reasons: { vacaciones: "Vacation", evento: "Celebration or event", visita_familiar: "Visiting family", negocios: "Work", salud: "Health", otro: "Other" }, requests: "Anything else? Allergies, pet, vehicle plate (optional)", heard: "How did you find us? (optional)",
     rules: "Good to know", points: ["Your booking is confirmed once 100% is paid in advance.", "Your pet is welcome, always under your care.", "Every guest must bring their ID."],
@@ -64,7 +65,7 @@ const T = {
     acceptRules: "I have read and accept the house rules and the code of conduct against the sexual exploitation of children and adolescents.",
     consent: "I authorize Pazionart to process my data, and my companions' data with their permission, for the booking and the records required by law (Lodging Registration Card and Migración Colombia), according to the", policy: "privacy policy",
     send: "Send registration", sending: "Sending…", error: "Could not send. Check your connection and try again.",
-    done: (n: string) => `All set, ${n}!`, doneText: "We received your registration. If anything is missing, we'll message you on WhatsApp.", menu: "See the restaurant menu", write: "Message us on WhatsApp",
+    done: (n: string) => `All set, ${n}!`, doneText: "We received your registration. If anything is missing, we'll message you on WhatsApp.", write: "Message us on WhatsApp",
     docs: { CC: "Colombian ID (CC)", CE: "Foreigner ID (CE)", PA: "Passport", TI: "Identity card (TI)", RC: "Birth certificate (RC)", PPT: "PPT", PEP: "PEP", DE: "Foreign ID document" },
   },
 };
@@ -103,6 +104,8 @@ export default function RegistroChaletsPage() {
   const [f, setF] = useState({ chalet: "", checkIn: "", checkOut: "", phone: "", email: "", decoration: "no", decorationNote: "", breakfast: "no", arrivalTime: "", tripReason: "", nextDestination: "", requests: "", heardFrom: "", website: "" });
   const [heard, setHeard] = useState(HEARD);
   const [people, setPeople] = useState<Person[]>([person()]);
+  const [wantsMenu, setWantsMenu] = useState("no");
+  const [picks, setPicks] = useState<MenuPick[]>([]);
   const [rules, setRules] = useState(false);
   const [consent, setConsent] = useState(false);
   const [busyDates, setBusyDates] = useState<{ chalet: string; list: { start: string; end: string }[] }>({ chalet: "", list: [] });
@@ -130,6 +133,8 @@ export default function RegistroChaletsPage() {
   const setP = (i: number, p: Partial<Person>) => setPeople((l) => l.map((x, j) => (j === i ? { ...x, ...p } : x)));
   const nights = f.checkIn && f.checkOut > f.checkIn ? Math.round((Date.parse(f.checkOut) - Date.parse(f.checkIn)) / 864e5) : 0;
   const busy = nights > 0 && busyDates.chalet === slug && busyDates.list.some((b) => b.start < f.checkOut && b.end > f.checkIn);
+  // Si cambian las fechas, no se envía lo elegido para un día que ya no es de la estadía.
+  const stayPicks = wantsMenu === "si" ? picks.filter((p) => p.date >= f.checkIn && p.date <= f.checkOut) : [];
   const foreign = people.some((p) => p.nationality !== "CO");
   const isMinor = (p: Person) => {
     if (!p.birthDate) return false;
@@ -146,7 +151,7 @@ export default function RegistroChaletsPage() {
     try {
       const res = await fetch(`${getApiBase()}/api/public/stay-request`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...f, breakfast: f.breakfast === "si", nextDestination: foreign ? f.nextDestination : "", guests: people, rules, consent, lang: en ? "en" : "es", key: key.current }),
+        body: JSON.stringify({ ...f, breakfast: f.breakfast === "si", nextDestination: foreign ? f.nextDestination : "", guests: people, menu: stayPicks.map(({ date, id, choice, qty }) => ({ date, id, choice, qty })), rules, consent, lang: en ? "en" : "es", key: key.current }),
       });
       const d = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
       if (!res.ok || !d.ok) throw new Error(d.error || t.error);
@@ -179,7 +184,6 @@ export default function RegistroChaletsPage() {
             <p role="heading" aria-level={1} className="font-sans font-semibold text-2xl">{t.done(people[0].firstName.trim().split(" ")[0])}</p>
             <p className="text-sm text-[#F5F2ED]/80">{t.doneText}</p>
             <div className="flex flex-wrap justify-center gap-2 pt-2">
-              <Link href="/menu" className="px-5 py-3 rounded-full text-sm font-semibold bg-[#A45D41] hover:bg-[#bd7356]">{t.menu}</Link>
               <a href={BUSINESS.whatsapp} target="_blank" rel="noopener noreferrer" className="px-5 py-3 rounded-full text-sm font-semibold border border-[#D48B6A]/50 text-[#D48B6A]">{t.write}</a>
             </div>
           </div>
@@ -252,7 +256,9 @@ export default function RegistroChaletsPage() {
                 <Choice name="breakfast" title={t.breakfast} options={[["no", t.no], ["si", t.yes]]} value={f.breakfast} onChange={(breakfast) => setF((x) => ({ ...x, breakfast }))} />
               </div>
               {f.decoration === "especial" && <label className="block"><span className={label}>{t.decoNote}</span><input maxLength={200} value={f.decorationNote} onChange={set("decorationNote")} className={field} /></label>}
-              {(f.decoration !== "no" || f.breakfast === "si") && <p className="text-xs text-[#F5F2ED]/70">{t.price}</p>}
+              <Choice name="menu" title={t.menu} options={[["no", t.no], ["si", t.yes]]} value={wantsMenu} onChange={setWantsMenu} />
+              {wantsMenu === "si" && <StayMenuPicker lang={en ? "en" : "es"} checkIn={f.checkIn} checkOut={f.checkOut} picks={stayPicks} onChange={setPicks} />}
+              {(f.decoration !== "no" || f.breakfast === "si" || stayPicks.length > 0) && <p className="text-xs text-[#F5F2ED]/70">{t.price}</p>}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label><span className={label}>{t.reason}</span>
                   <select required value={f.tripReason} onChange={set("tripReason")} className={field}>

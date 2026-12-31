@@ -6,6 +6,7 @@ const DECORATION = { no: "No", estandar: "Decoración estándar", especial: "Dec
 const HEARD = { instagram: "Instagram", facebook: "Facebook", tiktok: "TikTok", web: "Página web", otro: "Otro" };
 const heardLabel = (v) => (Object.hasOwn(HEARD, v) ? HEARD[v] : v);
 const MAX_PER_HOUR = 40;
+const MAX_NOTES = 1500;
 
 // ---- El formulario «Registro chalets» de Formularios ----
 // De ahí salen las opciones de «¿Por dónde llegaste a nosotros?», que el equipo edita, y quienes lo llenaron antes de esta página.
@@ -42,12 +43,33 @@ async function oldAnswers(env, form) {
   return rows.map((r) => fromAnswers(r, form.schema)).filter((q) => q.guests.length);
 }
 
+/** Lo que eligió de la carta, con los nombres que tiene hoy en la intranet; null si algo ya no se ofrece ese día. */
+async function cleanMenu(env, b, D) {
+  const raw = Array.isArray(b.menu) ? b.menu.slice(0, 20) : [];
+  if (!raw.length) return [];
+  const menu = await D.publicMenu(env, b.checkIn, b.checkOut), dishes = new Map(menu.sections.flatMap((s) => s.items).map((i) => [i.id, i]));
+  const list = raw.map((p) => {
+    const day = menu.days.find((d) => d.date === p?.date), choice = String(p?.choice || ""), qty = Math.min(12, Math.max(1, Math.round(Number(p?.qty)) || 1));
+    if (p?.id === "menu_dia") return day?.menu?.proteins.includes(choice) ? { date: day.date, name: "Menú del día", choice, qty } : null;
+    const dish = day?.carta ? dishes.get(p?.id) : null;
+    if (!dish || (dish.choices.length ? !dish.choices.includes(choice) : choice) || (day.date === menu.today && !dish.available)) return null;
+    return { date: day.date, name: dish.name, choice, qty };
+  });
+  return list.includes(null) ? null : list.sort((a, b) => a.date.localeCompare(b.date));
+}
+const dayLabel = (iso) => new Intl.DateTimeFormat("es-CO", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" }).format(new Date(iso + "T12:00:00Z")).replace(/[.,]/g, "");
+/** «Carta para el sáb 2 de ene: 2 Cazuela, 1 Jugo natural en agua (Mora)», un texto por día. */
+function menuNotes(q) {
+  const list = parse(q.menu_json, []);
+  return [...new Set(list.map((p) => p.date))].map((date) => "Carta para el " + dayLabel(date) + ": " + list.filter((p) => p.date === date).map((p) => p.qty + " " + p.name + (p.choice ? " (" + p.choice + ")" : "")).join(", "));
+}
+
 /** Lo que pidió el huésped, en una sola nota para la reserva. */
 export function requestNotes(q) {
   return [
     q.decoration !== "no" ? DECORATION[q.decoration] + (q.decoration_note ? ": " + q.decoration_note : "") : "",
-    q.breakfast ? "Con desayuno" : "", q.arrival_time ? "Llega a las " + q.arrival_time : "", q.requests, q.heard_from ? "Nos conoció por: " + heardLabel(q.heard_from) : ""
-  ].filter(Boolean).join(" · ").slice(0, 600);
+    q.breakfast ? "Con desayuno" : "", q.arrival_time ? "Llega a las " + q.arrival_time : "", ...menuNotes(q), q.requests, q.heard_from ? "Nos conoció por: " + heardLabel(q.heard_from) : ""
+  ].filter(Boolean).join(" · ").slice(0, MAX_NOTES);
 }
 
 /** POST /api/public/stay-request */
@@ -87,11 +109,13 @@ export async function handlePublicStayRequest(request, env, cors, D, ctx) {
   const decoration = DECORATION[b.decoration] ? b.decoration : "no";
   const heard = heardLabel(String(b.heardFrom || "").trim());
   const known = heard ? [...Object.values(HEARD), ...sourceOptions(await teamForm(env))].includes(heard) : false;
+  const menu = await cleanMenu(env, b, D);
+  if (!menu) return fail("Algo de lo que elegiste ya no está en la carta de ese día. Quítalo e intenta de nuevo.", 409);
   const id = D.makeId("srq");
   // La llave evita duplicados si se toca dos veces; el tope por hora frena los envíos masivos.
-  const res = await env.DB.prepare("INSERT INTO stay_requests (id, client_key, chalet, check_in, check_out, guests_json, phone, email, trip_reason, next_destination, arrival_time, decoration, decoration_note, breakfast, requests, heard_from, lang, consent_at, rules_at, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM stay_requests WHERE created_at > ?) < " + MAX_PER_HOUR + " ON CONFLICT(client_key) DO NOTHING")
+  const res = await env.DB.prepare("INSERT INTO stay_requests (id, client_key, chalet, check_in, check_out, guests_json, phone, email, trip_reason, next_destination, arrival_time, decoration, decoration_note, breakfast, requests, heard_from, lang, menu_json, consent_at, rules_at, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM stay_requests WHERE created_at > ?) < " + MAX_PER_HOUR + " ON CONFLICT(client_key) DO NOTHING")
     .bind(id, key, b.chalet, b.checkIn, b.checkOut, JSON.stringify(guests), phone, email, D.tripReasons.includes(b.tripReason) ? b.tripReason : "", D.cleanText(b.nextDestination, 80), /^([01]\d|2[0-3]):[0-5]\d$/.test(String(b.arrivalTime || "")) ? b.arrivalTime : "",
-      decoration, decoration === "especial" ? D.cleanText(b.decorationNote, 200) : "", b.breakfast ? 1 : 0, D.cleanText(b.requests, 300), known ? heard : "", b.lang === "en" ? "en" : "es", nowIso, nowIso, nowIso, new Date(Date.now() - 36e5).toISOString()).run();
+      decoration, decoration === "especial" ? D.cleanText(b.decorationNote, 200) : "", b.breakfast ? 1 : 0, D.cleanText(b.requests, 300), known ? heard : "", b.lang === "en" ? "en" : "es", JSON.stringify(menu), nowIso, nowIso, nowIso, new Date(Date.now() - 36e5).toISOString()).run();
   if (!res.meta.changes) {
     const dup = await env.DB.prepare("SELECT 1 FROM stay_requests WHERE client_key = ?").bind(key).first();
     return dup ? D.json({ ok: true }, 200, cors) : fail("Estamos recibiendo muchos registros. Escríbenos por WhatsApp, por favor.", 429);
@@ -166,7 +190,7 @@ export async function handleStayRequests(request, env, url, cors, user, D) {
   if (await env.DB.prepare("SELECT 1 FROM guest_checkins WHERE reservation_id = ?").bind(r.id).first()) return fail("Esa reserva ya tiene los datos de sus huéspedes.", 409);
   // Se completan los datos que falten; el valor, las fechas y los pagos de la reserva no cambian.
   const generic = /^Reserva (Airbnb|Booking)$/.test(r.guest_name || "");
-  const notes = [r.notes, requestNotes(q)].filter(Boolean).join(" · ").slice(0, 600);
+  const notes = [r.notes, requestNotes(q)].filter(Boolean).join(" · ").slice(0, MAX_NOTES);
   try { await env.DB.batch([
     checkinStmts(env, q, r.id, nowIso), doneStmt(env, q, r.id, user, nowIso),
     env.DB.prepare("UPDATE reservations SET guest_name = ?, guest_contact = ?, guests_count = ?, notes = ?, updated_at = ? WHERE id = ?").bind(generic ? g.firstName + " " + g.lastName : r.guest_name, r.guest_contact || q.phone, JSON.parse(q.guests_json).length, notes, nowIso, r.id)

@@ -121,7 +121,7 @@ export function demoRows(today, nowIso) {
   const guest = (full, i) => ({ firstName: full.split(" ")[0], lastName: full.split(" ").slice(1).join(" ") || "Prueba", docType: "CC", docNumber: "10000000" + (10 + i), nationality: "CO", birthDate: 1980 + i + "-04-1" + (i % 9), residenceCity: "Medellín", residenceCountry: "CO" });
   [["Chalet Susurros", 41, 2, "Manuela", "Ríos Prueba", "especial", "Aniversario: pétalos y velas"], ["Chalet Bruma", 47, 1, "Joaquín", "Lema Prueba", "no", ""]].forEach(([chalet, day, nights, firstName, lastName, decoration, decoration_note], i) => add("stay_requests", {
     id: "srq_m" + i, client_key: "muestra-registro-000" + i, status: "nueva", chalet, check_in: d(day), check_out: d(day + nights), guests_json: [{ ...guest("Titular Prueba", i), firstName, lastName }, guest("Andrea Prueba", i + 3)], phone: "300000777" + i, email: "huesped@ejemplo.com",
-    trip_reason: "vacaciones", arrival_time: "16:00", decoration, decoration_note, breakfast: 1 - i, requests: i ? "Llevamos un perro pequeño" : "", lang: "es", consent_at: t(-1, "18:00"), rules_at: t(-1, "18:00"), created_at: t(-1, "18:00")
+    trip_reason: "vacaciones", arrival_time: "16:00", decoration, decoration_note, breakfast: 1 - i, requests: i ? "Llevamos un perro pequeño" : "", lang: "es", menu_json: i ? [] : [{ date: d(day), name: "Menú del día", choice: "Pechuga de pollo", qty: 2 }], consent_at: t(-1, "18:00"), rules_at: t(-1, "18:00"), created_at: t(-1, "18:00")
   }));
   stays.filter((s) => s.from >= -6 && s.from <= 2).forEach((s, i) => {
     add("guest_portal", { reservation_id: s.id, token: "demo" + s.id, created_at: s.created_at });

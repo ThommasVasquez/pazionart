@@ -8,40 +8,13 @@ import EnergySoftSignature from "@/components/EnergySoftSignature";
 import WhatsAppIcon from "@/components/WhatsAppIcon";
 import { usePreferences } from "@/context/PreferencesContext";
 import { getApiBase } from "@/lib/intranet";
+import { capital, formatDay as format, pesos, sectionTitle, sortSections, type PublicMenu as Menu } from "@/lib/carta";
 
 /**
  * pazionart.com/menu — lo que hay en el restaurante hoy y los seis días siguientes.
  * De lunes a viernes, el menú del día (rotación de 2 semanas de la intranet); sábados,
  * domingos y festivos, la carta. Solo se mira: para pedir está /carta con el QR de la mesa.
  */
-interface Dish {
-  id: string;
-  name: string;
-  description: string;
-  choices: string[];
-  price: number;
-  available: boolean;
-}
-interface Section {
-  category: string;
-  group: string;
-  items: Dish[];
-}
-interface Day {
-  date: string;
-  carta: boolean;
-  holiday: string | null;
-  menu: { soups: string[]; proteins: string[]; sides: string[]; note: string } | null;
-}
-interface Menu {
-  today: string;
-  days: Day[];
-  price: number;
-  sections: Section[];
-  whatsapp: string;
-  instagram: string;
-}
-
 const T = {
   es: {
     locale: "es-CO",
@@ -84,26 +57,6 @@ const T = {
     days: "Choose a day",
   },
 };
-
-const ORDER = ["desayunos", "entradas", "fuertes", "postres", "bebidas"];
-const TITLES: Record<string, { es: string; en: string }> = {
-  desayunos: { es: "Desayunos", en: "Breakfast" },
-  entradas: { es: "Entradas", en: "Starters" },
-  fuertes: { es: "Principales", en: "Main courses" },
-  postres: { es: "Postres", en: "Desserts" },
-  bebidas: { es: "Bebidas", en: "Drinks" },
-  "Bebidas frías": { es: "Bebidas frías", en: "Cold drinks" },
-  "Bebidas calientes": { es: "Bebidas calientes", en: "Hot drinks" },
-  "Sodas de autor": { es: "Sodas de autor", en: "House sodas" },
-  Infusiones: { es: "Infusiones", en: "Herbal teas" },
-  Licores: { es: "Licores", en: "Spirits" },
-};
-
-const pesos = (n: number) => n.toLocaleString("es-CO", { maximumFractionDigits: 0 });
-const dateOf = (iso: string) => new Date(`${iso}T12:00:00Z`);
-const format = (iso: string, locale: string, options: Intl.DateTimeFormatOptions) =>
-  new Intl.DateTimeFormat(locale, { timeZone: "UTC", ...options }).format(dateOf(iso)).replace(/\./g, "");
-const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 function Flower({ className }: { className: string }) {
   const url = "url(/brand/flor-carta.svg)";
@@ -161,7 +114,7 @@ export default function MenuPage() {
     top.current?.scrollIntoView({ block: "start" });
   };
 
-  const sections = [...(menu?.sections || [])].sort((a, b) => ORDER.indexOf(a.category) - ORDER.indexOf(b.category));
+  const sections = sortSections(menu?.sections || []);
 
   const heading = "font-body text-[#8C3F2B] !font-bold !uppercase";
 
@@ -212,7 +165,7 @@ export default function MenuPage() {
               {day.carta ? (
                 <div className="mx-auto mt-8 max-w-[110rem] gap-x-12 xl:gap-x-20 md:columns-2 xl:columns-3">
                   {sections.map((s) => {
-                    const title = TITLES[s.group]?.[lang] || s.group || TITLES[s.category]?.[lang] || s.category;
+                    const title = sectionTitle(s, lang);
                     // Si todo el grupo vale lo mismo, el precio va una sola vez, junto al título (como en la carta impresa).
                     const same = s.items.length > 2 && s.items.every((i) => i.price === s.items[0].price) ? s.items[0].price : 0;
                     return (

@@ -163,7 +163,7 @@ export function ReservationFormModal({ reservation: r, request, tone, onClose, o
             {paid > total ? <span className="text-red-400">El abono es mayor que el valor</span> : <span>Saldo <b>{cop(total - paid)}</b></span>}
           </p>
         )}
-        <Field label="Notas" muted={tone.muted}><textarea rows={2} value={f.notes} onChange={set("notes")} maxLength={600} placeholder="Decoración, alergias, hora de llegada" className={field} /></Field>
+        <Field label="Notas" muted={tone.muted}><textarea rows={2} value={f.notes} onChange={set("notes")} maxLength={1500} placeholder="Decoración, alergias, hora de llegada" className={field} /></Field>
         {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
         <div className="flex justify-end gap-2">
           <button type="button" onClick={close} className={outline}>Cancelar</button>

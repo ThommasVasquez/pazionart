@@ -2058,11 +2058,12 @@ __name(dailyMenuSlot, "dailyMenuSlot");
 /** Platos de la intranet que no están en la carta impresa de fin de semana. */
 var NOT_ON_PRINTED_MENU = new Set(["rec_punta_fogon", "rec_trucha_lena"]);
 /**
- * Página pública pazionart.com/menu: qué hay hoy y los seis días siguientes. De lunes a viernes, el menú
+ * Página pública pazionart.com/menu: qué hay hoy y los seis días siguientes (o de `from` a `to`, para el registro de huéspedes). De lunes a viernes, el menú
  * del día que toca en la rotación; sábados, domingos y festivos, la carta de fin de semana.
  */
-async function publicMenu(env) {
+async function publicMenu(env, from = "", to = "") {
   const today = todayBogotaIso();
+  const start = from || today, count = from ? Math.min(15, Math.max(1, Math.round((Date.parse(to) - Date.parse(from)) / 864e5) + 1)) : 7;
   const [source, recipes] = await Promise.all([
     dailyMenuSource(env),
     env.DB.prepare("SELECT id, name, category, menu_group, description, options_json, sale_price_cop, available FROM rest_recipes WHERE active = 1 ORDER BY sort_order ASC, name ASC").all().then((r) => r.results || [])
@@ -2071,12 +2072,12 @@ async function publicMenu(env) {
   const prices = [...new Set(ofDay.map((r) => Number(r.sale_price_cop)))];
   const dishOf = (r) => plainLower(String(r.name).split("\xB7").pop());
   const soldOut = new Set(ofDay.filter((r) => Number(r.available ?? 1) !== 1).map(dishOf));
-  const days = Array.from({ length: 7 }, (_, i) => {
-    const date = addDaysIso(today, i);
+  const days = Array.from({ length: count }, (_, i) => {
+    const date = addDaysIso(start, i);
     const carta = noDailyMenuDay(date);
     const menu = carta ? null : dailyMenuSlot(source, date);
     // Lo agotado solo cuenta para hoy.
-    if (menu && i === 0) menu.proteins = menu.proteins.filter((p) => !soldOut.has(plainLower(p)));
+    if (menu && date === today) menu.proteins = menu.proteins.filter((p) => !soldOut.has(plainLower(p)));
     return { date, carta, holiday: holidayName(date), menu };
   });
   const sections = new Map();
@@ -3219,7 +3220,7 @@ var ASSISTANT_GUIDE = {
 - Pestaña "Horas para nómina": por quincena calcula horas ordinarias, extras, nocturnas y dominicales/festivas de cada persona; desde ahí se pasan a Nómina como novedades.`,
   reservations: `RESERVAS [[reservations]] (registran y ven datos de huéspedes Sandra y Sergio)
 - "Registrar reserva" (arriba a la derecha) abre una ventana: Chalet o Restaurante; espacio (Chalet Susurros, Aroma o Bruma; o Mesa Restaurante, Cena Especial, Evento Privado); huésped; celular/WhatsApp o correo; llegada y salida (o la hora en restaurante); personas; canal; estado; "Valor total" de toda la estadía; notas. Si ya pagó algo: "¿Cuánto abonó?", con qué pagó, cuándo y una referencia (ej. Nequi) → "Guardar reserva". Si el chalet está ocupado esos días avisa y pregunta si guardar igual.
-- "Registros por confirmar" (arriba, cuando hay): lo que llenan los huéspedes en pazionart.com/registro-chalets ("Copiar link" para mandárselo). "Registrar reserva" abre la ventana con chalet, fechas, huésped, WhatsApp, personas y notas (decoración, desayuno, pedidos) ya puestos: solo falta el valor y el abono. Si ya habías anotado esa reserva, "Es esta reserva" le pasa los datos a la que existe. También puedes empezar por "Registrar reserva" y elegir en "¿Ya llenó el registro?" a la persona. Las opciones de "¿Por dónde llegaste a nosotros?" de esa página se agregan, cambian o quitan en Formularios → Registro chalets. El check-in de todas las personas (TRA y SIRE) queda hecho. "Descartar" lo quita; se puede recuperar por 30 días.
+- "Registros por confirmar" (arriba, cuando hay): lo que llenan los huéspedes en pazionart.com/registro-chalets ("Copiar link" para mandárselo). "Registrar reserva" abre la ventana con chalet, fechas, huésped, WhatsApp, personas y notas (decoración, desayuno, pedidos) ya puestos: solo falta el valor y el abono. Si ya habías anotado esa reserva, "Es esta reserva" le pasa los datos a la que existe. También puedes empezar por "Registrar reserva" y elegir en "¿Ya llenó el registro?" a la persona. En esa página el huésped también puede elegir platos de la carta para cada día de su estadía: llegan en las notas del registro y de la reserva ("Carta para el sáb 2 de ene: …"); no van a Comandas, así que hay que confirmarlos con el huésped. Las opciones de "¿Por dónde llegaste a nosotros?" de esa página se agregan, cambian o quitan en Formularios → Registro chalets. El check-in de todas las personas (TRA y SIRE) queda hecho. "Descartar" lo quita; se puede recuperar por 30 días.
 - Cada reserva muestra Abonado y Saldo. "Registrar pago": Abono (o "Todo el saldo"), Devolución, y en restaurante "Aplicar a la cuenta" cuando la mesa se cobró completa y ya había abonado. Ahí mismo está la lista de pagos y "Anular" con motivo.
 - Los pagos entran solos al cierre de caja de ese día y a la contabilidad: no se registran también en Cartera ni en Cotizaciones. Con la caja de ese día ya cerrada, se usa la fecha de hoy o se reabre el cierre.
 - "Editar" (lápiz) cambia fechas, valor, contacto o notas. Lista: filtrar por tipo y estado; cambiar estado (pendiente, confirmada, check-in, check-out, cancelada); eliminar (una reserva con pagos no se borra: se cancela).
@@ -8604,7 +8605,9 @@ var worker_default = {
     }
     if (url.pathname === "/api/public/menu" && request.method === "GET") {
       try {
-        return json({ ok: true, ...await publicMenu(env) }, 200, { ...cors, "Cache-Control": "no-store" });
+        const from = url.searchParams.get("from") || "", to = url.searchParams.get("to") || "";
+        const range = isIsoDate(from) && isIsoDate(to) && from >= todayBogotaIso() && to >= from && from <= addDaysIso(todayBogotaIso(), 730);
+        return json({ ok: true, ...await (range ? publicMenu(env, from, to) : publicMenu(env)) }, 200, { ...cors, "Cache-Control": "no-store" });
       } catch (err) {
         console.error(JSON.stringify({ event: "public_menu_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo cargar el men\xFA." }, 500, cors);
@@ -8746,7 +8749,7 @@ var worker_default = {
     }
     if (url.pathname === "/api/public/stay-request" && request.method === "POST") {
       try {
-        return await handlePublicStayRequest(request, env, cors, { json, makeId, isIsoDate, addDaysIso, todayBogotaIso, cleanGuest, cleanText, formatUser, notifyUsers, tripReasons: GUEST_TRIP_REASONS }, ctx);
+        return await handlePublicStayRequest(request, env, cors, { json, makeId, isIsoDate, addDaysIso, todayBogotaIso, cleanGuest, cleanText, formatUser, notifyUsers, publicMenu, tripReasons: GUEST_TRIP_REASONS }, ctx);
       } catch (err) {
         console.error(JSON.stringify({ event: "stay_request_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo enviar. Intenta de nuevo." }, 500, cors);
@@ -12553,7 +12556,7 @@ var worker_default = {
         const source = ["directo", "airbnb", "booking", "whatsapp", "instagram"].includes(body?.source) ? body.source : "directo";
         const status = ["pendiente", "confirmada", "check_in", "check_out", "cancelada"].includes(body?.status) ? body.status : "confirmada";
         const totalCop = Math.max(0, Math.round(Number(body?.totalCop) || 0));
-        const notes = String(body?.notes || "").trim().slice(0, 600);
+        const notes = String(body?.notes || "").trim().slice(0, 1500);
         if (!spaceName || !guestName || !checkIn) return json({ ok: false, error: "Completa espacio, nombre del hu\xE9sped y fecha." }, 400, cors);
         if (!isIsoDate(checkIn) || checkOut && !isIsoDate(checkOut)) return json({ ok: false, error: "Revisa las fechas." }, 400, cors);
         if (checkOut && checkOut <= checkIn) return json({ ok: false, error: "La salida tiene que ser despu\xE9s de la llegada." }, 400, cors);
@@ -12634,7 +12637,7 @@ var worker_default = {
         const nextTimeSlot = body?.timeSlot !== void 0 ? String(body.timeSlot).trim().slice(0, 40) : existing.time_slot;
         const nextSource = ["directo", "airbnb", "booking", "whatsapp", "instagram"].includes(body?.source) ? body.source : existing.source;
         const nextTotal = body?.totalCop !== void 0 ? Math.max(0, Math.round(Number(body.totalCop) || 0)) : existing.total_cop;
-        const nextNotes = body?.notes !== void 0 ? String(body.notes).trim().slice(0, 600) : existing.notes;
+        const nextNotes = body?.notes !== void 0 ? String(body.notes).trim().slice(0, 1500) : existing.notes;
         if (!nextSpace || !nextGuest) return json({ ok: false, error: "Completa espacio, nombre del hu\xE9sped y fecha." }, 400, cors);
         const moved = nextSpace !== existing.space_name || nextCheckIn !== existing.check_in || nextCheckOut !== existing.check_out;
         if (moved && (!isIsoDate(nextCheckIn) || nextCheckOut && !isIsoDate(nextCheckOut))) return json({ ok: false, error: "Revisa las fechas." }, 400, cors);
