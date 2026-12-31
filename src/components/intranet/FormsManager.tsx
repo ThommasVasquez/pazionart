@@ -13,6 +13,7 @@ import {
   ChevronUp,
   Copy,
   Download,
+  ExternalLink,
   Link2,
   Loader2,
   Pencil,
@@ -78,7 +79,7 @@ export default function FormsManager({ isLight }: { isLight: boolean }) {
   const [current, setCurrent] = useState<FormDef | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<number | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
   const [sharing, setSharing] = useState<{ title: string; token: string; slug: string | null } | null>(null);
   const closeShare = useCallback(() => setSharing(null), []);
   const shareBox = sharing && <FormShare {...sharing} isLight={isLight} onClose={closeShare} />;
@@ -211,8 +212,8 @@ export default function FormsManager({ isLight }: { isLight: boolean }) {
 
   const copyLink = (url: string) => {
     navigator.clipboard?.writeText(url).then(() => {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+      setCopied(url);
+      window.setTimeout(() => setCopied(null), 1800);
     });
   };
 
@@ -249,7 +250,7 @@ export default function FormsManager({ isLight }: { isLight: boolean }) {
             Todavía no hay formularios. Crea el primero con «Crear formulario».
           </div>
         ) : (
-          <div className="grid sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {forms.map((f) => (
               <div key={f.id} className={`rounded-2xl border p-4 ${surface}`}>
                 <div className="flex items-start justify-between gap-3">
@@ -264,7 +265,28 @@ export default function FormsManager({ isLight }: { isLight: boolean }) {
                     {STATUS_META[f.status].label}
                   </span>
                 </div>
+                {f.status === "open" && (
+                  <a
+                    href={formLink(f)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={`mt-2 flex items-center gap-1.5 text-xs font-mono hover:underline ${muted}`}
+                  >
+                    <Link2 className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{formLink(f).replace(/^https?:\/\//, "")}</span>
+                  </a>
+                )}
                 <div className="mt-3 flex flex-wrap gap-2">
+                  {f.status === "open" && (
+                    <>
+                      <a href={formLink(f)} target="_blank" rel="noopener noreferrer" className={btn}>
+                        <ExternalLink className="w-4 h-4" /> Abrir
+                      </a>
+                      <button type="button" onClick={() => copyLink(formLink(f))} className={btn}>
+                        {copied === formLink(f) ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />} {copied === formLink(f) ? "Copiado" : "Copiar link"}
+                      </button>
+                    </>
+                  )}
                   <button type="button" onClick={() => openForm(f.id, "edit")} className={btn}>
                     <Pencil className="w-4 h-4" /> Editar
                   </button>
@@ -469,7 +491,7 @@ export default function FormsManager({ isLight }: { isLight: boolean }) {
           {current.status === "open" ? (
             <>
               <Link2 className="w-4 h-4" />
-              <span className="font-mono break-all">{link}</span>
+              <a href={link} target="_blank" rel="noopener noreferrer" className="font-mono break-all hover:underline">{link}</a>
               <button type="button" onClick={() => copyLink(link)} className={`${btn} !py-1`}>
                 {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />} {copied ? "Copiado" : "Copiar"}
               </button>
