@@ -177,7 +177,7 @@ export default function MenuPage() {
 
         {menu && day ? (
           <>
-            <div role="group" aria-label={t.days} className="mt-6 -mx-5 sm:mx-0 flex gap-2 overflow-x-auto px-5 sm:px-0 pb-2 sm:justify-center">
+            <div role="group" aria-label={t.days} className="mt-6 -mx-5 sm:mx-0 flex gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden px-5 sm:px-0 pb-2 sm:justify-center">
               {menu.days.map((d) => {
                 const on = d.date === day.date;
                 return (
