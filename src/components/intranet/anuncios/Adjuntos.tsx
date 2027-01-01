@@ -73,8 +73,8 @@ export function useAdjuntos() {
     });
   };
   const agregar = (files: File[]) => {
-    const sirven = files.filter((f) => TIPOS.test(f.type) && f.size > 0 && f.size <= MAX_BYTES), caben = sirven.slice(0, MAX_ADJUNTOS - lista.length);
-    setAviso(sirven.length < files.length ? "Solo fotos, videos, audios o PDF de menos de 25 MB." : caben.length < sirven.length ? "Son máximo 10 archivos por anuncio." : "");
+    const sirven = files.filter((f) => TIPOS.test(f.type) && !f.type.includes("svg") && f.size > 0 && f.size <= MAX_BYTES), caben = sirven.slice(0, MAX_ADJUNTOS - lista.length);
+    setAviso(sirven.length < files.length ? "Solo fotos, videos, audios o PDF de menos de 25 MB." : caben.length < sirven.length ? "Son máximo 10 archivos." : "");
     const nuevos = caben.map((file): Adjunto => ({ clave: `n${serie.current++}`, name: file.name, mime: file.type, vista: "", estado: "subiendo", file }));
     setLista((l) => [...l, ...nuevos]);
     nuevos.forEach((a) => subir(a.clave, a.file!));

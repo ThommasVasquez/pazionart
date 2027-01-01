@@ -4,6 +4,7 @@ import Bold from "./Bold";
 import ImageViewer, { type SendDrawing } from "./ImageViewer";
 import { useEffect, useRef, useState } from "react";
 import Adjuntos, { useAdjuntos } from "./anuncios/Adjuntos";
+import { archivosPegados } from "./anuncios/Comentario";
 import Galeria, { esVisual } from "./anuncios/Galeria";
 import { ZoomableImage } from "./ZoomArea";
 import Image from "next/image";
@@ -587,20 +588,11 @@ export default function AnnouncementsSection({
   };
 
   const handleBodyPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
-    const dt = e.clipboardData;
-    if (!dt) return;
-    const items = Array.from(dt.items || []);
-    for (const it of items) {
-      if (it.kind === "file") {
-        const f = it.getAsFile();
-        if (f && (/^(image|video|audio)\//.test(f.type) || f.type === "application/pdf")) {
-          e.preventDefault();
-          adjuntos.agregar([f]);
-          setShowMediaPanel(true);
-          return;
-        }
-      }
-    }
+    const files = archivosPegados(e.clipboardData);
+    if (!files.length) return;
+    e.preventDefault();
+    adjuntos.agregar(files);
+    setShowMediaPanel(true);
   };
 
   const handleToggleMention = (id: string, displayName: string) => {

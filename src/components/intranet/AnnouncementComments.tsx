@@ -5,6 +5,9 @@ import { useEffect, useRef, useState } from "react";
 import { Loader2, MessageCircle, Reply, Send, Trash2 } from "lucide-react";
 import ImageViewer, { saveImage, type SendDrawing } from "./ImageViewer";
 import { fetchCommentImageUrl, intranetFetch, sendAnnouncementDrawing, type AnnouncementComment, type AnnouncementItem, type TeamMember } from "@/lib/intranet";
+import { useAdjuntos } from "./anuncios/Adjuntos";
+import { ArchivosDeComentario, BotonesAdjuntar, TiraAdjuntos, archivosPegados } from "./anuncios/Comentario";
+import { ZoomableImage } from "./ZoomArea";
 import { TextWithMentions, mentionTag, mentionedIdsIn } from "./MentionHoverCard";
 import { ApazionaButton } from "./ApazionaButton";
 import { timeAgo } from "@/lib/notifications";
@@ -62,7 +65,7 @@ function CommentComposer({
   placeholder: string;
   autoFocus?: boolean;
   small?: boolean;
-  onSend: (text: string, mentions: string[]) => Promise<boolean>;
+  onSend: (text: string, mentions: string[], files: string[]) => Promise<boolean>;
   onCancel?: () => void;
 }) {
   const [text, setText] = useState(initialText);
@@ -71,6 +74,19 @@ function CommentComposer({
   const [query, setQuery] = useState<string | null>(null);
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const adjuntos = useAdjuntos();
+  const [notice, setNotice] = useState("");
+  const attach = (files: File[]) => {
+    setNotice("");
+    adjuntos.agregar(files);
+    inputRef.current?.focus();
+  };
+  const insert = (value: string) => {
+    const el = inputRef.current;
+    const at = el?.selectionStart ?? text.length;
+    setText((text.slice(0, at) + value + text.slice(el?.selectionEnd ?? at)).slice(0, 1000));
+    el?.focus();
+  };
 
   const norm = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const suggestions =
@@ -107,12 +123,18 @@ function CommentComposer({
 
   const send = async () => {
     const body = text.trim();
-    if (!body || sending) return;
+    if ((!body && !adjuntos.lista.length) || sending) return;
+    if (adjuntos.subiendo || adjuntos.fallo) {
+      setNotice(adjuntos.subiendo ? "Espera a que terminen de subir los archivos." : "Un archivo no subió. Reinténtalo o quítalo.");
+      return;
+    }
+    setNotice("");
     setSending(true);
-    const ok = await onSend(body, mentionedIdsIn(body, team, picked));
+    const ok = await onSend(body, mentionedIdsIn(body, team, picked), adjuntos.ids);
     setSending(false);
     if (ok) {
       setText("");
+      adjuntos.poner();
       setPicked([]);
       setQuery(null);
     }
@@ -120,7 +142,14 @@ function CommentComposer({
   return (
     <div className="flex items-end gap-2.5">
       <UserAvatar name={myName} url={myAvatarUrl} className={small ? "w-6 h-6 text-[10px]" : "w-8 h-8 text-xs"} />
-      <div className={`relative flex-1 flex items-end gap-1 rounded-2xl border px-3 py-1.5 ${isLight ? "border-[#1A2219]/12 bg-white" : "border-[#8D996E]/25 bg-[#151D14]"}`}>
+      <div className={`relative flex-1 min-w-0 flex flex-wrap items-end gap-x-1 rounded-2xl border px-3 py-1.5 ${isLight ? "border-[#1A2219]/12 bg-white" : "border-[#8D996E]/25 bg-[#151D14]"}`}
+        onDragOver={(e) => e.dataTransfer.types.includes("Files") && e.preventDefault()}
+        onDrop={(e) => {
+          if (!e.dataTransfer.files.length) return;
+          e.preventDefault();
+          attach([...e.dataTransfer.files]);
+        }}
+      >
         {suggestions.length > 0 && (
           <ul
             role="listbox"
@@ -150,6 +179,7 @@ function CommentComposer({
             ))}
           </ul>
         )}
+        {adjuntos.lista.length > 0 && <div className="basis-full"><TiraAdjuntos a={adjuntos} /></div>}
         <textarea
           ref={inputRef}
           value={text}
@@ -158,6 +188,12 @@ function CommentComposer({
             detect(e.target.value, e.target.selectionStart ?? e.target.value.length);
           }}
           onClick={(e) => detect(text, e.currentTarget.selectionStart ?? text.length)}
+          onPaste={(e) => {
+            const files = archivosPegados(e.clipboardData);
+            if (!files.length) return;
+            e.preventDefault();
+            attach(files);
+          }}
           onBlur={() => setTimeout(() => setQuery(null), 120)}
           onKeyDown={(e) => {
             if (suggestions.length > 0) {
@@ -189,17 +225,21 @@ function CommentComposer({
           autoFocus={autoFocus}
           placeholder={placeholder}
           aria-label={placeholder}
-          className="flex-1 resize-none bg-transparent text-[13px] py-1 focus:outline-none max-h-28 field-sizing-content"
+          className="flex-[1_1_11rem] min-w-0 resize-none bg-transparent text-[13px] py-2 focus:outline-none max-h-28 field-sizing-content"
         />
+        <div className="ml-auto flex items-center">
+        <BotonesAdjuntar onArchivos={attach} onTexto={insert} onAviso={setNotice} />
         <button
           type="button"
           onClick={() => void send()}
-          disabled={!text.trim() || sending}
+          disabled={(!text.trim() && !adjuntos.ids.length) || adjuntos.subiendo || sending}
           aria-label="Enviar"
-          className="p-1.5 rounded-full text-[#8D996E] disabled:opacity-40 cursor-pointer"
+          className="p-2 rounded-full text-[#8D996E] disabled:opacity-40 cursor-pointer"
         >
           {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
         </button>
+        </div>
+        {(notice || adjuntos.aviso) && <p role="alert" className="basis-full text-xs font-semibold pb-1">{notice || adjuntos.aviso}</p>}
       </div>
     </div>
   );
@@ -268,12 +308,12 @@ export function AnnouncementComments({
   const roots = comments.filter((c) => !c.parentId);
   const repliesOf = (id: string) => comments.filter((c) => c.parentId === id);
 
-  const post = async (body: string, mentions: string[], parentId?: string) => {
+  const post = async (body: string, mentions: string[], files: string[], parentId?: string) => {
     setError(null);
     try {
       const res = await intranetFetch<{ ok: boolean; announcement: AnnouncementItem | null }>(
         `/api/announcements/${encodeURIComponent(announcementId)}/comments`,
-        { method: "POST", body: JSON.stringify(parentId ? { body, parentId, mentions } : { body, mentions }) }
+        { method: "POST", body: JSON.stringify({ body, mentions, files, parentId }) }
       );
       if (res.announcement) onUpdated(res.announcement);
       return true;
@@ -326,6 +366,19 @@ export function AnnouncementComments({
               </p>
             )}
           </div>
+          {Boolean(c.files?.length) && (
+            <ArchivosDeComentario
+              anuncio={announcementId}
+              archivos={c.files!}
+              imagen={(src, alt, close) => <ZoomableImage src={src} alt={alt} onBackground={close} />}
+              dibujar={(src, title, close) => (
+                <ImageViewer src={src} title={title} startDrawing onClose={close} onDraw={async (blob, caption) => {
+                  const updated = await sendAnnouncementDrawing(announcementId, blob, caption, c.id);
+                  if (updated) onUpdated(updated);
+                }} />
+              )}
+            />
+          )}
           <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 pl-1 text-[11px] ${muted}`}>
             <span>{timeAgo(c.createdAt, nowMs)}</span>
             <ApazionaButton
@@ -397,8 +450,8 @@ export function AnnouncementComments({
                       onCancel={() => setReplyTo(null)}
                       team={team}
                       initialText={replyTo.prefill}
-                      onSend={async (text, mentions) => {
-                        const ok = await post(text, mentions, replyTo.commentId);
+                      onSend={async (text, mentions, files) => {
+                        const ok = await post(text, mentions, files, replyTo.commentId);
                         if (ok) setReplyTo(null);
                         return ok;
                       }}
@@ -418,7 +471,7 @@ export function AnnouncementComments({
         placeholder="Escribe un comentario..."
         autoFocus={autoFocus}
         team={team}
-        onSend={(text, mentions) => post(text, mentions)}
+        onSend={(text, mentions, files) => post(text, mentions, files)}
       />
       {error && <p className="text-xs text-red-400">{error}</p>}
     </div>
