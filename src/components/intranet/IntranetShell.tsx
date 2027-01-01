@@ -108,7 +108,7 @@ import AppInstallCard from "./AppInstallCard";
 import { useInstalledApp } from "@/lib/appMode";
 import { readTabletMode, saveTabletMode, type TabletMode } from "@/lib/restaurantService";
 import ShopPosSection from "./ShopPosSection";
-import PlatformsSection from "./PlatformsSection";
+import SocialSection from "./social/SocialSection";
 import PagesSection from "./paginas/PagesSection";
 import ReservationsSection from "./ReservationsSection";
 import LibrarySection from "./LibrarySection";
@@ -1005,7 +1005,7 @@ export default function IntranetShell() {
     { id: "restaurant", label: "Control restaurante", icon: UtensilsCrossed },
     { id: "shop", label: "Tienda y ventas (POS)", icon: Store },
     { id: "cash", label: "Cierre de caja", icon: Banknote },
-    { id: "platforms", label: "Plataformas", icon: Share2 },
+    { id: "platforms", label: "Gestión social y plataformas", icon: Share2 },
     { id: "operations", label: "Tareas", icon: CheckSquare },
     { id: "pages", label: "Páginas", icon: NotebookPen },
     { id: "reservations", label: "Reservas", icon: CalendarDays },
@@ -1134,7 +1134,7 @@ export default function IntranetShell() {
         }`}
       >
         <Icon className="w-4 h-4 shrink-0" />
-        <span className="truncate flex-1 text-left">{item.label}</span>
+        <span className="flex-1 min-w-0 text-left leading-snug">{item.label}</span>
         {item.id === "messages" && chatUnread > 0 && (
           <span className={`shrink-0 min-w-5 h-5 px-1.5 rounded-full text-[10px] font-bold flex items-center justify-center ${isActive ? "bg-[#151D14] text-[#F5F2ED]" : "bg-[#A45D41] text-white"}`}>
             {chatUnread > 99 ? "99+" : chatUnread}
@@ -1390,7 +1390,7 @@ export default function IntranetShell() {
         </header>
 
         <PullToRefresh isLight={isLight} onRefresh={handlePullRefresh}>
-        <main key={refreshKey} className={`flex-1 w-full px-4 sm:px-6 lg:px-8 py-6 sm:py-8 ${["accounting", "operations", "pages"].includes(activeSection) ? "" : "max-w-6xl mx-auto"}`}>
+        <main key={refreshKey} className={`flex-1 w-full px-4 sm:px-6 lg:px-8 py-6 sm:py-8 ${["accounting", "operations", "pages", "platforms"].includes(activeSection) ? "" : "max-w-6xl mx-auto"}`}>
           {/* Campana de notificaciones (en móvil va en el encabezado) */}
           <div className="hidden lg:flex justify-end -mt-2 mb-3">
             <NotificationBell
@@ -1429,7 +1429,7 @@ export default function IntranetShell() {
           )}
 
           {activeSection === "content" && (
-            <ContentBankSection user={user} team={team} isLight={isLight} />
+            <ContentBankSection user={user} isLight={isLight} />
           )}
 
           {activeSection === "restaurant" && (
@@ -1441,8 +1441,9 @@ export default function IntranetShell() {
           )}
 
           {activeSection === "platforms" && (
-            <PlatformsSection
+            <SocialSection
               user={user}
+              team={team}
               channels={channels}
               isLight={isLight}
               onOpenChannel={handleOpenChannel}

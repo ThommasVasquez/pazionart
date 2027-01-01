@@ -774,6 +774,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   phone_line_reassigned: "Línea telefónica reasignada",
   phone_line_deleted: "Línea telefónica eliminada",
   content_planned: "Pieza editorial programada",
+  content_deleted: "Pieza eliminada del calendario",
+  content_approved: "Pieza aprobada",
   restaurant_purchase: "Mercado registrado en Restaurante",
   restaurant_sale: "Venta registrada (descuento de inventario)",
   service_ticket_closed: "Mesa cobrada (venta registrada)",
@@ -1031,11 +1033,13 @@ export async function uploadContentFileChunked(
   }
 }
 
-export interface ContentCalendarItem {
+/** Pieza de la parrilla de contenido. `platform`: redes separadas por coma; vacío = actividad interna. */
+export interface SocialPiece {
   id: string;
   title: string;
   platform: string;
   format: string;
+  /** "AAAA-MM-DD" o "AAAA-MM-DDTHH:MM", hora de Colombia. */
   scheduled_date: string | null;
   status: "idea" | "produccion" | "revision" | "aprobado" | "publicado";
   assignee_id: string | null;
@@ -1043,6 +1047,7 @@ export interface ContentCalendarItem {
   copy_text: string;
   asset_id: string | null;
   asset_title?: string | null;
+  asset_mime?: string | null;
   published_url: string;
   review_notes: string;
   created_by: string;

@@ -12,6 +12,7 @@ import { handleTalent, talentDaily } from "./talent.js";
 import { handleCareer } from "./career.js";
 import { handleFicha, fichaDaily } from "./ficha.js";
 import { cleanFormFiles, handleFormFiles, handleFormSlug, publicFormFile, publicSchema, runForm } from "./formularios.js";
+import { handleSocial } from "./social.js";
 import { handlePages, pagesDaily } from "./paginas.js";
 import { GUEST_EMAIL, GUEST_OPTIONS, demoEnv, guestGate, guestOptions, handleGuestAccess, nightlyDemo, withoutNames } from "./invitado.js";
 import { cleanLinkPreviews, linkImage, linkPreview, renewFormCards, savedPreviews } from "./links.js";
@@ -148,7 +149,7 @@ var PERMISSION_MODULES = {
   restaurant: { label: "Control restaurante", prefixes: ["/api/restaurant"] },
   shop: { label: "Tienda y ventas (POS)", prefixes: ["/api/shop"] },
   cash: { label: "Cierre de caja", prefixes: ["/api/cash"] },
-  platforms: { label: "Plataformas", prefixes: ["/api/channels/"] },
+  platforms: { label: "Gesti\xF3n social y plataformas", prefixes: ["/api/social", "/api/channels/"] },
   operations: { label: "Tareas", prefixes: ["/api/operations", "/api/tasks", "/api/sequences", "/api/sequence-templates"] },
   pages: { label: "Páginas", prefixes: ["/api/pages"] },
   reservations: { label: "Reservas", prefixes: ["/api/reservations", "/api/ical", "/api/price-seasons", "/api/guests", "/api/guest-messages"] },
@@ -3179,7 +3180,7 @@ function formatAssistantAction(row, fileName) {
 __name(formatAssistantAction, "formatAssistantAction");
 var ASSISTANT_SECTIONS = {
   overview: "Resumen", announcements: "Anuncios", messages: "Chat", meetings: "Reuniones (en Chat)", mail: "Correo", phones: "Números y WhatsApp", content: "Biblioteca de contenido",
-  platforms: "Plataformas", operations: "Tareas", pages: "Páginas", shifts: "Turnos del equipo", reservations: "Reservas",
+  platforms: "Gestión social y plataformas", operations: "Tareas", pages: "Páginas", shifts: "Turnos del equipo", reservations: "Reservas",
   turnovers: "Alistamiento chalets", maintenance: "Mantenimiento", restaurant: "Control restaurante", shop: "Tienda y ventas (POS)",
   cash: "Cierre de caja", library: "Manual corporativo", payroll: "Nómina / Mi ficha laboral", reports: "Reportes",
   payables: "Cuentas por pagar", compliance: "Vencimientos legales", audit: "Bitácora", users: "Equipo y cuentas",
@@ -3192,7 +3193,7 @@ var ASSISTANT_MANUAL = `GUÍA DE LA INTRANET DE PAZIONART (para responder "cómo
 - Reuniones (pestaña «Reuniones» dentro de Chat [[messages]]): llamadas y videollamadas del equipo dentro de la intranet, con copiloto de IA. Al terminar, la reunión se transcribe y la IA redacta el acta: resumen, temas, decisiones, tareas con responsable y fecha, y pendientes. El acta llega como notificación a quienes estuvieron y queda en la pestaña Reuniones del Chat, donde se puede copiar o descargar. Se abre una reunión con «Nueva reunión» en esa pestaña (para todo el equipo o para personas elegidas), o se llama desde un chat directo o privado del Chat con los botones de teléfono y cámara. Quien abre la reunión (y Dirección) puede terminarla para todos.
 - Correo [[mail]]: buzón de PowerMail dentro de la intranet. Se conecta una vez con una "contraseña de app" creada en PowerMail (Ajustes → App passwords). Tiene carpetas, búsqueda, responder, reenviar y adjuntos.
 - Números y WhatsApp [[phones]]: líneas de la empresa y quién las usa.
-- Biblioteca de contenido [[content]] y Plataformas [[platforms]]: fotos, videos y redes (Instagram, Facebook, TikTok, Booking, Airbnb) con su responsable.
+- Biblioteca de contenido [[content]]: fotos, videos y textos listos. Gestión social y plataformas [[platforms]]: calendario de publicaciones (parrilla de contenido) y acceso a las redes (Instagram, Facebook, TikTok, Booking, Airbnb).
 - Tareas [[operations]]: tablero y lista de tareas, y secuencias (pasos encadenados: al terminar uno, el siguiente le llega solo a su responsable).
 - Páginas [[pages]]: notas, guías, listas y tablas del equipo, unas dentro de otras; privadas o compartidas.
 - Turnos del equipo [[shifts]]: Dirección arma la semana, copia semanas y publica (llega notificación). Cada persona ve sus turnos. Las horas extra, nocturnas y dominicales se pasan a nómina con un botón.
@@ -3241,12 +3242,15 @@ var ASSISTANT_GUIDE = {
 - "Nueva línea": Número*, Para qué se usa, Tipo, Área, "Asignada a" (cuenta del equipo o "Nombre de la persona"), Desde, Marca, Modelo, IMEI, Operador, Plan (Prepago/Pospago), Estado y notas → "Agregar línea".
 - En cada línea: "WhatsApp", "Llamar", "Editar o reasignar" y eliminar.`,
   content: `BIBLIOTECA DE CONTENIDO [[content]]
-- Pestañas: Bóveda visual, Calendario y Copys y hashtags.
+- Pestañas: Bóveda visual y Copys y hashtags. El calendario de publicaciones está en Gestión social y plataformas [[platforms]].
 - Bóveda visual: carpetas a la izquierda (crear, renombrar, "Mover"); subir fotos y videos; guardar un "Enlace Canva / Drive"; etiquetas separadas por coma; "Destacar", "Mover a carpeta", "Descargar". Filtros por espacio y formato y búsqueda por título o etiqueta. "Crear link público para que cualquiera suba aquí" (Copiar link / Cambiar link / Desactivar) para que fotógrafos o huéspedes suban material.
-- Calendario: "Nueva pieza editorial" por canal (Instagram, TikTok, Facebook, Airbnb, Booking, Estados WhatsApp) con título, borrador del copy, fecha y responsable; las piezas pasan por columnas de estado.
 - Copys y hashtags: "Nueva plantilla de copy o respuesta rápida": tipo (Caption Redes, Set de Hashtags, Respuesta WhatsApp / DM, Guion Story / Reel, Frase de Marca), idioma (Español, Inglés, Bilingüe) → "Guardar plantilla". "Copiar texto" para usarla.`,
-  platforms: `PLATAFORMAS [[platforms]]
-- "Plataformas y accesos": Redes sociales y Canales de reservas. "Entrar" abre la plataforma; cada apertura queda en la bitácora.
+  platforms: `GESTIÓN SOCIAL Y PLATAFORMAS [[platforms]] (antes se llamaba Plataformas)
+- Calendario: la parrilla de contenido del mes, con los festivos. Se ve como Mes o como Lista. Para planear, el "+" del día: título y Enter. Las piezas se arrastran de un día a otro. "Ideas sin fecha" guarda lo que aún no tiene día.
+- Cada pieza se abre a un lado: redes donde va (Instagram, TikTok, Facebook, WhatsApp, Airbnb, Booking; sin red es una actividad, como una sesión de fotos o una campaña), formato, fecha y hora, responsable, texto de la publicación, foto o video de la biblioteca y enlace de lo publicado. Se guarda solo y a la persona responsable le llega el aviso.
+- Estados: Idea, En producción, Revisión Dirección, Aprobado y Publicado. Solo Dirección aprueba; si otra persona cambia una pieza aprobada, vuelve a revisión.
+- La intranet no publica en las redes: cada pieza se publica a mano y luego se marca como publicada.
+- Plataformas: Redes sociales y Canales de reservas. "Entrar" abre la plataforma; cada apertura queda en la bitácora.
 - Dirección asigna plataformas por integrante ("Asignación de plataformas por integrante") y en cada una "Configurar enlace y usuario".`,
   signage: `PANTALLAS TV [[signage]]
 - Pestañas Pantallas, Playlists y Archivos.
@@ -12403,6 +12407,12 @@ var worker_default = {
         return json({ ok: false, error: "No se pudo eliminar la tarea." }, 500, cors);
       }
     }
+    // ---- Gestión social: la parrilla de contenido (social.js) ----
+    if (url.pathname === "/api/social" || url.pathname.startsWith("/api/social/")) {
+      const authUser = await authenticate(request, env);
+      if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+      return await handleSocial(request, env, url, cors, authUser, { json, makeId, logAudit, notifyUsers, holidayName, isSafeHttpUrl, contentAccess }) || json({ ok: false, error: "No encontrado." }, 404, cors);
+    }
     // =========================================================================
     // PÁGINAS: guías, notas y tableros del equipo (paginas.js)
     // Tablas: migrations/2027-03-07-paginas.sql
@@ -13219,11 +13229,8 @@ var worker_default = {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
 
-        const [assetsRes, calRes, copysRes, access] = await Promise.all([
+        const [assetsRes, copysRes, access] = await Promise.all([
           env.DB.prepare("SELECT * FROM content_assets ORDER BY featured DESC, created_at DESC LIMIT 2000").all(),
-          env.DB.prepare(
-            "SELECT c.*, u.name AS assignee_name, a.title AS asset_title, a.folder_id AS asset_folder_id FROM content_calendar c LEFT JOIN users u ON u.id = c.assignee_id LEFT JOIN content_assets a ON a.id = c.asset_id ORDER BY CASE WHEN c.scheduled_date IS NULL OR c.scheduled_date = '' THEN 1 ELSE 0 END, c.scheduled_date ASC, c.created_at DESC LIMIT 150"
-          ).all(),
           env.DB.prepare("SELECT * FROM content_copys ORDER BY created_at DESC LIMIT 100").all(),
           contentAccess(env, authUser),
         ]);
@@ -13232,7 +13239,7 @@ var worker_default = {
           ok: true,
           // Lo que está en una carpeta cerrada no sale en ninguna lista ni en la búsqueda.
           assets: (assetsRes.results || []).filter((a) => !access.blocked(a.folder_id)).map(({ thumb_key, ...a }) => ({ ...a, has_thumb: Boolean(thumb_key) })),
-          calendar: (calRes.results || []).map(({ asset_folder_id, ...c }) => (access.blocked(asset_folder_id) ? { ...c, asset_title: null } : c)),
+          calendar: [],
           copys: copysRes.results || [],
           folders: access.folders.filter(access.visible).map(access.view),
         }, 200, cors);
@@ -13436,96 +13443,6 @@ var worker_default = {
         return json({ ok: true }, 200, cors);
       } catch {
         return json({ ok: false, error: "No se pudo eliminar el recurso." }, 500, cors);
-      }
-    }
-
-    if (request.method === "POST" && url.pathname === "/api/content/calendar") {
-      try {
-        const authUser = await authenticate(request, env);
-        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
-        const body = await request.json().catch(() => null);
-        const title = String(body?.title || "").trim().slice(0, 140);
-        if (!title) return json({ ok: false, error: "Escribe el título de la pieza." }, 400, cors);
-        const platform = ["instagram", "tiktok", "facebook", "airbnb", "booking", "whatsapp"].includes(body?.platform) ? body.platform : "instagram";
-        const format = ["reel_9_16", "post_4_5", "web_16_9", "audio", "diseno"].includes(body?.format) ? body.format : "reel_9_16";
-        const scheduledDate = body?.scheduledDate ? String(body.scheduledDate).trim().slice(0, 20) : null;
-        const allowedInitial = authUser.canManageOperations ? ["idea", "produccion", "revision", "aprobado", "publicado"] : ["idea", "produccion", "revision"];
-        const status = allowedInitial.includes(body?.status) ? body.status : "idea";
-        const assigneeId = body?.assigneeId ? String(body.assigneeId).trim() : authUser.id;
-        const copyText = String(body?.copyText || "").trim().slice(0, 2000);
-        const assetId = body?.assetId ? String(body.assetId).trim() : null;
-        const publishedUrl = isSafeHttpUrl(body?.publishedUrl) ? String(body.publishedUrl).trim() : "";
-
-        const id = makeId("cal");
-        const nowIso = new Date().toISOString();
-        await env.DB.prepare(
-          "INSERT INTO content_calendar (id, title, platform, format, scheduled_date, status, assignee_id, copy_text, asset_id, published_url, review_notes, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)"
-        )
-          .bind(id, title, platform, format, scheduledDate, status, assigneeId, copyText, assetId, publishedUrl, authUser.id, nowIso, nowIso)
-          .run();
-        await notifyUsers(env, authUser, [assigneeId], {
-          kind: "content_assigned",
-          title: "Te asignaron una pieza: " + title,
-          body: platform + (scheduledDate ? " \xB7 para el " + scheduledDate : ""),
-          section: "content",
-          refId: id
-        });
-
-        await logAudit(env, authUser, {
-          action: "content_planned",
-          category: "operations",
-          targetLabel: title,
-          details: platform + " · " + status,
-        });
-        return json({ ok: true, id }, 201, cors);
-      } catch (err) {
-        console.error(JSON.stringify({ event: "content_cal_create_error", message: String(err) }));
-        return json({ ok: false, error: "No se pudo guardar la pieza editorial." }, 500, cors);
-      }
-    }
-
-    const contentCalMatch = url.pathname.match(/^\/api\/content\/calendar\/([A-Za-z0-9_-]+)$/);
-    if (request.method === "PATCH" && contentCalMatch) {
-      try {
-        const authUser = await authenticate(request, env);
-        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
-        const existing = await env.DB.prepare("SELECT * FROM content_calendar WHERE id = ? LIMIT 1").bind(contentCalMatch[1]).first();
-        if (!existing) return json({ ok: false, error: "Pieza no encontrada." }, 404, cors);
-
-        const body = await request.json().catch(() => null);
-        const nextStatus = String(body?.status || existing.status);
-        if (nextStatus === "aprobado" && !authUser.canManageUsers) {
-          return json({ ok: false, error: "Solo Sandra o Sergio (Dirección) pueden aprobar piezas." }, 403, cors);
-        }
-        const validStatuses = ["idea", "produccion", "revision", "aprobado", "publicado"];
-        const finalStatus = validStatuses.includes(nextStatus) ? nextStatus : existing.status;
-        const nextCopy = body?.copyText !== undefined ? String(body.copyText).trim().slice(0, 2000) : existing.copy_text;
-        const nextDate = body?.scheduledDate !== undefined ? (body.scheduledDate || null) : existing.scheduled_date;
-        const nextUrl = body?.publishedUrl !== undefined ? (isSafeHttpUrl(body.publishedUrl) ? String(body.publishedUrl).trim() : "") : existing.published_url;
-        const nextReview = body?.reviewNotes !== undefined && authUser.canManageOperations ? String(body.reviewNotes).trim().slice(0, 500) : existing.review_notes;
-
-        await env.DB.prepare(
-          "UPDATE content_calendar SET status = ?, copy_text = ?, scheduled_date = ?, published_url = ?, review_notes = ?, updated_at = ? WHERE id = ?"
-        )
-          .bind(finalStatus, nextCopy, nextDate, nextUrl, nextReview, new Date().toISOString(), contentCalMatch[1])
-          .run();
-
-        return json({ ok: true }, 200, cors);
-      } catch (err) {
-        console.error(JSON.stringify({ event: "content_cal_patch_error", message: String(err) }));
-        return json({ ok: false, error: "No se pudo actualizar la pieza." }, 500, cors);
-      }
-    }
-
-    if (request.method === "DELETE" && contentCalMatch) {
-      try {
-        const authUser = await authenticate(request, env);
-        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
-        if (!authUser.canManageOperations) return json({ ok: false, error: "No autorizado." }, 403, cors);
-        await env.DB.prepare("DELETE FROM content_calendar WHERE id = ?").bind(contentCalMatch[1]).run();
-        return json({ ok: true }, 200, cors);
-      } catch {
-        return json({ ok: false, error: "No se pudo eliminar." }, 500, cors);
       }
     }
 

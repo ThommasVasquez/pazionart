@@ -1,5 +1,6 @@
 "use client";
 
+import { abrirEnPlataformas } from "./social/SocialSection";
 import Bold from "./Bold";
 import ImageViewer, { type SendDrawing } from "./ImageViewer";
 import { useEffect, useState } from "react";
@@ -184,7 +185,7 @@ export default function OverviewSection({
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <button
           type="button"
-          onClick={() => onNavigate("platforms")}
+          onClick={() => { abrirEnPlataformas(); onNavigate("platforms"); }}
           className={`text-left p-4 rounded-2xl border transition-colors cursor-pointer ${surface} ${
             isLight ? "hover:border-[#5B6D49]/40" : "hover:border-[#8D996E]/40"
           }`}
@@ -500,7 +501,7 @@ export default function OverviewSection({
               </div>
               <button
                 type="button"
-                onClick={() => onNavigate("platforms")}
+                onClick={() => { abrirEnPlataformas(); onNavigate("platforms"); }}
                 className="text-xs font-medium text-[#8D996E] hover:underline cursor-pointer"
               >
                 Ver todas
