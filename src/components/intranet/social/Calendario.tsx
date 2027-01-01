@@ -1,0 +1,292 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { CalendarDays, Check, ChevronLeft, ChevronRight, CheckCircle2, Copy, ExternalLink, List, Loader2, MessageCircle, MoreHorizontal, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { CONTENT_FORMAT_LABELS, CONTENT_STATUS_LABELS, fetchContentAssetBlob, getTodayBogota, intranetFetch, type ContentAssetItem, type PazionartUser, type SocialPiece, type TeamMember } from "@/lib/intranet";
+import { usePreferences } from "@/context/PreferencesContext";
+import Menu from "../paginas/Menu";
+import { PlatformIcon } from "../PlatformIcon";
+import { useLiveRefresh } from "../taskFinish";
+import p from "../paginas/paginas.module.css";
+import s from "./calendario.module.css";
+
+type Estado = SocialPiece["status"];
+const ESTADOS = Object.keys(CONTENT_STATUS_LABELS) as Estado[];
+const REDES: [string, string][] = [["instagram", "Instagram"], ["tiktok", "TikTok"], ["facebook", "Facebook"], ["whatsapp", "WhatsApp"], ["airbnb", "Airbnb"], ["booking", "Booking"]];
+/** El siguiente paso de cada estado, para avanzar con un solo botón. */
+const PASO: Partial<Record<Estado, [Estado, string]>> = { idea: ["produccion", "Empezar"], produccion: ["revision", "Enviar a revisión"], revision: ["aprobado", "Aprobar"], aprobado: ["publicado", "Ya se publicó"] };
+const TIPO = "text/pieza", VISTA = "intranet_social_vista";
+
+const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
+const redesDe = (x: SocialPiece) => x.platform.split(",").filter(Boolean);
+const diaDe = (x: SocialPiece) => (x.scheduled_date || "").slice(0, 10);
+const horaDe = (x: SocialPiece) => (x.scheduled_date || "").slice(11, 16);
+const otroMes = (mes: string, n: number) => iso(Date.UTC(Number(mes.slice(0, 4)), Number(mes.slice(5)) - 1 + n, 1)).slice(0, 7);
+/** Los días que se ven en el mes, de lunes a domingo. */
+function diasDelMes(mes: string) {
+  const uno = Date.parse(mes + "-01"), antes = (new Date(uno).getUTCDay() + 6) % 7;
+  const total = new Date(Date.UTC(Number(mes.slice(0, 4)), Number(mes.slice(5)), 0)).getUTCDate();
+  return Array.from({ length: Math.ceil((antes + total) / 7) * 7 }, (_, i) => iso(uno + (i - antes) * 864e5));
+}
+const IconoRed = ({ red }: { red: string }) => (red === "whatsapp" ? <MessageCircle /> : <PlatformIcon slug={red} />);
+
+export default function Calendario({ user, team, isLight }: { user: PazionartUser; team: TeamMember[]; isLight: boolean }) {
+  const { lang } = usePreferences();
+  const fecha = (d: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(lang === "en" ? "en-US" : "es-CO", { ...o, timeZone: "UTC" }).format(new Date(d + "T12:00:00Z"));
+  const hoy = getTodayBogota();
+  const [mes, setMes] = useState(hoy.slice(0, 7));
+  const [datos, setDatos] = useState<{ mes: string; pieces: SocialPiece[]; holidays: Record<string, string>; canApprove: boolean } | null>(null);
+  const [error, setError] = useState("");
+  const [aviso, setAviso] = useState("");
+  const [lista, setLista] = useState(() => {
+    try { const v = localStorage.getItem(VISTA); if (v) return v === "lista"; } catch { /* la de siempre */ }
+    return innerWidth < 900;
+  });
+  const [red, setRed] = useState("");
+  const [estado, setEstado] = useState<Estado | "">("");
+  const [mias, setMias] = useState(false);
+  const [abierta, setAbierta] = useState<string | null>(null);
+  const [escribe, setEscribe] = useState<string | null>(null);
+  const [encima, setEncima] = useState<string | null>(null);
+  const [ocupada, setOcupada] = useState(false);
+
+  const dias = useMemo(() => diasDelMes(mes), [mes]);
+  const pedido = useRef(0);
+  const cargar = async () => {
+    const n = ++pedido.current;
+    const r = await intranetFetch<{ pieces: SocialPiece[]; holidays: Record<string, string>; canApprove: boolean }>(`/api/social?from=${dias[0]}&to=${dias[dias.length - 1]}`);
+    // Si mientras tanto se cambió de mes, la respuesta vieja no cuenta.
+    if (n === pedido.current) setDatos({ mes, pieces: r.pieces || [], holidays: r.holidays || {}, canApprove: r.canApprove });
+  };
+  const traer = useRef(cargar);
+  useEffect(() => { traer.current = cargar; });
+  useEffect(() => { traer.current().catch((e) => setError((e as Error).message)); }, [mes]);
+  useLiveRefresh(() => traer.current());
+
+  const intentar = async (f: () => Promise<void>) => {
+    setOcupada(true); setError("");
+    try { await f(); } catch (e) { setError((e as Error).message); }
+    try { await traer.current(); } catch { /* la próxima consulta la trae */ }
+    setOcupada(false);
+  };
+  const cambiar = (x: SocialPiece, c: Record<string, unknown>) => intentar(async () => {
+    setAviso("");
+    const r = await intranetFetch<{ backToReview?: boolean }>("/api/social/" + x.id, { method: "PATCH", body: JSON.stringify(c) });
+    if (r.backToReview) setAviso("Como ya estaba aprobada, volvió a revisión.");
+  });
+  const moverA = (x: SocialPiece, dia: string | null) => {
+    if (diaDe(x) === (dia || "")) return;
+    const date = dia && dia + (horaDe(x) ? "T" + horaDe(x) : "");
+    setDatos((d) => d && { ...d, pieces: d.pieces.map((y) => (y.id === x.id ? { ...y, scheduled_date: date } : y)) });
+    void cambiar(x, { date });
+  };
+  const crear = (title: string, dia: string | null) => intentar(async () => {
+    const r = await intranetFetch<{ id: string }>("/api/social", { method: "POST", body: JSON.stringify({ title, date: dia, ...(red ? { platforms: [red] } : {}) }) });
+    setEscribe(null); setEstado("");
+    setAbierta(r.id);
+  });
+
+  const visibles = (datos?.pieces || []).filter((x) => (!red || (red === "-" ? !x.platform : redesDe(x).includes(red))) && (!estado || x.status === estado) && (!mias || x.assignee_id === user.id));
+  const porDia = new Map<string, SocialPiece[]>();
+  for (const x of [...visibles].sort((a, b) => (a.scheduled_date || "").localeCompare(b.scheduled_date || ""))) porDia.set(diaDe(x), [...(porDia.get(diaDe(x)) || []), x]);
+  const sinFecha = porDia.get("") || [];
+  const delMes = dias.filter((d) => d.startsWith(mes));
+  const cuenta = (e: Estado) => (datos?.pieces || []).filter((x) => x.status === e && (!diaDe(x) || diaDe(x).startsWith(mes))).length;
+  const detalle = (datos?.pieces || []).find((x) => x.id === abierta) || null;
+  const festivos = datos?.holidays || {};
+
+  const tarjeta = (x: SocialPiece) => (
+    <button key={x.id} type="button" className={s.pieza} data-estado={x.status} draggable
+      onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData(TIPO, x.id); }} onClick={() => setAbierta(x.id)}>
+      <span className={s.titulo}>{x.title}</span>
+      <span className={s.pie}>
+        {redesDe(x).map((r) => <IconoRed key={r} red={r} />)}
+        {!x.platform && <span>Actividad</span>}
+        {horaDe(x) && <span translate="no">{horaDe(x)}</span>}
+        <span className={s.sello}>{x.status === "publicado" && <Check />}{CONTENT_STATUS_LABELS[x.status]}</span>
+      </span>
+    </button>
+  );
+  const nueva = (dia: string | null, cerrar?: () => void) => <Nueva ocupada={ocupada} onCerrar={cerrar} onCrear={(t) => void crear(t, dia)} />;
+  const sobre = (e: DragEvent, clave: string) => { if (![...e.dataTransfer.types].includes(TIPO)) return; e.preventDefault(); setEncima(clave); };
+  const soltar = (e: DragEvent, dia: string | null) => {
+    setEncima(null);
+    const x = (datos?.pieces || []).find((y) => y.id === e.dataTransfer.getData(TIPO));
+    if (x) { e.preventDefault(); moverA(x, dia); }
+  };
+  const elegir = (v: boolean) => { setLista(v); try { localStorage.setItem(VISTA, v ? "lista" : "mes"); } catch { /* no se recuerda */ } };
+
+  return (
+    <div className={`${p.raiz} ${s.marco}`} data-paginas data-modo={isLight ? "claro" : "oscuro"}>
+      <div className={s.cabeza}>
+        <div className={s.mes}>
+          <button type="button" className={p.borde} aria-label="Mes anterior" onClick={() => setMes(otroMes(mes, -1))}><ChevronLeft /></button>
+          <h2 aria-live="polite" translate="no">{fecha(mes + "-01", { month: "long", year: "numeric" })}</h2>
+          <button type="button" className={p.borde} aria-label="Mes siguiente" onClick={() => setMes(otroMes(mes, 1))}><ChevronRight /></button>
+          {mes !== hoy.slice(0, 7) && <button type="button" className={p.borde} onClick={() => setMes(hoy.slice(0, 7))}>Hoy</button>}
+          {datos?.mes !== mes && !error && <Loader2 className={p.gira} aria-label="Cargando" />}
+        </div>
+        <div className={p.tablaBarra} role="group" aria-label="Cómo verlo">
+          <button type="button" aria-pressed={!lista} onClick={() => elegir(false)}><CalendarDays /> Mes</button>
+          <button type="button" aria-pressed={lista} onClick={() => elegir(true)}><List /> Lista</button>
+        </div>
+        <div className={p.tablaBarra}>
+          <button type="button" aria-pressed={mias} onClick={() => setMias((v) => !v)}>Solo las mías</button>
+          <select value={red} aria-label="Red social" className={p.filtro} onChange={(e) => setRed(e.target.value)}>
+            <option value="">Todas las redes</option>
+            {REDES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            <option value="-">Actividades</option>
+          </select>
+        </div>
+      </div>
+      <div className={s.estados} role="group" aria-label="Filtrar por estado">
+        {ESTADOS.map((e) => <button key={e} type="button" data-estado={e} aria-pressed={estado === e} onClick={() => setEstado(estado === e ? "" : e)}>{e === "publicado" && <Check />}<span>{CONTENT_STATUS_LABELS[e]}</span> <b translate="no">{cuenta(e)}</b></button>)}
+      </div>
+
+      {error && !detalle && <div className={p.error} role="alert"><span>{error}</span><button type="button" aria-label="Cerrar" onClick={() => setError("")}><X /></button></div>}
+      {aviso && !detalle && <div className={p.hecho} role="status"><CheckCircle2 /><span>{aviso}</span><button type="button" aria-label="Cerrar" onClick={() => setAviso("")}><X /></button></div>}
+
+      <div className={s.cuerpo}>
+        {lista ? (
+          <div className={s.agenda}>
+            {delMes.filter((d) => porDia.has(d) || festivos[d] || d === hoy || escribe === d).map((d) => (
+              <section key={d} data-hoy={d === hoy || undefined}>
+                <h3><b translate="no">{fecha(d, { weekday: "short", day: "numeric" })}</b>{festivos[d] && <small>{festivos[d]}</small>}</h3>
+                <div>{(porDia.get(d) || []).map(tarjeta)}{escribe === d ? nueva(d, () => setEscribe(null)) : <button type="button" className={s.planear} onClick={() => setEscribe(d)}><Plus /> Planear</button>}</div>
+              </section>
+            ))}
+            <label className={s.otroDia}><span>Planear en otro día</span><input type="date" min={delMes[0]} max={delMes[delMes.length - 1]} value="" onChange={(e) => { if (delMes.includes(e.target.value)) setEscribe(e.target.value); }} /></label>
+          </div>
+        ) : (
+          <div className={s.rejilla}>
+            {dias.slice(0, 7).map((d) => <span key={d} className={s.semana} translate="no">{fecha(d, { weekday: "long" })}</span>)}
+            {dias.map((d) => (
+              <div key={d} className={s.dia} data-fuera={!d.startsWith(mes) || undefined} data-hoy={d === hoy || undefined} data-encima={encima === d || undefined} onDragOver={(e) => sobre(e, d)} onDragLeave={() => setEncima(null)} onDrop={(e) => soltar(e, d)}>
+                <div className={s.numero}>
+                  <b translate="no">{Number(d.slice(8))}</b>
+                  {festivos[d] && <small title={festivos[d]}>{festivos[d]}</small>}
+                  <button type="button" aria-label={`Planear el ${fecha(d, { day: "numeric", month: "long" })}`} title="Planear" onClick={() => setEscribe(d)}><Plus /></button>
+                </div>
+                {(porDia.get(d) || []).map(tarjeta)}
+                {escribe === d && nueva(d, () => setEscribe(null))}
+              </div>
+            ))}
+          </div>
+        )}
+        <aside className={s.ideas} data-encima={encima === "ideas" || undefined} onDragOver={(e) => sobre(e, "ideas")} onDragLeave={() => setEncima(null)} onDrop={(e) => soltar(e, null)}>
+          <h3><Sparkles /> <span>Ideas sin fecha</span> <small translate="no">{sinFecha.length}</small></h3>
+          {nueva(null)}
+          {sinFecha.map(tarjeta)}
+          {datos && !sinFecha.length && <p>Anota aquí lo que se te ocurra y ponle día después.</p>}
+        </aside>
+      </div>
+
+      {detalle && (
+        <Pieza key={detalle.id} x={detalle} user={user} team={team} isLight={isLight} aprueba={Boolean(datos?.canApprove)} ocupada={ocupada} error={error} aviso={aviso}
+          onCerrar={() => { setAbierta(null); setError(""); }} onCambiar={(c) => cambiar(detalle, c)}
+          onBorrar={() => { setAbierta(null); void intentar(async () => { await intranetFetch("/api/social/" + detalle.id, { method: "DELETE" }); }); }} />
+      )}
+    </div>
+  );
+}
+
+/** Escribir el título y Enter: la pieza queda creada y se abre para completarla. */
+function Nueva({ ocupada, onCrear, onCerrar }: { ocupada: boolean; onCrear: (t: string) => void; onCerrar?: () => void }) {
+  const [t, setT] = useState("");
+  const caja = useRef<HTMLInputElement>(null), suelta = Boolean(onCerrar);
+  useEffect(() => { if (suelta) caja.current?.focus(); }, [suelta]);
+  return (
+    <form className={p.rapida} onSubmit={(e) => { e.preventDefault(); if (t.trim() && !ocupada) { onCrear(t.trim()); setT(""); } }}>
+      <input ref={caja} value={t} maxLength={140} placeholder={suelta ? "¿Qué va este día?" : "Nueva idea"} aria-label={suelta ? "¿Qué va este día?" : "Nueva idea"} onChange={(e) => setT(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Escape") onCerrar?.(); }} onBlur={() => { if (!t.trim()) onCerrar?.(); }} />
+      {t.trim() && <button type="submit" disabled={ocupada} aria-label="Crear"><Plus /></button>}
+    </form>
+  );
+}
+
+/** La pieza abierta a un lado. Se guarda sola. */
+function Pieza({ x, user, team, isLight, aprueba, ocupada, error, aviso, onCerrar, onCambiar, onBorrar }: {
+  x: SocialPiece; user: PazionartUser; team: TeamMember[]; isLight: boolean; aprueba: boolean; ocupada: boolean; error: string; aviso: string;
+  onCerrar: () => void; onCambiar: (c: Record<string, unknown>) => Promise<void>; onBorrar: () => void;
+}) {
+  const [titulo, setTitulo] = useState(x.title);
+  const [texto, setTexto] = useState(x.copy_text || "");
+  const [notas, setNotas] = useState(x.review_notes || "");
+  const [enlace, setEnlace] = useState(x.published_url || "");
+  const [copiado, setCopiado] = useState(false);
+  const [biblioteca, setBiblioteca] = useState<ContentAssetItem[] | null>(null);
+  const caja = useRef<HTMLDivElement>(null), alto = useRef<HTMLTextAreaElement>(null), cerrar = useRef(() => {});
+  const dirige = Boolean(user.canManageOperations);
+
+  const guardar = async () => {
+    const c: Record<string, string> = {};
+    if (titulo.trim() && titulo.trim() !== x.title) c.title = titulo.trim();
+    if (texto.trim() !== (x.copy_text || "")) c.copyText = texto.trim();
+    if (dirige && notas.trim() !== (x.review_notes || "")) c.reviewNotes = notas.trim();
+    if (enlace.trim() !== (x.published_url || "")) c.publishedUrl = enlace.trim();
+    if (Object.keys(c).length) await onCambiar(c);
+  };
+  useEffect(() => { cerrar.current = () => { void guardar(); onCerrar(); }; });
+  useEffect(() => {
+    const antes = document.activeElement as HTMLElement | null;
+    caja.current?.focus();
+    const tecla = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.querySelector("[role=dialog][data-menu]")) cerrar.current(); };
+    const fuera = (e: PointerEvent) => { const t = e.target as Element; if (!caja.current?.contains(t) && !t.closest?.("[data-menu]")) cerrar.current(); };
+    document.addEventListener("keydown", tecla);
+    document.addEventListener("pointerdown", fuera);
+    return () => { document.removeEventListener("keydown", tecla); document.removeEventListener("pointerdown", fuera); antes?.focus?.(); };
+  }, []);
+  useEffect(() => { const a = alto.current; if (a) { a.style.height = "0"; a.style.height = a.scrollHeight + "px"; } }, [titulo]);
+  // Sin acceso a la biblioteca la pieza funciona igual, solo que sin elegir foto.
+  useEffect(() => { let vivo = true; intranetFetch<{ assets: ContentAssetItem[] }>("/api/content/overview").then((d) => vivo && setBiblioteca(d.assets || []), () => {}); return () => { vivo = false; }; }, []);
+
+  const puestas = redesDe(x), paso = PASO[x.status], falta = x.assignee_id && !team.some((m) => m.id === x.assignee_id);
+  const dato = (nombre: string, valor: ReactNode) => <label className={p.propiedad}><span>{nombre}</span>{valor}</label>;
+  const dia = diaDe(x), hora = horaDe(x);
+  return createPortal(
+    <div ref={caja} tabIndex={-1} role="dialog" aria-label="Pieza del calendario" className={`${p.raiz} ${p.detalle}`} data-paginas data-modo={isLight ? "claro" : "oscuro"}>
+      <div className={p.fila}>
+        <button type="button" className={p.borde} aria-label="Cerrar" onClick={() => cerrar.current()}><X /></button>
+        {ocupada && <span className={p.estado} role="status">Guardando…</span>}
+        <span className={p.empuja} />
+        {paso && (paso[0] !== "aprobado" || aprueba) && <button type="button" className={p.principal} onClick={() => void guardar().then(() => onCambiar({ status: paso[0] }))}><CheckCircle2 /> {paso[1]}</button>}
+        {(x.created_by === user.id || dirige) && <Menu etiqueta="Más opciones" icono={<MoreHorizontal />} clase={p.borde}>{(c) => <><p>Se borra para siempre.</p><button type="button" className={p.peligro} onClick={() => { c(); onBorrar(); }}><Trash2 /> Eliminar pieza</button></>}</Menu>}
+      </div>
+      {error && <p className={p.error} role="alert">{error}</p>}
+      {aviso && <p className={p.hecho} role="status">{aviso}</p>}
+      <textarea ref={alto} rows={1} className={p.tituloTarea} value={titulo} maxLength={140} aria-label="Título de la pieza" onChange={(e) => setTitulo(e.target.value.replace(/\n/g, " "))} onBlur={() => void guardar()} onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.blur(); } }} />
+      <div className={s.redes} role="group" aria-label="Dónde se publica">
+        {REDES.map(([k, l]) => <button key={k} type="button" aria-pressed={puestas.includes(k)} onClick={() => void onCambiar({ platforms: puestas.includes(k) ? puestas.filter((r) => r !== k) : [...puestas, k] })}><IconoRed red={k} /> {l}</button>)}
+      </div>
+      {!puestas.length && <p className={p.aviso}>Sin red es una actividad: una sesión de fotos, una campaña, una fecha especial.</p>}
+      <div>
+        {dato("Estado", <select value={x.status} onChange={(e) => void onCambiar({ status: e.target.value })}>{ESTADOS.map((v) => <option key={v} value={v} disabled={v === "aprobado" && !aprueba}>{CONTENT_STATUS_LABELS[v]}</option>)}</select>)}
+        {dato("Fecha", <input type="date" key={dia} defaultValue={dia} onBlur={(e) => { const v = e.target.value; if (v !== dia) void onCambiar({ date: v ? v + (hora ? "T" + hora : "") : null }); }} />)}
+        {dia && dato("Hora", <input type="time" key={hora} defaultValue={hora} onBlur={(e) => { const v = e.target.value; if (v !== hora) void onCambiar({ date: dia + (v ? "T" + v : "") }); }} />)}
+        {dato("Responsable", <select value={x.assignee_id || ""} onChange={(e) => void onCambiar({ assigneeId: e.target.value || null })}><option value="">Sin responsable</option>{falta && <option value={x.assignee_id!}>{x.assignee_name || "Responsable actual"}</option>}{team.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>)}
+        {puestas.length > 0 && dato("Formato", <select value={x.format} onChange={(e) => void onCambiar({ format: e.target.value })}>{Object.entries(CONTENT_FORMAT_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>)}
+        {(biblioteca || x.asset_id) && dato("Foto o video", <select value={x.asset_id || ""} disabled={!biblioteca} onChange={(e) => void onCambiar({ assetId: e.target.value || null })}><option value="">Elegir de la biblioteca</option>{x.asset_id && !biblioteca?.some((a) => a.id === x.asset_id) && <option value={x.asset_id}>{x.asset_title || "Archivo de la biblioteca"}</option>}{biblioteca?.map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}</select>)}
+      </div>
+      {x.asset_id && x.asset_mime?.startsWith("image/") && <Foto key={x.asset_id} id={x.asset_id} titulo={x.asset_title || ""} />}
+      <div className={s.campo}>
+        <div><label htmlFor="pieza-texto">{puestas.length ? "Texto de la publicación" : "Detalles"}</label>{texto.trim() && <button type="button" onClick={() => void navigator.clipboard.writeText(texto).then(() => { setCopiado(true); setTimeout(() => setCopiado(false), 2000); }, () => {})}>{copiado ? <><Check /> Copiado</> : <><Copy /> Copiar texto</>}</button>}</div>
+        <textarea id="pieza-texto" rows={7} className={p.detalles} value={texto} maxLength={2000} placeholder="Texto, guion y hashtags" onChange={(e) => setTexto(e.target.value)} onBlur={() => void guardar()} />
+      </div>
+      {(dirige || x.review_notes) && <div className={s.campo}><div><label htmlFor="pieza-notas">Notas de revisión</label></div>{dirige ? <textarea id="pieza-notas" rows={2} className={p.detalles} style={{ minHeight: "4rem" }} value={notas} maxLength={500} placeholder="Qué falta o qué cambiar" onChange={(e) => setNotas(e.target.value)} onBlur={() => void guardar()} /> : <p className={p.leeDetalles}>{x.review_notes}</p>}</div>}
+      {(x.status === "aprobado" || x.status === "publicado") && puestas.length > 0 && <div className={s.campo}><div><label htmlFor="pieza-enlace">Enlace de la publicación</label>{x.published_url && <a href={x.published_url} target="_blank" rel="noopener noreferrer"><ExternalLink /> Ver</a>}</div><input id="pieza-enlace" type="url" value={enlace} placeholder="https://" onChange={(e) => setEnlace(e.target.value)} onBlur={() => void guardar()} /></div>}
+    </div>,
+    document.body,
+  );
+}
+
+function Foto({ id, titulo }: { id: string; titulo: string }) {
+  const [url, setUrl] = useState("");
+  useEffect(() => {
+    let vivo = true, hecho = "";
+    fetchContentAssetBlob(id).then((b) => { if (vivo) setUrl((hecho = URL.createObjectURL(b))); }, () => {});
+    return () => { vivo = false; if (hecho) URL.revokeObjectURL(hecho); };
+  }, [id]);
+  // eslint-disable-next-line @next/next/no-img-element
+  return url ? <img src={url} alt={titulo} className={s.foto} /> : null;
+}

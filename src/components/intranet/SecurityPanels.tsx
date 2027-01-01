@@ -251,7 +251,7 @@ export function DevicesPanel({ isLight }: PanelProps) {
 // Nombre de cada parte de la intranet según la ruta de la API.
 const AREA_LABELS: Record<string, string> = {
   announcements: "Anuncios", chat: "Chat", meetings: "Reuniones", realtime: "Reuniones", mail: "Correo",
-  phones: "Números y WhatsApp", content: "Biblioteca de contenido", channels: "Plataformas", operations: "Tareas", pages: "Páginas",
+  phones: "Números y WhatsApp", content: "Biblioteca de contenido", channels: "Gestión social y plataformas", operations: "Tareas", pages: "Páginas",
   tasks: "Tareas", shifts: "Turnos", reservations: "Reservas", ical: "Calendarios", "price-seasons": "Temporadas y precios",
   turnovers: "Alistamiento de chalets", maintenance: "Mantenimiento", restaurant: "Restaurante", shop: "Tienda y ventas",
   cash: "Caja", tips: "Propinas", library: "Manual corporativo", payroll: "Nómina", reports: "Reportes",

@@ -225,8 +225,7 @@ export default function PlatformsSection({
   return (
     <div className="space-y-8">
       <div>
-        <h1 className="text-3xl sm:text-4xl">Plataformas y accesos</h1>
-        <p className={`text-sm mt-1 ${muted}`}>
+        <p className={`text-sm ${muted}`}>
           Cada apertura queda registrada automáticamente con fecha y hora en la bitácora.
         </p>
       </div>

@@ -229,7 +229,7 @@ function Detalle({ t, team, isLight, mio, mueve, ocupada, error, onCerrar, onEdi
         <button type="button" className={s.borde} aria-label="Cerrar" onClick={() => cerrar.current()}><X /></button>
         {ocupada && <span className={s.estado} role="status">Guardando…</span>}
         <span className={s.empuja} />
-        {mueve && !hecha && <button type="button" className={s.principal} disabled={ocupada} onClick={() => onMover(t.status === "pendiente" ? "en_progreso" : "completada")}>{t.status === "pendiente" ? <><Play /> Empezar</> : <><CheckCircle2 /> Terminar</>}</button>}
+        {mueve && !hecha && <button type="button" className={s.principal} onClick={() => onMover(t.status === "pendiente" ? "en_progreso" : "completada")}>{t.status === "pendiente" ? <><Play /> Empezar</> : <><CheckCircle2 /> Terminar</>}</button>}
         {mueve && hecha && !esPaso(t) && <button type="button" className={s.borde} disabled={ocupada} onClick={() => onMover("pendiente")}><RotateCcw /> Reabrir</button>}
         {mio && <Menu etiqueta="Más opciones" icono={<MoreHorizontal />} clase={s.borde}>{(c) => <><p>Se borra para siempre.</p><button type="button" className={s.peligro} onClick={() => { c(); onBorrar(); }}><Trash2 /> Eliminar tarea</button></>}</Menu>}
       </div>

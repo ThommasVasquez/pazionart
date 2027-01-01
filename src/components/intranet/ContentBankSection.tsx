@@ -3,7 +3,6 @@
 import Bold from "./Bold";
 import { useEffect, useState } from "react";
 import {
-  Calendar,
   Check,
   CheckSquare,
   ChevronRight,
@@ -39,23 +38,18 @@ import {
   CONTENT_FORMAT_LABELS,
   CONTENT_MOOD_LABELS,
   CONTENT_SPACE_LABELS,
-  CONTENT_STATUS_LABELS,
   contentUploadLink,
   downloadContentAsset,
   uploadContentFileChunked,
   fetchContentAssetBlob,
   contentPreviewType,
   formatBytes,
-  formatShortDate,
-  getTodayBogota,
   intranetFetch,
   type ContentAssetItem,
-  type ContentCalendarItem,
   type ContentCopyItem,
   type ContentFolderItem,
   type ContentStorageInfo,
   type PazionartUser,
-  type TeamMember,
 } from "@/lib/intranet";
 import { dropThumbs, saveThumbFromFile } from "@/lib/contentThumbs";
 import ContentAssetPreview from "./ContentAssetPreview";
@@ -64,11 +58,10 @@ import FolderPassword from "./FolderPassword";
 
 interface ContentBankSectionProps {
   user: PazionartUser;
-  team: TeamMember[];
   isLight: boolean;
 }
 
-type ContentTab = "vault" | "calendar" | "copys";
+type ContentTab = "vault" | "copys";
 
 function AssetThumbnail({
   asset,
@@ -129,13 +122,11 @@ function AudioCard({ asset, isLight }: { asset: ContentAssetItem; isLight: boole
 
 export default function ContentBankSection({
   user,
-  team,
   isLight,
 }: ContentBankSectionProps) {
   const [tab, setTab] = useState<ContentTab>("vault");
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [assets, setAssets] = useState<ContentAssetItem[]>([]);
-  const [calendar, setCalendar] = useState<ContentCalendarItem[]>([]);
   const [copys, setCopys] = useState<ContentCopyItem[]>([]);
   const [folders, setFolders] = useState<ContentFolderItem[]>([]);
   const [openFolderId, setCurrentFolderId] = useState<string | null>(null);
@@ -183,17 +174,6 @@ export default function ContentBankSection({
   const [assetFiles, setAssetFiles] = useState<File[]>([]);
   const [assetExternalUrl, setAssetExternalUrl] = useState("");
 
-  // Form calendario editorial
-  const [showCalForm, setShowCalForm] = useState(false);
-  const [calFilter, setCalFilter] = useState("all");
-  const [calTitle, setCalTitle] = useState("");
-  const [calPlatform, setCalPlatform] = useState("instagram");
-  const [calFormat, setCalFormat] = useState("reel_9_16");
-  const [calDate, setCalDate] = useState(getTodayBogota());
-  const [calAssignee, setCalAssignee] = useState(user.id);
-  const [calAssetId, setCalAssetId] = useState("");
-  const [calCopy, setCalCopy] = useState("");
-
   // Form copys
   const [showCopyForm, setShowCopyForm] = useState(false);
   const [copyTitle, setCopyTitle] = useState("");
@@ -219,12 +199,10 @@ export default function ContentBankSection({
       const res = await intranetFetch<{
         ok: boolean;
         assets: ContentAssetItem[];
-        calendar: ContentCalendarItem[];
         copys: ContentCopyItem[];
         folders: ContentFolderItem[];
       }>("/api/content/overview");
       setAssets(res.assets || []);
-      setCalendar(res.calendar || []);
       setCopys(res.copys || []);
       setFolders(res.folders || []);
       dropThumbs(new Set((res.assets || []).map((a) => a.id)));
@@ -246,13 +224,11 @@ export default function ContentBankSection({
         const res = await intranetFetch<{
           ok: boolean;
           assets: ContentAssetItem[];
-          calendar: ContentCalendarItem[];
           copys: ContentCopyItem[];
           folders: ContentFolderItem[];
         }>("/api/content/overview");
         if (active) {
           setAssets(res.assets || []);
-          setCalendar(res.calendar || []);
           setCopys(res.copys || []);
           setFolders(res.folders || []);
         }
@@ -664,60 +640,6 @@ export default function ContentBankSection({
     } catch {}
   };
 
-  const handleCreateCalendar = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    setError(null);
-    try {
-      await intranetFetch("/api/content/calendar", {
-        method: "POST",
-        body: JSON.stringify({
-          title: calTitle,
-          platform: calPlatform,
-          format: calFormat,
-          scheduledDate: calDate || null,
-          assigneeId: calAssignee || null,
-          assetId: calAssetId || null,
-          copyText: calCopy,
-        }),
-      });
-      setCalTitle("");
-      setCalCopy("");
-      setCalAssetId("");
-      setShowCalForm(false);
-      await reloadContent();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo crear la pieza.");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleUpdateCalStatus = async (
-    id: string,
-    status: ContentCalendarItem["status"]
-  ) => {
-    setError(null);
-    try {
-      await intranetFetch(`/api/content/calendar/${encodeURIComponent(id)}`, {
-        method: "PATCH",
-        body: JSON.stringify({ status }),
-      });
-      await reloadContent();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo cambiar el estado.");
-    }
-  };
-
-  const handleDeleteCalendar = async (id: string) => {
-    try {
-      await intranetFetch(`/api/content/calendar/${encodeURIComponent(id)}`, {
-        method: "DELETE",
-      });
-      await reloadContent();
-    } catch {}
-  };
-
   const handleCreateCopy = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -809,11 +731,6 @@ export default function ContentBankSection({
     return true;
   });
 
-  const filteredCalendar =
-    calFilter === "all"
-      ? calendar
-      : calendar.filter((c) => c.status === calFilter);
-
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -821,7 +738,7 @@ export default function ContentBankSection({
         <div>
           <h1 className="text-3xl sm:text-4xl">Biblioteca de contenido</h1>
           <p className={`text-sm mt-1 ${muted}`}>
-            Estudio creativo de Pazionart: fotos, Reels, jingles, calendario editorial con aprobación y copys listos.
+            Estudio creativo de Pazionart: fotos, Reels, jingles y copys listos.
           </p>
           {storage && (
             <div className="mt-3 max-w-sm space-y-1" title={`${storage.objectCount} archivos en el almacenamiento de la intranet`}>
@@ -849,7 +766,6 @@ export default function ContentBankSection({
         <div className={`inline-flex flex-wrap max-w-full p-1 rounded-xl border self-start ${surface}`}>
           {[
             { id: "vault" as const, label: "Bóveda visual", icon: Sparkles, count: assets.length },
-            { id: "calendar" as const, label: "Calendario", icon: Calendar, count: calendar.length },
             { id: "copys" as const, label: "Copys y hashtags", icon: Hash, count: copys.length },
           ].map((t) => {
             const Icon = t.icon;
@@ -1787,244 +1703,6 @@ export default function ContentBankSection({
                   </div>
                 );
               })()}
-            </div>
-          )}
-
-          {/* ===================== TAB 2: CALENDARIO EDITORIAL ===================== */}
-          {tab === "calendar" && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setCalFilter("all")}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
-                      calFilter === "all"
-                        ? "bg-[#8D996E] text-[#151D14] border-[#8D996E]"
-                        : `${surface} ${muted}`
-                    }`}
-                  >
-                    Todas ({calendar.length})
-                  </button>
-                  {Object.entries(CONTENT_STATUS_LABELS).map(([k, label]) => (
-                    <button
-                      key={k}
-                      type="button"
-                      onClick={() => setCalFilter(k)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
-                        calFilter === k
-                          ? "bg-[#8D996E] text-[#151D14] border-[#8D996E]"
-                          : `${surface} ${muted}`
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setShowCalForm(!showCalForm)}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] text-xs font-semibold cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                  {showCalForm ? "Cerrar" : "Planear publicación"}
-                </button>
-              </div>
-
-              {showCalForm && (
-                <form
-                  onSubmit={handleCreateCalendar}
-                  className={`rounded-2xl border p-5 space-y-4 ${surface}`}
-                >
-                  <p className="text-sm font-semibold">Nueva pieza editorial</p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                    <input
-                      type="text"
-                      required
-                      value={calTitle}
-                      onChange={(e) => setCalTitle(e.target.value)}
-                      placeholder="Ej. Reel experiencia en Restaurante Pazionart"
-                      className={`px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
-                    />
-                    <select
-                      value={calPlatform}
-                      onChange={(e) => setCalPlatform(e.target.value)}
-                      className={`px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
-                    >
-                      <option value="instagram">Instagram</option>
-                      <option value="tiktok">TikTok</option>
-                      <option value="facebook">Facebook</option>
-                      <option value="airbnb">Airbnb</option>
-                      <option value="booking">Booking</option>
-                      <option value="whatsapp">Estados WhatsApp</option>
-                    </select>
-                    <select
-                      value={calFormat}
-                      onChange={(e) => setCalFormat(e.target.value)}
-                      className={`px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
-                    >
-                      {Object.entries(CONTENT_FORMAT_LABELS).map(([k, v]) => (
-                        <option key={k} value={k}>
-                          {v}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="date"
-                      value={calDate}
-                      onChange={(e) => setCalDate(e.target.value)}
-                      className={`px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
-                    />
-                    <select
-                      value={calAssignee}
-                      onChange={(e) => setCalAssignee(e.target.value)}
-                      className={`px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
-                    >
-                      {team.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          Responsable: {m.name}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      value={calAssetId}
-                      onChange={(e) => setCalAssetId(e.target.value)}
-                      className={`px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
-                    >
-                      <option value="">Vincular pieza de bóveda (opcional)</option>
-                      {assets.map((a) => (
-                        <option key={a.id} value={a.id}>
-                          <Bold text={a.title} />
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <textarea
-                    rows={3}
-                    value={calCopy}
-                    onChange={(e) => setCalCopy(e.target.value)}
-                    placeholder="Borrador del copy, guion o llamado a la acción..."
-                    className={`w-full px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
-                  />
-                  <div className="flex justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setShowCalForm(false)}
-                      className={`px-4 py-2 rounded-xl border text-xs cursor-pointer ${subSurface}`}
-                    >
-                      Cancelar
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={saving}
-                      className="px-4 py-2 rounded-xl bg-[#8D996E] text-[#151D14] text-xs font-semibold cursor-pointer"
-                    >
-                      {saving ? "Guardando..." : "Guardar en calendario"}
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              {filteredCalendar.length === 0 ? (
-                <div className={`rounded-2xl border p-10 text-center text-xs ${surface} ${muted}`}>
-                  No hay piezas editoriales en esta columna todavía.
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {filteredCalendar.map((item) => (
-                    <div
-                      key={item.id}
-                      className={`rounded-2xl border p-4 sm:p-5 space-y-3 ${surface}`}
-                    >
-                      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-                        <div className="space-y-1 min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-[11px] font-semibold uppercase px-2 py-0.5 rounded-md bg-[#A45D41]/15 text-[#A45D41]">
-                              {item.platform}
-                            </span>
-                            <p className="text-sm font-semibold"><Bold text={item.title} /></p>
-                          </div>
-                          <p className={`text-xs ${muted}`}>
-                            {CONTENT_FORMAT_LABELS[item.format] || item.format}
-                            {item.scheduled_date
-                              ? ` · Fecha objetivo: ${formatShortDate(item.scheduled_date)}`
-                              : ""}
-                            {item.assignee_name ? ` · Responsable: ${item.assignee_name}` : ""}
-                            {item.asset_title ? ` · Recurso: ${item.asset_title}` : ""}
-                          </p>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2 shrink-0">
-                          {user.canManageUsers && item.status === "revision" && (
-                            <button
-                              type="button"
-                              onClick={() => handleUpdateCalStatus(item.id, "aprobado")}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold cursor-pointer"
-                            >
-                              <CheckCircle2 className="w-3.5 h-3.5" /> Aprobar (Dirección)
-                            </button>
-                          )}
-
-                          <select
-                            value={item.status}
-                            onChange={(e) =>
-                              handleUpdateCalStatus(
-                                item.id,
-                                e.target.value as ContentCalendarItem["status"]
-                              )
-                            }
-                            className={`px-3 py-1.5 rounded-lg border text-xs font-medium ${inputCls}`}
-                          >
-                            {Object.entries(CONTENT_STATUS_LABELS).map(([k, v]) => (
-                              <option
-                                key={k}
-                                value={k}
-                                disabled={k === "aprobado" && !user.canManageUsers}
-                              >
-                                {v}
-                              </option>
-                            ))}
-                          </select>
-
-                          {user.canManageOperations && (
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteCalendar(item.id)}
-                              className="p-1.5 rounded-lg text-red-400 hover:bg-red-500/12 cursor-pointer"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      {item.copy_text && (
-                        <div className={`p-3 rounded-xl border flex items-start justify-between gap-3 ${subSurface}`}>
-                          <p className={`text-xs whitespace-pre-wrap leading-relaxed ${muted}`}>
-                            <Bold text={item.copy_text} />
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => void handleCopyText(item.id, item.copy_text)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#8D996E]/15 text-[#8D996E] text-[11px] font-semibold cursor-pointer shrink-0"
-                          >
-                            {copiedId === item.id ? (
-                              <>
-                                <Check className="w-3 h-3" /> Copiado
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-3 h-3" /> Copiar
-                              </>
-                            )}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
             </div>
           )}
 
