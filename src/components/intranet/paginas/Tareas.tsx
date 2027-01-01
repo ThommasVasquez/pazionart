@@ -96,6 +96,9 @@ export default function Tareas({ area = "", onArea, bloque = false }: { area?: s
   const boton = (t: TaskItem) => !puedeMover(t) || t.status === "completada" ? null : t.status === "pendiente"
     ? <button type="button" className={s.accion} disabled={ocupada === t.id} aria-label={`Empezar: ${t.title}`} onClick={() => mover(t, "en_progreso")}><Play /> Empezar</button>
     : <button type="button" className={s.accion} disabled={ocupada === t.id} aria-label={`Terminar: ${t.title}`} onClick={() => mover(t, "completada")}><CheckCircle2 /> Terminar</button>;
+  /** Deshace un clic de más: lo empezado vuelve a pendiente y lo terminado se reabre (un paso terminado no: ya siguió el otro). */
+  const regresar = (t: TaskItem) => !puedeMover(t) || t.status === "pendiente" || (esPaso(t) && t.status === "completada") ? null
+    : <button type="button" className={`${s.accion} ${s.regresar}`} disabled={ocupada === t.id} aria-label={t.status === "completada" ? `Reabrir: ${t.title}` : `A pendiente: ${t.title}`} onClick={() => mover(t, "pendiente")}><RotateCcw /> {t.status === "completada" ? "Reabrir" : "A pendiente"}</button>;
   const datos = (t: TaskItem) => (
     <span className={s.datos}>
       {t.priority === "urgente" && t.status !== "completada" && <b className={s.urgente}>Urgente</b>}
@@ -129,7 +132,7 @@ export default function Tareas({ area = "", onArea, bloque = false }: { area?: s
         aria-label={t.status === "completada" ? `Reabrir: ${t.title}` : `Terminar: ${t.title}`} onChange={(e) => mover(t, e.target.checked ? "completada" : "pendiente")}
       />
       <button type="button" className={s.tareaFila} onClick={() => setAbierta(t.id)}><span className={s.nombre}><Bold text={t.title} /></span>{datos(t)}</button>
-      {t.status === "en_progreso" ? <span className={`${s.sello} ${s.tonoB}`}>En progreso</span> : t.status === "pendiente" && boton(t)}
+      {t.status === "en_progreso" ? <>{regresar(t)}<span className={`${s.sello} ${s.tonoB}`}>En progreso</span></> : t.status === "pendiente" && boton(t)}
     </li>
   );
   const grupos = (): [string, TaskItem[]][] => {
@@ -169,7 +172,7 @@ export default function Tareas({ area = "", onArea, bloque = false }: { area?: s
                 {ver.map((t) => (
                   <div key={t.id} className={s.tarjeta} data-hecha={estado === "completada" || undefined} draggable={puedeMover(t)} onDragStart={(e) => { e.stopPropagation(); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/tarea", t.id); }}>
                     <button type="button" className={s.abreTarea} onClick={() => setAbierta(t.id)}><span className={s.nombre}><Bold text={t.title} /></span>{datos(t)}</button>
-                    {boton(t)}
+                    {boton(t)}{regresar(t)}
                   </div>
                 ))}
                 {estado === "completada" && masHechas(suyas.length)}
@@ -230,6 +233,7 @@ function Detalle({ t, team, isLight, mio, mueve, ocupada, error, onCerrar, onEdi
         {ocupada && <span className={s.estado} role="status">Guardando…</span>}
         <span className={s.empuja} />
         {mueve && !hecha && <button type="button" className={s.principal} onClick={() => onMover(t.status === "pendiente" ? "en_progreso" : "completada")}>{t.status === "pendiente" ? <><Play /> Empezar</> : <><CheckCircle2 /> Terminar</>}</button>}
+        {mueve && t.status === "en_progreso" && <button type="button" className={s.borde} disabled={ocupada} onClick={() => onMover("pendiente")}><RotateCcw /> A pendiente</button>}
         {mueve && hecha && !esPaso(t) && <button type="button" className={s.borde} disabled={ocupada} onClick={() => onMover("pendiente")}><RotateCcw /> Reabrir</button>}
         {mio && <Menu etiqueta="Más opciones" icono={<MoreHorizontal />} clase={s.borde}>{(c) => <><p>Se borra para siempre.</p><button type="button" className={s.peligro} onClick={() => { c(); onBorrar(); }}><Trash2 /> Eliminar tarea</button></>}</Menu>}
       </div>
