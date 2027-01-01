@@ -162,6 +162,6 @@ export function actaText(m: Pick<Meeting, "title" | "startedAt" | "liveAt">, act
     out.push("TAREAS", ...acta.tareas.map((x) => `• ${x.tarea}${x.responsable ? ` — ${x.responsable}` : ""}${x.fecha ? ` (${x.fecha})` : ""}`), "");
   if (acta.pendientes.length) out.push("PENDIENTES", ...acta.pendientes.map((x) => `• ${x}`), "");
   if (acta.proxima_reunion) out.push(`Próxima reunión: ${acta.proxima_reunion}`, "");
-  out.push("Acta redactada con IA (Gemini) a partir de la transcripción de la reunión. Revísala antes de compartirla fuera del equipo.");
+  out.push("Acta redactada con la IA de ENERGYSOFTmedia® a partir de la transcripción de la reunión. Revísala antes de compartirla fuera del equipo.");
   return out.join("\n");
 }

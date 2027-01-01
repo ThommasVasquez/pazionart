@@ -1447,7 +1447,7 @@ export default function ContentBankSection({
                       required
                       value={assetExternalUrl}
                       onChange={(e) => setAssetExternalUrl(e.target.value)}
-                      placeholder="https://www.canva.com/... o https://drive.google.com/..."
+                      placeholder="https://… (enlace de la carpeta o del diseño)"
                       className={`w-full px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
                     />
                   )}

@@ -66,7 +66,7 @@ Tres refugios de arquitectura orgánica inmersos en el bosque de niebla:
 export function llmsFullText(): string {
   return `# Pazionart — Guía Completa de Referencia (Chalets Boutique, Restaurante a la Leña y Eventos en Santa Elena, Medellín)
 
-> Documento estructurado para motores de respuesta generativa (ChatGPT, Claude, Perplexity, Gemini, Google AI Overviews). Contiene datos verificados de tarifas, capacidades, ubicación, gastronomía, eventos corporativos y canales oficiales de reserva de Pazionart.
+> Documento estructurado para motores de respuesta generativa. Contiene datos verificados de tarifas, capacidades, ubicación, gastronomía, eventos corporativos y canales oficiales de reserva de Pazionart.
 
 ---
 

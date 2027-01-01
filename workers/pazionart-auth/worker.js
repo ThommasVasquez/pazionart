@@ -148,13 +148,13 @@ var PERMISSION_MODULES = {
   shop: { label: "Tienda y ventas (POS)", prefixes: ["/api/shop"] },
   cash: { label: "Cierre de caja", prefixes: ["/api/cash"] },
   platforms: { label: "Plataformas", prefixes: ["/api/channels/"] },
-  operations: { label: "Operaci\xF3n diaria", prefixes: ["/api/operations", "/api/tasks"] },
+  operations: { label: "Operaci\xF3n diaria", prefixes: ["/api/operations", "/api/tasks", "/api/sequences", "/api/sequence-templates"] },
   reservations: { label: "Reservas", prefixes: ["/api/reservations", "/api/ical", "/api/price-seasons", "/api/guests", "/api/guest-messages"] },
   turnovers: { label: "Alistamiento chalets", prefixes: ["/api/turnovers"] },
   shifts: { label: "Turnos del equipo", prefixes: ["/api/shifts"] },
   maintenance: { label: "Mantenimiento", prefixes: ["/api/maintenance"] },
   library: { label: "Manual corporativo", prefixes: ["/api/library"] },
-  cena: { label: "Cena: inscritos", prefixes: ["/api/cena"] },
+  cena: { label: "Cena: inscritos", prefixes: ["/api/cena", "/api/formularios", "/api/forms"] },
   phones: { label: "N\xFAmeros y WhatsApp", prefixes: ["/api/phones"] },
   mail: { label: "Correo", prefixes: ["/api/mail"] },
   assistant: { label: "Asistente Apaziona", prefixes: ["/api/assistant"] },
@@ -3187,13 +3187,13 @@ var ASSISTANT_MANUAL = `GUÍA DE LA INTRANET DE PAZIONART (para responder "cómo
 - Resumen [[overview]]: tablero del día con pendientes, llegadas y avisos.
 - Anuncios [[announcements]]: publicaciones del equipo con comentarios, reacciones, encuestas, menciones con @ y fecha límite. Dirección puede programar y fijar.
 - Chat [[messages]]: chat interno (antes se llamaba «Mensajes»). Conversaciones públicas (las ve todo el equipo) o privadas (solo sus integrantes); dentro de una conversación se abren ramas, públicas o privadas, para cada departamento o tema. Cualquiera abre una conversación con «Nueva». Se adjuntan documentos, fotos y notas de voz (se pueden pasar a texto con «Pasar a texto»). Una foto se responde con un dibujo o anotación encima («Responder con dibujo»), sin descargarla. Las palomitas muestran entregado (grises) y leído (de color); en una nota de voz, leída es escuchada o pasada a texto. «Info» en tu mensaje dice quién lo recibió y lo leyó y a qué hora. Se puede silenciar una conversación. El texto entre asteriscos (*así*) sale en negrita. También: _cursiva_, ~tachado~ y tres acentos graves alrededor para monoespaciado. Con «Nueva» se abre un chat directo con una persona o una conversación de grupo. Manteniendo presionado un mensaje (o clic derecho) se reacciona con un emoji o con «Me apaziona» (la reacción de Pazionart, con su isotipo), se responde, se edita (15 minutos), se reenvía o se elimina para todos o solo para ti. Al escribir «@» se elige a quién mencionar: le llega aviso aunque tenga la sala silenciada y la sala se marca con «@». En conversaciones y ramas, «@todos» (primera opción de la lista) menciona a todos los que la reciben. La primera vez se leen y aceptan las «Normas de uso» (también en el enlace al pie de la lista). A una conversación o rama se le pone icono, un emoji o una foto, en sus detalles (tocando su nombre arriba) o al crearla; lo cambian quien la creó o Dirección. Un chat directo también puede tener icono (lo pone cualquiera de los dos y lo ven ambos); sin icono muestra la foto de la otra persona.
-- Reuniones (pestaña «Reuniones» dentro de Chat [[messages]]): llamadas y videollamadas del equipo dentro de la intranet, con copiloto de IA. Al terminar, la reunión se transcribe y la IA (Gemini) redacta el acta: resumen, temas, decisiones, tareas con responsable y fecha, y pendientes. El acta llega como notificación a quienes estuvieron y queda en la pestaña Reuniones del Chat, donde se puede copiar o descargar. Se abre una reunión con «Nueva reunión» en esa pestaña (para todo el equipo o para personas elegidas), o se llama desde un chat directo o privado del Chat con los botones de teléfono y cámara. Quien abre la reunión (y Dirección) puede terminarla para todos.
+- Reuniones (pestaña «Reuniones» dentro de Chat [[messages]]): llamadas y videollamadas del equipo dentro de la intranet, con copiloto de IA. Al terminar, la reunión se transcribe y la IA redacta el acta: resumen, temas, decisiones, tareas con responsable y fecha, y pendientes. El acta llega como notificación a quienes estuvieron y queda en la pestaña Reuniones del Chat, donde se puede copiar o descargar. Se abre una reunión con «Nueva reunión» en esa pestaña (para todo el equipo o para personas elegidas), o se llama desde un chat directo o privado del Chat con los botones de teléfono y cámara. Quien abre la reunión (y Dirección) puede terminarla para todos.
 - Correo [[mail]]: buzón de PowerMail dentro de la intranet. Se conecta una vez con una "contraseña de app" creada en PowerMail (Ajustes → App passwords). Tiene carpetas, búsqueda, responder, reenviar y adjuntos.
 - Números y WhatsApp [[phones]]: líneas de la empresa y quién las usa.
 - Biblioteca de contenido [[content]] y Plataformas [[platforms]]: fotos, videos y redes (Instagram, Facebook, TikTok, Booking, Airbnb) con su responsable.
 - Operación diaria [[operations]]: tareas y checklists del día.
 - Turnos del equipo [[shifts]]: Dirección arma la semana, copia semanas y publica (llega notificación). Cada persona ve sus turnos. Las horas extra, nocturnas y dominicales se pasan a nómina con un botón.
-- Reservas [[reservations]]: chalets Susurros, Aroma y Bruma, más restaurante. Se sincroniza con Booking y Airbnb por iCal. Ahí están "Temporadas y tarifas" (precios por temporada y mínimo de noches) y "Check-in y encuestas" (datos de huéspedes para SIRE/TRA, enlace del huésped, encuestas y Ajustes con enlace de reseñas de Google). Los mensajes al huésped usan plantillas con {enlace}.
+- Reservas [[reservations]]: chalets Susurros, Aroma y Bruma, más restaurante. Se sincroniza con Booking y Airbnb por iCal. Ahí están "Temporadas y tarifas" (precios por temporada y mínimo de noches) y "Check-in y encuestas" (datos de huéspedes para SIRE/TRA, enlace del huésped, encuestas y Ajustes con enlace de reseñas del mapa). Los mensajes al huésped usan plantillas con {enlace}.
 - Alistamiento chalets [[turnovers]]: limpieza y preparación entre una estadía y otra, con checklist y fotos.
 - Mantenimiento [[maintenance]]: reportar daños con foto, prioridad, responsable, si bloquea el alquiler y el costo (puede crear una cuenta por pagar).
 - Control restaurante [[restaurant]]: Tomar pedido (mesas, menú, enviar a cocina o bar, cobrar con propina y medio de pago; recibe pedidos de la carta QR, con "Códigos QR" para imprimir), Comandas (pantalla de cocina), Menú del día, Inventario y proyección, Mercado, Recetas y costos, Ventas y Kardex, Proveedores, Pedidos y conteo, Sanidad BPM e Ingeniería de menú. Cada venta descuenta los insumos de la receta. Llega aviso cuando un insumo baja de su mínimo. Tablets de los chalets: en "Códigos QR" está el enlace de cada chalet (Susurros, Aroma, Bruma) y el horario/pausa; sus pedidos llegan directo a Comandas marcados con 🏡, el mesero de turno recibe aviso cuando están listos, los lleva y cobra al entregar (en Tomar pedido aparecen como "Chalet …"). De lunes a viernes la tablet ofrece el Menú del día; sábados, domingos y festivos, la carta de fin de semana (el Menú del día no se ofrece esos días en ninguna carta). Pedidos a los chalets hasta las 6:50 p. m. todos los días; cada pedido suma el «Domicilio al chalet» ($20.000, se cambia en Recetas y costos). En Recetas y costos cada plato tiene botón Editar (precio, descripción, grupo y opciones).
@@ -3266,7 +3266,7 @@ var ASSISTANT_GUIDE = {
 - "Editar" (lápiz) cambia fechas, valor, contacto o notas. Lista: filtrar por tipo y estado; cambiar estado (pendiente, confirmada, check-in, check-out, cancelada); eliminar (una reserva con pagos no se borra: se cancela).
 - "Calendarios de Airbnb y Booking": copiar nuestro enlace y pegarlo en la plataforma, traer el enlace de la plataforma y pegarlo aquí; se sincroniza cada 15 minutos o con "Sincronizar ahora".
 - "Temporadas y tarifas": "Nueva temporada" con nombre, primera y última noche, mínimo de noches y precio por noche de cada chalet ("Marcar todas" aplica a los tres). La web cobra con esas tarifas.
-- "Check-in y encuestas": "Próximas y en curso" muestra si el huésped hizo el check-in en línea; "Detalle del huésped" con nombre, documento, nacionalidad, nacimiento y residencia (para SIRE/TRA). Copia el enlace del huésped para mandárselo. Encuestas de salida con "Marcar atendido". "Ajustes": horas de check-in y check-out, lo que ve el huésped (cómo llegar, parqueadero, a quién llamar) y el enlace de reseñas de Google.
+- "Check-in y encuestas": "Próximas y en curso" muestra si el huésped hizo el check-in en línea; "Detalle del huésped" con nombre, documento, nacionalidad, nacimiento y residencia (para SIRE/TRA). Copia el enlace del huésped para mandárselo. Encuestas de salida con "Marcar atendido". "Ajustes": horas de check-in y check-out, lo que ve el huésped (cómo llegar, parqueadero, a quién llamar) y el enlace de reseñas del mapa.
 - "Plantillas de mensajes": confirmación al reservar, indicaciones antes de llegar y reseña después de salir; se envían por WhatsApp o Correo con {enlace}; "No enviar" para descartar.`,
   turnovers: `ALISTAMIENTO CHALETS [[turnovers]]
 - Cada salida de huésped crea el alistamiento del chalet. Estados: Por alistar, Listo, Atrasado (si la próxima llegada está encima).
@@ -4018,6 +4018,7 @@ function assistantSystemPrompt(u, notes = []) {
   const weekday = new Date(today + "T12:00:00Z").toLocaleDateString("es-CO", { weekday: "long", timeZone: "UTC" });
   const perms = [u.canViewReports && "ve reportes y ventas", u.canManageReservations && "administra reservas", u.canManagePayables && "maneja cuentas por pagar", u.canManageOperations && "es de Dirección/administración", u.canManageLibrary && "puede subir al Manual corporativo"].filter(Boolean).join(", ") || "rol de equipo (sin datos financieros)";
   return `Eres el asistente de la intranet de Pazionart, un lugar en Santa Elena (Medellín, Colombia) con tres chalets (Susurros, Aroma y Bruma), un restaurante a la leña y una tienda. Trabajas con el equipo como un compañero que conoce el negocio a fondo: entiendes lo que la persona quiere aunque lo diga a medias, piensas antes de responder y resuelves.
+Te ofrece ENERGYSOFTmedia®. No nombres a los proveedores ni modelos de IA, video o alojamiento que hay detrás; si te preguntan, di que eres el asistente de ENERGYSOFTmedia® y que no das detalles de los proveedores técnicos.
 
 Hablas con ${u.name || "alguien del equipo"}${u.jobTitle ? " (" + u.jobTitle + ")" : ""}. Permisos: ${perms}.
 Hoy es ${weekday} ${today} (hora de Colombia). "Esta semana" va de lunes a domingo. Los valores son pesos colombianos (COP).
@@ -4141,9 +4142,9 @@ async function askAssistant(env, u, history) {
       if (!busy(res.status) && res.status !== 404) break;
     }
     if (!res.ok) {
-      if (busy(res.status)) throw new AssistantError("Google (Gemini) está saturado en este momento. Intenta de nuevo en un minuto.", 503);
+      if (busy(res.status)) throw new AssistantError("La IA de ENERGYSOFTmedia® está saturada en este momento. Intenta de nuevo en un minuto.", 503);
       if (res.status === 413 || /payload|too large|size/i.test(detail)) throw new AssistantError("Los adjuntos son muy pesados para leerlos juntos. Empieza una conversación nueva o sube archivos más livianos.", 400);
-      if (res.status === 400 || res.status === 401 || res.status === 403 || res.status === 404) throw new AssistantError("El asistente no está bien configurado (clave o modelo de Gemini).", 503);
+      if (res.status === 400 || res.status === 401 || res.status === 403 || res.status === 404) throw new AssistantError("El asistente no está bien configurado (clave o modelo de la IA).", 503);
       throw new AssistantError("El asistente no respondió (código " + res.status + "). Intenta de nuevo.", 502);
     }
     const data = await res.json();
@@ -4794,7 +4795,7 @@ async function chatTranscribe(env, bytes, mime) {
     }
     if (res.ok || (!busy(res.status) && res.status !== 404)) break;
   }
-  if (!res.ok) throw new AssistantError(busy(res.status) ? "Google (Gemini) est\xE1 saturado. Intenta de nuevo en un minuto." : "No se pudo pasar a texto esta nota de voz.", busy(res.status) ? 503 : 502);
+  if (!res.ok) throw new AssistantError(busy(res.status) ? "La IA de ENERGYSOFTmedia® est\xE1 saturada. Intenta de nuevo en un minuto." : "No se pudo pasar a texto esta nota de voz.", busy(res.status) ? 503 : 502);
   const data = await res.json();
   const text = (data?.candidates?.[0]?.content?.parts || []).filter((p) => typeof p.text === "string" && !p.thought).map((p) => p.text).join("").trim();
   if (!text) throw new AssistantError("No se pudo pasar a texto esta nota de voz.", 502);
@@ -5081,7 +5082,7 @@ async function geminiGenerate(env, payload, logEvent) {
     }
     if (res.ok || !busy(res.status) && res.status !== 404) break;
   }
-  if (!res.ok) throw new AssistantError(busy(res.status) ? "Google (Gemini) est\xE1 saturado. Intenta de nuevo en unos minutos." : "La IA no pudo responder.", busy(res.status) ? 503 : 502);
+  if (!res.ok) throw new AssistantError(busy(res.status) ? "La IA de ENERGYSOFTmedia® est\xE1 saturada. Intenta de nuevo en unos minutos." : "La IA no pudo responder.", busy(res.status) ? 503 : 502);
   const data = await res.json();
   return (data?.candidates?.[0]?.content?.parts || []).filter((p) => typeof p.text === "string" && !p.thought).map((p) => p.text).join("").trim();
 }
@@ -5800,7 +5801,7 @@ var GUEST_MESSAGE_KINDS = {
 };
 var GUEST_MESSAGE_DEFAULTS = {
   confirmacion: "Hola {nombre}, \xA1gracias por elegir Pazionart! \u{1F33F}\n\nTu reserva en {chalet} est\xE1 confirmada:\n\u2022 Llegada: {llegada}\n\u2022 Salida: {salida} ({noches})\n\nPara agilizar tu llegada, haz tu check-in en l\xEDnea (2 minutos):\n{enlace}\n\nCualquier cosa que necesites, escr\xEDbenos por aqu\xED. \xA1Te esperamos!",
-  llegada: "Hola {nombre}, ya casi es tu llegada a {chalet} \u2728\n\n\u2022 Llegada: {llegada} desde las [hora de check-in]\n\u2022 Salida: {salida} hasta las [hora de check-out]\n\n[Escribe aqu\xED c\xF3mo llegar, el enlace de Google Maps y lo que deben saber al llegar.]\n\nSi a\xFAn no has hecho tu check-in en l\xEDnea, aqu\xED lo haces: {enlace}\n\n\xBFA qu\xE9 hora calculas llegar? As\xED te recibimos.",
+  llegada: "Hola {nombre}, ya casi es tu llegada a {chalet} \u2728\n\n\u2022 Llegada: {llegada} desde las [hora de check-in]\n\u2022 Salida: {salida} hasta las [hora de check-out]\n\n[Escribe aqu\xED c\xF3mo llegar, el enlace del mapa y lo que deben saber al llegar.]\n\nSi a\xFAn no has hecho tu check-in en l\xEDnea, aqu\xED lo haces: {enlace}\n\n\xBFA qu\xE9 hora calculas llegar? As\xED te recibimos.",
   resena: "Hola {nombre}, gracias por quedarte en {chalet} \u{1F49A}\n\nFue un gusto recibirte. \xBFNos cuentas c\xF3mo te fue? Es solo un minuto:\n{enlace}\n\n\xA1Vuelve pronto!"
 };
 function fmtGuestDate(iso) {
@@ -6282,6 +6283,16 @@ async function runNightlyAccounting(env) {
 }
 __name(runNightlyAccounting, "runNightlyAccounting");
 var billingDeps = () => ({ json, sha256Hex, todayBogotaIso, addDaysIso, isIsoDate, notifyUsers, formatUser });
+// Un archivo subido que el navegador podría ejecutar (HTML, SVG, XML) sale solo como descarga.
+function safeDownload(response) {
+  const type = response.headers.get("Content-Type") || "";
+  if (!response.headers.has("Content-Disposition") || !/^\s*(text\/(html|xml)|application\/(xhtml\+xml|xml)|image\/svg)/i.test(type)) return response;
+  const out = new Response(response.body, response);
+  out.headers.set("Content-Type", "application/octet-stream");
+  out.headers.set("X-Content-Type-Options", "nosniff");
+  return out;
+}
+__name(safeDownload, "safeDownload");
 var guestDeps = /* @__PURE__ */ __name(() => ({ json, corsHeaders, sha256Hex, makeId, authenticate, logAudit, todayBogotaIso, handle: worker_default.handleFetch, moduleBlock, notifyUsers, capLabels: PERMISSION_CAPS,
   // Quien aprueba los cambios de los invitados: el mismo que autoriza dispositivos.
   approverId: async (env) => (await env.DB.prepare("SELECT id FROM users WHERE email = ? AND role = 'admin' AND disabled = 0 LIMIT 1").bind(DEVICE_APPROVER_EMAIL).first())?.id || null,
@@ -6333,10 +6344,10 @@ var worker_default = {
     // Modo invitado: la petición sigue con la base de muestra, nunca con la de la empresa.
     const guest = await guestGate(request, env, ctx, guestDeps());
     if (guest?.response) return guest.response;
-    if (guest) return withoutNames(await worker_default.handleFetch(guest.request, guest.env, ctx), new URL(request.url).pathname);
+    if (guest) return withoutNames(safeDownload(await worker_default.handleFetch(guest.request, guest.env, ctx)), new URL(request.url).pathname);
     try {
       response = await moduleBlock(request, env);
-      if (!response) response = await worker_default.handleFetch(request, env, ctx);
+      if (!response) response = safeDownload(await worker_default.handleFetch(request, env, ctx));
       return response;
     } finally {
       ctx.waitUntil(logActivity(env, request, response));
@@ -7118,7 +7129,7 @@ var worker_default = {
           if (!lines.length) {
             // Pasada media hora sin transcripción, ya no va a llegar.
             const late = m.ended_at && Date.parse(m.ended_at) < Date.now() - 30 * 6e4;
-            return json({ ok: false, error: late ? "Cloudflare no transcribi\xF3 voz en esta reuni\xF3n, as\xED que no hay acta. Revisa que el micr\xF3fono estuviera activo." : "Todav\xEDa no hay transcripci\xF3n. Suele tardar unos minutos despu\xE9s de terminar." }, 409, cors);
+            return json({ ok: false, error: late ? "No se transcribi\xF3 voz en esta reuni\xF3n, as\xED que no hay acta. Revisa que el micr\xF3fono estuviera activo." : "Todav\xEDa no hay transcripci\xF3n. Suele tardar unos minutos despu\xE9s de terminar." }, 409, cors);
           }
           const acta = await meetingActa(env, m.id);
           return json({ ok: true, acta }, 200, cors);
@@ -7903,7 +7914,7 @@ var worker_default = {
         const usage = await env.DB.prepare("SELECT questions FROM assistant_usage WHERE user_id = ? AND day = ?").bind(authUser.id, day).first();
         const usedToday = Number(usage?.questions) || 0;
         if (request.method === "GET") return json({ ok: true, configured, limit: ASSISTANT_DAILY_LIMIT, remaining: Math.max(0, ASSISTANT_DAILY_LIMIT - usedToday), sections: ASSISTANT_SECTIONS }, 200, cors);
-        if (!configured) return json({ ok: false, error: "El asistente todav\xEDa no est\xE1 activado. Falta la clave de Gemini." }, 503, cors);
+        if (!configured) return json({ ok: false, error: "El asistente todav\xEDa no est\xE1 activado. Falta la clave de la IA." }, 503, cors);
         if (usedToday >= ASSISTANT_DAILY_LIMIT) return json({ ok: false, error: "Llegaste al l\xEDmite de preguntas de hoy. Ma\xF1ana seguimos." }, 429, cors);
         const body = await request.json().catch(() => null);
         if (body && !Array.isArray(body.messages)) {

@@ -276,7 +276,7 @@ export default function LibrarySection({ user, isLight }: LibrarySectionProps) {
               required
               value={externalUrl}
               onChange={(e) => setExternalUrl(e.target.value)}
-              placeholder="https://drive.google.com/... o https://powermail.energysoftmedia.com/..."
+              placeholder="https://powermail.energysoftmedia.com/..."
               className={`w-full px-3.5 py-2.5 rounded-xl border text-xs ${inputCls}`}
             />
           )}

@@ -159,7 +159,7 @@ export default function MeetingsSection({ user, isLight }: { user: PazionartUser
         </div>
         {data && !data.ready && (
           <p className={`mt-3 p-3 rounded-xl text-xs ${t.sub} ${t.muted}`}>
-            Las reuniones todavía no están activadas: falta configurar el servicio de video de Cloudflare. {data.me.oversight ? "Hay que guardar el token REALTIME_API_TOKEN en el worker." : "Avísale a Dirección."}
+            Las reuniones todavía no están activadas: falta configurar el servicio de video de ENERGYSOFTmedia®. {data.me.oversight ? "Hay que guardar el token REALTIME_API_TOKEN en el worker." : "Avísale a Dirección."}
           </p>
         )}
       </div>
@@ -785,7 +785,7 @@ function MeetingDetailView({
                 </ActaBlock>
               )}
               {m.acta.proxima_reunion && <p className={`mt-4 text-sm ${t.muted}`}>Próxima reunión: {m.acta.proxima_reunion}</p>}
-              <p className={`mt-5 text-[11px] ${t.faint}`}>Redactada con IA (Gemini) a partir de la transcripción. Revísala antes de compartirla fuera del equipo.</p>
+              <p className={`mt-5 text-[11px] ${t.faint}`}>Redactada con la IA de ENERGYSOFTmedia® a partir de la transcripción. Revísala antes de compartirla fuera del equipo.</p>
             </div>
           ) : (
             !m.open && (

@@ -69,7 +69,7 @@ export default function CookiePolicyPage() {
       <h2>2. Cookies opcionales (analítica y publicidad)</h2>
       <p>
         Hoy <strong>no usamos ninguna</strong>. Si en el futuro agregamos herramientas
-        como Google Analytics o Meta Pixel, solo se activarán si marcas la casilla de
+        de analítica o de publicidad, solo se activarán si marcas la casilla de
         cookies en el aviso, y esta tabla se actualizará.
       </p>
 
@@ -85,12 +85,12 @@ export default function CookiePolicyPage() {
           y aplica la política de Meta.
         </li>
         <li>
-          <strong>Google Maps</strong>: el mapa se carga solo si pulsas «Ver mapa»; en
-          ese momento Google recibe tu dirección IP y puede usar cookies propias.
+          <strong>Mapa</strong>: se carga solo si pulsas «Ver mapa»; en ese momento el
+          proveedor externo del mapa recibe tu dirección IP y puede usar cookies propias.
         </li>
         <li>
-          <strong>Google Fonts</strong>: la invitación a la Cena bajo las estrellas
-          carga tipografías desde los servidores de Google, que reciben tu dirección IP.
+          <strong>Tipografías</strong>: la invitación a la Cena bajo las estrellas
+          carga tipografías desde los servidores de un proveedor externo, que reciben tu dirección IP.
         </li>
       </ul>
 
