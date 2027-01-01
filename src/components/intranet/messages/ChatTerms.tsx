@@ -24,10 +24,10 @@ function TermsText({ isLight }: { isLight: boolean }) {
       "Comparte solo lo necesario.",
       "Cuida los datos de huéspedes y compañeros. No envíes contraseñas, datos de tarjetas ni información de salud.",
     ],
-    ["Voz a texto.", "Las notas de voz que se pasan a texto las procesa Gemini, el servicio de inteligencia artificial de Google."],
+    ["Voz a texto.", "Las notas de voz que se pasan a texto las procesa la inteligencia artificial de ENERGYSOFTmedia®, con sus proveedores tecnológicos."],
     [
       "Las llamadas y reuniones se transcriben.",
-      "En Reuniones (y al llamar desde un chat), Cloudflare lleva el audio y el video y transcribe lo que se dice; con esa transcripción, Gemini redacta el acta (resumen, decisiones y tareas), que reciben quienes estuvieron. No se graba el video. La transcripción y el acta quedan como información de la empresa.",
+      "En Reuniones (y al llamar desde un chat), la plataforma de ENERGYSOFTmedia®, con sus proveedores tecnológicos, lleva el audio y el video y transcribe lo que se dice; con esa transcripción, la IA redacta el acta (resumen, decisiones y tareas), que reciben quienes estuvieron. No se graba el video. La transcripción y el acta quedan como información de la empresa.",
     ],
     ["Trato respetuoso siempre.", "No se permiten ofensas, acoso, discriminación ni contenido ajeno al trabajo."],
     [

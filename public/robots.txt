@@ -1,5 +1,5 @@
 # robots.txt — Pazionart (https://pazionart.com)
-# Abierto a buscadores (Google, Bing) y a motores de IA (ChatGPT, Claude, Perplexity, Gemini).
+# Abierto a buscadores y a motores de respuesta con IA.
 # Las páginas privadas (intranet, huésped, reserva confirmada, logo…) se excluyen con «noindex»
 # en la propia página: no se bloquean aquí, porque un bot bloqueado nunca llega a leer ese «noindex».
 

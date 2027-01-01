@@ -1835,7 +1835,7 @@ export async function openOrDownloadLibraryFile(
 
   if (
     !forceDownload &&
-    (file.mime_type.startsWith("image/") || file.mime_type === "application/pdf")
+    ((file.mime_type.startsWith("image/") && !file.mime_type.includes("svg")) || file.mime_type === "application/pdf")
   ) {
     window.open(blobUrl, "_blank", "noopener,noreferrer");
   } else {

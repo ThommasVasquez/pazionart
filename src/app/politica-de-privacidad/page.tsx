@@ -96,11 +96,11 @@ export default function PrivacyPolicyPage() {
       <p>
         Solo con encargados necesarios para prestar el servicio, que deben proteger la
         información: la pasarela de pagos Wompi (Bancolombia), WhatsApp (Meta
-        Platforms) para la comunicación que tú inicias, Google (Gemini) para pasar a
-        texto las notas de voz del chat interno y redactar las actas de las
-        reuniones, Cloudflare para las llamadas y reuniones y su transcripción, y los
-        proveedores de alojamiento web
-        y correo. Algunos de ellos guardan datos fuera de Colombia,
+        Platforms) para la comunicación que tú inicias, y ENERGYSOFTmedia®, que opera
+        esta plataforma con proveedores tecnológicos de alojamiento web, correo,
+        videollamadas e inteligencia artificial (para pasar a texto las notas de voz del
+        chat interno, transcribir las reuniones y redactar sus actas). Si quieres saber
+        cuáles son esos proveedores, escríbenos y te lo informamos. Algunos de ellos guardan datos fuera de Colombia,
         en países con niveles adecuados de protección o con garantías contractuales.
         No vendemos ni alquilamos tus datos.
       </p>

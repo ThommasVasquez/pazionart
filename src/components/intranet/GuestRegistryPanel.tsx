@@ -124,10 +124,10 @@ function SettingsModal({ isLight, settings, onClose, onSaved }: { isLight: boole
         </div>
         <label className="block text-xs space-y-1">
           <span className={muted}>Indicaciones de llegada (se muestran al terminar el check-in)</span>
-          <textarea rows={4} value={s.arrival_info} onChange={(e) => setS({ ...s, arrival_info: e.target.value })} className={field} placeholder="Cómo llegar, enlace de Google Maps, parqueadero, a quién llamar…" />
+          <textarea rows={4} value={s.arrival_info} onChange={(e) => setS({ ...s, arrival_info: e.target.value })} className={field} placeholder="Cómo llegar, enlace del mapa, parqueadero, a quién llamar…" />
         </label>
         <label className="block text-xs space-y-1">
-          <span className={muted}>Enlace para dejar reseña en Google</span>
+          <span className={muted}>Enlace para dejar reseña en el mapa</span>
           <input value={s.review_google} onChange={(e) => setS({ ...s, review_google: e.target.value })} className={field} placeholder="https://g.page/r/…/review" />
         </label>
         <label className="block text-xs space-y-1">
@@ -135,7 +135,7 @@ function SettingsModal({ isLight, settings, onClose, onSaved }: { isLight: boole
           <input value={s.review_tripadvisor} onChange={(e) => setS({ ...s, review_tripadvisor: e.target.value })} className={field} placeholder="https://www.tripadvisor.co/…" />
         </label>
         <p className={`text-[11px] ${muted}`}>
-          Los enlaces de reseña se le muestran a todos los huéspedes al terminar la encuesta, sin importar la calificación: Google prohíbe pedir reseñas solo a los clientes contentos. Si alguien califica mal, te llega una alerta para que lo contactes.
+          Los enlaces de reseña se le muestran a todos los huéspedes al terminar la encuesta, sin importar la calificación: las plataformas de reseñas prohíben pedirlas solo a los clientes contentos. Si alguien califica mal, te llega una alerta para que lo contactes.
         </p>
         {error && <p className="text-xs text-red-400">{error}</p>}
         <div className="flex justify-end">
@@ -293,7 +293,7 @@ export default function GuestRegistryPanel({ isLight, refreshKey }: { isLight: b
       {open && (
         <div className="px-4 pb-4 space-y-4">
           {!data.settings.review_google && (
-            <p className="text-xs p-3 rounded-xl bg-amber-500/10 border border-amber-500/25">Falta el enlace de reseñas de Google: ponlo en <b>Ajustes</b> para que la encuesta invite a dejar reseña.</p>
+            <p className="text-xs p-3 rounded-xl bg-amber-500/10 border border-amber-500/25">Falta el enlace de reseñas del mapa: ponlo en <b>Ajustes</b> para que la encuesta invite a dejar reseña.</p>
           )}
           {error && <p className="text-xs text-red-400">{error}</p>}
           <div>

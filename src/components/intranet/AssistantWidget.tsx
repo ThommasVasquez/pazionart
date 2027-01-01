@@ -553,7 +553,7 @@ export default function AssistantWidget({ user, isLight, sections, onNavigate, r
                   </p>
                 </div>
                 {status && !status.configured ? (
-                  <p className={`text-xs px-1 ${muted}`}>{user.canManageUsers ? "Todavía no está activado: falta guardar la clave de Gemini en Cloudflare." : "El asistente se está activando. Muy pronto podrás usarlo."}</p>
+                  <p className={`text-xs px-1 ${muted}`}>{user.canManageUsers ? "Todavía no está activado: falta guardar la clave de la IA en el servidor." : "El asistente se está activando. Muy pronto podrás usarlo."}</p>
                 ) : (
                   <div className="flex flex-col items-start gap-2">
                     {suggestionsFor(user).map((s) => (

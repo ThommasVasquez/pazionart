@@ -85,6 +85,7 @@ const T = {
     send: "Enviar",
     thanks: "¡Gracias por tu opinión!",
     thanksLow: "Lamentamos que algo no haya salido bien. Ya le avisamos a la administración y te vamos a contactar.",
+    reviewMap: "Reseña en el mapa",
     reviewAsk: "Si quieres, también puedes contarlo en:",
     platformNote: (p: string) => `Si reservaste por ${p}, allá también te llegará la invitación para calificarnos.`,
     alreadySurvey: "Ya recibimos tu encuesta. ¡Gracias y vuelve pronto!",
@@ -146,6 +147,7 @@ const T = {
     send: "Send",
     thanks: "Thank you for your feedback!",
     thanksLow: "We're sorry something didn't go well. We've let management know and will contact you.",
+    reviewMap: "Map review",
     reviewAsk: "If you like, you can also share it on:",
     platformNote: (p: string) => `If you booked through ${p}, you'll also get an invitation to review us there.`,
     alreadySurvey: "We already received your survey. Thank you, and come back soon!",
@@ -452,7 +454,7 @@ function PortalContent() {
                 <div className="space-y-2">
                   <p className="text-xs text-[#F5F2ED]/65">{t.reviewAsk}</p>
                   <div className="flex flex-wrap justify-center gap-2">
-                    {surveyResult.google && <a href={surveyResult.google} target="_blank" rel="noopener noreferrer" className="px-5 py-2.5 rounded-full text-xs font-mono uppercase tracking-wider border border-[#D48B6A]/50 text-[#D48B6A]">Google</a>}
+                    {surveyResult.google && <a href={surveyResult.google} target="_blank" rel="noopener noreferrer" className="px-5 py-2.5 rounded-full text-xs font-mono uppercase tracking-wider border border-[#D48B6A]/50 text-[#D48B6A]">{t.reviewMap}</a>}
                     {surveyResult.tripadvisor && <a href={surveyResult.tripadvisor} target="_blank" rel="noopener noreferrer" className="px-5 py-2.5 rounded-full text-xs font-mono uppercase tracking-wider border border-[#D48B6A]/50 text-[#D48B6A]">TripAdvisor</a>}
                   </div>
                 </div>

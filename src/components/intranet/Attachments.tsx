@@ -69,10 +69,10 @@ async function attachmentUrl(id: string) {
 }
 
 /** Los formatos que el navegador muestra; una HEIC sin convertir se sigue descargando. */
-const isViewable = (mime: string) => /^image\/(jpe?g|png|webp|gif|avif|bmp|svg\+xml)$/i.test(mime);
+const isViewable = (mime: string) => /^image\/(jpe?g|png|webp|gif|avif|bmp)$/i.test(mime);
 
 export async function openAttachment(a: { id: string; fileName: string; mime: string }) {
-  const inline = /^(application\/pdf|image\/)/.test(a.mime);
+  const inline = /^(application\/pdf|image\/(?!svg))/.test(a.mime);
   const win = inline ? window.open("", "_blank") : null;
   const res = await fetch(`${getApiBase()}/api/attachments/${a.id}/file`, { headers: auth() });
   if (!res.ok) {

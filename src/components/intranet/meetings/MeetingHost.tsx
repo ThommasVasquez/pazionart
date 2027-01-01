@@ -123,7 +123,7 @@ export default function MeetingHost({ isLight, onOpenMeeting }: { isLight: boole
           <div className={`flex gap-3 p-3 rounded-xl ${t.sub}`}>
             <Sparkles className={`w-5 h-5 shrink-0 mt-0.5 ${t.accent}`} />
             <p className="text-sm leading-relaxed">
-              Esta reunión <strong>se transcribe</strong>. Al terminar, la IA (Gemini de Google) redacta el acta con resumen, decisiones y tareas, y se la envía a quienes estuvieron. No se graba el video.
+              Esta reunión <strong>se transcribe</strong>. Al terminar, la IA de ENERGYSOFTmedia® redacta el acta con resumen, decisiones y tareas, y se la envía a quienes estuvieron. No se graba el video.
             </p>
           </div>
           <p className={`mt-3 text-xs ${t.muted}`}>Si vas a hablar de algo personal o confidencial que no deba quedar en el acta, mejor hazlo por otro medio.</p>
