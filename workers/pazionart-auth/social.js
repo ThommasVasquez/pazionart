@@ -31,6 +31,8 @@ function notita(b) {
   const c = {};
   for (const k of ["x", "y"]) if (b[k] !== undefined) { c[k] = parte(b[k]); if (c[k] === null) return null; }
   if (b.t !== undefined) { c.t = b.t; if (b.t !== null && !(typeof b.t === "number" && b.t >= 0 && b.t < 86400)) return null; }
+  // Cuánto se queda en pantalla, en segundos; null = lo normal (3).
+  if (b.dur !== undefined) { c.dur = b.dur; if (b.dur !== null && !(typeof b.dur === "number" && b.dur >= 0.2 && b.dur < 86400)) return null; }
   if (b.text !== undefined) c.text = String(b.text || "").trim().slice(0, 500);
   if (b.color !== undefined) { if (!COLORES.includes(b.color)) return null; c.color = b.color; }
   if (b.strokes !== undefined) { const l = trazos(b.strokes); if (!l) return null; c.strokes_json = JSON.stringify(l); }
@@ -44,7 +46,7 @@ function cuando(v) {
   return m && real(m[1]) ? m[0] : undefined;
 }
 
-export async function handleSocial(request, env, url, cors, user, { json, makeId, logAudit, notifyUsers, holidayName, isSafeHttpUrl, contentAccess }) {
+export async function handleSocial(request, env, url, cors, user, { json, makeId, logAudit, notifyUsers, holidayName, isSafeHttpUrl, contentAccess, isOwner }) {
   const no = (error, status = 400) => json({ ok: false, error }, status, cors);
   const db = env.DB;
   const aprueba = Boolean(user.canManageUsers);
@@ -122,7 +124,7 @@ export async function handleSocial(request, env, url, cors, user, { json, makeId
     };
     const festivos = {};
     for (let t = Date.parse(from); t <= Date.parse(to); t += 864e5) { const d = new Date(t).toISOString().slice(0, 10), n = holidayName(d); if (n) festivos[d] = n; }
-    return json({ ok: true, pieces: piezas.map(ver), holidays: festivos, canApprove: aprueba }, 200, cors);
+    return json({ ok: true, pieces: piezas.map(ver), holidays: festivos, canApprove: aprueba, canGoBack: isOwner(user) }, 200, cors);
   }
 
   if (url.pathname === "/api/social" && request.method === "POST") {
@@ -167,14 +169,14 @@ export async function handleSocial(request, env, url, cors, user, { json, makeId
     }
     if (!notas[2] && request.method === "POST") {
       if (!user.canManageOperations) return no("Solo Dirección escribe las notas de revisión.", 403);
-      const b = await cuerpo(), c = notita({ t: null, text: "", color: "amarillo", strokes: [], x: null, y: null, ...b });
+      const b = await cuerpo(), c = notita({ t: null, dur: null, text: "", color: "amarillo", strokes: [], x: null, y: null, ...b });
       if (!c) return no("La notita no es válida.");
       if (!visibles.has(String(b.assetId))) return no("Esa foto o video ya no está en la pieza.");
       if (!c.text && c.strokes_json === "[]") return no("Escribe o dibuja qué hay que corregir.");
       const antes = await db.prepare("SELECT COUNT(*) AS n, MAX(created_at) AS ultima FROM content_notes WHERE piece_id = ?").bind(pieza.id).first();
       if (antes.n >= MAX_NOTAS) return no(`Son máximo ${MAX_NOTAS} notitas por pieza.`);
       const id = makeId("cno");
-      await db.prepare("INSERT INTO content_notes (id, piece_id, asset_id, x, y, t, text, color, strokes_json, done, done_by, author_id, author_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?, ?)").bind(id, pieza.id, String(b.assetId), c.x, c.y, c.t, c.text, c.color, c.strokes_json, user.id, user.name, ahora).run();
+      await db.prepare("INSERT INTO content_notes (id, piece_id, asset_id, x, y, t, dur, text, color, strokes_json, done, done_by, author_id, author_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?, ?)").bind(id, pieza.id, String(b.assetId), c.x, c.y, c.t, c.dur, c.text, c.color, c.strokes_json, user.id, user.name, ahora).run();
       // Un solo aviso por tanda, no uno por notita.
       const quien = pieza.assignee_id || pieza.created_by;
       if (!antes.ultima || Date.parse(ahora) - Date.parse(antes.ultima) > 30 * 6e4) await notifyUsers(env, user, [quien], { kind: "content_assigned", title: "Hay notitas para corregir: " + pieza.title, body: c.text || "Un dibujo sobre la foto o el video", section: "platforms", refId: pieza.id });
@@ -214,6 +216,7 @@ export async function handleSocial(request, env, url, cors, user, { json, makeId
   if (error) return no(error, status);
   for (const k of Object.keys(c)) if (c[k] === antes[k]) delete c[k];
   if (c.status === "aprobado" && !aprueba) return no("Solo Dirección aprueba las piezas.", 403);
+  if (c.status && ESTADOS.indexOf(c.status) < ESTADOS.indexOf(antes.status) && !isOwner(user)) return no("Solo la cuenta principal puede devolver una pieza a un estado anterior.", 403);
   // Lo aprobado es lo que Dirección vio: si otra persona cambia el contenido, vuelve a revisión.
   const volvio = antes.status === "aprobado" && !aprueba && !c.status && ["title", "copy_text", "asset_ids", "platform", "format"].some((k) => k in c);
   if (volvio) c.status = "revision";

@@ -6751,5 +6751,11 @@
 "La notita no es válida.": "The sticky note is not valid.",
 "Esa notita ya no existe.": "That sticky note no longer exists.",
 "Esa foto o video ya no está en la pieza.": "That photo or video is no longer in the piece.",
-"Son máximo 100 notitas por pieza.": "The maximum is 100 sticky notes per piece."
+"Son máximo 100 notitas por pieza.": "The maximum is 100 sticky notes per piece.",
+"Comienzo de la notita": "Sticky note start",
+"Final de la notita": "Sticky note end",
+"Correr la notita": "Slide the sticky note",
+"Solo la cuenta principal puede devolver una pieza a un estado anterior.": "Only the main account can move a piece back to an earlier status.",
+"Retroceder a {0}": "Move back to {0}",
+"Retroceder": "Move back"
 }

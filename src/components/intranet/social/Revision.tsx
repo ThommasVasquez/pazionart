@@ -7,12 +7,14 @@ import { contentPreviewType, downloadContentAsset, fetchContentAssetBlob, intran
 import { useLiveRefresh } from "../taskFinish";
 import s from "./revision.module.css";
 
-/** Notita pegada a un punto de la foto o del video. x, y y los trazos van de 0 a 1; t es el segundo del video. */
-interface Nota { id: string; asset_id: string; x: number; y: number; t: number | null; text: string; color: string; strokes: number[][]; done: number; done_by: string; author_name: string; created_at: string }
-type Borrador = Pick<Nota, "x" | "y" | "t" | "text" | "color" | "strokes">;
+/** Notita pegada a un punto de la foto o del video. x, y y los trazos van de 0 a 1; t es el segundo del video y dur, cuántos segundos se queda. */
+interface Nota { id: string; asset_id: string; x: number; y: number; t: number | null; dur: number | null; text: string; color: string; strokes: number[][]; done: number; done_by: string; author_name: string; created_at: string }
+type Borrador = Pick<Nota, "x" | "y" | "t" | "dur" | "text" | "color" | "strokes">;
 const COLORES: [string, string][] = [["amarillo", "Amarillo"], ["rosado", "Rosado"], ["verde", "Verde"], ["azul", "Azul"]];
-/** Segundos que una notita se queda en pantalla mientras corre el video. */
-const DURA = 3;
+/** Segundos que se queda una notita si no se le cambia la duración, y lo menos que puede durar. */
+const DURA = 3, MINIMO = 0.5;
+const largo = (n: Pick<Nota, "dur">) => n.dur ?? DURA;
+const centesima = (v: number) => Math.round(v * 100) / 100;
 const entre = (v: number) => Math.min(1, Math.max(0, v));
 const fino = (v: number) => Math.round(entre(v) * 1e4) / 1e4;
 const reloj = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
@@ -80,7 +82,10 @@ export default function Revision({ pieza, assets, inicio, dirige, onCerrar, onCa
     if (!b.text.trim() && !b.strokes.length) return;
     const tmp: Nota = { ...b, id: "tmp", asset_id: a.id, done: 0, done_by: "", author_name: "", created_at: "" };
     setNotas((l) => [...l, tmp]);
-    if (!(await hacer(() => intranetFetch(`/api/social/${pieza}/notas`, { method: "POST", body: JSON.stringify({ assetId: a.id, x: b.x, y: b.y, t: b.t, text: b.text, color: b.color, strokes: b.strokes }) })))) { setNotas((l) => l.filter((n) => n.id !== "tmp")); setBorrador(b); }
+    let nueva = "";
+    if (!(await hacer(async () => { nueva = (await intranetFetch<{ id: string }>(`/api/social/${pieza}/notas`, { method: "POST", body: JSON.stringify({ assetId: a.id, x: b.x, y: b.y, t: b.t, dur: b.dur, text: b.text, color: b.color, strokes: b.strokes }) })).id; }))) { setNotas((l) => l.filter((n) => n.id !== "tmp")); setBorrador(b); }
+    // En un video queda elegida, para ver de una vez cómo se le cambia la duración.
+    else if (nueva && b.t !== null && v.current?.paused) setElegida((e) => e || nueva);
   };
 
   const mias = notas.filter((n) => n.asset_id === a.id).sort((x, y) => (x.t ?? 0) - (y.t ?? 0) || x.created_at.localeCompare(y.created_at));
@@ -98,11 +103,11 @@ export default function Revision({ pieza, assets, inicio, dirige, onCerrar, onCa
   const punto = (e: Puntero) => { const r = lienzo.current!.getBoundingClientRect(); return [fino((e.clientX - r.left) / r.width), fino((e.clientY - r.top) / r.height)]; };
   const baja = (e: Puntero) => {
     if (e.button || !e.isPrimary) return;
-    if (modo === "nota") { e.preventDefault(); const [x, y] = punto(e); setBorrador({ x, y, t: segundo(), text: "", color, strokes: [] }); setModo(""); return; }
+    if (modo === "nota") { e.preventDefault(); const [x, y] = punto(e); setBorrador({ x, y, t: segundo(), dur: null, text: "", color, strokes: [] }); setModo(""); return; }
     if (modo === "dibujo") {
       e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId);
       const p = punto(e); trazo.current = [...p, ...p];
-      setBorrador((b) => ({ ...(b || { x: p[0], y: p[1], t: segundo(), text: "" }), color, strokes: [...(b?.strokes || []), trazo.current!] }));
+      setBorrador((b) => ({ ...(b || { x: p[0], y: p[1], t: segundo(), dur: null, text: "" }), color, strokes: [...(b?.strokes || []), trazo.current!] }));
       return;
     }
     soltar();
@@ -121,6 +126,7 @@ export default function Revision({ pieza, assets, inicio, dirige, onCerrar, onCa
   useEffect(() => {
     teclas.current = (e) => {
       const t = e.target as HTMLElement, escribe = t.matches?.("textarea"), rango = t.matches?.("input");
+      if (t.matches?.("[data-tramo]") && e.key.startsWith("Arrow")) return;
       if (e.key === "Escape") { if (borrador || modo) { setBorrador(null); setModo(""); } else if (elegida) { t.blur?.(); setElegida(""); } else salir(); }
       else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !escribe && !rango && !borrador && !modo && assets.length > 1) ir(e.key === "ArrowLeft" ? -1 : 1);
       // Enter guarda la notita; con Mayúsculas, pasa de renglón.
@@ -149,7 +155,7 @@ export default function Revision({ pieza, assets, inicio, dirige, onCerrar, onCa
     return () => cancelAnimationFrame(k);
   }, [corre]);
 
-  const lista = medida.id === a.id, toca = (n: Nota) => n.t === null || (ahora >= n.t - 0.15 && ahora < n.t + DURA);
+  const lista = medida.id === a.id, toca = (n: Nota) => n.t === null || (ahora >= n.t - 0.15 && ahora < n.t + largo(n));
   const aLaVista = lista && !ocultas ? mias.filter((n) => n.id === elegida || toca(n)) : [];
   const pendientes = mias.filter((n) => !n.done).length;
   const dibujo = (n: Pick<Nota, "color" | "strokes">, k: string, hecha = false) => <g key={k} data-color={n.color} data-hecha={hecha || undefined}>{n.strokes.map((p, j) => <polyline key={j} points={p.map((c, m) => c * 1000 + (m % 2 ? " " : ",")).join("")} />)}</g>;
@@ -201,7 +207,9 @@ export default function Revision({ pieza, assets, inicio, dirige, onCerrar, onCa
             <button type="button" aria-label={corre ? "Pausar" : "Reproducir"} onClick={correr}>{corre ? <Pause /> : <Play />}</button>
             <div className={s.pista}>
               <input type="range" min={0} max={dura || 1} step={0.05} value={Math.min(ahora, dura || 1)} aria-label="Segundo del video" aria-valuetext={reloj(ahora)} onChange={(e) => { pausar(); irA(Number(e.target.value)); }} />
-              {dura > 0 && mias.map((n, k) => n.t !== null && <button key={n.id} type="button" data-color={n.color} data-hecha={Boolean(n.done) || undefined} style={{ insetInlineStart: `${entre(n.t / dura) * 100}%` }} aria-label={`Notita ${k + 1} en ${reloj(n.t)}`} title={n.text || reloj(n.t)} onClick={() => elegir(n)} />)}
+              {dura > 0 && mias.map((n) => n.t !== null && n.id !== elegida && <i key={n.id} data-color={n.color} data-hecha={Boolean(n.done) || undefined} style={{ insetInlineStart: `${entre(n.t / dura) * 100}%`, width: `${entre(Math.min(largo(n), dura - n.t) / dura) * 100}%` }} />)}
+              {dura > 0 && mias.map((n, k) => n.t !== null && !(dirige && n.id === elegida) && <button key={n.id} type="button" data-color={n.color} data-hecha={Boolean(n.done) || undefined} style={{ insetInlineStart: `${entre(n.t / dura) * 100}%` }} aria-label={`Notita ${k + 1} en ${reloj(n.t)}`} title={n.text || reloj(n.t)} onClick={() => elegir(n)} />)}
+              {dirige && dura > 0 && mias.filter((n) => n.id === elegida && n.t !== null).map((n) => <Tramo key={n.id} n={n} dura={dura} onVer={(t) => { pausar(); irA(t); }} onCambiar={(c) => cambiar(n, c)} />)}
             </div>
             <span translate="no">{reloj(ahora)} / {reloj(dura)}</span>
           </div>
@@ -213,11 +221,12 @@ export default function Revision({ pieza, assets, inicio, dirige, onCerrar, onCa
               {mias.map((n, k) => (
                 <li key={n.id} data-color={n.color} data-elegida={n.id === elegida || undefined} data-hecha={Boolean(n.done) || undefined}>
                   <button type="button" className={s.renglon} onClick={() => elegir(n)}>
-                    <b translate="no">{k + 1}</b><span>{n.text ? <span translate="no">{n.text}</span> : <em>Dibujo</em>}<small>{n.t !== null && <time translate="no">{reloj(n.t)}</time>}<span translate="no">{n.author_name}</span>{n.done && n.done_by ? <span>Corrigió <span translate="no">{n.done_by}</span></span> : null}</small></span>
+                    <b translate="no">{k + 1}</b><span>{n.text ? <span translate="no">{n.text}</span> : <em>Dibujo</em>}<small>{n.t !== null && <time translate="no">{reloj(n.t)} · {segundos(largo(n))}</time>}<span translate="no">{n.author_name}</span>{n.done && n.done_by ? <span>Corrigió <span translate="no">{n.done_by}</span></span> : null}</small></span>
                   </button>
                   {n.id !== "tmp" && <div className={s.acciones}>
                     <button type="button" aria-pressed={Boolean(n.done)} onClick={() => cambiar(n, { done: n.done ? 0 : 1 })}><Check /> {n.done ? "Corregida" : "Marcar corregida"}</button>
                     {dirige && video && n.id === elegida && n.t !== null && Math.abs(ahora - n.t) > 0.2 && <button type="button" onClick={() => cambiar(n, { t: segundo() })}><Timer /> Pasar a <span translate="no">{reloj(ahora)}</span></button>}
+                    {dirige && video && n.id === elegida && n.t !== null && ahora - n.t >= MINIMO && Math.abs(ahora - n.t - largo(n)) > 0.1 && <button type="button" onClick={() => cambiar(n, { dur: centesima(ahora - n.t!) })}><Timer /> Hasta <span translate="no">{reloj(ahora)}</span></button>}
                     {dirige && <button type="button" aria-label={`Quitar notita ${k + 1}`} title="Quitar" onClick={() => borrar(n)}><Trash2 /></button>}
                   </div>}
                 </li>
@@ -228,6 +237,53 @@ export default function Revision({ pieza, assets, inicio, dirige, onCerrar, onCa
       </div>
     </div>,
     document.body,
+  );
+}
+
+const segundos = (d: number) => `${(Math.round(d * 10) / 10).toLocaleString("es-CO")} s`;
+
+/** Cuándo sale y cuánto dura la notita elegida: las puntas la estiran o la acortan y el centro la corre. */
+function Tramo({ n, dura, onVer, onCambiar }: { n: Nota; dura: number; onVer: (t: number) => void; onCambiar: (c: Partial<Nota>) => void }) {
+  const [en, setEn] = useState<[number, number] | null>(null);
+  const caja = useRef<HTMLDivElement>(null), agarre = useRef<{ px: number; de: number; a: number } | null>(null), pausa = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), ultimo = useRef<[number, number] | null>(null);
+  const t = Math.min(n.t!, dura), [de, a] = en || [t, Math.min(dura, t + largo(n))];
+  /** Nuevo comienzo y final según lo que se agarró, sin salirse del video ni quedar muy corta. */
+  const mover = (que: string, d: number, x: number, y: number): [number, number] => {
+    const min = Math.min(MINIMO, dura);
+    if (que === "de") return [Math.max(0, Math.min(x + d, y - min)), y];
+    if (que === "a") return [x, Math.min(dura, Math.max(y + d, x + min))];
+    const k = Math.max(-x, Math.min(d, dura - y));
+    return [x + k, y + k];
+  };
+  const poner = (que: string, r: [number, number]) => { ultimo.current = r; setEn(r); onVer(que === "a" ? Math.max(r[0], r[1] - 0.05) : r[0]); };
+  const guardar = () => { const r = ultimo.current; ultimo.current = null; setEn(null); if (r) onCambiar({ t: centesima(r[0]), dur: Math.max(0.2, centesima(r[1] - r[0])) }); };
+  const guarda = useRef(guardar);
+  useEffect(() => { guarda.current = guardar; });
+  useEffect(() => () => { clearTimeout(pausa.current); if (ultimo.current) guarda.current(); }, []);
+  const baja = (e: Puntero<HTMLElement>) => { if (e.button || !e.isPrimary) return; e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId); agarre.current = { px: e.clientX, de, a }; };
+  const mueve = (que: string, e: Puntero) => {
+    const g = agarre.current, r = caja.current?.parentElement?.getBoundingClientRect();
+    if (g && r && (ultimo.current || Math.abs(e.clientX - g.px) > 2)) poner(que, mover(que, ((e.clientX - g.px) / r.width) * dura, g.de, g.a));
+  };
+  const suelta = () => { agarre.current = null; guardar(); };
+  const cancela = () => { agarre.current = null; ultimo.current = null; setEn(null); };
+  const tecla = (que: string, e: React.KeyboardEvent) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    poner(que, mover(que, e.key === "ArrowLeft" ? -0.1 : 0.1, de, a));
+    clearTimeout(pausa.current);
+    pausa.current = setTimeout(() => guarda.current(), 600);
+  };
+  const PUNTAS: ["de" | "a", string, number][] = [["de", "Comienzo de la notita", de], ["a", "Final de la notita", a]];
+  return (
+    <div ref={caja} className={s.tramo} data-color={n.color} style={{ insetInlineStart: `${(de / dura) * 100}%`, width: `${((a - de) / dura) * 100}%` }}>
+      <div title="Correr la notita" onPointerDown={baja} onPointerMove={(e) => mueve("todo", e)} onPointerUp={suelta} onPointerCancel={cancela} />
+      {PUNTAS.map(([que, nombre, v]) => (
+        <button key={que} type="button" role="slider" data-tramo data-punta={que} aria-label={nombre} title={nombre} aria-valuemin={0} aria-valuemax={Math.round(dura * 10) / 10} aria-valuenow={Math.round(v * 10) / 10} aria-valuetext={reloj(v)}
+          onPointerDown={baja} onPointerMove={(e) => mueve(que, e)} onPointerUp={suelta} onPointerCancel={cancela} onKeyDown={(e) => tecla(que, e)} />
+      ))}
+      <output translate="no">{segundos(a - de)}</output>
+    </div>
   );
 }
 
