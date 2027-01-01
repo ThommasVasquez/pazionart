@@ -25,7 +25,7 @@ const AREAS = [
   ["/api/cash", "Cierre de caja", ["cash_attachments"]],
   ["/api/cena", "Cena: inscritos", ["registros", "registros_hospedaje"]],
   ["/api/channels", "Plataformas", []],
-  ["/api/social", "Gestión social", ["content_calendar", "content_assets", "content_folders"]],
+  ["/api/social", "Gestión social", ["content_calendar", "content_notes", "content_assets", "content_folders"]],
   ["/api/chat", "Mensajes", ["chat_rooms", "chat_messages"]],
   ["/api/compliance", "Vencimientos legales", ["compliance_items"]],
   ["/api/content", "Biblioteca de contenido", ["content_assets", "content_copys", "content_folders"]],
