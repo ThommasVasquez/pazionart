@@ -350,7 +350,7 @@ export default function LibrarySection({ user, isLight }: LibrarySectionProps) {
           Aún no hay archivos en esta categoría.
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
           {visibleFiles.map((file) => {
             const isImage = file.mime_type.startsWith("image/");
             const isLink = file.storage_type === "link";

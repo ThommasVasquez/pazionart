@@ -961,7 +961,7 @@ export default function ContentBankSection({
               )}
 
               {subfolders.length > 0 && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3">
                   {subfolders.map((folder) => {
                     const linkOn = folder.upload_enabled === 1 && !!folder.upload_token;
                     const childFoldersCount = folders.filter((f) => f.parent_id === folder.id).length;
@@ -1542,7 +1542,7 @@ export default function ContentBankSection({
                       )}
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
                       {filteredAssets.map((asset) => {
                         const isSelected = activeSelectedIds.includes(asset.id);
                         return (

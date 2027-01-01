@@ -679,7 +679,7 @@ export default function ShopPosSection({ user, isLight }: ShopPosSectionProps) {
                     No hay productos disponibles para este filtro.
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3">
                     {filteredProducts.map((p) => {
                       const inCart = cart.find((c) => c.product.id === p.id);
                       const outOfStock = p.stock <= 0;
@@ -1317,7 +1317,7 @@ export default function ShopPosSection({ user, isLight }: ShopPosSectionProps) {
                   <p className="text-sm font-semibold">
                     Liquidación de consignaciones del mes (artesanos y aliados)
                   </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3">
                     {summary.consignmentSummary.map((c) => (
                       <div key={c.supplier} className={`p-3.5 rounded-xl border ${subSurface}`}>
                         <p className="text-xs font-semibold">{c.supplier}</p>
