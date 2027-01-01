@@ -3,6 +3,9 @@
 import Bold from "./Bold";
 import ImageViewer, { type SendDrawing } from "./ImageViewer";
 import { useEffect, useRef, useState } from "react";
+import Adjuntos, { useAdjuntos } from "./anuncios/Adjuntos";
+import Galeria, { esVisual } from "./anuncios/Galeria";
+import { ZoomableImage } from "./ZoomArea";
 import Image from "next/image";
 import {
   AtSign,
@@ -14,7 +17,6 @@ import {
   Download,
   ExternalLink,
   FileText,
-  Film,
   Image as ImageIcon,
   Link2,
   Loader2,
@@ -172,7 +174,7 @@ function AnnouncementMediaViewer({
     let createdUrl: string | null = null;
     (async () => {
       try {
-        const url = await fetchAnnouncementMediaBlobUrl(announcementId);
+        const url = await fetchAnnouncementMediaBlobUrl(announcementId, media.id);
         createdUrl = url;
         if (active) {
           setBlobUrl(url);
@@ -191,7 +193,7 @@ function AnnouncementMediaViewer({
       active = false;
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
-  }, [announcementId, isImage, isVideo, isAudio]);
+  }, [announcementId, media.id, isImage, isVideo, isAudio]);
 
   const cardCls = isLight
     ? "bg-[#F7F5EE] border-[#1A2219]/10"
@@ -210,7 +212,7 @@ function AnnouncementMediaViewer({
             <span>{media.name}</span>
             <button
               type="button"
-              onClick={() => void downloadAnnouncementMedia(announcementId, media.name)}
+              onClick={() => void downloadAnnouncementMedia(announcementId, media.name, media.id)}
               className="text-[#8D996E] font-semibold underline cursor-pointer"
             >
               Descargar
@@ -228,12 +230,12 @@ function AnnouncementMediaViewer({
                 title={media.name}
                 onClose={() => setOpen(false)}
                 onDraw={onDraw}
-                onDownload={() => void downloadAnnouncementMedia(announcementId, media.name)}
+                onDownload={() => void downloadAnnouncementMedia(announcementId, media.name, media.id)}
               />
             )}
             <button
               type="button"
-              onClick={() => void downloadAnnouncementMedia(announcementId, media.name)}
+              onClick={() => void downloadAnnouncementMedia(announcementId, media.name, media.id)}
               title="Descargar imagen"
               className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-black/65 text-white text-[11px] font-medium hover:bg-black/80 cursor-pointer backdrop-blur-sm"
             >
@@ -307,7 +309,7 @@ function AnnouncementMediaViewer({
           <button
             type="button"
             onClick={async () => {
-              const url = await fetchAnnouncementMediaBlobUrl(announcementId);
+              const url = await fetchAnnouncementMediaBlobUrl(announcementId, media.id);
               window.open(url, "_blank", "noopener,noreferrer");
               setTimeout(() => URL.revokeObjectURL(url), 60_000);
             }}
@@ -318,7 +320,7 @@ function AnnouncementMediaViewer({
         )}
         <button
           type="button"
-          onClick={() => void downloadAnnouncementMedia(announcementId, media.name)}
+          onClick={() => void downloadAnnouncementMedia(announcementId, media.name, media.id)}
           className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#8D996E]/30 text-xs font-medium cursor-pointer hover:bg-[#8D996E]/10"
         >
           <Download className="w-3.5 h-3.5" />
@@ -405,10 +407,7 @@ export default function AnnouncementsSection({
 
   // Power features toggles
   const [showMediaPanel, setShowMediaPanel] = useState(false);
-  const [existingMedia, setExistingMedia] = useState<AnnouncementMedia | null>(null);
-  const [removeExistingMedia, setRemoveExistingMedia] = useState(false);
-  const [mediaFile, setMediaFile] = useState<File | null>(null);
-  const [mediaPreviewUrl, setMediaPreviewUrl] = useState<string | null>(null);
+  const adjuntos = useAdjuntos();
 
   const [showLinksPanel, setShowLinksPanel] = useState(false);
   const [links, setLinks] = useState<AnnouncementLink[]>([]);
@@ -521,16 +520,6 @@ export default function AnnouncementsSection({
     };
   }, []);
 
-  const handleSelectMediaFile = (file: File | null) => {
-    if (mediaPreviewUrl) URL.revokeObjectURL(mediaPreviewUrl);
-    setMediaFile(file);
-    if (file && file.type.startsWith("image/")) {
-      setMediaPreviewUrl(URL.createObjectURL(file));
-    } else {
-      setMediaPreviewUrl(null);
-    }
-  };
-
   const mentionCandidates =
     mentionQuery === null
       ? ([] as { id: string; name: string }[])
@@ -606,7 +595,7 @@ export default function AnnouncementsSection({
         const f = it.getAsFile();
         if (f && (/^(image|video|audio)\//.test(f.type) || f.type === "application/pdf")) {
           e.preventDefault();
-          handleSelectMediaFile(f);
+          adjuntos.agregar([f]);
           setShowMediaPanel(true);
           return;
         }
@@ -650,9 +639,7 @@ export default function AnnouncementsSection({
     setBody("");
     setPriority("normal");
     setPinned(false);
-    setExistingMedia(null);
-    setRemoveExistingMedia(false);
-    handleSelectMediaFile(null);
+    adjuntos.poner();
     setShowMediaPanel(false);
     setLinks([]);
     setLinkLabel("");
@@ -709,10 +696,8 @@ export default function AnnouncementsSection({
     setPriority(ann.priority === "importante" ? "importante" : "normal");
     setPinned(ann.pinned === 1);
 
-    handleSelectMediaFile(null);
-    setExistingMedia(ann.media || null);
-    setRemoveExistingMedia(false);
-    setShowMediaPanel(Boolean(ann.media));
+    adjuntos.poner(ann.id, ann.files || []);
+    setShowMediaPanel(Boolean(ann.files?.length));
 
     const existingLinks = ann.links || [];
     setLinks(existingLinks);
@@ -764,6 +749,12 @@ export default function AnnouncementsSection({
       return;
     }
 
+    if (adjuntos.subiendo || adjuntos.fallo) {
+      setShowMediaPanel(true);
+      setError(adjuntos.subiendo ? "Espera a que terminen de subir los archivos." : "Un archivo no subió. Reinténtalo o quítalo.");
+      return;
+    }
+
     setSubmitting(true);
     try {
       const form = new FormData();
@@ -781,11 +772,7 @@ export default function AnnouncementsSection({
         form.append("pollMulti", pollMulti ? "true" : "false");
         form.append("pollOptions", JSON.stringify(validPollOpts));
       }
-      if (mediaFile) {
-        form.append("media", mediaFile);
-      } else if (editingId && removeExistingMedia) {
-        form.append("removeMedia", "true");
-      }
+      form.append("files", JSON.stringify(adjuntos.ids));
 
       if (editingId) {
         await intranetFetch(
@@ -1099,13 +1086,13 @@ export default function AnnouncementsSection({
               type="button"
               onClick={() => setShowMediaPanel(!showMediaPanel)}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium cursor-pointer transition-colors ${
-                showMediaPanel || mediaFile || (existingMedia && !removeExistingMedia)
+                showMediaPanel || adjuntos.lista.length > 0
                   ? "bg-[#8D996E]/18 border-[#8D996E]/40 text-[#8D996E]"
                   : `${subSurface} ${muted}`
               }`}
             >
               <Paperclip className="w-3.5 h-3.5" />
-              Multimedia {mediaFile || (existingMedia && !removeExistingMedia) ? "(1)" : ""}
+              Multimedia {adjuntos.lista.length ? `(${adjuntos.lista.length})` : ""}
             </button>
 
             <button
@@ -1151,82 +1138,11 @@ export default function AnnouncementsSection({
           {/* Panel: Multimedia */}
           {showMediaPanel && (
             <div className={`rounded-xl border p-4 space-y-3 ${subSurface}`}>
-              <div className="flex items-center justify-between">
-                <p className="text-xs font-semibold flex items-center gap-1.5">
-                  <ImageIcon className="w-3.5 h-3.5 text-[#8D996E]" />
-                  Adjuntar foto, video corto, audio o PDF (hasta 25 MB)
-                </p>
-                {mediaFile ? (
-                  <button
-                    type="button"
-                    onClick={() => handleSelectMediaFile(null)}
-                    className="text-xs text-red-400 hover:underline cursor-pointer"
-                  >
-                    Quitar nuevo archivo
-                  </button>
-                ) : existingMedia && !removeExistingMedia ? (
-                  <button
-                    type="button"
-                    onClick={() => setRemoveExistingMedia(true)}
-                    className="text-xs text-red-400 hover:underline cursor-pointer"
-                  >
-                    Quitar archivo actual
-                  </button>
-                ) : null}
-              </div>
-
-              {existingMedia && !removeExistingMedia && !mediaFile && (
-                <div className={`p-3 rounded-xl border flex items-center justify-between gap-2 text-xs ${surface}`}>
-                  <span className="truncate">
-                    Archivo actual: <strong>{existingMedia.name}</strong>{" "}
-                    {existingMedia.size > 0 && (
-                      <span className={muted}>({formatBytes(existingMedia.size)})</span>
-                    )}
-                  </span>
-                  <span className={`text-[11px] shrink-0 ${muted}`}>
-                    Sube otro abajo para reemplazarlo
-                  </span>
-                </div>
-              )}
-
-              {mediaFile ? (
-                <div className="space-y-2">
-                  {mediaPreviewUrl && (
-                    /* eslint-disable-next-line @next/next/no-img-element */
-                    <img
-                      src={mediaPreviewUrl}
-                      alt="Vista previa"
-                      className="max-h-48 rounded-lg object-contain border border-[#8D996E]/20"
-                    />
-                  )}
-                  <p className="text-xs flex items-center gap-2">
-                    {mediaFile.type.startsWith("video/") ? (
-                      <Film className="w-4 h-4 text-[#8D996E]" />
-                    ) : (
-                      <FileText className="w-4 h-4 text-[#8D996E]" />
-                    )}
-                    <span className="font-medium truncate">{mediaFile.name}</span>
-                    <span className={muted}>({formatBytes(mediaFile.size)})</span>
-                  </p>
-                </div>
-              ) : (
-                <label
-                  className={`flex flex-col items-center justify-center gap-1.5 p-5 rounded-xl border-2 border-dashed cursor-pointer hover:border-[#8D996E] ${surface}`}
-                >
-                  <Paperclip className="w-4 h-4 text-[#8D996E]" />
-                  <span className="text-xs">
-                    Seleccionar imagen, video, audio o PDF
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/*,video/*,audio/*,application/pdf"
-                    className="hidden"
-                    onChange={(e) =>
-                      handleSelectMediaFile(e.target.files?.[0] || null)
-                    }
-                  />
-                </label>
-              )}
+              <p className="text-xs font-semibold flex items-center gap-1.5">
+                <ImageIcon className="w-3.5 h-3.5 text-[#8D996E]" />
+                Hasta 10 archivos de 25 MB cada uno
+              </p>
+              <Adjuntos a={adjuntos} />
             </div>
           )}
 
@@ -1617,18 +1533,31 @@ export default function AnnouncementsSection({
                 </p>
 
                 {/* Multimedia incrustado */}
-                {ann.media && (
+                {(ann.files || []).filter(esVisual).length > 1 && (
+                  <Galeria
+                    anuncio={ann.id}
+                    archivos={(ann.files || []).filter(esVisual)}
+                    imagen={(src, alt, cerrar) => <ZoomableImage src={src} alt={alt} onBackground={cerrar} />}
+                    dibujar={(src, title, cerrar) => (
+                      <ImageViewer src={src} title={title} startDrawing onClose={cerrar} onDraw={async (blob, caption) => {
+                        const updated = await sendAnnouncementDrawing(ann.id, blob, caption);
+                        if (updated) replaceAnnouncement(updated);
+                      }} />
+                    )}
+                  />
+                )}
+                {(ann.files || []).filter((f, _, all) => !esVisual(f) || all.filter(esVisual).length === 1).map((f) => (
                   <AnnouncementMediaViewer
-                    key={`${ann.id}-${ann.updated_at || ann.media.name}`}
+                    key={f.id || f.name}
                     announcementId={ann.id}
-                    media={ann.media}
+                    media={f}
                     isLight={isLight}
                     onDraw={async (blob, caption) => {
                       const updated = await sendAnnouncementDrawing(ann.id, blob, caption);
                       if (updated) replaceAnnouncement(updated);
                     }}
                   />
-                )}
+                ))}
 
                 {/* Enlaces destacados */}
                 {ann.links && ann.links.length > 0 && (

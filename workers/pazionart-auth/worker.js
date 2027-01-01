@@ -13,6 +13,7 @@ import { handleCareer } from "./career.js";
 import { handleFicha, fichaDaily } from "./ficha.js";
 import { cleanFormFiles, handleFormFiles, handleFormSlug, publicFormFile, publicSchema, runForm } from "./formularios.js";
 import { handleSocial } from "./social.js";
+import { chooseAnnFiles, cleanAnnUploads, deleteAnnFiles, publicFiles, serveAnnFile, uploadAnnFile } from "./anuncios-archivos.js";
 import { handlePages, pagesDaily } from "./paginas.js";
 import { GUEST_EMAIL, GUEST_OPTIONS, demoEnv, guestGate, guestOptions, handleGuestAccess, nightlyDemo, withoutNames } from "./invitado.js";
 import { cleanLinkPreviews, linkImage, linkPreview, renewFormCards, savedPreviews } from "./links.js";
@@ -1323,11 +1324,8 @@ async function enrichAnnouncements(env, rows, authUser, includeScheduledAndExpir
       return { id, name: m ? m.name : "Equipo" };
     });
     const mentionsMe = mentionIds.includes("all") || mentionIds.includes(authUser.id);
-    const media = row.media_r2_key ? {
-      name: row.media_name || "adjunto",
-      mime: row.media_mime || "application/octet-stream",
-      size: Number(row.media_size || 0)
-    } : null;
+    const files = publicFiles(row);
+    const media = files[0] || null;
     const pollQuestion = String(row.poll_question || "").trim();
     const rawOptions = safeJsonParse(row.poll_options_json, []);
     let poll = null;
@@ -1373,6 +1371,7 @@ async function enrichAnnouncements(env, rows, authUser, includeScheduledAndExpir
       mentions,
       mentionsMe,
       media,
+      files,
       deadlineAt: row.deadline_at || null,
       publishAt: row.publish_at || null,
       expiresAt: row.expires_at || null,
@@ -3229,7 +3228,7 @@ var ASSISTANT_GUIDE = {
   announcements: `ANUNCIOS [[announcements]] (publica Dirección: Sandra, Sergio y administración)
 - Crear: Anuncios → "Publicar anuncio". Llenar título y mensaje; elegir "Normal" o "Importante"; "Fijar arriba" si debe quedar de primero.
 - "Mencionar equipo:" toca "@Todos" o las personas: les llega notificación.
-- Adjuntar foto, video corto, audio o PDF (hasta 25 MB). "Enlaces destacados": texto del botón + enlace → "Añadir".
+- "Multimedia": hasta 10 archivos por anuncio (fotos, videos cortos, audios o PDF, de 25 MB cada uno). Varias fotos o videos se ven como mosaico; al tocar uno se abre en grande y se pasa a los demás. "Enlaces destacados": texto del botón + enlace → "Añadir".
 - "Encuesta interna": pregunta, opciones ("Añadir opción") y "Permitir varias opciones" si aplica.
 - "Deadline y programación": "Fecha límite / Deadline", "Programar publicación" (sale sola a esa hora) y "Ocultar automáticamente". Luego publicar.
 - Filtros arriba: Con deadline, Encuestas, Fijados. En cada anuncio: comentar ("Escribe un comentario...", "Responder", mencionar con @), reaccionar con "Me apaziona", ver quién lo leyó. Dirección edita (lápiz) o elimina (papelera).`,
@@ -6336,6 +6335,7 @@ var worker_default = {
     }
     // 2 a. m. en Colombia: copia de seguridad automática. Los lunes a las 8 a. m., recordarle a Sergio bajar una copia fuera de la nube.
     if (sched.getUTCHours() === 7 && sched.getUTCMinutes() < 5) {
+      ctx.waitUntil(cleanAnnUploads(env).catch((err) => console.error(JSON.stringify({ event: "ann_uploads_cron_error", message: String(err) }))));
       ctx.waitUntil(pagesDaily(env).catch((err) => console.error(JSON.stringify({ event: "pages_cron_error", message: String(err) }))));
       ctx.waitUntil(runAutoBackup(env, { todayBogotaIso, zipStore }).then((r) => console.log(JSON.stringify({ event: "auto_backup", ...r }))).catch((err) => console.error(JSON.stringify({ event: "auto_backup_error", message: String(err) }))));
     }
@@ -11576,6 +11576,17 @@ var worker_default = {
         return json({ ok: false, error: "Error cargando anuncios." }, 500, cors);
       }
     }
+    if (request.method === "POST" && url.pathname === "/api/announcements/files") {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        if (!authUser.canManageOperations) return json({ ok: false, error: "No autorizado." }, 403, cors);
+        return await uploadAnnFile(request, env, cors, authUser, { json, makeId });
+      } catch (err) {
+        console.error(JSON.stringify({ event: "ann_upload_error", message: String(err) }));
+        return json({ ok: false, error: "No se pudo subir el archivo." }, 500, cors);
+      }
+    }
     if (request.method === "POST" && url.pathname === "/api/announcements") {
       try {
         const authUser = await authenticate(request, env);
@@ -11595,6 +11606,7 @@ var worker_default = {
         let pollMulti = 0;
         let pollOptionsRaw = [];
         let mediaFile = null;
+        let filesRaw = null;
         if (contentType.includes("multipart/form-data")) {
           const form = await request.formData();
           title = String(form.get("title") || "").trim().slice(0, 140);
@@ -11609,6 +11621,7 @@ var worker_default = {
           pollQuestion = String(form.get("pollQuestion") || "").trim().slice(0, 200);
           pollMulti = form.get("pollMulti") === "true" || form.get("pollMulti") === "1" ? 1 : 0;
           pollOptionsRaw = safeJsonParse(form.get("pollOptions"), []);
+          filesRaw = form.get("files");
           const f = form.get("media");
           if (f && typeof f !== "string" && f.size > 0) mediaFile = f;
         } else {
@@ -11625,6 +11638,7 @@ var worker_default = {
           pollQuestion = String(body?.pollQuestion || "").trim().slice(0, 200);
           pollMulti = body?.pollMulti ? 1 : 0;
           pollOptionsRaw = Array.isArray(body?.pollOptions) ? body.pollOptions : [];
+          filesRaw = body?.files;
         }
         if (!title || !text) return json({ ok: false, error: "Completa el t\xEDtulo y el mensaje del anuncio." }, 400, cors);
         const cleanLinks = (Array.isArray(linksRaw) ? linksRaw : []).filter((l) => l && isSafeHttpUrl(l.url)).slice(0, 6).map((l) => ({
@@ -11642,27 +11656,16 @@ var worker_default = {
           }
         }
         const id = makeId("ann");
-        let mediaR2Key = null;
-        let mediaName = "";
-        let mediaMime = "";
-        let mediaSize = 0;
-        if (mediaFile) {
-          if (mediaFile.size > MAX_UPLOAD_BYTES) {
-            return json({ ok: false, error: "El archivo multimedia supera el l\xEDmite de 25 MB." }, 400, cors);
-          }
-          const safeName = sanitizeFileName(mediaFile.name);
-          mediaR2Key = "announcements/" + id + "/" + safeName;
-          mediaName = safeName;
-          mediaMime = mediaFile.type || "application/octet-stream";
-          mediaSize = mediaFile.size;
-          await env.FILES.put(mediaR2Key, await mediaFile.arrayBuffer(), {
-            httpMetadata: { contentType: mediaMime },
-            customMetadata: { uploadedBy: authUser.email, announcementId: id }
-          });
-        }
+        const chosen = await chooseAnnFiles(env, authUser, null, { files: filesRaw, media: mediaFile }, makeId);
+        if (chosen.error) return json({ ok: false, error: chosen.error }, 400, cors);
+        const first = chosen.files[0];
+        const mediaR2Key = first?.key || null;
+        const mediaName = first?.name || "";
+        const mediaMime = first?.mime || "";
+        const mediaSize = first?.size || 0;
         const nowIso = (/* @__PURE__ */ new Date()).toISOString();
         await env.DB.prepare(
-          "INSERT INTO announcements (id, title, body, priority, pinned, author_id, author_name, created_at, links_json, mentions_json, media_r2_key, media_name, media_mime, media_size, deadline_at, publish_at, expires_at, poll_question, poll_multi, poll_options_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+          "INSERT INTO announcements (id, title, body, priority, pinned, author_id, author_name, created_at, links_json, mentions_json, media_r2_key, media_name, media_mime, media_size, deadline_at, publish_at, expires_at, poll_question, poll_multi, poll_options_json, files_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         ).bind(
           id,
           title,
@@ -11683,13 +11686,15 @@ var worker_default = {
           expiresAt,
           pollQuestion,
           pollMulti,
-          JSON.stringify(cleanPollOptions)
+          JSON.stringify(cleanPollOptions),
+          JSON.stringify(chosen.files)
         ).run();
+        await chosen.done();
         await env.DB.prepare(
           "INSERT OR IGNORE INTO announcement_reads (announcement_id, user_id, user_name, read_at) VALUES (?, ?, ?, ?)"
         ).bind(id, authUser.id, authUser.name, nowIso).run();
         const features = [];
-        if (mediaR2Key) features.push("multimedia");
+        if (chosen.files.length) features.push(chosen.files.length === 1 ? "multimedia" : chosen.files.length + " archivos");
         if (cleanLinks.length) features.push(cleanLinks.length + " enlace(s)");
         if (cleanPollOptions.length) features.push("encuesta");
         if (deadlineAt) features.push("deadline");
@@ -11707,27 +11712,12 @@ var worker_default = {
         return json({ ok: false, error: "No se pudo publicar el anuncio." }, 500, cors);
       }
     }
-    const annMediaMatch = url.pathname.match(/^\/api\/announcements\/([A-Za-z0-9_-]+)\/media$/);
+    const annMediaMatch = url.pathname.match(/^\/api\/announcements\/([A-Za-z0-9_-]+)\/media(?:\/([A-Za-z0-9_-]+))?$/);
     if (request.method === "GET" && annMediaMatch) {
       try {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
-        const row = await env.DB.prepare("SELECT media_r2_key, media_name, media_mime FROM announcements WHERE id = ? LIMIT 1").bind(annMediaMatch[1]).first();
-        if (!row || !row.media_r2_key) return json({ ok: false, error: "Multimedia no encontrado." }, 404, cors);
-        const obj = await env.FILES.get(row.media_r2_key);
-        if (!obj) return json({ ok: false, error: "Archivo no disponible." }, 404, cors);
-        const asDownload = url.searchParams.get("download") === "1";
-        const disposition = asDownload ? "attachment" : "inline";
-        const safeName = sanitizeFileName(row.media_name || "adjunto");
-        return new Response(obj.body, {
-          status: 200,
-          headers: {
-            ...cors,
-            "Content-Type": row.media_mime || obj.httpMetadata?.contentType || "application/octet-stream",
-            "Content-Disposition": disposition + '; filename="' + safeName + '"',
-            "Cache-Control": "private, max-age=300"
-          }
-        });
+        return await serveAnnFile(env, url, cors, annMediaMatch[1], annMediaMatch[2], { json });
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_ann_media_error", message: String(err) }));
         return json({ ok: false, error: "Error cargando multimedia." }, 500, cors);
@@ -12033,21 +12023,12 @@ var worker_default = {
               nextPollOptions2 = [];
             }
           }
-          let mediaR2Key2 = existing.media_r2_key;
-          let mediaName2 = existing.media_name || "";
-          let mediaMime2 = existing.media_mime || "";
-          let mediaSize2 = existing.media_size || 0;
-          if (body?.removeMedia && existing.media_r2_key) {
-            await env.FILES.delete(existing.media_r2_key).catch(() => {
-            });
-            mediaR2Key2 = null;
-            mediaName2 = "";
-            mediaMime2 = "";
-            mediaSize2 = 0;
-          }
+          const chosen2 = await chooseAnnFiles(env, authUser, existing, { files: body?.files, removeMedia: body?.removeMedia }, makeId);
+          if (chosen2.error) return json({ ok: false, error: chosen2.error }, 400, cors);
+          const first2 = chosen2.files[0];
           const nowIso2 = (/* @__PURE__ */ new Date()).toISOString();
           await env.DB.prepare(
-            "UPDATE announcements SET title = ?, body = ?, priority = ?, pinned = ?, links_json = ?, mentions_json = ?, media_r2_key = ?, media_name = ?, media_mime = ?, media_size = ?, deadline_at = ?, publish_at = ?, expires_at = ?, poll_question = ?, poll_multi = ?, poll_options_json = ?, updated_at = ? WHERE id = ?"
+            "UPDATE announcements SET title = ?, body = ?, priority = ?, pinned = ?, links_json = ?, mentions_json = ?, media_r2_key = ?, media_name = ?, media_mime = ?, media_size = ?, files_json = ?, deadline_at = ?, publish_at = ?, expires_at = ?, poll_question = ?, poll_multi = ?, poll_options_json = ?, updated_at = ? WHERE id = ?"
           ).bind(
             nextTitle2,
             nextBody2,
@@ -12055,10 +12036,11 @@ var worker_default = {
             nextPinned2,
             JSON.stringify(cleanLinks2),
             JSON.stringify(cleanMentions2),
-            mediaR2Key2,
-            mediaName2,
-            mediaMime2,
-            mediaSize2,
+            first2?.key || null,
+            first2?.name || "",
+            first2?.mime || "",
+            first2?.size || 0,
+            JSON.stringify(chosen2.files),
             nextDeadline2,
             nextPublish2,
             nextExpires2,
@@ -12068,6 +12050,7 @@ var worker_default = {
             nowIso2,
             annId
           ).run();
+          await chosen2.done();
           if (!nextPollQuestion2) {
             await env.DB.prepare("DELETE FROM announcement_poll_votes WHERE announcement_id = ?").bind(annId).run();
           } else {
@@ -12120,38 +12103,16 @@ var worker_default = {
             return json({ ok: false, error: "La encuesta necesita al menos 2 opciones v\xE1lidas." }, 400, cors);
           }
         }
-        let mediaR2Key = existing.media_r2_key;
-        let mediaName = existing.media_name || "";
-        let mediaMime = existing.media_mime || "";
-        let mediaSize = existing.media_size || 0;
-        const removeMedia = form.get("removeMedia") === "true" || form.get("removeMedia") === "1";
-        const newMediaFile = form.get("media");
-        const hasNewFile = newMediaFile && typeof newMediaFile !== "string" && newMediaFile.size > 0;
-        if ((removeMedia || hasNewFile) && existing.media_r2_key) {
-          await env.FILES.delete(existing.media_r2_key).catch(() => {
-          });
-          mediaR2Key = null;
-          mediaName = "";
-          mediaMime = "";
-          mediaSize = 0;
-        }
-        if (hasNewFile) {
-          if (newMediaFile.size > MAX_UPLOAD_BYTES) {
-            return json({ ok: false, error: "El archivo multimedia supera el l\xEDmite de 25 MB." }, 400, cors);
-          }
-          const safeName = sanitizeFileName(newMediaFile.name);
-          mediaR2Key = "announcements/" + annId + "/" + Date.now() + "_" + safeName;
-          mediaName = safeName;
-          mediaMime = newMediaFile.type || "application/octet-stream";
-          mediaSize = newMediaFile.size;
-          await env.FILES.put(mediaR2Key, await newMediaFile.arrayBuffer(), {
-            httpMetadata: { contentType: mediaMime },
-            customMetadata: { uploadedBy: authUser.email, announcementId: annId }
-          });
-        }
+        const chosen = await chooseAnnFiles(env, authUser, existing, { files: form.get("files"), media: form.get("media"), removeMedia: form.get("removeMedia") === "true" || form.get("removeMedia") === "1" }, makeId);
+        if (chosen.error) return json({ ok: false, error: chosen.error }, 400, cors);
+        const first = chosen.files[0];
+        const mediaR2Key = first?.key || null;
+        const mediaName = first?.name || "";
+        const mediaMime = first?.mime || "";
+        const mediaSize = first?.size || 0;
         const nowIso = (/* @__PURE__ */ new Date()).toISOString();
         await env.DB.prepare(
-          "UPDATE announcements SET title = ?, body = ?, priority = ?, pinned = ?, links_json = ?, mentions_json = ?, media_r2_key = ?, media_name = ?, media_mime = ?, media_size = ?, deadline_at = ?, publish_at = ?, expires_at = ?, poll_question = ?, poll_multi = ?, poll_options_json = ?, updated_at = ? WHERE id = ?"
+          "UPDATE announcements SET title = ?, body = ?, priority = ?, pinned = ?, links_json = ?, mentions_json = ?, media_r2_key = ?, media_name = ?, media_mime = ?, media_size = ?, files_json = ?, deadline_at = ?, publish_at = ?, expires_at = ?, poll_question = ?, poll_multi = ?, poll_options_json = ?, updated_at = ? WHERE id = ?"
         ).bind(
           nextTitle,
           nextBody,
@@ -12163,6 +12124,7 @@ var worker_default = {
           mediaName,
           mediaMime,
           mediaSize,
+          JSON.stringify(chosen.files),
           nextDeadline,
           nextPublish,
           nextExpires,
@@ -12172,6 +12134,7 @@ var worker_default = {
           nowIso,
           annId
         ).run();
+        await chosen.done();
         if (!nextPollQuestion) {
           await env.DB.prepare("DELETE FROM announcement_poll_votes WHERE announcement_id = ?").bind(annId).run();
         } else {
@@ -12203,11 +12166,8 @@ var worker_default = {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
         if (!authUser.canManageOperations) return json({ ok: false, error: "No autorizado." }, 403, cors);
-        const existing = await env.DB.prepare("SELECT title, media_r2_key FROM announcements WHERE id = ? LIMIT 1").bind(annMatch[1]).first();
-        if (existing?.media_r2_key) {
-          await env.FILES.delete(existing.media_r2_key).catch(() => {
-          });
-        }
+        const existing = await env.DB.prepare("SELECT * FROM announcements WHERE id = ? LIMIT 1").bind(annMatch[1]).first();
+        if (existing) await deleteAnnFiles(env, existing);
         await env.DB.prepare("DELETE FROM announcement_poll_votes WHERE announcement_id = ?").bind(annMatch[1]).run();
         await env.DB.prepare("DELETE FROM announcement_reads WHERE announcement_id = ?").bind(annMatch[1]).run();
         await env.DB.prepare("DELETE FROM announcement_reactions WHERE announcement_id = ?").bind(annMatch[1]).run().catch(() => {});

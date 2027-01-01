@@ -335,6 +335,9 @@ export interface AnnouncementMention {
 }
 
 export interface AnnouncementMedia {
+  id?: string;
+  /** Hay una miniatura liviana guardada. */
+  thumb?: boolean;
   name: string;
   mime: string;
   size: number;
@@ -397,7 +400,9 @@ export interface AnnouncementItem {
   links?: AnnouncementLink[];
   mentions?: AnnouncementMention[];
   mentionsMe?: boolean;
+  /** El primero de `files`. */
   media?: AnnouncementMedia | null;
+  files?: AnnouncementMedia[];
   deadlineAt?: string | null;
   publishAt?: string | null;
   expiresAt?: string | null;
@@ -1856,12 +1861,14 @@ export async function openOrDownloadLibraryFile(
 }
 
 export async function fetchAnnouncementMediaBlobUrl(
-  announcementId: string
+  announcementId: string,
+  fileId?: string,
+  thumb = false
 ): Promise<string> {
   const token = getStoredToken();
   if (!token) throw new Error("Sesión no disponible.");
   const res = await fetch(
-    `${getApiBase()}/api/announcements/${encodeURIComponent(announcementId)}/media`,
+    `${getApiBase()}/api/announcements/${encodeURIComponent(announcementId)}/media${fileId ? "/" + encodeURIComponent(fileId) : ""}${thumb ? "?thumb=1" : ""}`,
     { headers: { Authorization: `Bearer ${token}` } }
   );
   if (!res.ok) throw new Error("No se pudo cargar el adjunto.");
@@ -1890,12 +1897,13 @@ export async function sendAnnouncementDrawing(announcementId: string, blob: Blob
 
 export async function downloadAnnouncementMedia(
   announcementId: string,
-  fileName: string
+  fileName: string,
+  fileId?: string
 ): Promise<void> {
   const token = getStoredToken();
   if (!token) throw new Error("Sesión no disponible.");
   const res = await fetch(
-    `${getApiBase()}/api/announcements/${encodeURIComponent(announcementId)}/media?download=1`,
+    `${getApiBase()}/api/announcements/${encodeURIComponent(announcementId)}/media${fileId ? "/" + encodeURIComponent(fileId) : ""}?download=1`,
     { headers: { Authorization: `Bearer ${token}` } }
   );
   if (!res.ok) throw new Error("No se pudo descargar el adjunto.");
