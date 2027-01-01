@@ -574,7 +574,7 @@ async function pushNotificationRows(env, rows) {
       title: withoutStars(r.title),
       body: withoutStars(r.body),
       section: r.section || "",
-      url: r.kind === "guest_call" ? "/reunion#" + r.ref_id : "/intranet" + (r.section ? "?section=" + encodeURIComponent(r.section) + (r.kind === "chalet_order" ? "&tab=pedido" : "") + (r.kind === "meeting" && r.ref_id ? "&meeting=" + encodeURIComponent(r.ref_id) : "") : ""),
+      url: r.kind === "guest_call" ? "/reunion#" + r.ref_id : "/intranet" + (r.section ? "?section=" + encodeURIComponent(r.section) + (r.kind === "chalet_order" ? "&tab=pedido" : "") + (r.section === "announcements" && r.ref_id ? "&ann=" + encodeURIComponent(r.ref_id) : "") + (r.kind === "meeting" && r.ref_id ? "&meeting=" + encodeURIComponent(r.ref_id) : "") : ""),
       urgent: Boolean(r.urgent),
       unread: unreadByUser.get(r.user_id) || 1
     };

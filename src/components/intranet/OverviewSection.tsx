@@ -1,6 +1,7 @@
 "use client";
 
 import Galeria, { esVisual } from "./anuncios/Galeria";
+import { pedirAnuncio } from "./anuncios/abrirAnuncio";
 import { ZoomableImage } from "./ZoomArea";
 import { abrirEnPlataformas } from "./social/SocialSection";
 import Bold from "./Bold";
@@ -295,10 +296,11 @@ export default function OverviewSection({
                     key={ann.id}
                     role="link"
                     tabIndex={0}
-                    onClick={() => onNavigate("announcements")}
+                    onClick={() => { pedirAnuncio(ann.id); onNavigate("announcements"); }}
                     onKeyDown={(e) => {
                       if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
                         e.preventDefault();
+                        pedirAnuncio(ann.id);
                         onNavigate("announcements");
                       }
                     }}

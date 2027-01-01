@@ -52,6 +52,7 @@ import {
   MessagesSquare,
 } from "lucide-react";
 import MessagesSection from "./messages/MessagesSection";
+import { pedirAnuncio } from "./anuncios/abrirAnuncio";
 import MeetingHost from "./meetings/MeetingHost";
 import { MentionMeContext } from "./MentionHoverCard";
 import { chatApi } from "@/lib/chat";
@@ -188,6 +189,8 @@ export default function IntranetShell() {
     const fromUrl = params.get("section") as IntranetSectionId | null;
     // Un aviso de chat abre directo su conversación.
     if (fromUrl === "messages" && params.get("room")) window.sessionStorage.setItem("pz_chat_room", params.get("room") || "");
+    // Un aviso de un anuncio abre ese anuncio.
+    if (fromUrl === "announcements" && params.get("ann")) window.sessionStorage.setItem("pz_ann_open", params.get("ann") || "");
     // Reuniones vive dentro de Mensajes: un aviso de reunión abre esa pestaña (y esa reunión).
     if (fromUrl === "meetings") {
       window.sessionStorage.setItem("pz_msg_tab", "meetings");
@@ -363,7 +366,7 @@ export default function IntranetShell() {
   useEffect(() => {
     if (!userId || !("serviceWorker" in navigator)) return;
     const onMessage = (e: MessageEvent) => {
-      const data = e.data as { type?: string; section?: string; tab?: string | null; room?: string | null; meeting?: string | null; urgent?: boolean } | null;
+      const data = e.data as { type?: string; section?: string; tab?: string | null; room?: string | null; meeting?: string | null; ann?: string | null; urgent?: boolean } | null;
       if (data?.type === "pz-notification") {
         void refreshNotifications();
         playNotifyChime(Boolean(data.urgent));
@@ -380,6 +383,7 @@ export default function IntranetShell() {
           sessionStorage.setItem("pz_chat_room", data.room);
           window.dispatchEvent(new CustomEvent("pz-chat-open", { detail: data.room }));
         }
+        if (section === "announcements" && data.ann) pedirAnuncio(data.ann);
         if (section === "meetings") {
           sessionStorage.setItem("pz_msg_tab", "meetings");
           window.dispatchEvent(new CustomEvent("pz-messages-tab", { detail: "meetings" }));
@@ -1069,6 +1073,7 @@ export default function IntranetShell() {
 
   const openNotification = (n: NotificationItem) => {
     void notif.markRead([n.id]);
+    if (n.section === "announcements" && n.ref_id) pedirAnuncio(n.ref_id);
     // Un invitado abrió una llamada: se entra por su enlace, como visitante.
     if (n.kind === "guest_call") {
       if (n.ref_id) window.open(`/reunion#${n.ref_id}`, "_blank", "noopener");
