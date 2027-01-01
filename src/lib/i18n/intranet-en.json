@@ -6705,5 +6705,18 @@
 "Cada archivo debe pesar menos de 25 MB.": "Each file must be under 25 MB.",
 "Solo se pueden adjuntar fotos, videos, audios o PDF.": "Only photos, videos, audio files or PDFs can be attached.",
 "No llegó ningún archivo.": "No file was received.",
-"Un archivo ya no está disponible. Quítalo y vuelve a adjuntarlo.": "A file is no longer available. Remove it and attach it again."
+"Un archivo ya no está disponible. Quítalo y vuelve a adjuntarlo.": "A file is no longer available. Remove it and attach it again.",
+"Fotos y videos": "Photos and videos",
+"Enlace de la foto o el video": "Link to the photo or video",
+"Buscar en la biblioteca": "Search the library",
+"No hay nada con ese nombre.": "Nothing with that name.",
+"Hay más: escribe el nombre para encontrarlo.": "There is more: type the name to find it.",
+"Aquí solo van fotos y videos.": "Only photos and videos go here.",
+"Son máximo 20 archivos por pieza.": "The maximum is 20 files per piece.",
+"Subiendo archivos": "Uploading files",
+"Subiendo {0}": "Uploading {0}",
+"Abrir enlace: {0}": "Open link: {0}",
+"Quitar de la pieza (sigue en la biblioteca)": "Remove from the piece (stays in the library)",
+"Tu cuenta no sube archivos a la biblioteca. Elige uno que ya esté ahí.": "Your account cannot upload to the library. Choose one that is already there.",
+"Subir foto o video": "Upload photo or video"
 }

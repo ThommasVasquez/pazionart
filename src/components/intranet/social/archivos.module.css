@@ -1,0 +1,56 @@
+/* Fotos y videos de las piezas del calendario. Los colores (--p-…) vienen de paginas.module.css. */
+.mini { position: relative; display: block; width: 100%; height: 100%; min-height: 0; overflow: hidden; background: var(--p-toque); color: var(--p-tinta); }
+.mini img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.mini[data-cargando] { animation: late 1.2s ease-in-out infinite alternate; }
+@keyframes late { to { opacity: 0.5; } }
+.sin { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.25rem; padding: 0.3rem; font-size: 0.75rem; line-height: 1.25; text-align: center; }
+.sin span { max-width: 100%; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.sin svg { width: 1.25rem; height: 1.25rem; flex: none; }
+.play { position: absolute; inset: 0; margin: auto; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: rgb(0 0 0 / 0.62); color: #fff; }
+.play svg { width: 14px; height: 14px; fill: currentColor; margin-inline-start: 2px; }
+
+.portada { display: grid; gap: 2px; width: 100%; aspect-ratio: 16 / 10; border-radius: 6px; overflow: hidden; }
+.portada > span { position: relative; min-width: 0; min-height: 0; }
+.portada[data-n="2"] { grid-template-columns: 1fr 1fr; }
+.portada[data-n="3"] { grid-template: 1fr 1fr / 3fr 2fr; }
+.portada[data-n="3"] > :first-child { grid-row: span 2; }
+.portada[data-n="4"] { grid-template: 1fr 1fr / 1fr 1fr; }
+.portada b { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(0 0 0 / 0.58); color: #fff; font-size: 1.1rem; }
+.portada .play { scale: 0.8; }
+
+.archivos { display: grid; gap: 0.6rem; border-radius: 12px; }
+.archivos[data-encima] { outline: 2px dashed var(--p-tinta); outline-offset: 6px; }
+.archivos h3 { font-size: 1rem; font-weight: 400 !important; color: var(--p-suave); }
+.cuadros { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 0.5rem; }
+.cuadro { position: relative; aspect-ratio: 1; border-radius: 12px; overflow: hidden; background: var(--p-toque); }
+.abre, .cuadro > a { display: block; width: 100%; height: 100%; cursor: pointer; }
+.abre:focus-visible, .cuadro > a:focus-visible { outline: 3px solid var(--p-tinta); outline-offset: -3px; }
+.boton { position: absolute; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: rgb(0 0 0 / 0.68); color: #fff !important; cursor: pointer; }
+.boton:hover { background: #000; }
+.boton svg { width: 1.1rem; height: 1.1rem; }
+.quitar { top: 5px; inset-inline-end: 5px; }
+.antes { bottom: 5px; inset-inline-start: 5px; }
+.luego { bottom: 5px; inset-inline-end: 5px; }
+.subida > div { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.4rem; padding: 0.6rem; font-size: 0.8125rem; text-align: center; overflow-wrap: anywhere; }
+.subida span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.subida progress { width: 100%; height: 6px; accent-color: var(--p-boton); }
+.subida > div button { display: inline-flex; align-items: center; gap: 0.3rem; min-height: 36px; font-weight: 700; }
+.subida svg { width: 1.1rem; height: 1.1rem; }
+.opciones { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.opciones > * { cursor: pointer; }
+.opciones [aria-pressed="true"] { border-color: var(--p-tinta); }
+.opciones label { position: relative; }
+.opciones label:focus-within { outline: 3px solid var(--p-tinta); outline-offset: 2px; }
+.opciones input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.enlace { display: flex; gap: 0.5rem; }
+.enlace input { flex: 1; min-width: 0; min-height: 44px; padding: 0 0.8rem; border: 1px solid var(--p-raya); border-radius: 12px; background: none; font-size: 1rem; }
+.elegir { display: grid; gap: 0.6rem; padding: 0.7rem; border: 1px solid var(--p-raya); border-radius: 12px; }
+.elegir > label { display: flex; align-items: center; gap: 0.5rem; }
+.elegir > label input { flex: 1; min-width: 0; min-height: 40px; background: none; font-size: 1rem; }
+.elegir > p { font-size: 0.875rem; color: var(--p-suave); }
+.elegir > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 0.5rem; max-height: 340px; overflow-y: auto; padding: 4px; }
+.elegir > div button { display: grid; grid-template-rows: 84px auto; gap: 0.2rem; text-align: start; cursor: pointer; border-radius: 10px; overflow: hidden; }
+.elegir small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.75rem; padding: 0 0.2rem 0.2rem; }
+.elegir button[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--p-tinta); }
+.elegir button .mini { border-radius: 8px; }
+@media (prefers-reduced-motion: reduce) { .mini[data-cargando] { animation: none; } }

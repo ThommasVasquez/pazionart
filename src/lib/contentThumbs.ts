@@ -1,6 +1,6 @@
 "use client";
 
-import { contentPreviewType, fetchContentAssetBlob, getApiBase, getStoredToken, type ContentAssetItem } from "@/lib/intranet";
+import { contentPreviewType, fetchContentAssetBlob, getApiBase, getStoredToken, type ContentAssetItem, type SocialAsset } from "@/lib/intranet";
 
 /**
  * Miniaturas de la Biblioteca. La primera vez que alguien ve una pieza, su navegador prepara la miniatura
@@ -129,7 +129,7 @@ async function store(id: string, thumb: Blob): Promise<void> {
 const ready = new Map<string, Promise<string | null>>();
 
 /** Dirección local de la miniatura; null si esa pieza no tiene (enlaces, audios, formatos que el navegador no abre). */
-export function loadThumb(asset: ContentAssetItem): Promise<string | null> {
+export function loadThumb(asset: SocialAsset): Promise<string | null> {
   const known = ready.get(asset.id);
   if (known) return known;
   const { kind, mime } = contentPreviewType(asset);

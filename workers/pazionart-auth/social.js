@@ -1,14 +1,22 @@
 // Gestión social: la parrilla de contenido (tabla content_calendar).
 //
 // platform guarda las redes separadas por coma; vacío = actividad interna (sesión de fotos, campaña, fecha especial).
+// asset_ids es la lista ordenada de fotos, videos y enlaces de la biblioteca; asset_id guarda siempre el primero.
 // scheduled_date es "AAAA-MM-DD" o "AAAA-MM-DDTHH:MM" en hora de Colombia; null = idea sin fecha.
 
 const REDES = ["instagram", "tiktok", "facebook", "whatsapp", "airbnb", "booking"];
 const FORMATOS = ["reel_9_16", "post_4_5", "web_16_9", "audio", "diseno"];
 const ESTADOS = ["idea", "produccion", "revision", "aprobado", "publicado"];
+const MAX_ARCHIVOS = 20;
+const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const DIA = /^\d{4}-\d{2}-\d{2}$/;
 
 const real = (d) => DIA.test(d) && !Number.isNaN(Date.parse(d + "T12:00:00Z")) && new Date(d + "T12:00:00Z").toISOString().slice(0, 10) === d;
+/** Los archivos de una pieza, también las de antes (uno solo, en asset_id). */
+function archivos(x) {
+  try { const l = JSON.parse(x.asset_ids || ""); if (Array.isArray(l)) return l.map(String); } catch { /* pieza de antes */ }
+  return x.asset_id ? [x.asset_id] : [];
+}
 const redes = (v) => REDES.filter((r) => (Array.isArray(v) ? v : []).includes(r)).join(",");
 /** undefined = fecha no válida; null = sin fecha. */
 function cuando(v) {
@@ -23,8 +31,26 @@ export async function handleSocial(request, env, url, cors, user, { json, makeId
   const aprueba = Boolean(user.canManageUsers);
   const cuerpo = async () => { const b = await request.json().catch(() => null); return b && typeof b === "object" ? b : {}; };
 
-  /** Revisa lo que llega y lo deja en columnas. Solo toca los campos enviados. */
-  const leer = async (b) => {
+  const existen = async (ids) => {
+    const { results } = await db.prepare("SELECT * FROM content_assets WHERE id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ids)).all();
+    const acceso = contentAccess ? await contentAccess(env, user) : null;
+    return results.filter((a) => !acceso?.blocked(a.folder_id));
+  };
+  /** La carpeta «Contenido social enero 2027» de la biblioteca: la del mes de la pieza, o la de este mes si no tiene fecha. */
+  const carpeta = async (pieza) => {
+    const dia = pieza.scheduled_date || new Date(Date.now() - 5 * 36e5).toISOString();
+    const nombre = `Contenido social ${MESES[Number(dia.slice(5, 7)) - 1]} ${dia.slice(0, 4)}`;
+    const ya = await db.prepare("SELECT id FROM content_folders WHERE name = ? COLLATE NOCASE AND parent_id IS NULL ORDER BY created_at LIMIT 1").bind(nombre).first();
+    if (ya && contentAccess && (await contentAccess(env, user)).blocked(ya.id)) return { error: `La carpeta «${nombre}» tiene contraseña. Ábrela primero en la Biblioteca de contenido.` };
+    if (ya) return { id: ya.id, nombre };
+    const id = makeId("fld");
+    await db.prepare("INSERT INTO content_folders (id, name, parent_id, upload_token, upload_enabled, created_by, created_by_name, created_at) VALUES (?, ?, NULL, NULL, 0, ?, ?, ?)").bind(id, nombre, user.id, user.name, new Date().toISOString()).run();
+    await logAudit(env, user, { action: "content_folder_created", category: "library", targetLabel: nombre, details: "Gestión social · carpeta del mes" });
+    return { id, nombre };
+  };
+
+  /** Revisa lo que llega y lo deja en columnas. Solo toca los campos enviados. `antes`: la pieza que se edita. */
+  const leer = async (b, antes = {}) => {
     const c = {};
     if (b.title !== undefined) { c.title = String(b.title || "").trim().slice(0, 140); if (!c.title) return { error: "Escribe el título de la pieza." }; }
     if (b.platforms !== undefined) c.platform = redes(b.platforms);
@@ -42,12 +68,17 @@ export async function handleSocial(request, env, url, cors, user, { json, makeId
       c.assignee_id = b.assigneeId ? String(b.assigneeId) : null;
       if (c.assignee_id && !(await db.prepare("SELECT 1 FROM users WHERE id = ? AND disabled = 0").bind(c.assignee_id).first())) return { error: "Esa persona ya no está en el equipo." };
     }
-    if (b.assetId !== undefined) {
-      c.asset_id = b.assetId ? String(b.assetId) : null;
-      if (c.asset_id) {
-        const a = await db.prepare("SELECT * FROM content_assets WHERE id = ?").bind(c.asset_id).first();
-        if (!a || (contentAccess && (await contentAccess(env, user)).blocked(a.folder_id))) return { error: "Esa foto o video ya no está en la biblioteca." };
-      }
+    // assetId viene de pantallas abiertas antes de que una pieza llevara varios archivos.
+    if ([b.assetId, b.addAssets, b.removeAsset, b.assetOrder].some((v) => v !== undefined)) {
+      const tenia = archivos(antes);
+      let l = b.assetId !== undefined ? (b.assetId ? [String(b.assetId)] : []) : tenia;
+      if (Array.isArray(b.addAssets)) l = [...new Set([...l, ...b.addAssets.slice(0, 50).map(String)])];
+      if (b.removeAsset) l = l.filter((id) => id !== String(b.removeAsset));
+      if (Array.isArray(b.assetOrder)) { const o = b.assetOrder.map(String).filter((id) => l.includes(id)); l = [...new Set([...o, ...l])]; }
+      const nuevos = l.filter((id) => !tenia.includes(id));
+      if (nuevos.length && (await existen(nuevos)).length !== nuevos.length) return { error: "Esa foto o video ya no está en la biblioteca." };
+      if (nuevos.length && l.length > MAX_ARCHIVOS) return { error: `Son máximo ${MAX_ARCHIVOS} archivos por pieza.` };
+      if (l.join() !== tenia.join()) { c.asset_ids = JSON.stringify(l); c.asset_id = l[0] || null; }
     }
     return { c };
   };
@@ -57,16 +88,21 @@ export async function handleSocial(request, env, url, cors, user, { json, makeId
     const from = url.searchParams.get("from") || "", to = url.searchParams.get("to") || "";
     const dias = real(from) && real(to) ? (Date.parse(to) - Date.parse(from)) / 864e5 : -1;
     if (dias < 0 || dias > 100) return no("Rango de fechas no válido.");
-    const campos = "SELECT c.*, u.name AS assignee_name, a.title AS asset_title, a.mime_type AS asset_mime" + (contentAccess ? ", a.folder_id AS asset_folder_id" : "") + " FROM content_calendar c LEFT JOIN users u ON u.id = c.assignee_id LEFT JOIN content_assets a ON a.id = c.asset_id ";
-    const [conFecha, sinFecha, acceso] = await Promise.all([
+    const campos = "SELECT c.*, u.name AS assignee_name FROM content_calendar c LEFT JOIN users u ON u.id = c.assignee_id ";
+    const [conFecha, sinFecha] = await Promise.all([
       db.prepare(campos + "WHERE c.scheduled_date >= ? AND c.scheduled_date < ? ORDER BY c.scheduled_date, c.created_at LIMIT 1000").bind(from, to + "U").all(),
       db.prepare(campos + "WHERE c.scheduled_date IS NULL OR c.scheduled_date = '' ORDER BY c.created_at DESC LIMIT 200").all(),
-      contentAccess ? contentAccess(env, user) : null,
     ]);
-    const ver = ({ asset_folder_id, ...p }) => (acceso?.blocked(asset_folder_id) ? { ...p, asset_id: null, asset_title: null, asset_mime: null } : p);
+    const piezas = [...conFecha.results, ...sinFecha.results];
+    const usados = [...new Set(piezas.flatMap(archivos))], porId = new Map(usados.length ? (await existen(usados)).map((a) => [a.id, a]) : []);
+    // Lo que está en una carpeta cerrada, o ya se borró de la biblioteca, no se muestra.
+    const ver = ({ asset_ids, ...p }) => {
+      const assets = archivos({ ...p, asset_ids }).map((id) => porId.get(id)).filter(Boolean).map(({ id, title, storage_type, external_url, file_name, mime_type, size_bytes, thumb_key }) => ({ id, title, storage_type, external_url, file_name, mime_type, size_bytes, has_thumb: Boolean(thumb_key) }));
+      return { ...p, assets, asset_id: assets[0]?.id || null, asset_title: assets[0]?.title || null, asset_mime: assets[0]?.mime_type || null };
+    };
     const festivos = {};
     for (let t = Date.parse(from); t <= Date.parse(to); t += 864e5) { const d = new Date(t).toISOString().slice(0, 10), n = holidayName(d); if (n) festivos[d] = n; }
-    return json({ ok: true, pieces: [...conFecha.results, ...sinFecha.results].map(ver), holidays: festivos, canApprove: aprueba }, 200, cors);
+    return json({ ok: true, pieces: piezas.map(ver), holidays: festivos, canApprove: aprueba }, 200, cors);
   }
 
   if (url.pathname === "/api/social" && request.method === "POST") {
@@ -74,11 +110,29 @@ export async function handleSocial(request, env, url, cors, user, { json, makeId
     if (error) return no(error, status);
     if (c.status === "aprobado" && !aprueba) return no("Solo Dirección aprueba las piezas.", 403);
     const id = makeId("cal"), ahora = new Date().toISOString();
-    await db.prepare("INSERT INTO content_calendar (id, title, platform, format, scheduled_date, status, assignee_id, copy_text, asset_id, published_url, review_notes, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(id, c.title, c.platform, c.format, c.scheduled_date, c.status, c.assignee_id, c.copy_text || "", c.asset_id || null, c.published_url || "", c.review_notes || "", user.id, ahora, ahora).run();
+    await db.prepare("INSERT INTO content_calendar (id, title, platform, format, scheduled_date, status, assignee_id, copy_text, asset_id, asset_ids, published_url, review_notes, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(id, c.title, c.platform, c.format, c.scheduled_date, c.status, c.assignee_id, c.copy_text || "", c.asset_id || null, c.asset_ids || null, c.published_url || "", c.review_notes || "", user.id, ahora, ahora).run();
     if (c.assignee_id) await avisar(id, c.assignee_id, c.title, c.scheduled_date);
     await logAudit(env, user, { action: "content_planned", category: "operations", targetLabel: c.title, details: "Planeó una pieza en el calendario" });
     return json({ ok: true, id }, 201, cors);
+  }
+
+  // Subir un archivo o poner un enlace lo deja también en la biblioteca: pide el mismo permiso que subir allá.
+  const nuevo = request.method === "POST" && url.pathname.match(/^\/api\/social\/([A-Za-z0-9_-]+)\/(carpeta|enlace)$/);
+  if (nuevo) {
+    if (!user.canManageLibrary) return no("Tu cuenta no sube archivos a la biblioteca. Elige uno que ya esté ahí.", 403);
+    const pieza = await db.prepare("SELECT * FROM content_calendar WHERE id = ?").bind(nuevo[1]).first();
+    if (!pieza) return no("Esa pieza ya no existe.", 404);
+    const enlace = nuevo[2] === "enlace" ? String((await cuerpo()).url || "").trim() : "";
+    if (nuevo[2] === "enlace" && (enlace.length > 2000 || !isSafeHttpUrl(enlace))) return no("El enlace debe empezar por https://");
+    const f = await carpeta(pieza);
+    if (f.error) return no(f.error, 403);
+    if (!enlace) return json({ ok: true, folderId: f.id, folder: f.nombre }, 200, cors);
+    const id = makeId("cnt");
+    await db.prepare("INSERT INTO content_assets (id, title, description, space, format, mood, tags, featured, storage_type, r2_key, external_url, file_name, mime_type, size_bytes, uploaded_by, uploaded_by_name, created_at, folder_id) VALUES (?, ?, '', 'general', ?, 'general', 'gestión social', 0, 'link', NULL, ?, '', 'text/uri-list', 0, ?, ?, ?, ?)")
+      .bind(id, pieza.title, pieza.format, enlace, user.id, user.name, new Date().toISOString(), f.id).run();
+    await logAudit(env, user, { action: "content_uploaded", category: "library", targetLabel: pieza.title, details: "Enlace · " + f.nombre });
+    return json({ ok: true, assetId: id, folder: f.nombre }, 201, cors);
   }
 
   const m = url.pathname.match(/^\/api\/social\/([A-Za-z0-9_-]+)$/);
@@ -93,12 +147,12 @@ export async function handleSocial(request, env, url, cors, user, { json, makeId
     return json({ ok: true }, 200, cors);
   }
 
-  const { c, error, status } = await leer(await cuerpo());
+  const { c, error, status } = await leer(await cuerpo(), antes);
   if (error) return no(error, status);
   for (const k of Object.keys(c)) if (c[k] === antes[k]) delete c[k];
   if (c.status === "aprobado" && !aprueba) return no("Solo Dirección aprueba las piezas.", 403);
   // Lo aprobado es lo que Dirección vio: si otra persona cambia el contenido, vuelve a revisión.
-  const volvio = antes.status === "aprobado" && !aprueba && !c.status && ["title", "copy_text", "asset_id", "platform", "format"].some((k) => k in c);
+  const volvio = antes.status === "aprobado" && !aprueba && !c.status && ["title", "copy_text", "asset_ids", "platform", "format"].some((k) => k in c);
   if (volvio) c.status = "revision";
   const claves = Object.keys(c);
   if (claves.length) {
