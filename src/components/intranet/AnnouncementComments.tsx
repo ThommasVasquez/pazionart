@@ -344,7 +344,7 @@ export function AnnouncementComments({
   const renderComment = (c: AnnouncementComment, rootId: string) => {
     const isReply = Boolean(c.parentId);
     return (
-      <div key={c.id} className="flex gap-2.5">
+      <div key={c.id} data-comentario={c.id} tabIndex={-1} className="flex gap-2.5 outline-none">
         <UserAvatar name={c.userName} url={c.avatarUrl} userId={c.userId} className={isReply ? "w-6 h-6 text-[10px]" : "w-8 h-8 text-xs"} />
         <div className="min-w-0 flex-1">
           <div className={`inline-block max-w-full rounded-2xl rounded-tl-sm px-3 py-2 ${bubble}`}>

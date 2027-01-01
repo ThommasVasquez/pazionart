@@ -4,6 +4,7 @@ import Bold from "./Bold";
 import ImageViewer, { type SendDrawing } from "./ImageViewer";
 import { useEffect, useRef, useState } from "react";
 import Adjuntos, { useAdjuntos } from "./anuncios/Adjuntos";
+import { useAnuncioPedido } from "./anuncios/abrirAnuncio";
 import { archivosPegados } from "./anuncios/Comentario";
 import Galeria, { esVisual } from "./anuncios/Galeria";
 import { ZoomableImage } from "./ZoomArea";
@@ -380,6 +381,7 @@ export default function AnnouncementsSection({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterMode>("all");
+  const highlighted = useAnuncioPedido(!loading, () => setFilter("all"));
 
   // Composer state (Sandra & Sergio, o autor al editar)
   const [showComposer, setShowComposer] = useState(initialOpenComposer);
@@ -1362,7 +1364,7 @@ export default function AnnouncementsSection({
           No hay anuncios en esta vista todavía.
         </div>
       ) : (
-        <div className="space-y-4">
+        <div data-anuncios className="space-y-4">
           {filtered.map((ann) => {
             const deadlineInfo = ann.deadlineAt
               ? getDeadlineBadge(ann.deadlineAt)
@@ -1374,7 +1376,9 @@ export default function AnnouncementsSection({
             return (
               <article
                 key={ann.id}
-                className={`rounded-2xl border p-5 sm:p-6 space-y-4 ${surface} ${
+                data-anuncio={ann.id}
+                tabIndex={-1}
+                className={`rounded-2xl border p-5 sm:p-6 space-y-4 scroll-mt-20 lg:scroll-mt-6 outline-none transition-shadow duration-500 ${highlighted === ann.id ? "shadow-[0_0_0_3px_currentColor]" : ""} ${surface} ${
                   ann.mentionsMe ? "ring-1 ring-[#A45D41]/40" : ""
                 } ${ann.isExpired ? "opacity-65" : ""}`}
               >
