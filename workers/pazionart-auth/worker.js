@@ -36,6 +36,13 @@ var DEVICE_APPROVER_EMAIL = EXCLUSIVE_AVATAR_EMAIL;
 var PENDING_LOGIN_TTL_SECONDS = 24 * 60 * 60;
 // La actividad se guarda un año.
 var ACTIVITY_RETENTION_DAYS = 365;
+// Freno a los intentos de contraseña: ventana (ms) en la que se cuentan los fallos y
+// los bloqueos que se aplican. [fallos, segundos de espera] en escalera.
+var LOGIN_FAIL_WINDOW_MS = 15 * 60 * 1e3;
+var LOGIN_LOCK_STEPS = [[5, 60], [8, 300], [12, 900]];
+// Por red (IP) los umbrales son altos: una oficina tras una sola IP no se bloquea por unos
+// pocos errores, pero un barrido de muchas cuentas desde la misma red sí.
+var LOGIN_IP_LOCK_STEPS = [[20, 60], [50, 300], [100, 900]];
 var MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 var DEFAULT_CHANNELS = [
   { slug: "instagram", name: "Instagram", category: "social", url: "https://www.instagram.com/", handle: "@pazionart", sort: 1 },
@@ -951,11 +958,44 @@ async function logActivity(env, request, response, extra = {}) {
   }
 }
 __name(logActivity, "logActivity");
+// Estado del freno de un «cubo» (una cuenta o una red), guardado en app_settings.
+async function loginThrottleState(env, bucket) {
+  const row = await env.DB.prepare("SELECT value FROM app_settings WHERE key = ?").bind("lt:" + bucket).first();
+  const s = row ? safeJsonParse(row.value, {}) || {} : {};
+  return { fails: Number(s.f) || 0, firstAt: Number(s.a) || 0, lockedUntil: Number(s.u) || 0 };
+}
+__name(loginThrottleState, "loginThrottleState");
+function throttleLockedSeconds(state, nowMs) {
+  return state.lockedUntil > nowMs ? Math.ceil((state.lockedUntil - nowMs) / 1e3) : 0;
+}
+__name(throttleLockedSeconds, "throttleLockedSeconds");
+function humanLock(seconds) {
+  const mins = Math.ceil(seconds / 60);
+  return seconds >= 60 ? mins + (mins === 1 ? " minuto" : " minutos") : Math.max(1, seconds) + " segundos";
+}
+__name(humanLock, "humanLock");
+// Suma un intento fallido y, si pasa los umbrales, fija hasta cuándo queda bloqueado el cubo.
+async function bumpLoginFail(env, bucket, nowMs, steps = LOGIN_LOCK_STEPS) {
+  const st = await loginThrottleState(env, bucket);
+  let fails = st.fails, firstAt = st.firstAt;
+  if (!firstAt || nowMs - firstAt > LOGIN_FAIL_WINDOW_MS) { fails = 0; firstAt = nowMs; }
+  fails += 1;
+  let lockedUntil = st.lockedUntil;
+  for (const [n, secs] of steps) if (fails >= n) lockedUntil = Math.max(lockedUntil, nowMs + secs * 1e3);
+  await env.DB.prepare("INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").bind("lt:" + bucket, JSON.stringify({ f: fails, a: firstAt, u: lockedUntil }), new Date(nowMs).toISOString()).run();
+  return { fails, lockedUntil };
+}
+__name(bumpLoginFail, "bumpLoginFail");
+async function clearLoginThrottle(env, bucket) {
+  await env.DB.prepare("DELETE FROM app_settings WHERE key = ?").bind("lt:" + bucket).run();
+}
+__name(clearLoginThrottle, "clearLoginThrottle");
 // Actividad de más de un año e inicios de sesión en espera ya vencidos.
 async function cleanupSecurityLogs(env) {
   const cutoff = new Date(Date.now() - ACTIVITY_RETENTION_DAYS * 864e5).toISOString();
   await env.DB.prepare("DELETE FROM activity_log WHERE created_at < ?").bind(cutoff).run();
   await env.DB.prepare("DELETE FROM pending_logins WHERE expires_at < ?").bind(Math.floor(Date.now() / 1e3)).run();
+  await env.DB.prepare("DELETE FROM app_settings WHERE key LIKE 'lt:%' AND updated_at < ?").bind(new Date(Date.now() - 864e5).toISOString()).run();
   await env.DB.prepare("DELETE FROM content_folder_unlocks WHERE expires_at < ?").bind(Math.floor(Date.now() / 1e3)).run();
 }
 __name(cleanupSecurityLogs, "cleanupSecurityLogs");
@@ -6321,23 +6361,40 @@ var worker_default = {
         const meta = requestMeta(request);
         const hint = deviceHintFrom(request, body?.device);
         const place = formatPlace(meta);
+        // Freno a la fuerza bruta: se cuenta por red (IP) y por cuenta. Al pasar los
+        // umbrales, el cubo queda bloqueado un rato (no se revela si la clave era buena).
+        const nowMs = Date.now();
+        const ipBucket = "ip:" + (meta.ip || "desconocida");
+        const ipLock = throttleLockedSeconds(await loginThrottleState(env, ipBucket), nowMs);
+        if (ipLock) return json({ ok: false, error: "Demasiados intentos desde esta red. Espera " + humanLock(ipLock) + " y vuelve a intentar." }, 429, cors);
         const user = await env.DB.prepare(
           "SELECT id, email, name, role, avatar_url, job_title, phone, permissions_json, password_hash, disabled, last_login_at, last_access_at, previous_access_at FROM users WHERE email = ? LIMIT 1"
         ).bind(email).first();
-        if (!user) return json({ ok: false, error: "Correo o contrase\xF1a incorrectos." }, 401, cors);
+        if (!user) {
+          await bumpLoginFail(env, ipBucket, nowMs, LOGIN_IP_LOCK_STEPS);
+          return json({ ok: false, error: "Correo o contrase\xF1a incorrectos." }, 401, cors);
+        }
         if (user.disabled) return json({ ok: false, error: "Esta cuenta est\xE1 desactivada. Comun\xEDcate con administraci\xF3n." }, 403, cors);
+        const userBucket = "user:" + user.id;
+        const userLock = throttleLockedSeconds(await loginThrottleState(env, userBucket), nowMs);
+        if (userLock) return json({ ok: false, error: "Demasiados intentos con esta cuenta. Espera " + humanLock(userLock) + " y vuelve a intentar." }, 429, cors);
         const valid = await verifyPassword(password, user.password_hash);
         const formattedUser = formatUser(user);
         if (!valid) {
+          const ipFail = await bumpLoginFail(env, ipBucket, nowMs, LOGIN_IP_LOCK_STEPS);
+          const userFail = await bumpLoginFail(env, userBucket, nowMs);
           await logAudit(env, formattedUser, {
             action: "login_failed",
             category: "auth",
             targetLabel: describeDevice(meta.userAgent, hint),
-            details: "Contrase\xF1a incorrecta \xB7 " + place + (meta.ip ? " \xB7 IP " + meta.ip : "")
+            details: "Contrase\xF1a incorrecta (intento " + userFail.fails + ") \xB7 " + place + (meta.ip ? " \xB7 IP " + meta.ip : "")
           });
           await logActivity(env, request, null, { kind: "login", user: formattedUser, deviceId: null, deviceLabel: describeDevice(meta.userAgent, hint), detail: "Contrase\xF1a incorrecta" });
+          const lock = throttleLockedSeconds({ lockedUntil: Math.max(ipFail.lockedUntil, userFail.lockedUntil) }, nowMs);
+          if (lock) return json({ ok: false, error: "Demasiados intentos. Espera " + humanLock(lock) + " y vuelve a intentar." }, 429, cors);
           return json({ ok: false, error: "Correo o contrase\xF1a incorrectos." }, 401, cors);
         }
+        await clearLoginThrottle(env, userBucket);
         // Cada navegador o app tiene su llave. Sin llave es una pestaña abierta desde antes
         // de la autorización de dispositivos: debe recargar para tener la versión nueva.
         const deviceKey = cleanDeviceKey(body?.deviceId);
@@ -11227,6 +11284,8 @@ var worker_default = {
         if (!ok) return json({ ok: false, error: "La contrase\xF1a actual es incorrecta." }, 400, cors);
         const newHash = await hashPassword(newPassword);
         await env.DB.prepare("UPDATE users SET password_hash = ? WHERE id = ?").bind(newHash, authUser.id).run();
+        // La clave anterior pudo filtrarse: se cierran las demás sesiones de la cuenta; esta sigue abierta.
+        await env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?").bind(authUser.id, authUser._tokenHash).run();
         await logAudit(env, authUser, {
           action: "password_changed",
           category: "auth",
