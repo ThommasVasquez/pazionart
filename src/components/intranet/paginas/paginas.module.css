@@ -207,6 +207,7 @@ div.texto[role] { cursor: text; }
 .urgente { background: #b3122f; color: #fff; padding: 0.05rem 0.5rem; border-radius: 6px; font-weight: 700; }
 .vencida { color: var(--p-rojo); font-weight: 700; }
 .accion { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 38px; margin: 0.2rem 0.35rem 0.25rem; padding: 0 0.75rem; border: 1px solid var(--p-raya); border-radius: 10px; font-weight: 600; font-size: 0.875rem; white-space: nowrap; }
+.regresar { border-color: transparent; color: var(--p-suave); }
 .accion:hover { border-color: var(--p-tinta); background: var(--p-toque); }
 [data-hecha] .nombre { text-decoration: line-through; color: var(--p-suave); font-weight: 400; }
 .rapida { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; padding: 0 0.6rem; border: 1px dashed var(--p-raya); border-radius: 12px; }
@@ -237,3 +238,4 @@ div.texto[role] { cursor: text; }
 .detalles { width: 100%; flex: none; resize: vertical; min-height: 6rem; padding: 0.7rem 0.8rem; border: 1px solid var(--p-raya); border-radius: 12px; background: none; font-size: 1rem; line-height: 1.5; }
 .leeDetalles { line-height: 1.55; white-space: pre-wrap; }
 @media (max-width: 700px) { .lista li { flex-wrap: wrap; padding-block: 0.3rem; } .propiedad { grid-template-columns: 6.5rem minmax(0, 1fr); } }
+@media (max-width: 700px) { .lista li:has(.regresar) .tareaFila { flex-basis: calc(100% - 3rem); } .lista li > .regresar { margin-inline-start: 2.2rem; } }
