@@ -95,10 +95,10 @@ function Visor({ anuncio, archivos, inicio, onCerrar, imagen, dibujar }: {
   }, [dibujo]);
   if (dibujo && dibujar) return <>{dibujar(dibujo, f.name, () => setDibujo(""))}</>;
   return createPortal(
-    <div ref={caja} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Fotos y videos del anuncio" className={s.visor} style={{ outline: "none" }} onClick={(e) => e.stopPropagation()}>
+    <div ref={caja} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Fotos y videos" className={s.visor} style={{ outline: "none" }} onClick={(e) => e.stopPropagation()}>
       <header>
         <button type="button" aria-label="Cerrar" onClick={onCerrar}><X /></button>
-        <p aria-live="polite"><b translate="no">{i + 1} / {n}</b></p>
+        <p aria-live="polite">{n > 1 && <b translate="no">{i + 1} / {n}</b>}</p>
         {dibujar && url && !esVideo(f) && <button type="button" onClick={() => setDibujo(url)}><PenLine /> <span>Dibujar</span></button>}
         <button type="button" aria-label="Descargar" title="Descargar" onClick={() => void downloadAnnouncementMedia(anuncio, f.name, f.id).catch(() => {})}><Download /></button>
       </header>
@@ -113,8 +113,8 @@ function Visor({ anuncio, archivos, inicio, onCerrar, imagen, dibujar }: {
           : esVideo(f) ? <video key={url} src={url} controls autoPlay playsInline />
           // eslint-disable-next-line @next/next/no-img-element
           : imagen ? <div key={url} className={s.zoom}>{imagen(url, f.name, onCerrar)}</div> : <img key={url} src={url} alt={f.name} />}
-        <button type="button" className={`${s.lado} ${s.antes}`} aria-label="Anterior" onClick={() => ir(-1)}><ChevronLeft /></button>
-        <button type="button" className={`${s.lado} ${s.luego}`} aria-label="Siguiente" onClick={() => ir(1)}><ChevronRight /></button>
+        {n > 1 && <><button type="button" className={`${s.lado} ${s.antes}`} aria-label="Anterior" onClick={() => ir(-1)}><ChevronLeft /></button>
+        <button type="button" className={`${s.lado} ${s.luego}`} aria-label="Siguiente" onClick={() => ir(1)}><ChevronRight /></button></>}
       </div>
     </div>,
     document.body,

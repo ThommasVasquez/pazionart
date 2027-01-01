@@ -1,8 +1,8 @@
-// Archivos de los anuncios: hasta 10 por anuncio.
+// Archivos de los anuncios y de sus comentarios: hasta 10 en cada uno.
 //
 // Cada archivo se sube solo apenas se elige y queda en espera (announcement_uploads) hasta que se publica el anuncio,
 // que guarda la lista en announcements.files_json. Las columnas media_* siguen con el primero, para los anuncios viejos
-// y las pantallas abiertas de antes. Lo que nunca se publicó se borra a los dos días.
+// y las pantallas abiertas de antes. Los de un comentario quedan en announcement_comments.files_json. Lo que nunca se publicó se borra a los dos días.
 
 const MAX_FILES = 10;
 const MAX_BYTES = 25 * 1024 * 1024;
@@ -32,7 +32,7 @@ async function store(env, user, makeId, file, thumb) {
   }
   return out;
 }
-const problem = (f) => (f.size > MAX_BYTES ? "Cada archivo debe pesar menos de 25 MB." : !TYPES.test(f.type || "") ? "Solo se pueden adjuntar fotos, videos, audios o PDF." : "");
+const problem = (f) => (f.size > MAX_BYTES ? "Cada archivo debe pesar menos de 25 MB." : !TYPES.test(f.type || "") || /svg/.test(f.type) ? "Solo se pueden adjuntar fotos, videos, audios o PDF." : "");
 
 /** POST /api/announcements/files: un archivo y, si es foto o video, su miniatura. */
 export async function uploadAnnFile(request, env, cors, user, { json, makeId }) {
@@ -55,7 +55,7 @@ export async function chooseAnnFiles(env, user, row, { files, media, removeMedia
   let next = before, used = [];
   if (Array.isArray(ids)) {
     const wanted = [...new Set(ids.map(String))];
-    if (wanted.length > MAX_FILES) return { error: `Son máximo ${MAX_FILES} archivos por anuncio.` };
+    if (wanted.length > MAX_FILES) return { error: `Son máximo ${MAX_FILES} archivos.` };
     const fresh = wanted.filter((id) => !before.some((f) => f.id === id));
     const found = fresh.length ? (await env.DB.prepare(`SELECT id, file_json FROM announcement_uploads WHERE user_id = ? AND id IN (${fresh.map(() => "?").join(",")})`).bind(user.id, ...fresh).all()).results : [];
     if (found.length !== fresh.length) return { error: "Un archivo ya no está disponible. Quítalo y vuelve a adjuntarlo." };
@@ -80,7 +80,9 @@ export async function chooseAnnFiles(env, user, row, { files, media, removeMedia
 /** GET /api/announcements/:id/media[/:archivo][?thumb=1][&download=1] */
 export async function serveAnnFile(env, url, cors, annId, fileId, { json }) {
   const row = await env.DB.prepare("SELECT * FROM announcements WHERE id = ? LIMIT 1").bind(annId).first();
-  const files = annFiles(row), f = fileId ? files.find((x) => x.id === fileId) : files[0];
+  const files = annFiles(row);
+  let f = fileId ? files.find((x) => x.id === fileId) : files[0];
+  if (!f && row && fileId) f = (await commentRows(env, "announcement_id = ?", annId)).flatMap(annFiles).find((x) => x.id === fileId);
   if (!f) return json({ ok: false, error: "Multimedia no encontrado." }, 404, cors);
   const thumb = url.searchParams.get("thumb") === "1" && f.thumb;
   const obj = await env.FILES.get(thumb || f.key);
@@ -97,6 +99,11 @@ export async function serveAnnFile(env, url, cors, annId, fileId, { json }) {
 }
 
 export const deleteAnnFiles = async (env, row) => { const k = keysOf(annFiles(row)); if (k.length) await env.FILES.delete(k).catch(() => {}); };
+
+/** Los comentarios que traen archivos. `where` es siempre texto fijo del código. */
+const commentRows = async (env, where, ...args) => (await env.DB.prepare(`SELECT files_json FROM announcement_comments WHERE files_json IS NOT NULL AND (${where})`).bind(...args).all()).results || [];
+/** Rutas de los archivos de unos comentarios, para borrarlos después de borrar los comentarios. */
+export const commentFileKeys = async (env, where, ...args) => keysOf((await commentRows(env, where, ...args)).flatMap(annFiles));
 
 /** Cada noche: lo que se subió y nunca se publicó. */
 export async function cleanAnnUploads(env) {

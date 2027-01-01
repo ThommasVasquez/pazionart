@@ -381,6 +381,7 @@ export interface AnnouncementComment {
   body: string;
   /** Trae una foto rayada (respuesta con dibujo). */
   hasImage?: boolean;
+  files?: AnnouncementMedia[];
   createdAt: string;
   updatedAt: string | null;
   canDelete: boolean;

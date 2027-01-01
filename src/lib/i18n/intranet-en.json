@@ -6757,5 +6757,21 @@
 "Correr la notita": "Slide the sticky note",
 "Solo la cuenta principal puede devolver una pieza a un estado anterior.": "Only the main account can move a piece back to an earlier status.",
 "Retroceder a {0}": "Move back to {0}",
-"Retroceder": "Move back"
+"Retroceder": "Move back",
+"Agregar fotos o archivos": "Add photos or files",
+"Pegar lo copiado": "Paste what you copied",
+"Usar foto": "Use photo",
+"Repetir": "Retake",
+"Foto tomada": "Photo taken",
+"Escuchar": "Listen",
+"No hay nada para pegar. Copia primero una foto o un texto.": "There is nothing to paste. Copy a photo or some text first.",
+"No se pudo leer lo copiado. Pégalo con el teclado o deja presionado el cuadro de texto.": "Could not read what you copied. Paste it with the keyboard or press and hold the text box.",
+"El navegador no tiene permiso para usar la cámara. Actívalo junto a la dirección de la página.": "The browser does not have permission to use the camera. Turn it on next to the page address.",
+"No se encontró una cámara disponible.": "No available camera was found.",
+"No se pudo cargar. Toca para reintentar.": "Could not load. Tap to retry.",
+"Son máximo 10 archivos.": "10 files maximum.",
+"ahora": "now",
+"hace {0} min": "{0} min ago",
+"hace {0} h": "{0} h ago",
+"hace {0} d": "{0} d ago"
 }
