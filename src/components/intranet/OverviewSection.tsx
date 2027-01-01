@@ -1,5 +1,7 @@
 "use client";
 
+import Galeria, { esVisual } from "./anuncios/Galeria";
+import { ZoomableImage } from "./ZoomArea";
 import { abrirEnPlataformas } from "./social/SocialSection";
 import Bold from "./Bold";
 import ImageViewer, { type SendDrawing } from "./ImageViewer";
@@ -325,7 +327,12 @@ export default function OverviewSection({
                     <p className={`text-xs mt-1.5 leading-relaxed line-clamp-2 ${muted}`}>
                       <Bold text={ann.body} />
                     </p>
-                    {ann.media && ann.media.mime.startsWith("image/") && (
+                    {(ann.files || []).filter(esVisual).length > 1 && (
+                      <div className="mt-3">
+                        <Galeria anuncio={ann.id} archivos={(ann.files || []).filter(esVisual)} compacta imagen={(src, alt, cerrar) => <ZoomableImage src={src} alt={alt} onBackground={cerrar} />} />
+                      </div>
+                    )}
+                    {(ann.files || []).filter(esVisual).length < 2 && ann.media && ann.media.mime.startsWith("image/") && (
                       <AnnouncementImage
                         announcementId={ann.id}
                         media={ann.media}
@@ -335,7 +342,7 @@ export default function OverviewSection({
                         }}
                       />
                     )}
-                    {ann.media && !ann.media.mime.startsWith("image/") && (
+                    {(ann.files || []).filter(esVisual).length < 2 && ann.media && !ann.media.mime.startsWith("image/") && (
                       <p className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-[#8D996E]">
                         <Paperclip className="w-3 h-3" />
                         {ann.media.mime.startsWith("video/") ? "Video" : ann.media.mime.startsWith("audio/") ? "Audio" : "Adjunto"}: {ann.media.name}
