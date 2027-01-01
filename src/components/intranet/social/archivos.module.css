@@ -54,3 +54,6 @@
 .elegir button[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--p-tinta); }
 .elegir button .mini { border-radius: 8px; }
 @media (prefers-reduced-motion: reduce) { .mini[data-cargando] { animation: none; } }
+.notas { position: absolute; top: 5px; inset-inline-start: 5px; display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.2rem 0.45rem; border-radius: 3px 3px 9px 3px; background: #ffe27a; color: #1c1a12; font-size: 0.8125rem; pointer-events: none; }
+.notas svg { width: 0.9rem; height: 0.9rem; }
+.revisar { justify-self: start; }

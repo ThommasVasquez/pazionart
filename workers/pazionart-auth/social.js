@@ -9,6 +9,8 @@ const FORMATOS = ["reel_9_16", "post_4_5", "web_16_9", "audio", "diseno"];
 const ESTADOS = ["idea", "produccion", "revision", "aprobado", "publicado"];
 const MAX_ARCHIVOS = 20;
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+const COLORES = ["amarillo", "rosado", "verde", "azul"];
+const MAX_NOTAS = 100;
 const DIA = /^\d{4}-\d{2}-\d{2}$/;
 
 const real = (d) => DIA.test(d) && !Number.isNaN(Date.parse(d + "T12:00:00Z")) && new Date(d + "T12:00:00Z").toISOString().slice(0, 10) === d;
@@ -16,6 +18,23 @@ const real = (d) => DIA.test(d) && !Number.isNaN(Date.parse(d + "T12:00:00Z")) &
 function archivos(x) {
   try { const l = JSON.parse(x.asset_ids || ""); if (Array.isArray(l)) return l.map(String); } catch { /* pieza de antes */ }
   return x.asset_id ? [x.asset_id] : [];
+}
+const parte = (v) => (typeof v === "number" && v >= 0 && v <= 1 ? Math.round(v * 1e4) / 1e4 : null);
+/** Trazos de un dibujo: listas [x, y, x, y…] de 0 a 1. null = no válidos. */
+function trazos(v) {
+  if (!Array.isArray(v) || v.length > 80) return null;
+  const l = v.map((t) => (Array.isArray(t) && t.length >= 4 && t.length % 2 === 0 ? t.map(parte) : [null]));
+  return l.flat().length > 12000 || l.some((t) => t.includes(null)) ? null : l;
+}
+/** Revisa una notita. Solo toca los campos enviados. */
+function notita(b) {
+  const c = {};
+  for (const k of ["x", "y"]) if (b[k] !== undefined) { c[k] = parte(b[k]); if (c[k] === null) return null; }
+  if (b.t !== undefined) { c.t = b.t; if (b.t !== null && !(typeof b.t === "number" && b.t >= 0 && b.t < 86400)) return null; }
+  if (b.text !== undefined) c.text = String(b.text || "").trim().slice(0, 500);
+  if (b.color !== undefined) { if (!COLORES.includes(b.color)) return null; c.color = b.color; }
+  if (b.strokes !== undefined) { const l = trazos(b.strokes); if (!l) return null; c.strokes_json = JSON.stringify(l); }
+  return c;
 }
 const redes = (v) => REDES.filter((r) => (Array.isArray(v) ? v : []).includes(r)).join(",");
 /** undefined = fecha no válida; null = sin fecha. */
@@ -95,9 +114,10 @@ export async function handleSocial(request, env, url, cors, user, { json, makeId
     ]);
     const piezas = [...conFecha.results, ...sinFecha.results];
     const usados = [...new Set(piezas.flatMap(archivos))], porId = new Map(usados.length ? (await existen(usados)).map((a) => [a.id, a]) : []);
+    const faltan = new Map((piezas.length ? (await db.prepare("SELECT piece_id, asset_id, COUNT(*) AS n FROM content_notes WHERE done = 0 AND piece_id IN (SELECT value FROM json_each(?)) GROUP BY piece_id, asset_id").bind(JSON.stringify(piezas.map((p) => p.id))).all()).results : []).map((f) => [f.piece_id + "/" + f.asset_id, f.n]));
     // Lo que está en una carpeta cerrada, o ya se borró de la biblioteca, no se muestra.
     const ver = ({ asset_ids, ...p }) => {
-      const assets = archivos({ ...p, asset_ids }).map((id) => porId.get(id)).filter(Boolean).map(({ id, title, storage_type, external_url, file_name, mime_type, size_bytes, thumb_key }) => ({ id, title, storage_type, external_url, file_name, mime_type, size_bytes, has_thumb: Boolean(thumb_key) }));
+      const assets = archivos({ ...p, asset_ids }).map((id) => porId.get(id)).filter(Boolean).map(({ id, title, storage_type, external_url, file_name, mime_type, size_bytes, thumb_key }) => ({ id, title, storage_type, external_url, file_name, mime_type, size_bytes, has_thumb: Boolean(thumb_key), notes: faltan.get(p.id + "/" + id) || 0 }));
       return { ...p, assets, asset_id: assets[0]?.id || null, asset_title: assets[0]?.title || null, asset_mime: assets[0]?.mime_type || null };
     };
     const festivos = {};
@@ -135,6 +155,49 @@ export async function handleSocial(request, env, url, cors, user, { json, makeId
     return json({ ok: true, assetId: id, folder: f.nombre }, 201, cors);
   }
 
+  // Notitas y dibujos sobre las fotos y videos: los pone Dirección, como las notas de revisión; cualquiera marca lo corregido.
+  const notas = url.pathname.match(/^\/api\/social\/([A-Za-z0-9_-]+)\/notas(?:\/([A-Za-z0-9_-]+))?$/);
+  if (notas) {
+    const pieza = await db.prepare("SELECT * FROM content_calendar WHERE id = ?").bind(notas[1]).first();
+    if (!pieza) return no("Esa pieza ya no existe.", 404);
+    const visibles = new Set((await existen(archivos(pieza))).map((a) => a.id)), ahora = new Date().toISOString();
+    if (!notas[2] && request.method === "GET") {
+      const { results } = await db.prepare("SELECT * FROM content_notes WHERE piece_id = ? ORDER BY created_at").bind(pieza.id).all();
+      return json({ ok: true, notes: results.filter((n) => visibles.has(n.asset_id)).map(({ strokes_json, piece_id, author_id, ...n }) => ({ ...n, strokes: JSON.parse(strokes_json || "[]") })) }, 200, cors);
+    }
+    if (!notas[2] && request.method === "POST") {
+      if (!user.canManageOperations) return no("Solo Dirección escribe las notas de revisión.", 403);
+      const b = await cuerpo(), c = notita({ t: null, text: "", color: "amarillo", strokes: [], x: null, y: null, ...b });
+      if (!c) return no("La notita no es válida.");
+      if (!visibles.has(String(b.assetId))) return no("Esa foto o video ya no está en la pieza.");
+      if (!c.text && c.strokes_json === "[]") return no("Escribe o dibuja qué hay que corregir.");
+      const antes = await db.prepare("SELECT COUNT(*) AS n, MAX(created_at) AS ultima FROM content_notes WHERE piece_id = ?").bind(pieza.id).first();
+      if (antes.n >= MAX_NOTAS) return no(`Son máximo ${MAX_NOTAS} notitas por pieza.`);
+      const id = makeId("cno");
+      await db.prepare("INSERT INTO content_notes (id, piece_id, asset_id, x, y, t, text, color, strokes_json, done, done_by, author_id, author_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?, ?)").bind(id, pieza.id, String(b.assetId), c.x, c.y, c.t, c.text, c.color, c.strokes_json, user.id, user.name, ahora).run();
+      // Un solo aviso por tanda, no uno por notita.
+      const quien = pieza.assignee_id || pieza.created_by;
+      if (!antes.ultima || Date.parse(ahora) - Date.parse(antes.ultima) > 30 * 6e4) await notifyUsers(env, user, [quien], { kind: "content_assigned", title: "Hay notitas para corregir: " + pieza.title, body: c.text || "Un dibujo sobre la foto o el video", section: "platforms", refId: pieza.id });
+      return json({ ok: true, id }, 201, cors);
+    }
+    if (!notas[2] || !["PATCH", "DELETE"].includes(request.method)) return null;
+    const n = await db.prepare("SELECT * FROM content_notes WHERE id = ? AND piece_id = ?").bind(notas[2], pieza.id).first();
+    if (!n || !visibles.has(n.asset_id)) return no("Esa notita ya no existe.", 404);
+    if (request.method === "DELETE") {
+      if (!user.canManageOperations) return no("Solo Dirección quita las notas de revisión.", 403);
+      await db.prepare("DELETE FROM content_notes WHERE id = ?").bind(n.id).run();
+      return json({ ok: true }, 200, cors);
+    }
+    const b = await cuerpo(), c = notita(b);
+    if (!c) return no("La notita no es válida.");
+    if (Object.keys(c).length && !user.canManageOperations) return no("Solo Dirección cambia las notas de revisión.", 403);
+    if (c.text === "" && n.strokes_json === "[]") return no("Escribe qué hay que corregir, o quita la notita.");
+    if (b.done !== undefined) { c.done = b.done ? 1 : 0; c.done_by = b.done ? user.name : ""; }
+    const claves = Object.keys(c);
+    if (claves.length) await db.prepare(`UPDATE content_notes SET ${claves.map((k) => k + " = ?").join(", ")} WHERE id = ?`).bind(...claves.map((k) => c[k]), n.id).run();
+    return json({ ok: true }, 200, cors);
+  }
+
   const m = url.pathname.match(/^\/api\/social\/([A-Za-z0-9_-]+)$/);
   if (!m || !["PATCH", "DELETE"].includes(request.method)) return null;
   const antes = await db.prepare("SELECT * FROM content_calendar WHERE id = ?").bind(m[1]).first();
@@ -142,7 +205,7 @@ export async function handleSocial(request, env, url, cors, user, { json, makeId
 
   if (request.method === "DELETE") {
     if (antes.created_by !== user.id && !user.canManageOperations) return no("Solo la elimina quien la creó o Dirección.", 403);
-    await db.prepare("DELETE FROM content_calendar WHERE id = ?").bind(antes.id).run();
+    await db.batch([db.prepare("DELETE FROM content_notes WHERE piece_id = ?").bind(antes.id), db.prepare("DELETE FROM content_calendar WHERE id = ?").bind(antes.id)]);
     await logAudit(env, user, { action: "content_deleted", category: "operations", targetLabel: antes.title, details: "Eliminó una pieza del calendario" });
     return json({ ok: true }, 200, cors);
   }

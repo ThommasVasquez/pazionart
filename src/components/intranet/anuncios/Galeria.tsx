@@ -9,20 +9,16 @@ import s from "./galeria.module.css";
 export const esVisual = (f: AnnouncementMedia) => f.mime.startsWith("image/") || f.mime.startsWith("video/");
 const esVideo = (f: AnnouncementMedia) => f.mime.startsWith("video/");
 
-/** De dónde salen los archivos que se ven en grande. */
-export interface Fuente { traer: (anuncio: string, id?: string, miniatura?: boolean) => Promise<string>; bajar: (anuncio: string, nombre: string, id?: string) => Promise<void> }
-const ANUNCIO: Fuente = { traer: fetchAnnouncementMediaBlobUrl, bajar: downloadAnnouncementMedia };
-
 /** Dirección temporal de un archivo del anuncio. `null` mientras carga; "" si no se pudo. */
-function useArchivo(anuncio: string, id: string | undefined, miniatura: boolean, pedir: boolean, fuente = ANUNCIO) {
+function useArchivo(anuncio: string, id: string | undefined, miniatura: boolean, pedir: boolean) {
   const clave = `${id}/${miniatura}`;
   const [d, setD] = useState<{ clave: string; url: string } | null>(null);
   useEffect(() => {
     if (!pedir) return;
     let vivo = true, hecho = "";
-    fuente.traer(anuncio, id, miniatura).then((url) => { hecho = url; if (vivo) setD({ clave, url }); else URL.revokeObjectURL(url); }, () => { if (vivo) setD({ clave, url: "" }); });
+    fetchAnnouncementMediaBlobUrl(anuncio, id, miniatura).then((url) => { hecho = url; if (vivo) setD({ clave, url }); else URL.revokeObjectURL(url); }, () => { if (vivo) setD({ clave, url: "" }); });
     return () => { vivo = false; if (hecho) URL.revokeObjectURL(hecho); };
-  }, [anuncio, id, miniatura, pedir, clave, fuente]);
+  }, [anuncio, id, miniatura, pedir, clave]);
   return d?.clave === clave ? d.url : null;
 }
 
@@ -67,15 +63,14 @@ function Miniatura({ anuncio, f, pedir }: { anuncio: string; f: AnnouncementMedi
   return url ? <img src={url} alt={f.name} /> : !hay || url === "" ? <span className={s.falta} style={{ placeItems: "end center" }}>{f.name}</span> : null;
 }
 
-export function Visor({ anuncio, archivos, inicio, onCerrar, imagen, dibujar, fuente = ANUNCIO }: {
-  fuente?: Fuente;
+function Visor({ anuncio, archivos, inicio, onCerrar, imagen, dibujar }: {
   anuncio: string; archivos: AnnouncementMedia[]; inicio: number; onCerrar: () => void;
   imagen?: (src: string, alt: string, cerrar: () => void) => ReactNode; dibujar?: (src: string, titulo: string, cerrar: () => void) => ReactNode;
 }) {
   const [i, setI] = useState(inicio);
   const [dibujo, setDibujo] = useState("");
   const caja = useRef<HTMLDivElement>(null), toque = useRef<[number, number] | null>(null);
-  const n = archivos.length, f = archivos[i], url = useArchivo(anuncio, f.id, false, true, fuente), ir = (d: number) => setI((v) => (v + d + n) % n);
+  const n = archivos.length, f = archivos[i], url = useArchivo(anuncio, f.id, false, true), ir = (d: number) => setI((v) => (v + d + n) % n);
   const acciones = useRef({ onCerrar, ir });
   useEffect(() => { acciones.current = { onCerrar, ir }; });
   useEffect(() => {
@@ -100,12 +95,12 @@ export function Visor({ anuncio, archivos, inicio, onCerrar, imagen, dibujar, fu
   }, [dibujo]);
   if (dibujo && dibujar) return <>{dibujar(dibujo, f.name, () => setDibujo(""))}</>;
   return createPortal(
-    <div ref={caja} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Fotos y videos" data-menu className={s.visor} style={{ outline: "none" }} onClick={(e) => e.stopPropagation()}>
+    <div ref={caja} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Fotos y videos del anuncio" className={s.visor} style={{ outline: "none" }} onClick={(e) => e.stopPropagation()}>
       <header>
         <button type="button" aria-label="Cerrar" onClick={onCerrar}><X /></button>
         <p aria-live="polite"><b translate="no">{i + 1} / {n}</b></p>
         {dibujar && url && !esVideo(f) && <button type="button" onClick={() => setDibujo(url)}><PenLine /> <span>Dibujar</span></button>}
-        <button type="button" aria-label="Descargar" title="Descargar" onClick={() => void fuente.bajar(anuncio, f.name, f.id).catch(() => {})}><Download /></button>
+        <button type="button" aria-label="Descargar" title="Descargar" onClick={() => void downloadAnnouncementMedia(anuncio, f.name, f.id).catch(() => {})}><Download /></button>
       </header>
       <div className={s.escena}
         onTouchStart={(e) => { toque.current = e.touches.length === 1 ? [e.touches[0].clientX, e.touches[0].clientY] : null; }}
@@ -118,8 +113,8 @@ export function Visor({ anuncio, archivos, inicio, onCerrar, imagen, dibujar, fu
           : esVideo(f) ? <video key={url} src={url} controls autoPlay playsInline />
           // eslint-disable-next-line @next/next/no-img-element
           : imagen ? <div key={url} className={s.zoom}>{imagen(url, f.name, onCerrar)}</div> : <img key={url} src={url} alt={f.name} />}
-        {n > 1 && <><button type="button" className={`${s.lado} ${s.antes}`} aria-label="Anterior" onClick={() => ir(-1)}><ChevronLeft /></button>
-        <button type="button" className={`${s.lado} ${s.luego}`} aria-label="Siguiente" onClick={() => ir(1)}><ChevronRight /></button></>}
+        <button type="button" className={`${s.lado} ${s.antes}`} aria-label="Anterior" onClick={() => ir(-1)}><ChevronLeft /></button>
+        <button type="button" className={`${s.lado} ${s.luego}`} aria-label="Siguiente" onClick={() => ir(1)}><ChevronRight /></button>
       </div>
     </div>,
     document.body,

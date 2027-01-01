@@ -1,0 +1,102 @@
+/* Revisar fotos y videos: siempre sobre negro, para ver bien los colores. */
+.revision { position: fixed; inset: 0; z-index: 120; display: flex; flex-direction: column; background: #0c0c0c; color: #fff; font-size: 0.9375rem; outline: none; }
+.revision button { cursor: pointer; }
+.revision button:disabled { opacity: 0.4; cursor: default; }
+.revision :is(button, input):focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.revision svg { width: 1.25rem; height: 1.25rem; flex: none; }
+.revision [data-color] { --c: #ffe27a; }
+.revision [data-color="rosado"] { --c: #ffb3c7; }
+.revision [data-color="verde"] { --c: #b9ec9b; }
+.revision [data-color="azul"] { --c: #a5d8ff; }
+
+.revision header { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; padding: max(0.5rem, env(safe-area-inset-top)) 0.75rem 0.5rem; }
+.revision header > button { display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem; min-width: 44px; min-height: 44px; padding: 0 0.75rem; border-radius: 12px; font-weight: 600; }
+.revision header > button:not(:disabled):hover { background: rgb(255 255 255 / 0.14); }
+.revision header > button[aria-pressed="true"], .revision header > .listo { background: #fff; color: #111; }
+.aire { flex: 1; }
+.colores { display: inline-flex; gap: 0.1rem; }
+.colores button { display: grid; place-items: center; width: 36px; height: 44px; }
+.colores button::before { content: ""; width: 24px; height: 24px; border-radius: 6px; background: var(--c); }
+.colores button[aria-pressed="true"]::before { box-shadow: 0 0 0 2px #0c0c0c, 0 0 0 4px #fff; }
+.guia, .error { display: flex; align-items: center; justify-content: center; gap: 0.6rem; padding: 0.5rem 1rem; text-align: center; background: #262626; }
+.error { background: #7c1d1d; }
+.error button { display: grid; place-items: center; width: 36px; height: 36px; }
+
+.cuerpo { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) clamp(260px, 22vw, 380px); gap: 0.5rem 0.9rem; padding: 0.25rem 0.9rem max(0.9rem, env(safe-area-inset-bottom)); }
+.cuerpo[data-vacia] { grid-template-columns: minmax(0, 1fr); }
+.escena { container-type: size; display: grid; place-items: center; min-width: 0; min-height: 0; }
+.escena > p { padding: 1rem; }
+.espera { position: absolute; display: grid; justify-items: center; gap: 0.5rem; }
+.espera svg { width: 2rem; height: 2rem; animation: gira 1s linear infinite; }
+@keyframes gira { to { transform: rotate(360deg); } }
+/* El lienzo mide justo lo que se ve de la foto, así un punto cae siempre en el mismo lugar. */
+.lienzo { position: relative; width: min(100cqw, calc(100cqh * var(--r))); aspect-ratio: var(--r); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.lienzo[hidden] { display: block; visibility: hidden; position: absolute; }
+.lienzo > :is(img, video, svg) { position: absolute; inset: 0; width: 100%; height: 100%; display: block; border-radius: 6px; }
+.lienzo[data-video] { cursor: pointer; }
+.lienzo[data-modo] { cursor: crosshair; touch-action: none; box-shadow: 0 0 0 3px #fff; border-radius: 6px; }
+.lienzo > svg { pointer-events: none; overflow: visible; }
+.lienzo polyline { fill: none; stroke: var(--c); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 2px rgb(0 0 0 / 0.8)); }
+.lienzo g[data-hecha] { opacity: 0.35; }
+
+.postit { position: absolute; z-index: 1; width: min(168px, 46cqw); touch-action: none; cursor: grab; }
+.postit:active { cursor: grabbing; }
+.postit[data-izquierda] { translate: -100% 0; }
+.postit[data-arriba] { translate: 0 -100%; }
+.postit[data-izquierda][data-arriba] { translate: -100% -100%; }
+.postit[data-elegida] { z-index: 3; }
+.postit[data-quieta] { pointer-events: none; }
+.postit > i { position: absolute; z-index: 1; top: -7px; left: -7px; width: 14px; height: 14px; border-radius: 50%; background: #e11d2e; border: 2px solid #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 0.6); }
+.postit[data-izquierda] > i { left: auto; right: -7px; }
+.postit[data-arriba] > i { top: auto; bottom: -7px; }
+.postit > div { display: flex; gap: 0.4rem; padding: 0.5rem 0.55rem 0.6rem; min-height: 44px; background: var(--c); color: #1c1a12; border-radius: 2px 2px 14px 2px; box-shadow: 0 6px 16px rgb(0 0 0 / 0.45); font-size: 0.875rem; line-height: 1.35; }
+.postit[data-elegida] > div { box-shadow: 0 0 0 2px #1c1a12, 0 0 0 4px #fff, 0 6px 16px rgb(0 0 0 / 0.45); }
+.postit b { font-weight: 800; }
+.postit b svg { width: 1rem; height: 1rem; }
+.postit button { flex: 1; min-width: 0; text-align: start; cursor: inherit; color: inherit; }
+.postit button span { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; white-space: pre-wrap; }
+.postit textarea { flex: 1; min-width: 0; resize: none; background: none; color: #1c1a12; font-size: 1rem; line-height: 1.35; outline: none; user-select: text; -webkit-user-select: text; cursor: text; }
+.postit textarea::placeholder { color: #1c1a12; opacity: 0.65; }
+.postit[data-hecha]:not([data-elegida]) { width: auto; }
+.postit[data-hecha]:not([data-elegida]) > div { opacity: 0.75; min-height: 0; padding: 0.35rem; }
+.postit[data-hecha]:not([data-elegida]) button { position: absolute; inset: 0; font-size: 0; }
+.postit[data-hecha] > i { background: #2c8a3d; }
+
+.barra { grid-column: 1; grid-row: 2; display: flex; align-items: center; gap: 0.7rem; }
+.barra > button { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: #fff; color: #111; }
+.barra > span { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pista { position: relative; flex: 1; min-width: 0; height: 50px; }
+.pista input { position: absolute; inset-inline: 0; bottom: 4px; width: 100%; height: 24px; margin: 0; accent-color: #fff; cursor: pointer; }
+.pista button { position: absolute; top: 0; translate: -50% 0; width: 24px; height: 24px; }
+.pista button::before { content: ""; display: block; width: 14px; height: 14px; margin: 4px auto 0; background: var(--c); border-radius: 2px 2px 6px 2px; }
+.pista button[data-hecha]::before { opacity: 0.4; }
+
+.lista { grid-column: 2; grid-row: 1 / -1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.lista h3 { display: flex; align-items: center; gap: 0.4rem; padding: 0.3rem 0 0.7rem; font-size: 1rem; font-weight: 600 !important; }
+.lista ol { display: grid; gap: 0.5rem; padding: 4px; list-style: none; }
+.lista li { border-inline-start: 6px solid var(--c); border-radius: 8px; background: #222; }
+.lista li[data-elegida] { box-shadow: 0 0 0 2px #fff; }
+.renglon { display: flex; gap: 0.6rem; width: 100%; padding: 0.6rem 0.7rem 0.2rem; text-align: start; line-height: 1.4; }
+.renglon > span { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.renglon small { display: flex; flex-wrap: wrap; gap: 0 0.7rem; margin-top: 0.15rem; font-size: 0.8125rem; color: #bdbdbd; }
+.renglon time { color: #fff; font-weight: 700; }
+.lista li[data-hecha] .renglon > span > span:first-child { text-decoration: line-through; opacity: 0.7; }
+.acciones { display: flex; flex-wrap: wrap; gap: 0.2rem; padding: 0 0.3rem 0.3rem; }
+.acciones button { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 40px; padding: 0 0.55rem; border-radius: 9px; font-size: 0.875rem; font-weight: 600; }
+.acciones button:hover { background: #3a3a3a; }
+.acciones button[aria-pressed="true"] { color: #b9ec9b; }
+.acciones button:last-child:not(:first-child) { margin-inline-start: auto; }
+.acciones svg { width: 1.05rem; height: 1.05rem; }
+
+@media (max-width: 800px) {
+  .revision header { padding-inline: 0.4rem; }
+  .aire { order: 2; flex: 1 0 100%; height: 0; }
+  .aire ~ * { order: 3; }
+  .aire ~ .util { order: 1; margin-inline-start: auto; }
+  .util + .util { margin-inline-start: 0 !important; }
+  .revision header > button { padding: 0 0.5rem; }
+  .cuerpo { grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr); padding-inline: 0.6rem; }
+  .lista { grid-column: 1; grid-row: 3; max-height: 30dvh; }
+  .postit { width: min(150px, 46cqw); }
+}
+@media (prefers-reduced-motion: reduce) { .espera svg { animation-duration: 3s; } }

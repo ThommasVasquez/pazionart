@@ -1039,7 +1039,7 @@ export async function uploadContentFileChunked(
 }
 
 /** Foto, video o enlace de la biblioteca puesto en una pieza. */
-export type SocialAsset = Pick<ContentAssetItem, "id" | "title" | "storage_type" | "external_url" | "file_name" | "mime_type" | "size_bytes" | "has_thumb">;
+export type SocialAsset = Pick<ContentAssetItem, "id" | "title" | "storage_type" | "external_url" | "file_name" | "mime_type" | "size_bytes" | "has_thumb"> & { /** Notitas de revisión por corregir. */ notes?: number };
 
 /** Pieza de la parrilla de contenido. `platform`: redes separadas por coma; vacío = actividad interna. */
 export interface SocialPiece {

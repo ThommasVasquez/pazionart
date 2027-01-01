@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { CalendarDays, Check, ChevronLeft, ChevronRight, CheckCircle2, Copy, ExternalLink, List, Loader2, MessageCircle, MoreHorizontal, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { CalendarDays, Check, ChevronLeft, ChevronRight, CheckCircle2, Copy, ExternalLink, List, Loader2, MessageCircle, MoreHorizontal, Plus, Sparkles, StickyNote, Trash2, X } from "lucide-react";
 import { CONTENT_FORMAT_LABELS, CONTENT_STATUS_LABELS, getTodayBogota, intranetFetch, uploadContentFileChunked, type PazionartUser, type SocialPiece, type TeamMember } from "@/lib/intranet";
 import { usePreferences } from "@/context/PreferencesContext";
 import { saveThumbFromFile } from "@/lib/contentThumbs";
@@ -151,6 +151,7 @@ export default function Calendario({ user, team, isLight }: { user: PazionartUse
       <span className={s.pie}>
         {redesDe(x).map((r) => <IconoRed key={r} red={r} />)}
         {!x.platform && <span>Actividad</span>}
+        {x.assets?.some((a) => a.notes) && <span className={s.sello} title="Notitas por corregir"><StickyNote /><b translate="no">{x.assets.reduce((n, a) => n + (a.notes || 0), 0)}</b></span>}
         {subidas.some((u) => u.pieza === x.id && !u.error) && <Loader2 className={p.gira} aria-label="Subiendo archivos" />}
         {horaDe(x) && <span translate="no">{horaDe(x)}</span>}
         <span className={s.sello}>{x.status === "publicado" && <Check />}{CONTENT_STATUS_LABELS[x.status]}</span>
@@ -234,7 +235,7 @@ export default function Calendario({ user, team, isLight }: { user: PazionartUse
       {detalle && (
         <Pieza key={detalle.id} x={detalle} user={user} team={team} isLight={isLight} aprueba={Boolean(datos?.canApprove)} ocupada={ocupada} error={error} aviso={aviso}
           onCerrar={() => { setAbierta(null); setError(""); }} onCambiar={(c) => cambiar(detalle, c)}
-          archivos={<Archivos assets={detalle.assets || []} subidas={subidas.filter((u) => u.pieza === detalle.id)} sube={Boolean(user.canManageLibrary)} onSubir={(f) => subir(detalle, f)} onEnlace={(u) => enlazar(detalle, u)} onCambiar={(c) => cambiar(detalle, c)}
+          archivos={<Archivos pieza={detalle.id} dirige={Boolean(user.canManageOperations)} onRevisado={() => void traer.current().catch(() => {})} assets={detalle.assets || []} subidas={subidas.filter((u) => u.pieza === detalle.id)} sube={Boolean(user.canManageLibrary)} onSubir={(f) => subir(detalle, f)} onEnlace={(u) => enlazar(detalle, u)} onCambiar={(c) => cambiar(detalle, c)}
             onReintentar={(u) => { anotar(u.clave, { error: undefined, avance: 0 }); enviar(detalle, u); }} onDescartar={(k) => setSubidas((l) => l.filter((u) => u.clave !== k))} />}
           onBorrar={() => { setAbierta(null); void intentar(async () => { await intranetFetch("/api/social/" + detalle.id, { method: "DELETE" }); }); }} />
       )}

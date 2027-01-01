@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, FileText, ImagePlus, Images, Link2, Loader2, Play, Plus, RotateCcw, Search, Volume2, X } from "lucide-react";
-import { contentPreviewType, downloadContentAsset, fetchContentAssetBlob, intranetFetch, type ContentAssetItem, type SocialAsset } from "@/lib/intranet";
+import { ChevronLeft, ChevronRight, FileText, ImagePlus, Images, Link2, Loader2, Play, Plus, RotateCcw, Search, StickyNote, Volume2, X } from "lucide-react";
+import { contentPreviewType, downloadContentAsset, intranetFetch, type ContentAssetItem, type SocialAsset } from "@/lib/intranet";
 import { loadThumb } from "@/lib/contentThumbs";
-import { Visor, type Fuente } from "../anuncios/Galeria";
 import p from "../paginas/paginas.module.css";
+import Revision from "./Revision";
 import s from "./archivos.module.css";
 
 export interface Subida { clave: string; pieza: string; nombre: string; avance: number; error?: string; file: File; titulo: string; id?: string }
@@ -14,10 +14,7 @@ const tipo = (a: SocialAsset) => contentPreviewType(a).kind;
 const nombreDe = (a: SocialAsset) => a.file_name || a.title;
 const sitio = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return u; } };
 const esFotoDirecta = (u: string) => /^https:\/\/[^?#]+\.(jpe?g|png|webp|gif|avif)([?#]|$)/i.test(u);
-const BIBLIOTECA: Fuente = {
-  traer: async (_, id) => URL.createObjectURL(await fetchContentAssetBlob(id!)),
-  bajar: (_, nombre, id) => downloadContentAsset({ id: id!, file_name: nombre } as ContentAssetItem),
-};
+const esVisual = (a: SocialAsset) => ["image", "video"].includes(tipo(a));
 
 /** Miniatura que llena su cuadro. Un enlace a una foto muestra la foto; los demás, el nombre del sitio. */
 function Mini({ a, sinTexto }: { a: SocialAsset; sinTexto?: boolean }) {
@@ -55,8 +52,8 @@ export function Portada({ assets }: { assets: SocialAsset[] }) {
 }
 
 /** Fotos y videos de la pieza: subir, poner un enlace o elegir de la biblioteca. */
-export default function Archivos({ assets, subidas, sube, onSubir, onReintentar, onDescartar, onEnlace, onCambiar }: {
-  assets: SocialAsset[]; subidas: Subida[]; /** Su cuenta puede subir a la biblioteca. */ sube: boolean;
+export default function Archivos({ pieza, dirige, assets, subidas, sube, onRevisado, onSubir, onReintentar, onDescartar, onEnlace, onCambiar }: {
+  pieza: string; /** Escribe notas de revisión. */ dirige: boolean; onRevisado: () => void; assets: SocialAsset[]; subidas: Subida[]; /** Su cuenta puede subir a la biblioteca. */ sube: boolean;
   onSubir: (f: File[]) => void; onReintentar: (x: Subida) => void; onDescartar: (clave: string) => void;
   onEnlace: (url: string) => Promise<boolean>; onCambiar: (c: Record<string, unknown>) => Promise<void>;
 }) {
@@ -64,8 +61,8 @@ export default function Archivos({ assets, subidas, sube, onSubir, onReintentar,
   const [enlace, setEnlace] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [encima, setEncima] = useState(false);
-  const [abierta, setAbierta] = useState<number | null>(null);
-  const visuales = assets.filter((a) => ["image", "video"].includes(tipo(a)));
+  const [abierta, setAbierta] = useState("");
+  const visuales = assets.filter(esVisual), notas = visuales.reduce((n, a) => n + (a.notes || 0), 0);
   const mover = (i: number, d: number) => { const l = assets.map((a) => a.id); [l[i], l[i + d]] = [l[i + d], l[i]]; void onCambiar({ assetOrder: l }); };
   const poner = async () => {
     if (!enlace.trim() || enviando) return;
@@ -83,7 +80,8 @@ export default function Archivos({ assets, subidas, sube, onSubir, onReintentar,
           {assets.map((a, i) => (
             <div key={a.id} className={s.cuadro}>
               {tipo(a) === "link" ? <a href={a.external_url || "#"} target="_blank" rel="noopener noreferrer" aria-label={`Abrir enlace: ${sitio(a.external_url || "")}`}><Mini a={a} /></a>
-                : <button type="button" className={s.abre} aria-label={`Ver ${nombreDe(a)}`} onClick={() => { const v = visuales.indexOf(a); if (v >= 0) setAbierta(v); else void BIBLIOTECA.bajar("", nombreDe(a), a.id).catch(() => {}); }}><Mini a={a} /></button>}
+                : <button type="button" className={s.abre} aria-label={`Ver ${nombreDe(a)}`} onClick={() => { if (esVisual(a)) setAbierta(a.id); else void downloadContentAsset({ id: a.id, title: a.title, file_name: a.file_name } as ContentAssetItem).catch(() => {}); }}><Mini a={a} /></button>}
+              {Boolean(a.notes) && <span className={s.notas} title="Notitas por corregir"><StickyNote /><b translate="no">{a.notes}</b></span>}
               <button type="button" className={`${s.boton} ${s.quitar}`} aria-label={`Quitar ${nombreDe(a)}`} title="Quitar de la pieza (sigue en la biblioteca)" onClick={() => void onCambiar({ removeAsset: a.id })}><X /></button>
               {i > 0 && <button type="button" className={`${s.boton} ${s.antes}`} aria-label={`Poner antes: ${nombreDe(a)}`} title="Poner antes" onClick={() => mover(i, -1)}><ChevronLeft /></button>}
               {i < assets.length - 1 && <button type="button" className={`${s.boton} ${s.luego}`} aria-label={`Poner después: ${nombreDe(a)}`} title="Poner después" onClick={() => mover(i, 1)}><ChevronRight /></button>}
@@ -98,6 +96,7 @@ export default function Archivos({ assets, subidas, sube, onSubir, onReintentar,
           ))}
         </div>
       )}
+      {visuales.length > 0 && (dirige || notas > 0) && <button type="button" className={`${p.borde} ${s.revisar}`} onClick={() => setAbierta((visuales.find((a) => a.notes) || visuales[0]).id)}><StickyNote /> {notas ? <span>Ver notitas por corregir</span> : <span>Dibujar y pegar notitas</span>}{notas > 0 && <b translate="no">{notas}</b>}</button>}
       <div className={s.opciones}>
         {sube && <label className={p.borde}><ImagePlus /> Subir foto o video<input type="file" multiple accept="image/*,video/*,.heic,.heif" onChange={(e) => { const f = [...(e.target.files || [])]; e.target.value = ""; if (f.length) onSubir(f); }} /></label>}
         {sube && <button type="button" className={p.borde} aria-pressed={modo === "enlace"} onClick={() => setModo(modo === "enlace" ? "" : "enlace")}><Link2 /> Enlace</button>}
@@ -110,7 +109,7 @@ export default function Archivos({ assets, subidas, sube, onSubir, onReintentar,
         </form>
       )}
       {modo === "biblioteca" && <Elegir puestos={assets.map((a) => a.id)} onCambiar={onCambiar} />}
-      {abierta !== null && <Visor anuncio="" fuente={BIBLIOTECA} archivos={visuales.map((a) => ({ id: a.id, name: nombreDe(a), mime: contentPreviewType(a).mime, size: a.size_bytes }))} inicio={abierta} onCerrar={() => setAbierta(null)} />}
+      {abierta && visuales.length > 0 && <Revision pieza={pieza} assets={visuales} inicio={abierta} dirige={dirige} onCerrar={() => setAbierta("")} onCambio={onRevisado} />}
     </section>
   );
 }
