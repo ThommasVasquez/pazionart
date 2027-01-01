@@ -12,6 +12,7 @@ import { handleTalent, talentDaily } from "./talent.js";
 import { handleCareer } from "./career.js";
 import { handleFicha, fichaDaily } from "./ficha.js";
 import { cleanFormFiles, handleFormFiles, handleFormSlug, publicFormFile, publicSchema, runForm } from "./formularios.js";
+import { handlePages, pagesDaily } from "./paginas.js";
 import { GUEST_EMAIL, GUEST_OPTIONS, demoEnv, guestGate, guestOptions, handleGuestAccess, nightlyDemo, withoutNames } from "./invitado.js";
 import { cleanLinkPreviews, linkImage, linkPreview, renewFormCards, savedPreviews } from "./links.js";
 import { parseUbl, unzip, RETENTION_TABLE, suggestConcept } from "./einvoice.js";
@@ -148,7 +149,8 @@ var PERMISSION_MODULES = {
   shop: { label: "Tienda y ventas (POS)", prefixes: ["/api/shop"] },
   cash: { label: "Cierre de caja", prefixes: ["/api/cash"] },
   platforms: { label: "Plataformas", prefixes: ["/api/channels/"] },
-  operations: { label: "Operaci\xF3n diaria", prefixes: ["/api/operations", "/api/tasks", "/api/sequences", "/api/sequence-templates"] },
+  operations: { label: "Tareas", prefixes: ["/api/operations", "/api/tasks", "/api/sequences", "/api/sequence-templates"] },
+  pages: { label: "Páginas", prefixes: ["/api/pages"] },
   reservations: { label: "Reservas", prefixes: ["/api/reservations", "/api/ical", "/api/price-seasons", "/api/guests", "/api/guest-messages"] },
   turnovers: { label: "Alistamiento chalets", prefixes: ["/api/turnovers"] },
   shifts: { label: "Turnos del equipo", prefixes: ["/api/shifts"] },
@@ -667,7 +669,7 @@ async function notifyTaskAssigned(env, actor, task) {
 }
 __name(notifyTaskAssigned, "notifyTaskAssigned");
 // ===========================================================================
-// SECUENCIAS DE TAREAS (Operación diaria): pasos encadenados con relevo.
+// SECUENCIAS DE TAREAS : pasos encadenados con relevo.
 // Tablas: migrations/2026-12-30-secuencias-tareas.sql
 // Cada paso se materializa como una tarea normal (tabla tasks) al activarse;
 // al completarse el paso actual, se activa solo el siguiente y se avisa.
@@ -3177,7 +3179,7 @@ function formatAssistantAction(row, fileName) {
 __name(formatAssistantAction, "formatAssistantAction");
 var ASSISTANT_SECTIONS = {
   overview: "Resumen", announcements: "Anuncios", messages: "Chat", meetings: "Reuniones (en Chat)", mail: "Correo", phones: "Números y WhatsApp", content: "Biblioteca de contenido",
-  platforms: "Plataformas", operations: "Operación diaria", shifts: "Turnos del equipo", reservations: "Reservas",
+  platforms: "Plataformas", operations: "Tareas", pages: "Páginas", shifts: "Turnos del equipo", reservations: "Reservas",
   turnovers: "Alistamiento chalets", maintenance: "Mantenimiento", restaurant: "Control restaurante", shop: "Tienda y ventas (POS)",
   cash: "Cierre de caja", library: "Manual corporativo", payroll: "Nómina / Mi ficha laboral", reports: "Reportes",
   payables: "Cuentas por pagar", compliance: "Vencimientos legales", audit: "Bitácora", users: "Equipo y cuentas",
@@ -3191,7 +3193,8 @@ var ASSISTANT_MANUAL = `GUÍA DE LA INTRANET DE PAZIONART (para responder "cómo
 - Correo [[mail]]: buzón de PowerMail dentro de la intranet. Se conecta una vez con una "contraseña de app" creada en PowerMail (Ajustes → App passwords). Tiene carpetas, búsqueda, responder, reenviar y adjuntos.
 - Números y WhatsApp [[phones]]: líneas de la empresa y quién las usa.
 - Biblioteca de contenido [[content]] y Plataformas [[platforms]]: fotos, videos y redes (Instagram, Facebook, TikTok, Booking, Airbnb) con su responsable.
-- Operación diaria [[operations]]: tareas y checklists del día.
+- Tareas [[operations]]: tablero y lista de tareas, y secuencias (pasos encadenados: al terminar uno, el siguiente le llega solo a su responsable).
+- Páginas [[pages]]: notas, guías, listas y tablas del equipo, unas dentro de otras; privadas o compartidas.
 - Turnos del equipo [[shifts]]: Dirección arma la semana, copia semanas y publica (llega notificación). Cada persona ve sus turnos. Las horas extra, nocturnas y dominicales se pasan a nómina con un botón.
 - Reservas [[reservations]]: chalets Susurros, Aroma y Bruma, más restaurante. Se sincroniza con Booking y Airbnb por iCal. Ahí están "Temporadas y tarifas" (precios por temporada y mínimo de noches) y "Check-in y encuestas" (datos de huéspedes para SIRE/TRA, enlace del huésped, encuestas y Ajustes con enlace de reseñas del mapa). Los mensajes al huésped usan plantillas con {enlace}.
 - Alistamiento chalets [[turnovers]]: limpieza y preparación entre una estadía y otra, con checklist y fotos.
@@ -3221,7 +3224,7 @@ var ASSISTANT_GUIDE = {
   overview: `RESUMEN [[overview]]
 - Es la portada: saludo, "Tu visita anterior" (la última vez que se abrió la cuenta antes de ahora, aunque no se haya escrito la contraseña) y tarjetas de Plataformas asignadas, Tareas abiertas, Próximas reservas y Documentos internos (cada una lleva a su sección).
 - "Anuncios internos": los últimos anuncios; Dirección tiene "+ Nuevo anuncio"; "Ver todos" abre Anuncios.
-- "Tareas pendientes" con "Gestionar" (lleva a Operación diaria) y "Tus plataformas" con "Abrir". "Abrir calendario" lleva a Reservas.`,
+- "Tareas pendientes" con "Gestionar" (lleva a Tareas) y "Tus plataformas" con "Abrir". "Abrir calendario" lleva a Reservas.`,
   announcements: `ANUNCIOS [[announcements]] (publica Dirección: Sandra, Sergio y administración)
 - Crear: Anuncios → "Publicar anuncio". Llenar título y mensaje; elegir "Normal" o "Importante"; "Fijar arriba" si debe quedar de primero.
 - "Mencionar equipo:" toca "@Todos" o las personas: les llega notificación.
@@ -3249,10 +3252,19 @@ var ASSISTANT_GUIDE = {
 - Pestañas Pantallas, Playlists y Archivos.
 - Archivos: subir imágenes o videos. Playlists: crear, "Agregar archivos", ordenar con Subir/Bajar, duración de cada uno y días y horas (Desde/Hasta).
 - Pantallas: "Nueva pantalla" (id y nombre) → "Agregar"; elegir playlist, orientación (Horizontal/Vertical) y ajuste (Completo/Llenar pantalla). "Copiar enlace del TV" y abrir ese enlace en el navegador del televisor.`,
-  operations: `OPERACIÓN DIARIA [[operations]]
-- Pestaña Tareas. Dirección: "Crear tarea operativa": título (ej. Preparar jacuzzi Chalet Susurros), detalles, área, responsable o "Todo el equipo (sin asignar)", prioridad ("Urgente (avisa con ventana)", alta, media, baja) y fecha límite. La persona asignada recibe notificación.
-- Cada persona cambia el estado de sus tareas con el botón de estado: pendiente → en progreso → completada. Dirección puede editarlas o eliminarlas.
+  operations: `TAREAS [[operations]] (en el menú: «Tareas y páginas»; antes se llamaba Operación diaria)
+- Se ven como Tablero (Pendiente, En progreso, Completada; la tarjeta se arrastra de una columna a otra) o como Lista (Atrasadas, Hoy, Próximas, Sin fecha). Dirección filtra con "Solo las mías"; todos filtran por área.
+- Dirección crea escribiendo en "Nueva tarea" y Enter. Se abre a un lado para poner responsable (o "Todo el equipo"), fecha, prioridad ("Urgente (avisa con ventana)", alta, media, baja), área y detalles; se guarda solo. La persona asignada recibe notificación. Solo quien la creó la edita o la elimina.
+- Cada persona avanza sus tareas con "Empezar" y "Terminar" ("Reabrir" si hizo falta). Al terminar, le llega el aviso a quien la asignó.
+- Dentro de la tarea, "Lo que se hizo" guarda fotos, videos, documentos o enlaces. Adjuntar no cierra la tarea.
+- Secuencias: tareas encadenadas con relevo. "Nueva secuencia": nombre y pasos (título, área, prioridad, responsable y días de plazo desde que le toca). Al terminar un paso, el siguiente le llega solo a su responsable. Se pueden guardar como plantilla, copiar y pegar la configuración, editar lo que falta o cancelar. Arriba se ve el cumplimiento y los pasos con retraso.
+- En cualquier página, "/tareas" muestra el tablero de tareas ahí mismo, de todas las áreas o de una.
 - Los turnos oficiales del personal se arman en Turnos del equipo [[shifts]].`,
+  pages: `PÁGINAS [[pages]] (en el menú: «Tareas y páginas»)
+- "Nueva página": en blanco o desde una plantilla (Guía paso a paso, Reunión, Tablero, Lista de apertura). Nace privada; "Compartir" la pasa al equipo y decide si todos la editan o solo la leen. Lo que va dentro de una página tiene los mismos permisos que ella.
+- Se escribe directo y se guarda solo. Con "/" al empezar una línea se elige el bloque: títulos, viñetas, números, casillas, cita, destacado, código, separador, imagen, subpágina, tabla o las tareas del equipo. También sirven los atajos "# ", "- ", "1. ", "[] " y "> ". **negrita**, *cursiva* y enlaces con [texto](dirección).
+- La tabla tiene columnas de texto, número, fecha, casilla u opciones, y se ve también como tablero con una columna por opción.
+- El menú de la página tiene "Historial" (versiones anteriores), "Duplicar" y "Mandar a la papelera", donde queda 30 días. El buscador encuentra por título y por contenido.`,
   shifts: `TURNOS DEL EQUIPO [[shifts]] (arma Dirección; cada persona ve los suyos)
 - Requiere que la persona tenga ficha en Nómina (si no: "Primero crea las fichas del equipo en Nómina").
 - Pestaña Horario: semana de lunes a domingo ("Semana anterior" / "Semana siguiente"). Tocar el "+" en la fila de la persona y el día → entrada, salida, descanso (minutos), área (Restaurante, Cocina, Chalets, Recepción, Tienda, General) y nota → "Guardar". Si sale después de medianoche dice "Termina al día siguiente". Tocar un turno para cambiarlo o "Borrar". No deja cruzar dos turnos de la misma persona.
@@ -3409,7 +3421,7 @@ function assistantApiTools(u) {
       fecha_limite: { type: "string", description: "AAAA-MM-DD o AAAA-MM-DDTHH:MM (hora Colombia)" }, publicar_el: { type: "string", description: "Programar: AAAA-MM-DDTHH:MM (hora Colombia)" }, ocultar_el: { type: "string", description: "AAAA-MM-DD o AAAA-MM-DDTHH:MM" },
       encuesta_pregunta: { type: "string" }, encuesta_opciones: { type: "array", items: { type: "string" } }, encuesta_varias: { type: "boolean" }
     }, required: ["titulo", "mensaje"] } });
-    t.push({ name: "proponer_tarea", description: "Propone crear una tarea en Operación diaria y asignarla (le llega notificación).", parameters: { type: "object", properties: {
+    t.push({ name: "proponer_tarea", description: "Propone crear una tarea y asignarla (le llega notificación).", parameters: { type: "object", properties: {
       titulo: { type: "string" }, detalles: { type: "string" }, area: { type: "string", enum: TASK_AREAS }, prioridad: { type: "string", enum: ["urgente", "alta", "media", "baja"] },
       responsable: { type: "string", description: "Nombre de la persona; vacío = todo el equipo" }, fecha_limite: { type: "string", description: "AAAA-MM-DD" }
     }, required: ["titulo"] } });
@@ -3754,7 +3766,7 @@ function assistantTools(u) {
   }
   if (u.canManagePayables) tools.push({ name: "cuentas_por_pagar", description: "Cuentas por pagar pendientes que vencen en los próximos N días (y las vencidas), con saldo.", parameters: { type: "object", properties: { dias: { type: "integer", description: "Días hacia adelante (por defecto 30)" } } } });
   tools.push({ name: "guia_intranet", description: "Guía paso a paso de una sección de la intranet (botones, pestañas, campos y quién puede). Consúltala antes de explicar cómo se hace algo.", parameters: { type: "object", properties: { seccion: { type: "string", enum: Object.keys(ASSISTANT_GUIDE) } }, required: ["seccion"] } });
-  tools.push({ name: "tareas", description: u.canManageOperations ? "Tareas de Operación diaria (pendientes y en progreso por defecto), con id, responsable y fecha." : "Mis tareas de Operación diaria, con id.", parameters: { type: "object", properties: { incluir_completadas: { type: "boolean" }, persona: { type: "string", description: "Nombre (opcional, solo Dirección)" } } } });
+  tools.push({ name: "tareas", description: u.canManageOperations ? "Tareas del equipo (pendientes y en progreso por defecto), con id, responsable y fecha." : "Mis tareas, con id.", parameters: { type: "object", properties: { incluir_completadas: { type: "boolean" }, persona: { type: "string", description: "Nombre (opcional, solo Dirección)" } } } });
   tools.push({ name: "platos_carta", description: "Platos y bebidas de Recetas y costos: precio, categoría, si está agotado, descripción y opciones.", parameters: { type: "object", properties: { buscar: { type: "string" }, solo_agotados: { type: "boolean" } } } });
   if (u.canManageOperations) tools.push({ name: "equipo", description: "Personas del equipo: cuentas (nombre, cargo, rol) y fichas laborales activas (cargo, contrato). Sirve para saber a quién asignar.", parameters: { type: "object", properties: {} } });
   if (u.canManageOperations) {
@@ -6320,6 +6332,7 @@ var worker_default = {
     }
     // 2 a. m. en Colombia: copia de seguridad automática. Los lunes a las 8 a. m., recordarle a Sergio bajar una copia fuera de la nube.
     if (sched.getUTCHours() === 7 && sched.getUTCMinutes() < 5) {
+      ctx.waitUntil(pagesDaily(env).catch((err) => console.error(JSON.stringify({ event: "pages_cron_error", message: String(err) }))));
       ctx.waitUntil(runAutoBackup(env, { todayBogotaIso, zipStore }).then((r) => console.log(JSON.stringify({ event: "auto_backup", ...r }))).catch((err) => console.error(JSON.stringify({ event: "auto_backup_error", message: String(err) }))));
     }
     // 2:10 a. m. en Colombia: contabilizar solo lo del d\xEDa que termin\xF3 (aparte de la copia, para no compartir sus l\xEDmites).
@@ -12391,7 +12404,17 @@ var worker_default = {
       }
     }
     // =========================================================================
-    // SECUENCIAS DE TAREAS (Operación diaria)
+    // PÁGINAS: guías, notas y tableros del equipo (paginas.js)
+    // Tablas: migrations/2027-03-07-paginas.sql
+    // =========================================================================
+    if (url.pathname === "/api/pages" || url.pathname.startsWith("/api/pages/")) {
+      const authUser = await authenticate(request, env);
+      if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+      const res = await handlePages(request, env, url, cors, authUser, { json, makeId, logAudit });
+      return res || json({ ok: false, error: "No encontrado." }, 404, cors);
+    }
+    // =========================================================================
+    // SECUENCIAS DE TAREAS 
     // =========================================================================
     if (request.method === "GET" && url.pathname === "/api/sequences") {
       try {

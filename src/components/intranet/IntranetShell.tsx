@@ -8,6 +8,7 @@ import Link from "next/link";
 import {
   ArrowLeft,
   CalendarDays,
+  NotebookPen,
   CheckSquare,
   ChevronDown,
   Clapperboard,
@@ -108,7 +109,7 @@ import { useInstalledApp } from "@/lib/appMode";
 import { readTabletMode, saveTabletMode, type TabletMode } from "@/lib/restaurantService";
 import ShopPosSection from "./ShopPosSection";
 import PlatformsSection from "./PlatformsSection";
-import OperationsSection from "./OperationsSection";
+import PagesSection from "./paginas/PagesSection";
 import ReservationsSection from "./ReservationsSection";
 import LibrarySection from "./LibrarySection";
 import CenaSection from "./CenaSection";
@@ -145,6 +146,7 @@ const DEEP_LINK_SECTIONS: IntranetSectionId[] = [
   "operations",
   "reservations",
   "library",
+  "pages",
   "phones",
   "mail",
   "users",
@@ -161,7 +163,7 @@ const clampSidebar = (w: number) => Math.round(Math.min(SIDEBAR_MAX, Math.max(SI
 const NAV_GROUPS: Array<{ id: string; label: string; items: IntranetSectionId[] }> = [
   { id: "comunicacion", label: "Comunicación", items: ["messages", "announcements", "mail", "phones"] },
   { id: "redes", label: "Redes y contenido", items: ["content", "platforms", "signage"] },
-  { id: "operacion", label: "Operación", items: ["operations", "shifts", "overtime", "reservations", "turnovers", "maintenance", "sst", "escnna"] },
+  { id: "operacion", label: "Operación", items: ["operations", "pages", "shifts", "overtime", "reservations", "turnovers", "maintenance", "sst", "escnna"] },
   { id: "restaurante", label: "Restaurante y tienda", items: ["restaurant", "shop", "cash"] },
   { id: "recursos", label: "Recursos y comunidad", items: ["library", "cena"] },
   { id: "admin", label: "Administración", items: ["reports", "accounting", "payroll", "myrecord", "talent", "payables", "compliance", "audit", "users", "permissions"] },
@@ -1004,7 +1006,8 @@ export default function IntranetShell() {
     { id: "shop", label: "Tienda y ventas (POS)", icon: Store },
     { id: "cash", label: "Cierre de caja", icon: Banknote },
     { id: "platforms", label: "Plataformas", icon: Share2 },
-    { id: "operations", label: "Operación diaria", icon: CheckSquare },
+    { id: "operations", label: "Tareas", icon: CheckSquare },
+    { id: "pages", label: "Páginas", icon: NotebookPen },
     { id: "reservations", label: "Reservas", icon: CalendarDays },
     { id: "turnovers", label: "Alistamiento chalets", icon: BedDouble },
     { id: "shifts", label: "Turnos del equipo", icon: CalendarClock },
@@ -1055,7 +1058,9 @@ export default function IntranetShell() {
     ...group,
     items: group.items.flatMap((id) => {
       const item = navById.get(id);
-      return item ? [item] : [];
+      // Tareas y Páginas son un solo espacio: una entrada en el menú, que abre en Tareas.
+      if (!item || (id === "pages" && navById.has("operations"))) return [];
+      return [id === "operations" && navById.has("pages") ? { ...item, label: "Tareas y páginas" } : item];
     }),
   })).filter((group) => group.items.length > 0);
   const ungroupedNav = navItems.filter(
@@ -1113,7 +1118,7 @@ export default function IntranetShell() {
 
   const renderNavItem = (item: (typeof navItems)[number]) => {
     const Icon = item.icon;
-    const isActive = activeSection === item.id;
+    const isActive = activeSection === item.id || (item.id === "operations" && activeSection === "pages");
     return (
       <button
         key={item.id}
@@ -1179,7 +1184,7 @@ export default function IntranetShell() {
 
         {visibleNavGroups.map((group) => {
           const collapsed = Boolean(collapsedGroups[group.id]);
-          const hasActive = group.items.some((item) => item.id === activeSection);
+          const hasActive = group.items.some((item) => item.id === activeSection || (item.id === "operations" && activeSection === "pages"));
           const listId = `nav-group-${group.id}`;
           return (
             <div key={group.id} className="pt-3">
@@ -1385,7 +1390,7 @@ export default function IntranetShell() {
         </header>
 
         <PullToRefresh isLight={isLight} onRefresh={handlePullRefresh}>
-        <main key={refreshKey} className={`flex-1 w-full px-4 sm:px-6 lg:px-8 py-6 sm:py-8 ${activeSection === "accounting" ? "" : "max-w-6xl mx-auto"}`}>
+        <main key={refreshKey} className={`flex-1 w-full px-4 sm:px-6 lg:px-8 py-6 sm:py-8 ${["accounting", "operations", "pages"].includes(activeSection) ? "" : "max-w-6xl mx-auto"}`}>
           {/* Campana de notificaciones (en móvil va en el encabezado) */}
           <div className="hidden lg:flex justify-end -mt-2 mb-3">
             <NotificationBell
@@ -1445,8 +1450,8 @@ export default function IntranetShell() {
             />
           )}
 
-          {activeSection === "operations" && (
-            <OperationsSection user={user} team={team} isLight={isLight} onOpenShifts={() => handleSelectSection("shifts")} />
+          {(activeSection === "operations" || activeSection === "pages") && (
+            <PagesSection user={user} team={team} isLight={isLight} conTareas={navById.has("operations")} conPaginas={navById.has("pages")} enTareas={activeSection === "operations"} onSeccion={setActiveSection} />
           )}
 
           {activeSection === "payables" && user.canManagePayables && <PayablesSection isLight={isLight} />}

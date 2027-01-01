@@ -104,6 +104,7 @@ export type IntranetSectionId =
   | "shop"
   | "platforms"
   | "operations"
+  | "pages"
   | "reservations"
   | "library"
   | "cena"

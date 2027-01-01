@@ -310,7 +310,7 @@ export default function Attachments({
                     void addLink();
                   }
                 }}
-                placeholder="O pega un enlace (Drive, Figma, YouTube…)"
+                placeholder="O pega un enlace"
                 className={`flex-1 rounded-lg border px-3 py-1.5 text-xs focus:outline-none ${field}`}
               />
               <button type="button" disabled={busy || !linkInput.trim()} onClick={() => void addLink()} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#8D996E]/20 text-xs font-semibold cursor-pointer disabled:opacity-50">

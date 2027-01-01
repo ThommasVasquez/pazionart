@@ -56,7 +56,7 @@ const AREAS = [
   ["/api/restaurant/service", "Restaurante: mesas y pedidos", ["rest_tickets", "rest_ticket_items", "rest_recipes", "rest_table_requests"]],
   ["/api/restaurant", "Restaurante", []],
   ["/api/sequence-templates", "Plantillas de secuencia", ["sequence_templates"]], ["/api/sequences", "Secuencias de tareas", ["task_sequences"]],
-  ["/api/operations", "Operación diaria", ["shifts", "tasks"]],
+  ["/api/operations", "Tareas", ["shifts", "tasks"]],
   ["/api/shifts", "Turnos", ["staff_shifts", "shifts"]],
   ["/api/shop", "Tienda", ["shop_products"]],
   ["/api/sst", "SG-SST", ["sst_activities", "sst_incidents", "sst_risks", "sst_deliveries"]],
