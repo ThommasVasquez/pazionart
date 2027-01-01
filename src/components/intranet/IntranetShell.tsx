@@ -1399,7 +1399,7 @@ export default function IntranetShell() {
         </header>
 
         <PullToRefresh isLight={isLight} onRefresh={handlePullRefresh}>
-        <main key={refreshKey} className={`flex-1 w-full px-4 sm:px-6 lg:px-8 py-6 sm:py-8 ${["accounting", "operations", "pages", "platforms"].includes(activeSection) ? "" : "max-w-6xl mx-auto"}`}>
+        <main key={refreshKey} className="flex-1 w-full min-w-0 px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
           {/* Campana de notificaciones (en móvil va en el encabezado) */}
           <div className="hidden lg:flex justify-end -mt-2 mb-3">
             <NotificationBell

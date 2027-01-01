@@ -525,7 +525,7 @@ export default function TurnoversSection({ team, isLight }: { team: TeamMember[]
             : "Aún no hay alistamientos terminados."}
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="grid grid-cols-1 xl:grid-cols-2 items-start gap-3">
           {data.turnovers.map((t) => (
             <Card key={`${t.id}-${t.status}-${t.photos}-${t.assigneeId}`} t={t} data={data} team={team} isLight={isLight} onChange={() => setTick((x) => x + 1)} />
           ))}

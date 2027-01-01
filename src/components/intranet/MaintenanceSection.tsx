@@ -523,7 +523,7 @@ export default function MaintenanceSection({ team, isLight }: { team: TeamMember
           {list.length === 0 ? (
             <div className={`rounded-2xl border p-8 text-center text-sm ${surface} ${muted}`}>{closed ? "Aún no hay arreglos resueltos." : "No hay arreglos pendientes."}</div>
           ) : (
-            <div className="space-y-2">
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-2">
               {list.map((t) => {
                 const late = t.dueDate && t.dueDate < data.today && !["resuelto", "descartado"].includes(t.status);
                 return (

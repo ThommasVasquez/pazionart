@@ -795,7 +795,7 @@ export default function RestaurantControlSection({
                       Tu inventario actual cubre los próximos {projectionDays} días sin faltantes.
                     </p>
                   ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-2.5">
                       {suggestedMarketItems.map((x) => (
                         <div
                           key={x.ing.id}
@@ -1936,7 +1936,7 @@ export default function RestaurantControlSection({
                   No hay proveedores registrados todavía.
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
                   {suppliers.map((s) => {
                     const cleanPhone = s.phone.replace(/[^\d]/g, "");
                     return (

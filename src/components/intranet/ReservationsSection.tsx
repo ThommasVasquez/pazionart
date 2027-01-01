@@ -286,7 +286,7 @@ export default function ReservationsSection({
           No hay reservas que coincidan con este filtro.
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="grid grid-cols-1 min-[1800px]:grid-cols-2 gap-3">
           {filtered.map((r) => (
             <div
               key={r.id}

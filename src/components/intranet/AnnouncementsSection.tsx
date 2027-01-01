@@ -1364,7 +1364,7 @@ export default function AnnouncementsSection({
           No hay anuncios en esta vista todavía.
         </div>
       ) : (
-        <div data-anuncios className="space-y-4">
+        <div data-anuncios className="grid grid-cols-1 min-[2200px]:grid-cols-2 items-start gap-4">
           {filtered.map((ann) => {
             const deadlineInfo = ann.deadlineAt
               ? getDeadlineBadge(ann.deadlineAt)

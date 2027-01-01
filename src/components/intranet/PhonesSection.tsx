@@ -308,7 +308,7 @@ export default function PhonesSection({ user, team, isLight }: PhonesSectionProp
           <button
             type="button"
             onClick={() => (showForm ? setShowForm(false) : openNew())}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] text-xs font-semibold cursor-pointer self-start"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#A45D41] hover:bg-[#bd7356] text-[#F5F2ED] text-xs font-semibold cursor-pointer self-start md:self-end"
           >
             {showForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
             {showForm ? "Cerrar" : "Agregar número"}
@@ -627,7 +627,7 @@ export default function PhonesSection({ user, team, isLight }: PhonesSectionProp
             : "Ningún número coincide con este filtro."}
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-4">
           {filtered.map((line) => {
             const digits = phoneDigits(line.number);
             const lineHistory = history.filter((h) => h.line_id === line.id);

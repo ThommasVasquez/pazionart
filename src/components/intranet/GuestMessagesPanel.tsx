@@ -178,7 +178,8 @@ export default function GuestMessagesPanel({ isLight, refreshKey }: { isLight: b
           {data.queue.length === 0 ? (
             <p className={`text-xs ${muted}`}>No hay mensajes por enviar.</p>
           ) : (
-            data.queue.map((q) => {
+            <div className="grid grid-cols-1 xl:grid-cols-2 items-start gap-3">
+            {data.queue.map((q) => {
               const wa = whatsappUrl(q.contact, q.text);
               const mail = emailOf(q.contact);
               const platform = PLATFORM[q.source];
@@ -221,7 +222,8 @@ export default function GuestMessagesPanel({ isLight, refreshKey }: { isLight: b
                   {!q.contact && !platform && <p className="text-[11px] text-amber-500">Esta reserva no tiene teléfono ni correo.</p>}
                 </div>
               );
-            })
+            })}
+            </div>
           )}
         </div>
       )}

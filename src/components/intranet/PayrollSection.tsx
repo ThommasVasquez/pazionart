@@ -283,7 +283,7 @@ function PayrollManager({
           {filter === "activo" ? "Todavía no hay fichas. Crea la primera con «Nueva ficha»." : "No hay personas retiradas."}
         </div>
       ) : (
-        <div className="grid gap-3 md:grid-cols-2">
+        <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
           {shown.map((e) => {
             const miss = missingFields(e);
             return (
@@ -291,7 +291,7 @@ function PayrollManager({
                 key={e.id}
                 type="button"
                 onClick={() => setEditing(e)}
-                className={`text-left rounded-2xl border p-4 space-y-2 cursor-pointer hover:border-[#A45D41]/50 transition-colors ${surface}`}
+                className={`text-left flex flex-col justify-start items-stretch rounded-2xl border p-4 space-y-2 cursor-pointer hover:border-[#A45D41]/50 transition-colors ${surface}`}
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
@@ -642,9 +642,9 @@ function MyEmployeeRecord({ surface, muted, isLight, canViewAll = false }: { sur
           Todavía no tienes ficha laboral. Dirección la crea y aquí la verás.
         </div>
       ) : (
-        <div className={`rounded-2xl border divide-y divide-[#8D996E]/12 ${surface}`}>
+        <div className={`rounded-2xl border overflow-hidden grid lg:grid-cols-2 lg:gap-x-6 ${surface}`}>
           {rows.map(([k, v]) => (
-            <div key={k} className="flex justify-between gap-4 px-4 py-3 text-sm">
+            <div key={k} className="flex justify-between gap-4 mx-4 py-3 text-sm border-b border-[#8D996E]/12">
               <span className={muted}>{k}</span>
               <span className="text-right font-medium">{v || "—"}</span>
             </div>
