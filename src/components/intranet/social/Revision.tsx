@@ -3,8 +3,10 @@
 import { useEffect, useRef, useState, type PointerEvent as Puntero } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronLeft, ChevronRight, Download, Eye, EyeOff, Loader2, Pause, PenLine, Play, StickyNote, Timer, Trash2, Undo2, X } from "lucide-react";
-import { contentPreviewType, downloadContentAsset, fetchContentAssetBlob, intranetFetch, type ContentAssetItem, type SocialAsset } from "@/lib/intranet";
+import { contentPreviewType, downloadContentAsset, fetchContentAssetBlob, intranetFetch, type ContentAssetItem, type SocialAsset, type TeamMember } from "@/lib/intranet";
 import { useLiveRefresh } from "../taskFinish";
+import { mentionedIdsIn } from "../MentionHoverCard";
+import TextoConMenciones from "../TextoConMenciones";
 import s from "./revision.module.css";
 
 /** Notita pegada a un punto de la foto o del video. x, y y los trazos van de 0 a 1; t es el segundo del video y dur, cuántos segundos se queda. */
@@ -34,8 +36,8 @@ function useArchivo(a: SocialAsset) {
 }
 
 /** Ver en grande las fotos y videos de una pieza, con notitas y dibujos para corregir. */
-export default function Revision({ pieza, assets, inicio, dirige, onCerrar, onCambio }: {
-  pieza: string; assets: SocialAsset[]; inicio: string; /** Puede pegar, mover y quitar notitas. */ dirige: boolean; onCerrar: () => void; onCambio: () => void;
+export default function Revision({ pieza, team, assets, inicio, dirige, onCerrar, onCambio }: {
+  pieza: string; team: TeamMember[]; assets: SocialAsset[]; inicio: string; /** Puede pegar, mover y quitar notitas. */ dirige: boolean; onCerrar: () => void; onCambio: () => void;
 }) {
   const [actual, setActual] = useState(inicio);
   const i = Math.max(0, assets.findIndex((a) => a.id === actual)), a = assets[i];
@@ -71,9 +73,12 @@ export default function Revision({ pieza, assets, inicio, dirige, onCerrar, onCa
     onCambio();
     return bien;
   };
+  const nombradas = useRef<string[]>([]);
+  const anotarPersona = (id: string) => { nombradas.current.push(id); };
+  const etiquetas = (text?: string) => (text?.includes("@") ? { mentions: mentionedIdsIn(text, team, nombradas.current) } : {});
   const cambiar = (n: Nota, c: Partial<Nota>) => {
     setNotas((l) => l.map((y) => (y.id === n.id ? { ...y, ...c } : y)));
-    void hacer(() => intranetFetch(`/api/social/${pieza}/notas/${n.id}`, { method: "PATCH", body: JSON.stringify(c) }));
+    void hacer(() => intranetFetch(`/api/social/${pieza}/notas/${n.id}`, { method: "PATCH", body: JSON.stringify({ ...c, ...etiquetas(c.text) }) }));
   };
   const borrar = (n: Nota) => { setElegida(""); setNotas((l) => l.filter((y) => y.id !== n.id)); void hacer(() => intranetFetch(`/api/social/${pieza}/notas/${n.id}`, { method: "DELETE" })); };
   /** Una notita vacía y sin dibujo no se guarda. */
@@ -83,7 +88,7 @@ export default function Revision({ pieza, assets, inicio, dirige, onCerrar, onCa
     const tmp: Nota = { ...b, id: "tmp", asset_id: a.id, done: 0, done_by: "", author_name: "", created_at: "" };
     setNotas((l) => [...l, tmp]);
     let nueva = "";
-    if (!(await hacer(async () => { nueva = (await intranetFetch<{ id: string }>(`/api/social/${pieza}/notas`, { method: "POST", body: JSON.stringify({ assetId: a.id, x: b.x, y: b.y, t: b.t, dur: b.dur, text: b.text, color: b.color, strokes: b.strokes }) })).id; }))) { setNotas((l) => l.filter((n) => n.id !== "tmp")); setBorrador(b); }
+    if (!(await hacer(async () => { nueva = (await intranetFetch<{ id: string }>(`/api/social/${pieza}/notas`, { method: "POST", body: JSON.stringify({ assetId: a.id, x: b.x, y: b.y, t: b.t, dur: b.dur, text: b.text, color: b.color, strokes: b.strokes, ...etiquetas(b.text) }) })).id; }))) { setNotas((l) => l.filter((n) => n.id !== "tmp")); setBorrador(b); }
     // En un video queda elegida, para ver de una vez cómo se le cambia la duración.
     else if (nueva && b.t !== null && v.current?.paused) setElegida((e) => e || nueva);
   };
@@ -127,6 +132,8 @@ export default function Revision({ pieza, assets, inicio, dirige, onCerrar, onCa
     teclas.current = (e) => {
       const t = e.target as HTMLElement, escribe = t.matches?.("textarea"), rango = t.matches?.("input");
       if (t.matches?.("[data-tramo]") && e.key.startsWith("Arrow")) return;
+      // Con la lista de personas abierta, las teclas son para elegir.
+      if (t.matches?.("[data-sugiere]") && ["Enter", "Tab", "Escape", "ArrowUp", "ArrowDown"].includes(e.key)) return;
       if (e.key === "Escape") { if (borrador || modo) { setBorrador(null); setModo(""); } else if (elegida) { t.blur?.(); setElegida(""); } else salir(); }
       else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !escribe && !rango && !borrador && !modo && assets.length > 1) ir(e.key === "ArrowLeft" ? -1 : 1);
       // Enter guarda la notita; con Mayúsculas, pasa de renglón.
@@ -195,10 +202,10 @@ export default function Revision({ pieza, assets, inicio, dirige, onCerrar, onCa
                 : <img src={archivo.url} alt={a.title} draggable={false} onLoad={(e) => setMedida({ id: a.id, r: e.currentTarget.naturalWidth / e.currentTarget.naturalHeight || 1 })} onError={() => setError("Este navegador no puede mostrar la foto. Descárgala para verla.")} />}
               <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">{aLaVista.map((n) => dibujo(n, n.id, Boolean(n.done)))}{borrador && dibujo(borrador, "nueva")}</svg>
               {aLaVista.map((n) => (
-                <Postit key={n.id} n={n} numero={mias.indexOf(n) + 1} lienzo={lienzo} elegida={n.id === elegida} edita={dirige && n.id !== "tmp"} quieta={Boolean(modo || borrador)}
+                <Postit key={n.id} team={team} onPersona={anotarPersona} n={n} numero={mias.indexOf(n) + 1} lienzo={lienzo} elegida={n.id === elegida} edita={dirige && n.id !== "tmp"} quieta={Boolean(modo || borrador)}
                   onElegir={() => elegir(n)} onMover={(x, y) => cambiar(n, { x, y })} onTexto={(text) => { if (text !== n.text) cambiar(n, { text }); }} />
               ))}
-              {borrador && modo !== "dibujo" && <Postit n={borrador} numero={mias.length + 1} lienzo={lienzo} elegida edita nueva onMover={(x, y) => setBorrador({ ...borrador, x, y })} onEscribe={(text) => setBorrador({ ...borrador, text })} onTexto={(text) => void guardarNueva({ ...borrador, text })} />}
+              {borrador && modo !== "dibujo" && <Postit team={team} onPersona={anotarPersona} n={borrador} numero={mias.length + 1} lienzo={lienzo} elegida edita nueva onMover={(x, y) => setBorrador({ ...borrador, x, y })} onEscribe={(text) => setBorrador({ ...borrador, text })} onTexto={(text) => void guardarNueva({ ...borrador, text })} />}
             </div>
           )}
         </div>
@@ -288,8 +295,8 @@ function Tramo({ n, dura, onVer, onCambiar }: { n: Nota; dura: number; onVer: (t
 }
 
 /** Un post-it: la esquina con el punto marca el lugar; se arrastra a otra parte y se escribe ahí mismo. */
-function Postit({ n, numero, lienzo, elegida, edita, nueva, quieta, onElegir, onMover, onTexto, onEscribe }: {
-  n: Borrador & { done?: number }; numero: number; lienzo: React.RefObject<HTMLDivElement | null>; elegida: boolean; edita: boolean; nueva?: boolean; quieta?: boolean;
+function Postit({ n, team, onPersona, numero, lienzo, elegida, edita, nueva, quieta, onElegir, onMover, onTexto, onEscribe }: {
+  n: Borrador & { done?: number }; team: TeamMember[]; onPersona: (id: string) => void; numero: number; lienzo: React.RefObject<HTMLDivElement | null>; elegida: boolean; edita: boolean; nueva?: boolean; quieta?: boolean;
   onElegir?: () => void; onMover: (x: number, y: number) => void; onTexto: (t: string) => void; onEscribe?: (t: string) => void;
 }) {
   const [texto, setTexto] = useState(n.text);
@@ -326,7 +333,7 @@ function Postit({ n, numero, lienzo, elegida, edita, nueva, quieta, onElegir, on
       <i />
       <div>
         <b translate="no">{n.done ? <Check aria-label="Corregida" /> : numero}</b>
-        {escribe ? <textarea ref={campo} value={texto} rows={1} maxLength={500} placeholder="Qué hay que corregir" aria-label="Qué hay que corregir" onChange={(e) => { setTexto(e.target.value); onEscribe?.(e.target.value); }} onBlur={() => onTexto(texto.trim())} />
+        {escribe ? <TextoConMenciones campo={campo} team={team} onPersona={onPersona} value={texto} rows={1} maxLength={500} placeholder="Qué hay que corregir" aria-label="Qué hay que corregir" onValor={(v) => { setTexto(v); onEscribe?.(v); }} onBlur={() => onTexto(texto.trim())} />
           : <button type="button" onClick={(e) => { if (!e.detail) onElegir?.(); }} tabIndex={quieta ? -1 : 0}><span translate="no">{n.text || "✎"}</span></button>}
       </div>
     </div>

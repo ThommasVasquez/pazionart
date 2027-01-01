@@ -574,7 +574,7 @@ async function pushNotificationRows(env, rows) {
       title: withoutStars(r.title),
       body: withoutStars(r.body),
       section: r.section || "",
-      url: r.kind === "guest_call" ? "/reunion#" + r.ref_id : "/intranet" + (r.section ? "?section=" + encodeURIComponent(r.section) + (r.kind === "chalet_order" ? "&tab=pedido" : "") + (r.section === "announcements" && r.ref_id ? "&ann=" + encodeURIComponent(r.ref_id) : "") + (r.kind === "meeting" && r.ref_id ? "&meeting=" + encodeURIComponent(r.ref_id) : "") : ""),
+      url: r.kind === "guest_call" ? "/reunion#" + r.ref_id : "/intranet" + (r.section ? "?section=" + encodeURIComponent(r.section) + (r.kind === "chalet_order" ? "&tab=pedido" : "") + ((r.section === "announcements" || r.section === "platforms") && r.ref_id ? "&ann=" + encodeURIComponent(r.ref_id) : "") + (r.kind === "meeting" && r.ref_id ? "&meeting=" + encodeURIComponent(r.ref_id) : "") : ""),
       urgent: Boolean(r.urgent),
       unread: unreadByUser.get(r.user_id) || 1
     };
@@ -3251,7 +3251,7 @@ var ASSISTANT_GUIDE = {
 - Calendario: la parrilla de contenido del mes, con los festivos. Se ve como Mes o como Lista. Para planear, el "+" del día: título y Enter. Las piezas se arrastran de un día a otro. "Ideas sin fecha" guarda lo que aún no tiene día.
 - Cada pieza se abre a un lado: redes donde va (Instagram, TikTok, Facebook, WhatsApp, Airbnb, Booking; sin red es una actividad, como una sesión de fotos o una campaña), formato, fecha y hora, responsable, texto de la publicación, fotos y videos (hasta 20) y enlace de lo publicado. En "Fotos y videos": "Subir foto o video", añadir un "Enlace" o elegir de la "Biblioteca". Lo que se sube o enlaza queda también en la Biblioteca de contenido, en la carpeta "Contenido social" con el mes y el año de la pieza, y se ve en miniatura en el calendario. Subir y enlazar pide el permiso de la biblioteca.
 - Revisar: tocar una foto o video lo abre en grande. Dirección pega una "Notita" en el lugar exacto (en un video, en el segundo exacto; su duración se cambia en la barra de tiempo, estirando las puntas del tramo), la arrastra a otra parte, o usa "Dibujar". Cualquiera del equipo usa "Marcar corregida". A la persona responsable le llega el aviso. Se guarda solo y a la persona responsable le llega el aviso.
-- Estados: Idea, En producción, Revisión Dirección, Aprobado y Publicado. Solo Dirección aprueba; si otra persona cambia una pieza aprobada, vuelve a revisión. Regresar una pieza a un estado anterior ("Retroceder") solo lo hace Sergio.
+- Estados: Idea, En producción, Revisión Dirección, Aprobado y Publicado. Solo Dirección aprueba; si otra persona cambia una pieza aprobada, vuelve a revisión. En las notas de revisión y en las notitas, con @ se etiqueta a una persona y le llega un aviso que abre la pieza. Regresar una pieza a un estado anterior ("Retroceder") solo lo hace Sergio.
 - La intranet no publica en las redes: cada pieza se publica a mano y luego se marca como publicada.
 - Plataformas: Redes sociales y Canales de reservas. "Entrar" abre la plataforma; cada apertura queda en la bitácora.
 - Dirección asigna plataformas por integrante ("Asignación de plataformas por integrante") y en cada una "Configurar enlace y usuario".`,

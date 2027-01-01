@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, FileText, ImagePlus, Images, Link2, Loader2, Play, Plus, RotateCcw, Search, StickyNote, Volume2, X } from "lucide-react";
-import { contentPreviewType, downloadContentAsset, intranetFetch, type ContentAssetItem, type SocialAsset } from "@/lib/intranet";
+import { contentPreviewType, downloadContentAsset, intranetFetch, type ContentAssetItem, type TeamMember, type SocialAsset } from "@/lib/intranet";
 import { loadThumb } from "@/lib/contentThumbs";
 import p from "../paginas/paginas.module.css";
 import Revision from "./Revision";
@@ -52,8 +52,8 @@ export function Portada({ assets }: { assets: SocialAsset[] }) {
 }
 
 /** Fotos y videos de la pieza: subir, poner un enlace o elegir de la biblioteca. */
-export default function Archivos({ pieza, dirige, assets, subidas, sube, onRevisado, onSubir, onReintentar, onDescartar, onEnlace, onCambiar }: {
-  pieza: string; /** Escribe notas de revisión. */ dirige: boolean; onRevisado: () => void; assets: SocialAsset[]; subidas: Subida[]; /** Su cuenta puede subir a la biblioteca. */ sube: boolean;
+export default function Archivos({ pieza, team, dirige, assets, subidas, sube, onRevisado, onSubir, onReintentar, onDescartar, onEnlace, onCambiar }: {
+  team: TeamMember[]; pieza: string; /** Escribe notas de revisión. */ dirige: boolean; onRevisado: () => void; assets: SocialAsset[]; subidas: Subida[]; /** Su cuenta puede subir a la biblioteca. */ sube: boolean;
   onSubir: (f: File[]) => void; onReintentar: (x: Subida) => void; onDescartar: (clave: string) => void;
   onEnlace: (url: string) => Promise<boolean>; onCambiar: (c: Record<string, unknown>) => Promise<void>;
 }) {
@@ -109,7 +109,7 @@ export default function Archivos({ pieza, dirige, assets, subidas, sube, onRevis
         </form>
       )}
       {modo === "biblioteca" && <Elegir puestos={assets.map((a) => a.id)} onCambiar={onCambiar} />}
-      {abierta && visuales.length > 0 && <Revision pieza={pieza} assets={visuales} inicio={abierta} dirige={dirige} onCerrar={() => setAbierta("")} onCambio={onRevisado} />}
+      {abierta && visuales.length > 0 && <Revision pieza={pieza} team={team} assets={visuales} inicio={abierta} dirige={dirige} onCerrar={() => setAbierta("")} onCambio={onRevisado} />}
     </section>
   );
 }
