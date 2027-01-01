@@ -3,11 +3,13 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { CalendarDays, Check, ChevronLeft, ChevronRight, CheckCircle2, Copy, ExternalLink, List, Loader2, MessageCircle, MoreHorizontal, Plus, Sparkles, Trash2, X } from "lucide-react";
-import { CONTENT_FORMAT_LABELS, CONTENT_STATUS_LABELS, fetchContentAssetBlob, getTodayBogota, intranetFetch, type ContentAssetItem, type PazionartUser, type SocialPiece, type TeamMember } from "@/lib/intranet";
+import { CONTENT_FORMAT_LABELS, CONTENT_STATUS_LABELS, getTodayBogota, intranetFetch, uploadContentFileChunked, type PazionartUser, type SocialPiece, type TeamMember } from "@/lib/intranet";
 import { usePreferences } from "@/context/PreferencesContext";
+import { saveThumbFromFile } from "@/lib/contentThumbs";
 import Menu from "../paginas/Menu";
 import { PlatformIcon } from "../PlatformIcon";
 import { useLiveRefresh } from "../taskFinish";
+import Archivos, { MAX_ARCHIVOS, Portada, type Subida } from "./Archivos";
 import p from "../paginas/paginas.module.css";
 import s from "./calendario.module.css";
 
@@ -75,6 +77,51 @@ export default function Calendario({ user, team, isLight }: { user: PazionartUse
     const r = await intranetFetch<{ backToReview?: boolean }>("/api/social/" + x.id, { method: "PATCH", body: JSON.stringify(c) });
     if (r.backToReview) setAviso("Como ya estaba aprobada, volvió a revisión.");
   });
+  // Las subidas viven aquí y no en la pieza: se puede cerrar o abrir otra mientras terminan.
+  const [subidas, setSubidas] = useState<Subida[]>([]);
+  const fila = useRef<Promise<void>>(Promise.resolve()), serie = useRef(0);
+  const anotar = (clave: string, c: Partial<Subida>) => setSubidas((l) => l.map((u) => (u.clave === clave ? { ...u, ...c } : u)));
+  const quedan = subidas.some((u) => !u.error);
+  useEffect(() => {
+    if (!quedan) return;
+    const avisa = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", avisa);
+    return () => window.removeEventListener("beforeunload", avisa);
+  }, [quedan]);
+  const enviar = (x: SocialPiece, u: Subida) => {
+    fila.current = fila.current.then(async () => {
+      let id = u.id;
+      try {
+        if (!id) {
+          const { folderId } = await intranetFetch<{ folderId: string }>(`/api/social/${x.id}/carpeta`, { method: "POST", body: "{}" });
+          id = await uploadContentFileChunked(u.file, { meta: { folderId, title: u.titulo, format: x.format, tags: "gestión social" }, onProgress: (avance) => anotar(u.clave, { avance }) });
+          await saveThumbFromFile(id, u.file);
+        }
+        const r = await intranetFetch<{ backToReview?: boolean }>("/api/social/" + x.id, { method: "PATCH", body: JSON.stringify({ addAssets: [id] }) });
+        if (r.backToReview) setAviso("Como ya estaba aprobada, volvió a revisión.");
+        try { await traer.current(); } catch { /* la próxima consulta la trae */ }
+        setSubidas((l) => l.filter((y) => y.clave !== u.clave));
+      } catch (e) {
+        anotar(u.clave, { error: (e as Error).message, id });
+      }
+    });
+  };
+  const subir = (x: SocialPiece, files: File[]) => {
+    const van = (x.assets || []).length + subidas.filter((u) => u.pieza === x.id).length;
+    const sirven = files.filter((f) => /^(image|video)\//.test(f.type) || /\.hei[cf]$/i.test(f.name)), caben = sirven.slice(0, Math.max(0, MAX_ARCHIVOS - van));
+    setError(sirven.length < files.length ? "Aquí solo van fotos y videos." : caben.length < sirven.length ? "Son máximo 20 archivos por pieza." : "");
+    const nuevas = caben.map((file, i): Subida => ({ clave: `s${serie.current++}`, pieza: x.id, nombre: file.name, avance: 0, file, titulo: van + i ? `${x.title} ${van + i + 1}` : x.title }));
+    setSubidas((l) => [...l, ...nuevas]);
+    nuevas.forEach((u) => enviar(x, u));
+  };
+  const enlazar = async (x: SocialPiece, url: string) => {
+    setError("");
+    try {
+      const { assetId } = await intranetFetch<{ assetId: string }>(`/api/social/${x.id}/enlace`, { method: "POST", body: JSON.stringify({ url }) });
+      await cambiar(x, { addAssets: [assetId] });
+      return true;
+    } catch (e) { setError((e as Error).message); return false; }
+  };
   const moverA = (x: SocialPiece, dia: string | null) => {
     if (diaDe(x) === (dia || "")) return;
     const date = dia && dia + (horaDe(x) ? "T" + horaDe(x) : "");
@@ -99,10 +146,12 @@ export default function Calendario({ user, team, isLight }: { user: PazionartUse
   const tarjeta = (x: SocialPiece) => (
     <button key={x.id} type="button" className={s.pieza} data-estado={x.status} draggable
       onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData(TIPO, x.id); }} onClick={() => setAbierta(x.id)}>
+      {Boolean(x.assets?.length) && <Portada assets={x.assets!} />}
       <span className={s.titulo}>{x.title}</span>
       <span className={s.pie}>
         {redesDe(x).map((r) => <IconoRed key={r} red={r} />)}
         {!x.platform && <span>Actividad</span>}
+        {subidas.some((u) => u.pieza === x.id && !u.error) && <Loader2 className={p.gira} aria-label="Subiendo archivos" />}
         {horaDe(x) && <span translate="no">{horaDe(x)}</span>}
         <span className={s.sello}>{x.status === "publicado" && <Check />}{CONTENT_STATUS_LABELS[x.status]}</span>
       </span>
@@ -185,6 +234,8 @@ export default function Calendario({ user, team, isLight }: { user: PazionartUse
       {detalle && (
         <Pieza key={detalle.id} x={detalle} user={user} team={team} isLight={isLight} aprueba={Boolean(datos?.canApprove)} ocupada={ocupada} error={error} aviso={aviso}
           onCerrar={() => { setAbierta(null); setError(""); }} onCambiar={(c) => cambiar(detalle, c)}
+          archivos={<Archivos assets={detalle.assets || []} subidas={subidas.filter((u) => u.pieza === detalle.id)} sube={Boolean(user.canManageLibrary)} onSubir={(f) => subir(detalle, f)} onEnlace={(u) => enlazar(detalle, u)} onCambiar={(c) => cambiar(detalle, c)}
+            onReintentar={(u) => { anotar(u.clave, { error: undefined, avance: 0 }); enviar(detalle, u); }} onDescartar={(k) => setSubidas((l) => l.filter((u) => u.clave !== k))} />}
           onBorrar={() => { setAbierta(null); void intentar(async () => { await intranetFetch("/api/social/" + detalle.id, { method: "DELETE" }); }); }} />
       )}
     </div>
@@ -206,8 +257,8 @@ function Nueva({ ocupada, onCrear, onCerrar }: { ocupada: boolean; onCrear: (t: 
 }
 
 /** La pieza abierta a un lado. Se guarda sola. */
-function Pieza({ x, user, team, isLight, aprueba, ocupada, error, aviso, onCerrar, onCambiar, onBorrar }: {
-  x: SocialPiece; user: PazionartUser; team: TeamMember[]; isLight: boolean; aprueba: boolean; ocupada: boolean; error: string; aviso: string;
+function Pieza({ x, user, team, isLight, aprueba, ocupada, error, aviso, archivos, onCerrar, onCambiar, onBorrar }: {
+  x: SocialPiece; user: PazionartUser; team: TeamMember[]; isLight: boolean; aprueba: boolean; ocupada: boolean; error: string; aviso: string; archivos: ReactNode;
   onCerrar: () => void; onCambiar: (c: Record<string, unknown>) => Promise<void>; onBorrar: () => void;
 }) {
   const [titulo, setTitulo] = useState(x.title);
@@ -215,7 +266,6 @@ function Pieza({ x, user, team, isLight, aprueba, ocupada, error, aviso, onCerra
   const [notas, setNotas] = useState(x.review_notes || "");
   const [enlace, setEnlace] = useState(x.published_url || "");
   const [copiado, setCopiado] = useState(false);
-  const [biblioteca, setBiblioteca] = useState<ContentAssetItem[] | null>(null);
   const caja = useRef<HTMLDivElement>(null), alto = useRef<HTMLTextAreaElement>(null), cerrar = useRef(() => {});
   const dirige = Boolean(user.canManageOperations);
 
@@ -238,8 +288,6 @@ function Pieza({ x, user, team, isLight, aprueba, ocupada, error, aviso, onCerra
     return () => { document.removeEventListener("keydown", tecla); document.removeEventListener("pointerdown", fuera); antes?.focus?.(); };
   }, []);
   useEffect(() => { const a = alto.current; if (a) { a.style.height = "0"; a.style.height = a.scrollHeight + "px"; } }, [titulo]);
-  // Sin acceso a la biblioteca la pieza funciona igual, solo que sin elegir foto.
-  useEffect(() => { let vivo = true; intranetFetch<{ assets: ContentAssetItem[] }>("/api/content/overview").then((d) => vivo && setBiblioteca(d.assets || []), () => {}); return () => { vivo = false; }; }, []);
 
   const puestas = redesDe(x), paso = PASO[x.status], falta = x.assignee_id && !team.some((m) => m.id === x.assignee_id);
   const dato = (nombre: string, valor: ReactNode) => <label className={p.propiedad}><span>{nombre}</span>{valor}</label>;
@@ -266,9 +314,8 @@ function Pieza({ x, user, team, isLight, aprueba, ocupada, error, aviso, onCerra
         {dia && dato("Hora", <input type="time" key={hora} defaultValue={hora} onBlur={(e) => { const v = e.target.value; if (v !== hora) void onCambiar({ date: dia + (v ? "T" + v : "") }); }} />)}
         {dato("Responsable", <select value={x.assignee_id || ""} onChange={(e) => void onCambiar({ assigneeId: e.target.value || null })}><option value="">Sin responsable</option>{falta && <option value={x.assignee_id!}>{x.assignee_name || "Responsable actual"}</option>}{team.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>)}
         {puestas.length > 0 && dato("Formato", <select value={x.format} onChange={(e) => void onCambiar({ format: e.target.value })}>{Object.entries(CONTENT_FORMAT_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>)}
-        {(biblioteca || x.asset_id) && dato("Foto o video", <select value={x.asset_id || ""} disabled={!biblioteca} onChange={(e) => void onCambiar({ assetId: e.target.value || null })}><option value="">Elegir de la biblioteca</option>{x.asset_id && !biblioteca?.some((a) => a.id === x.asset_id) && <option value={x.asset_id}>{x.asset_title || "Archivo de la biblioteca"}</option>}{biblioteca?.map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}</select>)}
       </div>
-      {x.asset_id && x.asset_mime?.startsWith("image/") && <Foto key={x.asset_id} id={x.asset_id} titulo={x.asset_title || ""} />}
+      {archivos}
       <div className={s.campo}>
         <div><label htmlFor="pieza-texto">{puestas.length ? "Texto de la publicación" : "Detalles"}</label>{texto.trim() && <button type="button" onClick={() => void navigator.clipboard.writeText(texto).then(() => { setCopiado(true); setTimeout(() => setCopiado(false), 2000); }, () => {})}>{copiado ? <><Check /> Copiado</> : <><Copy /> Copiar texto</>}</button>}</div>
         <textarea id="pieza-texto" rows={7} className={p.detalles} value={texto} maxLength={2000} placeholder="Texto, guion y hashtags" onChange={(e) => setTexto(e.target.value)} onBlur={() => void guardar()} />
@@ -278,15 +325,4 @@ function Pieza({ x, user, team, isLight, aprueba, ocupada, error, aviso, onCerra
     </div>,
     document.body,
   );
-}
-
-function Foto({ id, titulo }: { id: string; titulo: string }) {
-  const [url, setUrl] = useState("");
-  useEffect(() => {
-    let vivo = true, hecho = "";
-    fetchContentAssetBlob(id).then((b) => { if (vivo) setUrl((hecho = URL.createObjectURL(b))); }, () => {});
-    return () => { vivo = false; if (hecho) URL.revokeObjectURL(hecho); };
-  }, [id]);
-  // eslint-disable-next-line @next/next/no-img-element
-  return url ? <img src={url} alt={titulo} className={s.foto} /> : null;
 }

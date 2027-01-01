@@ -1038,6 +1038,9 @@ export async function uploadContentFileChunked(
   }
 }
 
+/** Foto, video o enlace de la biblioteca puesto en una pieza. */
+export type SocialAsset = Pick<ContentAssetItem, "id" | "title" | "storage_type" | "external_url" | "file_name" | "mime_type" | "size_bytes" | "has_thumb">;
+
 /** Pieza de la parrilla de contenido. `platform`: redes separadas por coma; vacío = actividad interna. */
 export interface SocialPiece {
   id: string;
@@ -1050,9 +1053,8 @@ export interface SocialPiece {
   assignee_id: string | null;
   assignee_name?: string | null;
   copy_text: string;
-  asset_id: string | null;
-  asset_title?: string | null;
-  asset_mime?: string | null;
+  /** En orden; lo que esté en una carpeta cerrada no llega. */
+  assets?: SocialAsset[];
   published_url: string;
   review_notes: string;
   created_by: string;
@@ -1388,7 +1390,7 @@ const CONTENT_EXT_TYPES: Record<string, [ContentPreviewKind, string]> = {
 };
 
 /** Qué vista previa admite una pieza: por su tipo y, si llegó genérico, por la extensión. */
-export function contentPreviewType(asset: ContentAssetItem): { kind: ContentPreviewKind; mime: string } {
+export function contentPreviewType(asset: Pick<ContentAssetItem, "storage_type" | "mime_type" | "file_name">): { kind: ContentPreviewKind; mime: string } {
   if (asset.storage_type === "link") return { kind: "link", mime: "" };
   const mime = (asset.mime_type || "").toLowerCase();
   if (mime.startsWith("image/") && mime !== "image/heic" && mime !== "image/heif") return { kind: "image", mime };

@@ -139,7 +139,7 @@ async function blockedAction(request, path) {
   if (/^\/api\/content\/folders\/[^/]+\/password$/.test(path)) return "En modo invitado no se ponen contraseñas a las carpetas.";
   if (/^\/api\/pages(\/|$)/.test(path)) return "En modo invitado las páginas son solo para mirar.";
   if (/^\/api\/forms\/[^/]+\/slug$/.test(path)) return "En modo invitado no se cambian los links de los formularios.";
-  if (await hasFiles(request)) return NO_FILES;
+  if (/^\/api\/social\/[^/]+\/carpeta$/.test(path) || await hasFiles(request)) return NO_FILES;
   return null;
 }
 

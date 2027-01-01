@@ -1,0 +1,145 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, FileText, ImagePlus, Images, Link2, Loader2, Play, Plus, RotateCcw, Search, Volume2, X } from "lucide-react";
+import { contentPreviewType, downloadContentAsset, fetchContentAssetBlob, intranetFetch, type ContentAssetItem, type SocialAsset } from "@/lib/intranet";
+import { loadThumb } from "@/lib/contentThumbs";
+import { Visor, type Fuente } from "../anuncios/Galeria";
+import p from "../paginas/paginas.module.css";
+import s from "./archivos.module.css";
+
+export interface Subida { clave: string; pieza: string; nombre: string; avance: number; error?: string; file: File; titulo: string; id?: string }
+export const MAX_ARCHIVOS = 20;
+const tipo = (a: SocialAsset) => contentPreviewType(a).kind;
+const nombreDe = (a: SocialAsset) => a.file_name || a.title;
+const sitio = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return u; } };
+const esFotoDirecta = (u: string) => /^https:\/\/[^?#]+\.(jpe?g|png|webp|gif|avif)([?#]|$)/i.test(u);
+const BIBLIOTECA: Fuente = {
+  traer: async (_, id) => URL.createObjectURL(await fetchContentAssetBlob(id!)),
+  bajar: (_, nombre, id) => downloadContentAsset({ id: id!, file_name: nombre } as ContentAssetItem),
+};
+
+/** Miniatura que llena su cuadro. Un enlace a una foto muestra la foto; los demás, el nombre del sitio. */
+function Mini({ a, sinTexto }: { a: SocialAsset; sinTexto?: boolean }) {
+  const caja = useRef<HTMLSpanElement>(null);
+  const k = tipo(a), directa = k === "link" && esFotoDirecta(a.external_url || "") ? a.external_url! : "";
+  const [url, setUrl] = useState<string | null>(null);
+  const [lista, setLista] = useState(k === "link");
+  const ultimo = useRef(a);
+  useEffect(() => { ultimo.current = a; });
+  useEffect(() => {
+    if (k === "link" || !caja.current) return;
+    let vivo = true;
+    const o = new IntersectionObserver((e) => {
+      if (!e.some((x) => x.isIntersecting)) return;
+      o.disconnect();
+      void loadThumb(ultimo.current).then((u) => { if (vivo) { setUrl(u); setLista(true); } });
+    }, { rootMargin: "300px" });
+    o.observe(caja.current);
+    return () => { vivo = false; o.disconnect(); };
+  }, [a.id, k]);
+  const ver = url ?? directa, Icono = k === "link" ? Link2 : k === "video" ? Play : k === "audio" ? Volume2 : FileText;
+  return (
+    <span ref={caja} className={s.mini} data-cargando={!lista || undefined}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {ver && <img src={ver} alt={a.title} draggable={false} referrerPolicy="no-referrer" onError={() => setUrl("")} />}
+      {ver ? k === "video" && <i className={s.play}><Play /></i> : lista && <span className={s.sin}><Icono />{!sinTexto && <span>{k === "link" ? sitio(a.external_url || "") : nombreDe(a)}</span>}</span>}
+    </span>
+  );
+}
+
+/** Las fotos y videos de una pieza, en mosaico, dentro de su tarjeta del calendario. */
+export function Portada({ assets }: { assets: SocialAsset[] }) {
+  const ver = assets.slice(0, 4), faltan = assets.length - ver.length;
+  return <span className={s.portada} data-n={ver.length}>{ver.map((a, i) => <span key={a.id}><Mini a={a} sinTexto={ver.length > 1} />{faltan > 0 && i === 3 && <b translate="no">+{faltan}</b>}</span>)}</span>;
+}
+
+/** Fotos y videos de la pieza: subir, poner un enlace o elegir de la biblioteca. */
+export default function Archivos({ assets, subidas, sube, onSubir, onReintentar, onDescartar, onEnlace, onCambiar }: {
+  assets: SocialAsset[]; subidas: Subida[]; /** Su cuenta puede subir a la biblioteca. */ sube: boolean;
+  onSubir: (f: File[]) => void; onReintentar: (x: Subida) => void; onDescartar: (clave: string) => void;
+  onEnlace: (url: string) => Promise<boolean>; onCambiar: (c: Record<string, unknown>) => Promise<void>;
+}) {
+  const [modo, setModo] = useState<"" | "enlace" | "biblioteca">("");
+  const [enlace, setEnlace] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const [encima, setEncima] = useState(false);
+  const [abierta, setAbierta] = useState<number | null>(null);
+  const visuales = assets.filter((a) => ["image", "video"].includes(tipo(a)));
+  const mover = (i: number, d: number) => { const l = assets.map((a) => a.id); [l[i], l[i + d]] = [l[i + d], l[i]]; void onCambiar({ assetOrder: l }); };
+  const poner = async () => {
+    if (!enlace.trim() || enviando) return;
+    setEnviando(true);
+    if (await onEnlace(enlace.trim())) { setEnlace(""); setModo(""); }
+    setEnviando(false);
+  };
+  return (
+    <section className={s.archivos} aria-label="Fotos y videos" data-encima={encima || undefined}
+      onDragOver={(e) => { if (sube && e.dataTransfer.types.includes("Files")) { e.preventDefault(); setEncima(true); } }} onDragLeave={() => setEncima(false)}
+      onDrop={(e) => { setEncima(false); if (sube && e.dataTransfer.files.length) { e.preventDefault(); onSubir([...e.dataTransfer.files]); } }}>
+      <h3>Fotos y videos</h3>
+      {(assets.length > 0 || subidas.length > 0) && (
+        <div className={s.cuadros}>
+          {assets.map((a, i) => (
+            <div key={a.id} className={s.cuadro}>
+              {tipo(a) === "link" ? <a href={a.external_url || "#"} target="_blank" rel="noopener noreferrer" aria-label={`Abrir enlace: ${sitio(a.external_url || "")}`}><Mini a={a} /></a>
+                : <button type="button" className={s.abre} aria-label={`Ver ${nombreDe(a)}`} onClick={() => { const v = visuales.indexOf(a); if (v >= 0) setAbierta(v); else void BIBLIOTECA.bajar("", nombreDe(a), a.id).catch(() => {}); }}><Mini a={a} /></button>}
+              <button type="button" className={`${s.boton} ${s.quitar}`} aria-label={`Quitar ${nombreDe(a)}`} title="Quitar de la pieza (sigue en la biblioteca)" onClick={() => void onCambiar({ removeAsset: a.id })}><X /></button>
+              {i > 0 && <button type="button" className={`${s.boton} ${s.antes}`} aria-label={`Poner antes: ${nombreDe(a)}`} title="Poner antes" onClick={() => mover(i, -1)}><ChevronLeft /></button>}
+              {i < assets.length - 1 && <button type="button" className={`${s.boton} ${s.luego}`} aria-label={`Poner después: ${nombreDe(a)}`} title="Poner después" onClick={() => mover(i, 1)}><ChevronRight /></button>}
+            </div>
+          ))}
+          {subidas.map((x) => (
+            <div key={x.clave} className={`${s.cuadro} ${s.subida}`}>
+              {x.error ? <div role="alert"><span>{x.error}</span><button type="button" onClick={() => onReintentar(x)}><RotateCcw /> Reintentar</button></div>
+                : <div><Loader2 className={p.gira} /><span>{x.nombre}</span><progress max={1} value={x.avance} aria-label={`Subiendo ${x.nombre}`} /></div>}
+              {x.error && <button type="button" className={`${s.boton} ${s.quitar}`} aria-label={`Quitar ${x.nombre}`} onClick={() => onDescartar(x.clave)}><X /></button>}
+            </div>
+          ))}
+        </div>
+      )}
+      <div className={s.opciones}>
+        {sube && <label className={p.borde}><ImagePlus /> Subir foto o video<input type="file" multiple accept="image/*,video/*,.heic,.heif" onChange={(e) => { const f = [...(e.target.files || [])]; e.target.value = ""; if (f.length) onSubir(f); }} /></label>}
+        {sube && <button type="button" className={p.borde} aria-pressed={modo === "enlace"} onClick={() => setModo(modo === "enlace" ? "" : "enlace")}><Link2 /> Enlace</button>}
+        <button type="button" className={p.borde} aria-pressed={modo === "biblioteca"} onClick={() => setModo(modo === "biblioteca" ? "" : "biblioteca")}><Images /> Biblioteca</button>
+      </div>
+      {modo === "enlace" && (
+        <form className={s.enlace} onSubmit={(e) => { e.preventDefault(); void poner(); }}>
+          <input type="url" autoFocus required value={enlace} maxLength={2000} placeholder="https://" aria-label="Enlace de la foto o el video" onChange={(e) => setEnlace(e.target.value)} />
+          <button type="submit" className={p.borde} disabled={enviando}>{enviando ? <Loader2 className={p.gira} /> : <Plus />} Añadir</button>
+        </form>
+      )}
+      {modo === "biblioteca" && <Elegir puestos={assets.map((a) => a.id)} onCambiar={onCambiar} />}
+      {abierta !== null && <Visor anuncio="" fuente={BIBLIOTECA} archivos={visuales.map((a) => ({ id: a.id, name: nombreDe(a), mime: contentPreviewType(a).mime, size: a.size_bytes }))} inicio={abierta} onCerrar={() => setAbierta(null)} />}
+    </section>
+  );
+}
+
+const HAY = 48;
+/** Lo que ya está en la biblioteca, lo más nuevo primero. Tocar pone o quita. */
+function Elegir({ puestos, onCambiar }: { puestos: string[]; onCambiar: (c: Record<string, unknown>) => Promise<void> }) {
+  const [todo, setTodo] = useState<ContentAssetItem[] | null>(null);
+  const [error, setError] = useState("");
+  const [busca, setBusca] = useState("");
+  useEffect(() => {
+    let vivo = true;
+    intranetFetch<{ assets: ContentAssetItem[] }>("/api/content/overview").then((d) => vivo && setTodo([...(d.assets || [])].sort((a, b) => b.created_at.localeCompare(a.created_at))), (e) => vivo && setError((e as Error).message));
+    return () => { vivo = false; };
+  }, []);
+  if (error) return <p className={p.error} role="alert">{error}</p>;
+  if (!todo) return <p role="status"><Loader2 className={p.gira} aria-label="Cargando" /></p>;
+  const q = busca.trim().toLowerCase(), hallados = todo.filter((a) => !q || `${a.title} ${a.file_name} ${a.tags}`.toLowerCase().includes(q));
+  return (
+    <div className={s.elegir}>
+      <label><Search /><input type="search" value={busca} placeholder="Buscar en la biblioteca" aria-label="Buscar en la biblioteca" onChange={(e) => setBusca(e.target.value)} /></label>
+      {!hallados.length && <p>No hay nada con ese nombre.</p>}
+      <div>
+        {hallados.slice(0, HAY).map((a) => {
+          const ya = puestos.includes(a.id);
+          return <button key={a.id} type="button" aria-pressed={ya} title={a.title} onClick={() => void onCambiar(ya ? { removeAsset: a.id } : { addAssets: [a.id] })}><Mini a={a} sinTexto /><small>{a.title}</small></button>;
+        })}
+      </div>
+      {hallados.length > HAY && <p>Hay más: escribe el nombre para encontrarlo.</p>}
+    </div>
+  );
+}
