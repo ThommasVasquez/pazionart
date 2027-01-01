@@ -38,6 +38,9 @@ function notita(b) {
   if (b.strokes !== undefined) { const l = trazos(b.strokes); if (!l) return null; c.strokes_json = JSON.stringify(l); }
   return c;
 }
+const llano = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+/** Los @nombres de un texto, sin tildes ni mayúsculas. */
+const arrobas = (v) => new Set([...String(v || "").matchAll(/@([\p{L}\p{N}_]+)/gu)].map((m) => llano(m[1])));
 const redes = (v) => REDES.filter((r) => (Array.isArray(v) ? v : []).includes(r)).join(",");
 /** undefined = fecha no válida; null = sin fecha. */
 function cuando(v) {
@@ -104,6 +107,15 @@ export async function handleSocial(request, env, url, cors, user, { json, makeId
     return { c };
   };
   const avisar = (id, quien, titulo, fecha) => notifyUsers(env, user, [quien], { kind: "content_assigned", title: "Te asignaron una pieza: " + titulo, body: fecha ? "Para el " + fecha.slice(0, 10) + (fecha[10] ? " a las " + fecha.slice(11) : "") : "Sin fecha todavía", section: "platforms", refId: id });
+
+  /** A quién se etiquetó ahora: solo los @nombres que no estaban antes, para no avisar dos veces. */
+  const etiquetados = async (ids, texto, previo = "") => {
+    const ya = arrobas(previo), nuevos = new Set([...arrobas(texto)].filter((t) => !ya.has(t)));
+    if (!nuevos.size || !Array.isArray(ids)) return [];
+    const { results } = await db.prepare("SELECT id, name FROM users WHERE disabled = 0 AND id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ids.slice(0, 20).map(String))).all();
+    return results.filter((u) => nuevos.has(llano(u.name.trim().split(/\s+/)[0].replace(/[^\p{L}\p{N}_]/gu, "")))).map((u) => u.id);
+  };
+  const mencionar = (quienes, pieza, donde, texto) => notifyUsers(env, user, quienes, { kind: "mention", title: `${user.name} te mencionó en ${donde} de «${pieza.title}»`, body: texto, section: "platforms", refId: pieza.id });
 
   if (url.pathname === "/api/social" && request.method === "GET") {
     const from = url.searchParams.get("from") || "", to = url.searchParams.get("to") || "";
@@ -177,9 +189,11 @@ export async function handleSocial(request, env, url, cors, user, { json, makeId
       if (antes.n >= MAX_NOTAS) return no(`Son máximo ${MAX_NOTAS} notitas por pieza.`);
       const id = makeId("cno");
       await db.prepare("INSERT INTO content_notes (id, piece_id, asset_id, x, y, t, dur, text, color, strokes_json, done, done_by, author_id, author_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?, ?)").bind(id, pieza.id, String(b.assetId), c.x, c.y, c.t, c.dur, c.text, c.color, c.strokes_json, user.id, user.name, ahora).run();
+      const nombrados = await etiquetados(b.mentions, c.text);
+      await mencionar(nombrados, pieza, "una notita", c.text);
       // Un solo aviso por tanda, no uno por notita.
       const quien = pieza.assignee_id || pieza.created_by;
-      if (!antes.ultima || Date.parse(ahora) - Date.parse(antes.ultima) > 30 * 6e4) await notifyUsers(env, user, [quien], { kind: "content_assigned", title: "Hay notitas para corregir: " + pieza.title, body: c.text || "Un dibujo sobre la foto o el video", section: "platforms", refId: pieza.id });
+      if (!nombrados.includes(quien) && (!antes.ultima || Date.parse(ahora) - Date.parse(antes.ultima) > 30 * 6e4)) await notifyUsers(env, user, [quien], { kind: "content_assigned", title: "Hay notitas para corregir: " + pieza.title, body: c.text || "Un dibujo sobre la foto o el video", section: "platforms", refId: pieza.id });
       return json({ ok: true, id }, 201, cors);
     }
     if (!notas[2] || !["PATCH", "DELETE"].includes(request.method)) return null;
@@ -197,13 +211,17 @@ export async function handleSocial(request, env, url, cors, user, { json, makeId
     if (b.done !== undefined) { c.done = b.done ? 1 : 0; c.done_by = b.done ? user.name : ""; }
     const claves = Object.keys(c);
     if (claves.length) await db.prepare(`UPDATE content_notes SET ${claves.map((k) => k + " = ?").join(", ")} WHERE id = ?`).bind(...claves.map((k) => c[k]), n.id).run();
+    if (c.text) await mencionar(await etiquetados(b.mentions, c.text, n.text), pieza, "una notita", c.text);
     return json({ ok: true }, 200, cors);
   }
 
   const m = url.pathname.match(/^\/api\/social\/([A-Za-z0-9_-]+)$/);
-  if (!m || !["PATCH", "DELETE"].includes(request.method)) return null;
+  if (!m || !["GET", "PATCH", "DELETE"].includes(request.method)) return null;
   const antes = await db.prepare("SELECT * FROM content_calendar WHERE id = ?").bind(m[1]).first();
   if (!antes) return no("Esa pieza ya no existe.", 404);
+
+  // Para abrirla desde un aviso: en qué mes del calendario está.
+  if (request.method === "GET") return json({ ok: true, date: antes.scheduled_date || null }, 200, cors);
 
   if (request.method === "DELETE") {
     if (antes.created_by !== user.id && !user.canManageOperations) return no("Solo la elimina quien la creó o Dirección.", 403);
@@ -212,7 +230,7 @@ export async function handleSocial(request, env, url, cors, user, { json, makeId
     return json({ ok: true }, 200, cors);
   }
 
-  const { c, error, status } = await leer(await cuerpo(), antes);
+  const b = await cuerpo(), { c, error, status } = await leer(b, antes);
   if (error) return no(error, status);
   for (const k of Object.keys(c)) if (c[k] === antes[k]) delete c[k];
   if (c.status === "aprobado" && !aprueba) return no("Solo Dirección aprueba las piezas.", 403);
@@ -224,6 +242,7 @@ export async function handleSocial(request, env, url, cors, user, { json, makeId
   if (claves.length) {
     await db.prepare(`UPDATE content_calendar SET ${claves.map((k) => k + " = ?").join(", ")}, updated_at = ? WHERE id = ?`).bind(...claves.map((k) => c[k]), new Date().toISOString(), antes.id).run();
     if (c.assignee_id) await avisar(antes.id, c.assignee_id, c.title || antes.title, "scheduled_date" in c ? c.scheduled_date : antes.scheduled_date);
+    if (c.review_notes) await mencionar(await etiquetados(b.mentions, c.review_notes, antes.review_notes), { id: antes.id, title: c.title || antes.title }, "las notas", c.review_notes);
     if (c.status === "aprobado") await logAudit(env, user, { action: "content_approved", category: "operations", targetLabel: antes.title, details: "Aprobó una pieza del calendario" });
   }
   return json({ ok: true, backToReview: volvio }, 200, cors);

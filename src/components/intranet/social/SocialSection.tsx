@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CalendarDays, Share2 } from "lucide-react";
 import type { PazionartUser, TeamMember, UserChannel } from "@/lib/intranet";
 import PlatformsSection from "../PlatformsSection";
 import Calendario from "./Calendario";
+import { PIEZA_PEDIDA } from "./abrirPieza";
 
 let enPlataformas = false;
 /** Desde el Resumen se viene a ver las plataformas, no el calendario. */
@@ -14,6 +15,11 @@ export default function SocialSection({ user, team, channels, isLight, onOpenCha
   user: PazionartUser; team: TeamMember[]; channels: UserChannel[]; isLight: boolean; onOpenChannel: (ch: UserChannel) => void; onRefreshMyChannels: () => Promise<void>;
 }) {
   const [plataformas, setPlataformas] = useState(() => { const v = enPlataformas; enPlataformas = false; return v; });
+  useEffect(() => {
+    const ver = () => setPlataformas(false);
+    window.addEventListener(PIEZA_PEDIDA, ver);
+    return () => window.removeEventListener(PIEZA_PEDIDA, ver);
+  }, []);
   const caja = isLight ? "bg-white border-[#1A2219]/10 text-[#1A2219]" : "bg-[#1B251A] border-[#8D996E]/15 text-[#F5F2ED]";
   const boton = (activo: boolean) => `inline-flex items-center gap-2 min-h-10 px-4 rounded-lg text-sm font-semibold cursor-pointer ${activo ? "bg-[#8D996E] text-[#151D14]" : isLight ? "text-[#5A6258]" : "text-[#B8B3A8]"}`;
   return (

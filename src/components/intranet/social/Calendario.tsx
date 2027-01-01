@@ -10,6 +10,9 @@ import Menu from "../paginas/Menu";
 import { PlatformIcon } from "../PlatformIcon";
 import { useLiveRefresh } from "../taskFinish";
 import Archivos, { MAX_ARCHIVOS, Portada, type Subida } from "./Archivos";
+import { mentionedIdsIn, TextWithMentions } from "../MentionHoverCard";
+import TextoConMenciones from "../TextoConMenciones";
+import { PIEZA_PEDIDA, tomarPieza } from "./abrirPieza";
 import p from "../paginas/paginas.module.css";
 import s from "./calendario.module.css";
 
@@ -65,6 +68,22 @@ export default function Calendario({ user, team, isLight }: { user: PazionartUse
   useEffect(() => { traer.current = cargar; });
   useEffect(() => { traer.current().catch((e) => setError((e as Error).message)); }, [mes]);
   useLiveRefresh(() => traer.current());
+  // Desde un aviso: se va al mes de la pieza y se abre.
+  useEffect(() => {
+    const abrir = async () => {
+      const id = tomarPieza();
+      if (!id) return;
+      try {
+        const { date } = await intranetFetch<{ date: string | null }>("/api/social/" + encodeURIComponent(id));
+        if (date) setMes(date.slice(0, 7));
+        setRed(""); setEstado(""); setMias(false); setAbierta(id);
+        if (!date) await traer.current();
+      } catch (e) { setError((e as Error).message); }
+    };
+    void abrir();
+    window.addEventListener(PIEZA_PEDIDA, abrir);
+    return () => window.removeEventListener(PIEZA_PEDIDA, abrir);
+  }, []);
 
   const intentar = async (f: () => Promise<void>) => {
     setOcupada(true); setError("");
@@ -235,7 +254,7 @@ export default function Calendario({ user, team, isLight }: { user: PazionartUse
       {detalle && (
         <Pieza key={detalle.id} x={detalle} user={user} team={team} isLight={isLight} aprueba={Boolean(datos?.canApprove)} devuelve={Boolean(datos?.canGoBack)} ocupada={ocupada} error={error} aviso={aviso}
           onCerrar={() => { setAbierta(null); setError(""); }} onCambiar={(c) => cambiar(detalle, c)}
-          archivos={<Archivos pieza={detalle.id} dirige={Boolean(user.canManageOperations)} onRevisado={() => void traer.current().catch(() => {})} assets={detalle.assets || []} subidas={subidas.filter((u) => u.pieza === detalle.id)} sube={Boolean(user.canManageLibrary)} onSubir={(f) => subir(detalle, f)} onEnlace={(u) => enlazar(detalle, u)} onCambiar={(c) => cambiar(detalle, c)}
+          archivos={<Archivos pieza={detalle.id} team={team} dirige={Boolean(user.canManageOperations)} onRevisado={() => void traer.current().catch(() => {})} assets={detalle.assets || []} subidas={subidas.filter((u) => u.pieza === detalle.id)} sube={Boolean(user.canManageLibrary)} onSubir={(f) => subir(detalle, f)} onEnlace={(u) => enlazar(detalle, u)} onCambiar={(c) => cambiar(detalle, c)}
             onReintentar={(u) => { anotar(u.clave, { error: undefined, avance: 0 }); enviar(detalle, u); }} onDescartar={(k) => setSubidas((l) => l.filter((u) => u.clave !== k))} />}
           onBorrar={() => { setAbierta(null); void intentar(async () => { await intranetFetch("/api/social/" + detalle.id, { method: "DELETE" }); }); }} />
       )}
@@ -267,14 +286,16 @@ function Pieza({ x, user, team, isLight, aprueba, devuelve, ocupada, error, avis
   const [notas, setNotas] = useState(x.review_notes || "");
   const [enlace, setEnlace] = useState(x.published_url || "");
   const [copiado, setCopiado] = useState(false);
+  const [nombradas, setNombradas] = useState<string[]>([]);
+  const cajaNotas = useRef<HTMLTextAreaElement>(null);
   const caja = useRef<HTMLDivElement>(null), alto = useRef<HTMLTextAreaElement>(null), cerrar = useRef(() => {});
   const dirige = Boolean(user.canManageOperations);
 
   const guardar = async () => {
-    const c: Record<string, string> = {};
+    const c: Record<string, string | string[]> = {};
     if (titulo.trim() && titulo.trim() !== x.title) c.title = titulo.trim();
     if (texto.trim() !== (x.copy_text || "")) c.copyText = texto.trim();
-    if (dirige && notas.trim() !== (x.review_notes || "")) c.reviewNotes = notas.trim();
+    if (dirige && notas.trim() !== (x.review_notes || "")) { c.reviewNotes = notas.trim(); c.mentions = mentionedIdsIn(notas, team, nombradas); }
     if (enlace.trim() !== (x.published_url || "")) c.publishedUrl = enlace.trim();
     if (Object.keys(c).length) await onCambiar(c);
   };
@@ -322,7 +343,7 @@ function Pieza({ x, user, team, isLight, aprueba, devuelve, ocupada, error, avis
         <div><label htmlFor="pieza-texto">{puestas.length ? "Texto de la publicación" : "Detalles"}</label>{texto.trim() && <button type="button" onClick={() => void navigator.clipboard.writeText(texto).then(() => { setCopiado(true); setTimeout(() => setCopiado(false), 2000); }, () => {})}>{copiado ? <><Check /> Copiado</> : <><Copy /> Copiar texto</>}</button>}</div>
         <textarea id="pieza-texto" rows={7} className={p.detalles} value={texto} maxLength={2000} placeholder="Texto, guion y hashtags" onChange={(e) => setTexto(e.target.value)} onBlur={() => void guardar()} />
       </div>
-      {(dirige || x.review_notes) && <div className={s.campo}><div><label htmlFor="pieza-notas">Notas de revisión</label></div>{dirige ? <textarea id="pieza-notas" rows={2} className={p.detalles} style={{ minHeight: "4rem" }} value={notas} maxLength={500} placeholder="Qué falta o qué cambiar" onChange={(e) => setNotas(e.target.value)} onBlur={() => void guardar()} /> : <p className={p.leeDetalles}>{x.review_notes}</p>}</div>}
+      {(dirige || x.review_notes) && <div className={s.campo}><div><label htmlFor="pieza-notas">Notas de revisión</label></div>{dirige ? <TextoConMenciones id="pieza-notas" campo={cajaNotas} team={team} claro={isLight} onPersona={(id) => setNombradas((l) => [...l, id])} rows={2} className={p.detalles} style={{ minHeight: "4rem" }} value={notas} maxLength={500} placeholder="Qué falta o qué cambiar. Con @ etiquetas a alguien." onValor={setNotas} onBlur={() => void guardar()} /> : <p className={p.leeDetalles} translate="no"><TextWithMentions text={x.review_notes || ""} team={team} isLight={isLight} /></p>}</div>}
       {(x.status === "aprobado" || x.status === "publicado") && puestas.length > 0 && <div className={s.campo}><div><label htmlFor="pieza-enlace">Enlace de la publicación</label>{x.published_url && <a href={x.published_url} target="_blank" rel="noopener noreferrer"><ExternalLink /> Ver</a>}</div><input id="pieza-enlace" type="url" value={enlace} placeholder="https://" onChange={(e) => setEnlace(e.target.value)} onBlur={() => void guardar()} /></div>}
     </div>,
     document.body,

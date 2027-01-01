@@ -53,6 +53,7 @@ import {
 } from "lucide-react";
 import MessagesSection from "./messages/MessagesSection";
 import { pedirAnuncio } from "./anuncios/abrirAnuncio";
+import { pedirPieza } from "./social/abrirPieza";
 import MeetingHost from "./meetings/MeetingHost";
 import { MentionMeContext } from "./MentionHoverCard";
 import { chatApi } from "@/lib/chat";
@@ -189,7 +190,8 @@ export default function IntranetShell() {
     const fromUrl = params.get("section") as IntranetSectionId | null;
     // Un aviso de chat abre directo su conversación.
     if (fromUrl === "messages" && params.get("room")) window.sessionStorage.setItem("pz_chat_room", params.get("room") || "");
-    // Un aviso de un anuncio abre ese anuncio.
+    // Un aviso de un anuncio o de una pieza del calendario abre justo eso.
+    if (fromUrl === "platforms" && params.get("ann")) pedirPieza(params.get("ann") || "");
     if (fromUrl === "announcements" && params.get("ann")) window.sessionStorage.setItem("pz_ann_open", params.get("ann") || "");
     // Reuniones vive dentro de Mensajes: un aviso de reunión abre esa pestaña (y esa reunión).
     if (fromUrl === "meetings") {
@@ -384,6 +386,7 @@ export default function IntranetShell() {
           window.dispatchEvent(new CustomEvent("pz-chat-open", { detail: data.room }));
         }
         if (section === "announcements" && data.ann) pedirAnuncio(data.ann);
+        if (section === "platforms" && data.ann) pedirPieza(data.ann);
         if (section === "meetings") {
           sessionStorage.setItem("pz_msg_tab", "meetings");
           window.dispatchEvent(new CustomEvent("pz-messages-tab", { detail: "meetings" }));
@@ -1074,6 +1077,7 @@ export default function IntranetShell() {
   const openNotification = (n: NotificationItem) => {
     void notif.markRead([n.id]);
     if (n.section === "announcements" && n.ref_id) pedirAnuncio(n.ref_id);
+    if (n.section === "platforms" && n.ref_id) pedirPieza(n.ref_id);
     // Un invitado abrió una llamada: se entra por su enlace, como visitante.
     if (n.kind === "guest_call") {
       if (n.ref_id) window.open(`/reunion#${n.ref_id}`, "_blank", "noopener");

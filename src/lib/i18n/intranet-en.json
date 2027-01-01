@@ -6773,5 +6773,8 @@
 "ahora": "now",
 "hace {0} min": "{0} min ago",
 "hace {0} h": "{0} h ago",
-"hace {0} d": "{0} d ago"
+"hace {0} d": "{0} d ago",
+"Qué falta o qué cambiar. Con @ etiquetas a alguien.": "What is missing or needs to change. Use @ to tag someone.",
+"{0} te mencionó en las notas de «{1}»": "{0} mentioned you in the notes of «{1}»",
+"{0} te mencionó en una notita de «{1}»": "{0} mentioned you in a sticky note on «{1}»"
 }
