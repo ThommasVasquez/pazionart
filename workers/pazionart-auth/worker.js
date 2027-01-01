@@ -1391,7 +1391,8 @@ async function enrichAnnouncements(env, rows, authUser, includeScheduledAndExpir
           apaziona: {
             count: cReacts.length,
             byMe: cReacts.some((r) => r.user_id === authUser.id),
-            names: cReacts.map((r) => r.user_name)
+            names: cReacts.map((r) => r.user_name),
+            people: cReacts.map((r) => ({ id: r.user_id, name: teamById.get(r.user_id)?.name || r.user_name, avatarUrl: teamById.get(r.user_id)?.avatarUrl || null }))
           },
           userId: c.user_id,
           userName: member?.name || c.user_name,
@@ -1407,7 +1408,8 @@ async function enrichAnnouncements(env, rows, authUser, includeScheduledAndExpir
       apaziona: {
         count: annReacts.length,
         byMe: annReacts.some((r) => r.user_id === authUser.id),
-        names: annReacts.map((r) => r.user_name)
+        names: annReacts.map((r) => r.user_name),
+        people: annReacts.map((r) => ({ id: r.user_id, name: teamById.get(r.user_id)?.name || r.user_name, avatarUrl: teamById.get(r.user_id)?.avatarUrl || null }))
       },
       reads: {
         count: annReads.length,

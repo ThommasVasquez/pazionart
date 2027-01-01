@@ -381,7 +381,7 @@ export function AnnouncementComments({
           )}
           <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 pl-1 text-[11px] ${muted}`}>
             <span>{timeAgo(c.createdAt, nowMs)}</span>
-            <ApazionaButton
+            <ApazionaButton isLight={isLight}
               key={c.id}
               tiny
               announcementId={announcementId}

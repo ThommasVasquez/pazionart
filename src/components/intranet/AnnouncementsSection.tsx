@@ -1644,7 +1644,7 @@ export default function AnnouncementsSection({
                 {/* Pie: «Me apaziona» y confirmación de lectura ("Entendido") */}
                 <div className="pt-3 border-t border-[#8D996E]/12 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-2">
-                  <ApazionaButton
+                  <ApazionaButton isLight={isLight}
                     announcementId={ann.id}
                     value={ann.apaziona}
                     myName={user.name}
