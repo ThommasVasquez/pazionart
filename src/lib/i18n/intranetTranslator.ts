@@ -11,7 +11,7 @@ type Dict = Record<string, string>;
 type Pattern = { re: RegExp; en: string; order: number[]; weight: number; anchored: boolean };
 
 const ATTRS = ["placeholder", "title", "aria-label", "alt"];
-const SKIP = 'script,style,code,pre,[contenteditable="true"],[data-no-i18n],[class*="whitespace-pre"]';
+const SKIP = 'script,style,code,pre,[contenteditable="true"],[data-no-i18n],[translate="no"],[class*="whitespace-pre"]';
 const MAX_PATTERN_INPUT = 500;
 /** Letras fijas a partir de las que un patrón se reconoce sin dudas. */
 const STRONG = 7;

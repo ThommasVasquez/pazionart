@@ -65,11 +65,25 @@
 .barra { grid-column: 1; grid-row: 2; display: flex; align-items: center; gap: 0.7rem; }
 .barra > button { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: #fff; color: #111; }
 .barra > span { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.pista { position: relative; flex: 1; min-width: 0; height: 50px; }
+.pista { position: relative; flex: 1; min-width: 0; height: 66px; margin-inline: 20px; }
+.pista > i { position: absolute; top: 30px; height: 5px; min-width: 5px; border-radius: 3px; background: var(--c); opacity: 0.75; }
+.pista > i[data-hecha] { opacity: 0.3; }
 .pista input { position: absolute; inset-inline: 0; bottom: 4px; width: 100%; height: 24px; margin: 0; accent-color: #fff; cursor: pointer; }
-.pista button { position: absolute; top: 0; translate: -50% 0; width: 24px; height: 24px; }
-.pista button::before { content: ""; display: block; width: 14px; height: 14px; margin: 4px auto 0; background: var(--c); border-radius: 2px 2px 6px 2px; }
-.pista button[data-hecha]::before { opacity: 0.4; }
+.pista > button { position: absolute; top: 4px; translate: -50% 0; width: 24px; height: 24px; }
+.pista > button::before { content: ""; display: block; width: 14px; height: 14px; margin: 4px auto 0; background: var(--c); border-radius: 2px 2px 6px 2px; }
+.pista > button[data-hecha]::before { opacity: 0.4; }
+/* La notita elegida: el centro la corre y las puntas, por fuera, la estiran. */
+.tramo { position: absolute; z-index: 2; top: 4px; height: 30px; touch-action: none; }
+.tramo > div { position: absolute; inset: 0; background: var(--c); cursor: grab; touch-action: none; }
+.tramo > div:active { cursor: grabbing; }
+.tramo > button { position: absolute; top: 0; width: 18px; height: 30px; background: #fff; cursor: ew-resize; touch-action: none; }
+.tramo > button::before { content: ""; position: absolute; inset: 9px 8px; background: #111; }
+.tramo > button::after { content: ""; position: absolute; inset: -8px -10px; }
+.tramo > [data-punta="de"] { inset-inline-end: 100%; border-radius: 7px 0 0 7px; }
+.tramo > [data-punta="a"] { inset-inline-start: 100%; border-radius: 0 7px 7px 0; }
+.tramo > [data-punta="de"]::after { inset-inline-end: 0; }
+.tramo > [data-punta="a"]::after { inset-inline-start: 0; }
+.tramo > output { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; color: #1c1a12; font-size: 0.8125rem; font-weight: 700; white-space: nowrap; pointer-events: none; }
 
 .lista { grid-column: 2; grid-row: 1 / -1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .lista h3 { display: flex; align-items: center; gap: 0.4rem; padding: 0.3rem 0 0.7rem; font-size: 1rem; font-weight: 600 !important; }

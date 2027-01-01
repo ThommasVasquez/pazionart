@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { CalendarDays, Check, ChevronLeft, ChevronRight, CheckCircle2, Copy, ExternalLink, List, Loader2, MessageCircle, MoreHorizontal, Plus, Sparkles, StickyNote, Trash2, X } from "lucide-react";
+import { CalendarDays, Check, ChevronLeft, ChevronRight, CheckCircle2, Copy, ExternalLink, List, Loader2, MessageCircle, MoreHorizontal, Plus, Sparkles, StickyNote, Trash2, Undo2, X } from "lucide-react";
 import { CONTENT_FORMAT_LABELS, CONTENT_STATUS_LABELS, getTodayBogota, intranetFetch, uploadContentFileChunked, type PazionartUser, type SocialPiece, type TeamMember } from "@/lib/intranet";
 import { usePreferences } from "@/context/PreferencesContext";
 import { saveThumbFromFile } from "@/lib/contentThumbs";
@@ -38,7 +38,7 @@ export default function Calendario({ user, team, isLight }: { user: PazionartUse
   const fecha = (d: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(lang === "en" ? "en-US" : "es-CO", { ...o, timeZone: "UTC" }).format(new Date(d + "T12:00:00Z"));
   const hoy = getTodayBogota();
   const [mes, setMes] = useState(hoy.slice(0, 7));
-  const [datos, setDatos] = useState<{ mes: string; pieces: SocialPiece[]; holidays: Record<string, string>; canApprove: boolean } | null>(null);
+  const [datos, setDatos] = useState<{ mes: string; pieces: SocialPiece[]; holidays: Record<string, string>; canApprove: boolean; canGoBack: boolean } | null>(null);
   const [error, setError] = useState("");
   const [aviso, setAviso] = useState("");
   const [lista, setLista] = useState(() => {
@@ -57,9 +57,9 @@ export default function Calendario({ user, team, isLight }: { user: PazionartUse
   const pedido = useRef(0);
   const cargar = async () => {
     const n = ++pedido.current;
-    const r = await intranetFetch<{ pieces: SocialPiece[]; holidays: Record<string, string>; canApprove: boolean }>(`/api/social?from=${dias[0]}&to=${dias[dias.length - 1]}`);
+    const r = await intranetFetch<{ pieces: SocialPiece[]; holidays: Record<string, string>; canApprove: boolean; canGoBack: boolean }>(`/api/social?from=${dias[0]}&to=${dias[dias.length - 1]}`);
     // Si mientras tanto se cambió de mes, la respuesta vieja no cuenta.
-    if (n === pedido.current) setDatos({ mes, pieces: r.pieces || [], holidays: r.holidays || {}, canApprove: r.canApprove });
+    if (n === pedido.current) setDatos({ mes, pieces: r.pieces || [], holidays: r.holidays || {}, canApprove: r.canApprove, canGoBack: r.canGoBack });
   };
   const traer = useRef(cargar);
   useEffect(() => { traer.current = cargar; });
@@ -147,7 +147,7 @@ export default function Calendario({ user, team, isLight }: { user: PazionartUse
     <button key={x.id} type="button" className={s.pieza} data-estado={x.status} draggable
       onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData(TIPO, x.id); }} onClick={() => setAbierta(x.id)}>
       {Boolean(x.assets?.length) && <Portada assets={x.assets!} />}
-      <span className={s.titulo}>{x.title}</span>
+      <span className={s.titulo} translate="no">{x.title}</span>
       <span className={s.pie}>
         {redesDe(x).map((r) => <IconoRed key={r} red={r} />)}
         {!x.platform && <span>Actividad</span>}
@@ -233,7 +233,7 @@ export default function Calendario({ user, team, isLight }: { user: PazionartUse
       </div>
 
       {detalle && (
-        <Pieza key={detalle.id} x={detalle} user={user} team={team} isLight={isLight} aprueba={Boolean(datos?.canApprove)} ocupada={ocupada} error={error} aviso={aviso}
+        <Pieza key={detalle.id} x={detalle} user={user} team={team} isLight={isLight} aprueba={Boolean(datos?.canApprove)} devuelve={Boolean(datos?.canGoBack)} ocupada={ocupada} error={error} aviso={aviso}
           onCerrar={() => { setAbierta(null); setError(""); }} onCambiar={(c) => cambiar(detalle, c)}
           archivos={<Archivos pieza={detalle.id} dirige={Boolean(user.canManageOperations)} onRevisado={() => void traer.current().catch(() => {})} assets={detalle.assets || []} subidas={subidas.filter((u) => u.pieza === detalle.id)} sube={Boolean(user.canManageLibrary)} onSubir={(f) => subir(detalle, f)} onEnlace={(u) => enlazar(detalle, u)} onCambiar={(c) => cambiar(detalle, c)}
             onReintentar={(u) => { anotar(u.clave, { error: undefined, avance: 0 }); enviar(detalle, u); }} onDescartar={(k) => setSubidas((l) => l.filter((u) => u.clave !== k))} />}
@@ -258,8 +258,8 @@ function Nueva({ ocupada, onCrear, onCerrar }: { ocupada: boolean; onCrear: (t: 
 }
 
 /** La pieza abierta a un lado. Se guarda sola. */
-function Pieza({ x, user, team, isLight, aprueba, ocupada, error, aviso, archivos, onCerrar, onCambiar, onBorrar }: {
-  x: SocialPiece; user: PazionartUser; team: TeamMember[]; isLight: boolean; aprueba: boolean; ocupada: boolean; error: string; aviso: string; archivos: ReactNode;
+function Pieza({ x, user, team, isLight, aprueba, devuelve, ocupada, error, aviso, archivos, onCerrar, onCambiar, onBorrar }: {
+  x: SocialPiece; user: PazionartUser; team: TeamMember[]; isLight: boolean; aprueba: boolean; /** Puede regresar la pieza a un estado anterior. */ devuelve: boolean; ocupada: boolean; error: string; aviso: string; archivos: ReactNode;
   onCerrar: () => void; onCambiar: (c: Record<string, unknown>) => Promise<void>; onBorrar: () => void;
 }) {
   const [titulo, setTitulo] = useState(x.title);
@@ -290,7 +290,7 @@ function Pieza({ x, user, team, isLight, aprueba, ocupada, error, aviso, archivo
   }, []);
   useEffect(() => { const a = alto.current; if (a) { a.style.height = "0"; a.style.height = a.scrollHeight + "px"; } }, [titulo]);
 
-  const puestas = redesDe(x), paso = PASO[x.status], falta = x.assignee_id && !team.some((m) => m.id === x.assignee_id);
+  const puestas = redesDe(x), paso = PASO[x.status], va = ESTADOS.indexOf(x.status), falta = x.assignee_id && !team.some((m) => m.id === x.assignee_id);
   const dato = (nombre: string, valor: ReactNode) => <label className={p.propiedad}><span>{nombre}</span>{valor}</label>;
   const dia = diaDe(x), hora = horaDe(x);
   return createPortal(
@@ -299,6 +299,7 @@ function Pieza({ x, user, team, isLight, aprueba, ocupada, error, aviso, archivo
         <button type="button" className={p.borde} aria-label="Cerrar" onClick={() => cerrar.current()}><X /></button>
         {ocupada && <span className={p.estado} role="status">Guardando…</span>}
         <span className={p.empuja} />
+        {devuelve && va > 0 && <button type="button" className={p.borde} aria-label={`Retroceder a ${CONTENT_STATUS_LABELS[ESTADOS[va - 1]]}`} title={`Retroceder a ${CONTENT_STATUS_LABELS[ESTADOS[va - 1]]}`} onClick={() => void guardar().then(() => onCambiar({ status: ESTADOS[va - 1] }))}><Undo2 /> Retroceder</button>}
         {paso && (paso[0] !== "aprobado" || aprueba) && <button type="button" className={p.principal} onClick={() => void guardar().then(() => onCambiar({ status: paso[0] }))}><CheckCircle2 /> {paso[1]}</button>}
         {(x.created_by === user.id || dirige) && <Menu etiqueta="Más opciones" icono={<MoreHorizontal />} clase={p.borde}>{(c) => <><p>Se borra para siempre.</p><button type="button" className={p.peligro} onClick={() => { c(); onBorrar(); }}><Trash2 /> Eliminar pieza</button></>}</Menu>}
       </div>
@@ -310,7 +311,7 @@ function Pieza({ x, user, team, isLight, aprueba, ocupada, error, aviso, archivo
       </div>
       {!puestas.length && <p className={p.aviso}>Sin red es una actividad: una sesión de fotos, una campaña, una fecha especial.</p>}
       <div>
-        {dato("Estado", <select value={x.status} onChange={(e) => void onCambiar({ status: e.target.value })}>{ESTADOS.map((v) => <option key={v} value={v} disabled={v === "aprobado" && !aprueba}>{CONTENT_STATUS_LABELS[v]}</option>)}</select>)}
+        {dato("Estado", <select value={x.status} onChange={(e) => void onCambiar({ status: e.target.value })}>{ESTADOS.map((v, i) => <option key={v} value={v} disabled={(v === "aprobado" && !aprueba) || (i < va && !devuelve)}>{CONTENT_STATUS_LABELS[v]}</option>)}</select>)}
         {dato("Fecha", <input type="date" key={dia} defaultValue={dia} onBlur={(e) => { const v = e.target.value; if (v !== dia) void onCambiar({ date: v ? v + (hora ? "T" + hora : "") : null }); }} />)}
         {dia && dato("Hora", <input type="time" key={hora} defaultValue={hora} onBlur={(e) => { const v = e.target.value; if (v !== hora) void onCambiar({ date: dia + (v ? "T" + v : "") }); }} />)}
         {dato("Responsable", <select value={x.assignee_id || ""} onChange={(e) => void onCambiar({ assigneeId: e.target.value || null })}><option value="">Sin responsable</option>{falta && <option value={x.assignee_id!}>{x.assignee_name || "Responsable actual"}</option>}{team.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>)}
