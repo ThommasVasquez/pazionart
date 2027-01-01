@@ -75,6 +75,24 @@ export function demoRows(today, nowIso) {
   for (const a of [a1, a2, a3]) for (const u of [L, A, C, M]) { add("announcement_reads", { announcement_id: a, user_id: u, user_name: NAME[u], read_at: t(-1, "10:15") }); if (u !== M) add("announcement_reactions", { announcement_id: a, user_id: u, user_name: NAME[u], created_at: t(-1, "10:16") }); }
   add("announcement_comments", { id: id("cmt"), announcement_id: a2, user_id: A, user_name: NAME[A], body: "Listo, el viernes tenemos trucha y cazuela de temporada.", created_at: t(-1, "10:20"), mentions_json: [] }, { id: id("cmt"), announcement_id: a2, user_id: V, user_name: NAME[V], body: "Perfecto, actualizo la carta de las mesas.", created_at: t(-1, "10:32"), mentions_json: [] });
 
+  // ---------------------------------------------------------------- páginas
+  let bloque = 0;
+  const b = (type, text, o = {}) => ({ id: "b" + ++bloque, type, text, ...o });
+  const pagina = (title, icon, blocks, parent = null) => {
+    const p = id("pag");
+    add("pages", { id: p, root_id: parent || p, parent_id: parent, title, icon, blocks_json: blocks, search_text: blocks.map((x) => x.text || "").join(" "), scope: "equipo", team_edit: 1, sort: bloque, version: 1, created_by: L, created_by_name: NAME[L], updated_by_name: NAME[L], created_at: t(-9, "09:00"), updated_at: t(-1, "16:20") });
+    return p;
+  };
+  const abrir = pagina("Cómo abrir el restaurante", "☀️", [
+    b("callout", "Para quien llega primero. Toma **20 minutos**.", { icon: "💡" }), b("h2", "Antes de abrir"), b("todo", "Prender luces y música", { done: true }), b("todo", "Revisar baños y mesas", { done: true }), b("todo", "Contar la base de la caja"),
+    b("h2", "Si algo sale mal"), b("number", "Mira si hay un aviso en **Anuncios**"), b("number", "Escribe en el chat de Mantenimiento")
+  ]);
+  pagina("Limonada de la casa", "🍋", [b("h2", "Para una jarra"), b("bullet", "6 limones"), b("bullet", "1 litro de agua fría"), b("bullet", "Hierbabuena"), b("h2", "Preparación"), b("number", "Exprime los limones"), b("number", "Mezcla con el agua y el hielo")], abrir);
+  pagina("Temporada de vacaciones", "🌴", [b("text", "Lo que falta para recibir la temporada."), b("table", "", { table: { view: "board",
+    cols: [{ id: "n", name: "Nombre", type: "text" }, { id: "e", name: "Estado", type: "option", options: ["Por hacer", "En curso", "Listo"].map((label, i) => ({ id: "e" + i, label })) }, { id: "f", name: "Fecha", type: "date" }],
+    rows: [["Menú de temporada", "e0", 6], ["Comprar toallas", "e0", 4], ["Carta de vinos", "e1", 3], ["Fotos del patio", "e2", 1]].map(([n, e, f], i) => ({ id: "r" + i, cells: { n, e, f: d(f) } })) } })]);
+  pagina("Chalets esta semana", "🏡", [b("text", "Lo pendiente en los chalets, con su responsable."), b("tasks", undefined, { area: "chalets" })]);
+
   // ---------------------------------------------------------------- tareas y secuencias
   const task = (title, area, priority, status, who, due, o = {}) => add("tasks", { id: id("tsk"), title, area, priority, status, assignee_id: who, due_date: due === null ? null : d(due), created_by: ME, created_at: t(-3, "08:30"), updated_at: t(-1, "09:00"), description: "", ...o });
   task("Preparar Chalet Susurros para la llegada de hoy", "chalets", "urgente", "en_progreso", J, 0, { description: "Decoración de aniversario: pétalos y velas en la suite." });
