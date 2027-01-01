@@ -374,7 +374,7 @@ export interface AnnouncementComment {
   id: string;
   parentId: string | null;
   mentions?: Array<{ id: string; name: string }>;
-  apaziona?: { count: number; byMe: boolean; names: string[] };
+  apaziona?: { count: number; byMe: boolean; names: string[]; people?: { id?: string; name: string; avatarUrl?: string | null }[] };
   userId: string;
   userName: string;
   avatarUrl: string | null;
@@ -413,7 +413,7 @@ export interface AnnouncementItem {
   reads?: AnnouncementReads;
   comments?: AnnouncementComment[];
   /** Reacción «Me apaziona» (corazón Pazionart). */
-  apaziona?: { count: number; byMe: boolean; names: string[] };
+  apaziona?: { count: number; byMe: boolean; names: string[]; people?: { id?: string; name: string; avatarUrl?: string | null }[] };
 }
 
 export interface ReservationItem {

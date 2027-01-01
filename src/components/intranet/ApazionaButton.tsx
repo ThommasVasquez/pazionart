@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { intranetFetch, type AnnouncementItem } from "@/lib/intranet";
+import QuienReacciono from "./QuienReacciono";
 
 /** Símbolo Pazionart completo: corazón y alas verdes, hojas terracota. */
 export function PazionartHeart({ className = "w-5 h-5", muted = false }: { className?: string; muted?: boolean }) {
@@ -25,6 +26,7 @@ export function ApazionaButton({
   announcementId,
   value,
   myName,
+  isLight,
   onUpdated,
   compact = false,
   commentId,
@@ -37,6 +39,7 @@ export function ApazionaButton({
   tiny?: boolean;
   value?: Apaziona;
   myName: string;
+  isLight: boolean;
   onUpdated?: (ann: AnnouncementItem) => void;
   compact?: boolean;
 }) {
@@ -53,6 +56,7 @@ export function ApazionaButton({
       count: Math.max(0, state.count + (on ? 1 : -1)),
       byMe: on,
       names: on ? [...state.names, myName] : state.names.filter((n) => n !== myName),
+      people: state.people && (on ? [...state.people, { name: myName }] : state.people.filter((p) => p.name !== myName)),
     });
     if (on) setPopKey((k) => k + 1);
     setBusy(true);
@@ -75,18 +79,18 @@ export function ApazionaButton({
     }
   };
 
-  const who =
-    state.names.length === 0
-      ? "Sé el primero en decir que te apaziona"
-      : `Les apaziona: ${state.names.slice(0, 8).join(", ")}${state.names.length > 8 ? ` y ${state.names.length - 8} más` : ""}`;
+  // Las intranets abiertas de antes solo traen los nombres.
+  const people = (state.people || state.names.map((name) => ({ name }))).map((p) => ({ ...p, icono: <PazionartHeart className="w-8 h-[22px]" />, nombre: "Me apaziona" }));
+  const first = state.count === 0 ? "Sé el primero en decir que te apaziona" : undefined;
 
   if (tiny) {
     return (
+      <QuienReacciono personas={people} isLight={isLight} mantener>
       <button
         type="button"
         onClick={toggle}
         aria-pressed={state.byMe}
-        title={who}
+        title={first}
         className={`group inline-flex items-center gap-1 font-semibold cursor-pointer ${
           state.byMe ? "text-[#A45D41]" : "hover:text-[#A45D41]"
         }`}
@@ -99,15 +103,17 @@ export function ApazionaButton({
         {state.byMe ? "Me apaziona" : "Apaziona"}
         {state.count > 0 && <span className="tabular-nums">· {state.count}</span>}
       </button>
+      </QuienReacciono>
     );
   }
 
   return (
+    <QuienReacciono personas={people} isLight={isLight} mantener>
     <button
       type="button"
       onClick={toggle}
       aria-pressed={state.byMe}
-      title={who}
+      title={first}
       className={`group inline-flex items-center gap-1.5 rounded-full border transition-colors cursor-pointer ${
         compact ? "px-2.5 py-1 text-xs" : "px-3 py-1 text-xs"
       } font-semibold ${
@@ -126,5 +132,6 @@ export function ApazionaButton({
       {!compact && <span>{state.byMe ? "Me apaziona" : "¿Te apaziona?"}</span>}
       {state.count > 0 && <span className="tabular-nums">{state.count}</span>}
     </button>
+    </QuienReacciono>
   );
 }

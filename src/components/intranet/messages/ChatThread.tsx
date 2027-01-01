@@ -88,6 +88,7 @@ import ImageAnnotator from "./ImageAnnotator";
 import { VoicePlayer, playVoice, useVoiceRecorder } from "./VoiceNote";
 import { chatTheme, nameColor } from "./theme";
 import { APAZIONA, MORE_REACTIONS, QUICK_REACTIONS, ReactionGlyph, reactionLabel } from "./reactions";
+import QuienReacciono from "../QuienReacciono";
 import { LinkCard, LinkDraft, useLinkPreview } from "./LinkCard";
 import { RoomAvatar } from "./RoomAvatar";
 import { MentionHoverCard } from "../MentionHoverCard";
@@ -1155,6 +1156,7 @@ export default function ChatThread({
         mentionWrap={mentionWrap}
         meId={meId}
         direct={direct}
+        people={people}
         onReactions={() => setReactionsOf(m)}
         receipt={receipts[m.id]}
         isLight={isLight}
@@ -1751,6 +1753,7 @@ function MessageRow({
   onReactions,
   receipt,
   isLight,
+  people,
   flash,
   coarse,
   canReply,
@@ -1780,6 +1783,8 @@ function MessageRow({
   onReactions: () => void;
   receipt: ChatReceipt | undefined;
   isLight: boolean;
+  /** Para decir quién reaccionó. */
+  people: ChatPerson[];
   flash: boolean;
   coarse: boolean;
   canReply: boolean;
@@ -2038,11 +2043,19 @@ function MessageRow({
         {!media && (m.deleted || m.kind !== "text") && meta(`mt-0.5 ${metaTone}`)}
         {!media && m.failed && retryButton}
         {reactCount > 0 && (
+          <QuienReacciono
+            isLight={isLight}
+            className={`absolute -bottom-5 ${mine ? "right-2" : "left-2"} inline-flex`}
+            personas={reactions.flatMap((r) => r.users.map((u) => {
+              const p = people.find((x) => x.id === u);
+              return { id: u, name: p?.name || "Alguien", avatarUrl: p?.avatarUrl, icono: <ReactionGlyph emoji={r.emoji} />, nombre: r.emoji === APAZIONA ? reactionLabel(r.emoji) : undefined };
+            }))}
+          >
           <button
             type="button"
             onClick={onReactions}
             aria-label={`Reacciones: ${reactions.map((r) => `${reactionLabel(r.emoji)} ${r.users.length}`).join(", ")}`}
-            className={`absolute -bottom-5 ${mine ? "right-2" : "left-2"} inline-flex items-center gap-0.5 px-1.5 h-6 rounded-full border text-sm shadow-sm cursor-pointer ${
+            className={`inline-flex items-center gap-0.5 px-1.5 h-6 rounded-full border text-sm shadow-sm cursor-pointer ${
               isLight ? "bg-white border-[#1A2219]/10 text-[#1A2219]" : "bg-[#243023] border-[#8D996E]/25 text-[#F5F2ED]"
             } ${reactions.some((r) => r.users.includes(meId)) ? "ring-1 ring-[#D48B6A]/60" : ""}`}
           >
@@ -2051,6 +2064,7 @@ function MessageRow({
             ))}
             {reactCount > 1 && <span className="ml-0.5 text-[11px] tabular-nums opacity-75">{reactCount}</span>}
           </button>
+          </QuienReacciono>
         )}
       </div>
       {!mine && actions}

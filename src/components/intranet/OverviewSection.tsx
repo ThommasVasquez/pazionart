@@ -355,7 +355,7 @@ export default function OverviewSection({
                         {ann.author_name} · {formatDateTimeBogota(ann.created_at)}
                       </p>
                       <div className="flex items-center gap-1.5">
-                        <ApazionaButton announcementId={ann.id} value={ann.apaziona} myName={user.name} compact />
+                        <ApazionaButton isLight={isLight} announcementId={ann.id} value={ann.apaziona} myName={user.name} compact />
                         <CommentsToggle
                           compact
                           count={(commentsById[ann.id] ?? ann.comments ?? []).length}
