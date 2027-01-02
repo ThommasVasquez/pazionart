@@ -133,7 +133,7 @@ export function ReservationFormModal({ reservation: r, request, startAt, tone, o
             ? <Field label="Salida" muted={tone.muted}><input type="date" required min={f.checkIn ? plusDay(f.checkIn) : undefined} value={f.checkOut} onChange={set("checkOut")} className={field} /></Field>
             : <Field label="Hora" muted={tone.muted}><input type={/^(\d\d:\d\d)?$/.test(f.timeSlot) ? "time" : "text"} value={f.timeSlot} onChange={set("timeSlot")} className={field} /></Field>}
           <Field label="¿Por dónde reservó?" muted={tone.muted}>
-            <select value={f.source} onChange={set("source")} className={field}>
+            <select value={f.source} onChange={(e) => patch({ source: e.target.value, ...(!r && chalet && e.target.value === "booking" ? { status: "pendiente" } : !r && f.source === "booking" && f.status === "pendiente" ? { status: "confirmada" } : {}) } as Partial<typeof f>)} className={field}>
               <option value="whatsapp">WhatsApp</option><option value="directo">Directo o web</option><option value="airbnb">Airbnb</option><option value="booking">Booking</option><option value="instagram">Instagram</option>
             </select>
           </Field>

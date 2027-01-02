@@ -72,13 +72,13 @@ export default function ReservationsSection({ user, isLight }: { user: Pazionart
     return () => document.removeEventListener("visibilitychange", again);
   }, [load]);
 
-  const changeStatus = async (id: string, status: ReservationItem["status"], allowClash = false): Promise<void> => {
+  const update = async (id: string, body: Record<string, unknown>, allowClash = false): Promise<void> => {
     setError(null);
     try {
-      await intranetFetch(`/api/reservations/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status, ...(allowClash ? { allowClash: true } : {}) }) });
+      await intranetFetch(`/api/reservations/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ ...body, ...(allowClash ? { allowClash: true } : {}) }) });
       await load();
     } catch (e) {
-      if (e instanceof IntranetApiError && e.data.clash && !allowClash && window.confirm(`${e.message}\n\n¿Guardar de todas formas?`)) return changeStatus(id, status, true);
+      if (e instanceof IntranetApiError && e.data.clash && !allowClash && window.confirm(`${e.message}\n\n¿Guardar de todas formas?`)) return update(id, body, true);
       setError(e instanceof Error ? e.message : "No se pudo actualizar.");
     }
   };
@@ -171,15 +171,15 @@ export default function ReservationsSection({ user, isLight }: { user: Pazionart
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-base font-semibold">{c.name}</p>
-                  <span className={`text-xs font-semibold px-2.5 py-1 rounded-full shrink-0 ${c.now ? "bg-[#A45D41] text-[#F5F2ED]" : isLight ? "bg-emerald-600/12 text-emerald-800" : "bg-emerald-500/15 text-emerald-400"}`}>{c.now ? "Ocupado" : "Libre"}</span>
+                  <span className={`text-xs font-semibold px-2.5 py-1 rounded-full shrink-0 ${c.now?.status === "pendiente" ? isLight ? "bg-amber-500/20 text-amber-900" : "bg-amber-500/20 text-amber-300" : c.now ? "bg-[#A45D41] text-[#F5F2ED]" : isLight ? "bg-emerald-600/12 text-emerald-800" : "bg-emerald-500/15 text-emerald-400"}`}>{c.now?.status === "pendiente" ? "Por confirmar" : c.now ? "Ocupado" : "Libre"}</span>
                 </div>
                 <p className={`text-sm mt-0.5 ${muted}`}>{c.now ? <><span data-no-i18n>{c.now.guest_name}</span> <span>{`${c.now.check_in === today && c.now.status !== "check_in" ? "llega hoy y " : ""}sale ${formatShortDate(lastDay(c.now))}`}</span></> : c.next ? <span>{`Próxima llegada: ${formatShortDate(c.next.check_in)}`}</span> : "Sin próximas llegadas"}</p>
               </div>
               <div className="grid grid-cols-7 gap-1" role="group" aria-label={`Próximos 14 días de ${c.name}`}>
                 {c.days.map(({ day, r }) => {
-                  const cls = `h-10 rounded-md text-[11px] leading-tight flex flex-col items-center justify-center tabular-nums ${r ? "bg-[#A45D41] text-[#F5F2ED]" : "border border-[#8D996E]/40"}`;
+                  const cls = `h-10 rounded-md text-[11px] leading-tight flex flex-col items-center justify-center tabular-nums ${r?.status === "pendiente" ? "border-2 border-dashed border-[#A45D41] bg-[#A45D41]/15" : r ? "bg-[#A45D41] text-[#F5F2ED]" : "border border-[#8D996E]/40"}`;
                   const body = <><span aria-hidden="true" className="opacity-75">{weekday(day)}</span><span aria-hidden="true">{Number(day.slice(8))}</span></>;
-                  const label = `${formatShortDate(day)}: ${r ? "ocupado" : "libre"}`;
+                  const label = `${formatShortDate(day)}: ${r?.status === "pendiente" ? "por confirmar" : r ? "ocupado" : "libre"}`;
                   return canManage && !r
                     ? <button key={day} type="button" title={label} aria-label={label} onClick={() => openNew({ spaceName: c.name, checkIn: day })} className={`${cls} cursor-pointer hover:bg-[#8D996E]/20`}>{body}</button>
                     : <span key={day} role="img" title={label} aria-label={label} className={cls}>{body}</span>;
@@ -217,7 +217,7 @@ export default function ReservationsSection({ user, isLight }: { user: Pazionart
               <ul className="grid grid-cols-1 min-[1280px]:grid-cols-2 min-[2200px]:grid-cols-3 items-start gap-3">
                 {part.map((r) => (
                   <ReservationCard key={r.id} r={r} check={checks.get(r.id) || null} checkin={registry?.get(r.id)?.checkin || null} today={today} canManage={canManage} tone={tone} surface={surface}
-                    onEdit={() => setEditing(r)} onPay={() => setPayingId(r.id)} onDelete={() => void remove(r)} onStatus={(s) => void changeStatus(r.id, s)} onFormLink={() => formLink(r.id)} />
+                    onEdit={() => setEditing(r)} onPay={() => setPayingId(r.id)} onDelete={() => void remove(r)} onStatus={(s) => void update(r.id, { status: s })} onUpdate={(body) => void update(r.id, body)} onFormLink={() => formLink(r.id)} />
                 ))}
               </ul>
             </section>

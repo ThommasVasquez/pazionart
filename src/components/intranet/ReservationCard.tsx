@@ -4,9 +4,10 @@ import { useId, useState } from "react";
 import { Check, ChevronDown, CircleAlert, CircleCheck, CircleDollarSign, Copy, Home, MessageCircle, Pencil, Trash2, UtensilsCrossed } from "lucide-react";
 import { RESERVATION_STATUS_LABELS, formatCop, formatShortDate, type ReservationItem } from "@/lib/intranet";
 import Bold from "./Bold";
+import BookingSteps from "./BookingSteps";
 import { balanceOf } from "./ReservationDialogs";
 import type { GuestCheckin } from "./GuestRegistryPanel";
-import { isBlock, type CheckPoint, type ReservationCheck } from "./reservationCheck";
+import { isBlock, isUnconfirmedBooking, type CheckPoint, type ReservationCheck } from "./reservationCheck";
 import { outline, primary, type Tone } from "./talentUi";
 
 const SOURCES: Record<string, string> = { directo: "Directo o web", whatsapp: "WhatsApp", airbnb: "Airbnb", booking: "Booking", instagram: "Instagram" };
@@ -16,6 +17,7 @@ export interface CardActions {
   onPay: () => void;
   onDelete: () => void;
   onStatus: (s: ReservationItem["status"]) => void;
+  onUpdate: (body: Record<string, unknown>) => void;
   /** Devuelve el enlace del formulario de esta reserva. */
   onFormLink: () => Promise<string>;
 }
@@ -35,7 +37,7 @@ const whatsapp = (contact: string, text: string) => {
   return digits.length < 11 || contact.includes("@") ? null : `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
 };
 
-export default function ReservationCard({ r, check, checkin, today, canManage, tone, surface, onEdit, onPay, onDelete, onStatus, onFormLink }: Props) {
+export default function ReservationCard({ r, check, checkin, today, canManage, tone, surface, onEdit, onPay, onDelete, onStatus, onUpdate, onFormLink }: Props) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -61,6 +63,7 @@ export default function ReservationCard({ r, check, checkin, today, canManage, t
   const missing = check?.missing || [];
   const inHouse = r.status === "check_in";
   const showCheck = canManage && check && active && !inHouse && end >= today;
+  const unconfirmed = isUnconfirmedBooking(r);
   const arriving = active && !inHouse && r.status !== "pendiente" && r.check_in <= today;
 
   const arrive = () => {
@@ -131,18 +134,20 @@ export default function ReservationCard({ r, check, checkin, today, canManage, t
             <p className="text-sm flex flex-wrap gap-x-3 tabular-nums">
               <span>{formatCop(r.total_cop)}</span>
               {r.status !== "cancelada" && (balanceOf(r) === 0 ? <span className={`font-semibold ${good}`}>Pagada</span>
-                : (r.paid_cop || 0) > 0 || !["airbnb", "booking"].includes(r.source) ? <span className={warn}>{`Falta pagar ${formatCop(balanceOf(r))}`}</span> : null)}
+                : (r.paid_cop || 0) > 0 || r.source !== "airbnb" ? <span className={warn}>{r.pay_on_arrival ? `Paga al llegar ${formatCop(balanceOf(r))}` : `Falta pagar ${formatCop(balanceOf(r))}`}</span> : null)}
             </p>
           )}
           {r.notes && <p className={`text-sm break-words ${open ? "" : "line-clamp-2"}`}><Bold text={r.notes} /></p>}
         </div>
         <div className="flex flex-wrap sm:flex-col sm:items-end gap-2 shrink-0">
-          {!showCheck && <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-[#8D996E]/20">{RESERVATION_STATUS_LABELS[r.status] || r.status}</span>}
+          {(!showCheck || unconfirmed) && <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-[#8D996E]/20">{RESERVATION_STATUS_LABELS[r.status] || r.status}</span>}
           {canManage && arriving && end >= today && <button type="button" onClick={arrive} className={primary}>{chalet ? "Registrar llegada" : "Ya llegaron"}</button>}
           {canManage && inHouse && <button type="button" onClick={() => onStatus("check_out")} className={end <= today ? primary : outline}>{chalet ? "Registrar salida" : "Ya se fueron"}</button>}
-          {canManage && r.status === "pendiente" && end >= today && <button type="button" onClick={() => onStatus("confirmada")} className={primary}>Confirmar reserva</button>}
+          {canManage && r.status === "pendiente" && !unconfirmed && end >= today && <button type="button" onClick={() => onStatus("confirmada")} className={primary}>Confirmar reserva</button>}
         </div>
       </div>
+
+      {canManage && unconfirmed && end >= today && <BookingSteps r={r} today={today} tone={tone} onUpdate={onUpdate} onPay={onPay} onEdit={onEdit} onArrive={arrive} />}
 
       {canManage && (
         <button type="button" aria-expanded={open} aria-controls={panel} onClick={() => setOpen((v) => !v)} className={`w-full min-h-11 px-4 py-2.5 border-t border-[#8D996E]/15 flex items-center gap-2 text-left text-sm cursor-pointer ${open ? "" : "rounded-b-2xl"} hover:bg-[#8D996E]/8`}>

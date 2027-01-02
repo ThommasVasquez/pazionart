@@ -1,4 +1,4 @@
-import type { ReservationItem } from "@/lib/intranet";
+import { formatCop, type ReservationItem } from "@/lib/intranet";
 import type { GuestCheckin } from "./GuestRegistryPanel";
 
 /** Un punto de la lista «¿está lista para el check-in?». `fix` dice qué botón lo resuelve. */
@@ -17,7 +17,7 @@ export interface ReservationCheck {
 }
 
 export const isBlock = (r: ReservationItem) => r.created_by === "ical" && r.guest_name.startsWith("Bloqueo ");
-const isPlatform = (r: ReservationItem) => r.source === "airbnb" || r.source === "booking";
+export const isUnconfirmedBooking = (r: ReservationItem) => r.source === "booking" && r.type === "chalet" && r.status === "pendiente";
 const ageAt = (birth: string, at: string) => Number(at.slice(0, 4)) - Number(birth.slice(0, 4)) - (at.slice(5) < birth.slice(5) ? 1 : 0);
 const list = (names: string[]) => names.join(", ");
 
@@ -32,16 +32,19 @@ export function checkReservation(r: ReservationItem, checkin: GuestCheckin | nul
     chalet
       ? { label: "Fechas sin cruces", ok: !crossed && Boolean(r.check_out && r.check_out > r.check_in), missing: crossed ? "Hay otra reserva en esas fechas" : "Pon la fecha de salida", fix: "edit" }
       : { label: "Hora", ok: Boolean(r.time_slot?.trim()), missing: "Pon la hora", fix: "edit" },
-    { label: "Reserva confirmada", ok: r.status !== "pendiente", missing: "Confirma la reserva", fix: "confirm" },
+    isUnconfirmedBooking(r)
+      ? { label: "Reserva confirmada", ok: false, missing: "Falta confirmar con el huésped" }
+      : { label: "Reserva confirmada", ok: r.status !== "pendiente", missing: "Confirma la reserva", fix: "confirm" },
   ];
   if (!chalet) return { team, guest: [], notes: [], missing: team.filter((p) => !p.ok) };
 
   team.push({ label: "Valor total", ok: r.total_cop > 0, missing: "Pon el valor total", fix: "edit" });
-  // A Airbnb y Booking les paga el huésped: aquí solo se anota lo que llega.
-  if (!isPlatform(r)) team.push({ label: "Pago completo", ok: r.total_cop > 0 && balance === 0, missing: "Falta registrar el pago completo", fix: "pay" });
+  // A Airbnb le paga el huésped: aquí solo se anota lo que llega. Booking no cobra por nosotros.
+  const later = Boolean(r.pay_on_arrival) && r.total_cop > 0 && balance > 0;
+  if (r.source !== "airbnb") team.push(later ? { label: "Paga al llegar", ok: true } : { label: "Pago completo", ok: r.total_cop > 0 && balance === 0, missing: "Falta registrar el pago completo", fix: "pay" });
 
   const guest: CheckPoint[] = [{ label: "Formulario enviado", ok: Boolean(checkin), missing: "El huésped no ha llenado el formulario", fix: "form" }];
-  const notes: string[] = [];
+  const notes: string[] = later ? [`Paga al llegar: cóbrale ${formatCop(balance)} antes de entregar el chalet.`] : [];
   if (checkin) {
     const people = checkin.guests;
     const who = (i: number) => `${people[i].firstName} ${people[i].lastName}`.trim() || `Persona ${i + 1}`;

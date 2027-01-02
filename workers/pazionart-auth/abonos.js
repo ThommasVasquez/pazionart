@@ -93,6 +93,7 @@ export async function handleReservationPayments(request, env, url, cors, user, D
     if (p.kind === "abono") return fail("El saldo es " + cop(Math.max(0, n(r.total_cop) - x.paid)) + ": el abono no puede ser mayor.", 409);
     return fail("Solo hay " + cop(Math.max(0, x.held)) + " abonados aquí." + (x.web ? " Lo pagado en la página se devuelve desde Wompi." : ""), 409);
   }
+  if (p.kind === "abono") await D.confirmByPayment(env, r.id, nowIso);
   await audit(p.kind === "abono" ? "reservation_payment" : p.kind === "devolucion" ? "reservation_refund" : "reservation_deposit_applied", KINDS[p.kind] + " " + cop(p.amount) + " · " + METHODS[p.method] + (p.reference ? " · " + p.reference : ""));
   return D.json({ ok: true, ...(await reservationMoney(env, r.id)) }, 201, cors);
 }
