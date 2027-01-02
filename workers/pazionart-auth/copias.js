@@ -14,7 +14,7 @@ const enc = new TextEncoder();
 const dec = new TextDecoder();
 
 /** Se regeneran solas o son de la sesión: no van en la copia. */
-const SKIP = new Set(["sessions", "pending_logins", "push_subscriptions", "chat_typing", "sqlite_sequence", "_cf_KV", "d1_migrations", "security_device", "security_tokens"]);
+const SKIP = new Set(["sessions", "pending_logins", "push_subscriptions", "chat_typing", "sqlite_sequence", "_cf_KV", "d1_migrations", "security_device", "security_tokens", "security_rescues"]);
 /** Al restaurar no se cambian: mandan las autorizaciones de hoy, no las de la copia. */
 const NEVER_RESTORE = new Set([...SKIP, "devices"]);
 /** Al restaurar se completan, sin borrar lo que pasó después de la copia. */
@@ -159,8 +159,11 @@ async function* oldEntries(zip, stats) {
   }
 }
 
-const validLock = (l) => l && l.v === 1 && [l.devicePub, l.passPub].every((x) => typeof x === "string" && x.length === 88) && ["recovery", "passSalt", "passPriv"].every((k) => typeof l[k] === "string" && l[k].length > 20 && l[k].length < 600) && Number(l.passIter) >= 600000;
-const cleanLock = (l) => ({ v: 1, devicePub: l.devicePub, recovery: l.recovery, passPub: l.passPub, passSalt: l.passSalt, passIter: Number(l.passIter), passPriv: l.passPriv });
+export const validLock = (l) => l && l.v === 1 && [l.devicePub, l.passPub].every((x) => typeof x === "string" && x.length === 88) && ["recovery", "passSalt", "passPriv"].every((k) => typeof l[k] === "string" && l[k].length > 20 && l[k].length < 600) && Number(l.passIter) >= 600000;
+const box = (x) => typeof x === "string" && x.length > 100 && x.length < 1500;
+export const validRescue = (r) => r && [r.pub, r.firma].every((x) => typeof x === "string" && x.length === 88) && [r.caja, r.equipo, r.clave].every(box);
+/** El rescate nunca llega dentro de la cerradura del navegador: se conserva el que ya estaba o se activa aparte. */
+export const cleanLock = (l) => ({ v: 1, devicePub: l.devicePub, recovery: l.recovery, passPub: l.passPub, passSalt: l.passSalt, passIter: Number(l.passIter), passPriv: l.passPriv });
 
 export async function handleSecurity(request, env, url, cors, user, D) {
   const headers = { ...cors, "Cache-Control": "private, no-store" };
@@ -230,9 +233,23 @@ export async function handleSecurity(request, env, url, cors, user, D) {
 
   if (route === "PUT clave") {
     const b = await body(), lock = { ...dev.lock, passPub: b.passPub, passSalt: b.passSalt, passIter: b.passIter, passPriv: b.passPriv };
-    if (!validLock(lock)) return fail("La contraseña nueva llegó mal. Inténtalo de nuevo.");
-    await env.DB.prepare("UPDATE security_device SET lock_json = ? WHERE id = 1").bind(JSON.stringify(cleanLock(lock))).run();
+    const rescate = dev.lock.rescate && { ...dev.lock.rescate, clave: b.rescateClave };
+    if (!validLock(lock) || (rescate && !validRescue(rescate))) return fail("La contraseña nueva llegó mal. Recarga la página e inténtalo de nuevo.");
+    await env.DB.prepare("UPDATE security_device SET lock_json = ? WHERE id = 1").bind(JSON.stringify({ ...cleanLock(lock), ...(rescate ? { rescate } : {}) })).run();
     await audit("security_password_changed", "Contraseña de las copias");
+    return json({ ok: true });
+  }
+
+  if (route === "POST rescate") {
+    const b = await body();
+    if (!validRescue(b.rescate)) return fail("La llave de Intranet® llegó mal. Inténtalo de nuevo.");
+    const { pub, firma, caja, equipo, clave } = b.rescate;
+    await env.DB.batch([
+      env.DB.prepare("UPDATE security_device SET lock_json = ? WHERE id = 1").bind(JSON.stringify({ ...cleanLock(dev.lock), rescate: { pub, firma, caja, equipo, clave } })),
+      // Lo que se haya aprobado con una llave anterior ya no vale.
+      env.DB.prepare("UPDATE security_rescues SET status = 'cancelada', delivery = NULL, closed_at = ?, closed_by = 'Llave nueva' WHERE status IN ('pedida', 'aprobada')").bind(nowIso)
+    ]);
+    await audit("security_rescue_enabled", "Rescate con Intranet®", dev.lock.rescate ? "Reemplaza la clave maestra anterior" : "");
     return json({ ok: true });
   }
 

@@ -30,6 +30,17 @@ export async function leerLlave(pub: string): Promise<CryptoKey | null> {
   const r = await conBase<{ pub: string; llave: CryptoKey } | undefined>("readonly", (s) => s.get("equipo")).catch(() => undefined);
   return r?.pub === pub ? r.llave : null;
 }
+/** Solicitud de rescate hecha desde este navegador: su llave tampoco se puede exportar. */
+export interface SolicitudLocal {
+  id: string;
+  token: string;
+  pub: string;
+  priv: CryptoKey;
+}
+export const guardarSolicitud = (s: SolicitudLocal) => conBase("readwrite", (b) => b.put(s, "rescate"));
+export const leerSolicitud = () => conBase<SolicitudLocal | undefined>("readonly", (b) => b.get("rescate"));
+export const borrarSolicitud = () => conBase("readwrite", (b) => b.delete("rescate"));
+
 export const borrarLlave = () => conBase("readwrite", (s) => s.delete("equipo"));
 
 export async function responder(cerradura: Cerradura, llave: CryptoKey, clave: string): Promise<string> {
@@ -223,4 +234,19 @@ export async function restaurar(c: Copia, nombre: string, permiso: string, alcan
     await pedir("restaurar/terminar", permiso, "POST", { cancelada: true }).catch(() => {});
     throw new Error(`${(e as Error).message} ${cambio ? "La restauración quedó a medias: vuelve a empezarla con la misma copia." : "No se cambió nada en la intranet."}`);
   }
+}
+
+/** Abre una hoja con un código para imprimirlo. */
+export function imprimirCodigo(titulo: string, codigo: string, nota: string) {
+  const w = window.open("", "_blank", "width=720,height=520");
+  if (!w) return;
+  w.document.title = titulo;
+  w.document.body.style.cssText = "font:16px/1.5 system-ui;padding:48px;color:#1A2219";
+  for (const [tag, t, css] of [["h1", titulo, "font-size:22px"], ["p", codigo, "font:600 22px ui-monospace,monospace;letter-spacing:.04em"], ["p", nota, ""]]) {
+    const el = w.document.createElement(tag);
+    el.textContent = t;
+    el.style.cssText = css;
+    w.document.body.append(el);
+  }
+  w.print();
 }

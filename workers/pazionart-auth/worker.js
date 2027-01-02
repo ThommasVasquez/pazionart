@@ -2,6 +2,7 @@ import { handleAccounting, nightlyAccounting, ticketByMethod, CASH_OUT_KINDS, SP
 import { handlePayrollNe } from "./payroll_ne.js";
 import { handleDataProtection, runAutoBackup } from "./datos.js";
 import { handleSecurity } from "./copias.js";
+import { handleRescue } from "./rescate.js";
 import { handleSst, sstAttachmentLabel } from "./sst.js";
 import { handleEscnna, escnnaAttachmentLabel } from "./escnna.js";
 import { handleVault, remindVault } from "./documentos-empresa.js";
@@ -63,7 +64,7 @@ function corsHeaders(request) {
   return {
     "Access-Control-Allow-Origin": allowed ? origin : "https://pazionart.com",
     "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Device-Id, X-Seguridad",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Device-Id, X-Seguridad, X-Rescate",
     "Access-Control-Expose-Headers": "Content-Disposition, Content-Type",
     "Vary": "Origin"
   };
@@ -9567,6 +9568,18 @@ var worker_default = {
       } catch (err) {
         console.error(JSON.stringify({ event: "vault_error", message: String(err), stack: String(err?.stack || "").slice(0, 600) }));
         return json({ ok: false, error: "Error en los documentos de la empresa." }, 500, cors);
+      }
+    }
+    // Rescate con Intranet®: se pide sin sesión; solo lo aprueba la firma de ENERGYSOFTmedia®.
+    if (url.pathname.startsWith("/api/rescate/")) {
+      try {
+        return await handleRescue(request, env, url, cors, {
+          json, logAudit, authenticate, notifyUsers, sha256Hex, toHex, hashPassword, requestMeta, deviceHintFrom, describeDevice, formatPlace, cleanDeviceKey, findDevice, createDevice,
+          b64: b64encode, isOwner: isPermissionsOwner, isHead: (u) => String(u?.email || "").toLowerCase() === SUPERADMIN_EMAIL, sessionSeconds: SESSION_TTL_SECONDS
+        });
+      } catch (err) {
+        console.error(JSON.stringify({ event: "rescue_error", path: url.pathname, message: String(err), stack: String(err?.stack || "").slice(0, 600) }));
+        return json({ ok: false, error: "No se pudo completar. Inténtalo de nuevo." }, 500, cors);
       }
     }
     if (url.pathname.startsWith("/api/seguridad/")) {
