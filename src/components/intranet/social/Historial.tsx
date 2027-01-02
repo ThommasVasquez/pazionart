@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, CheckCircle2, ChevronDown, ChevronUp, History, Loader2, MessageSquareWarning, Pencil, Plus, RotateCcw, Trash2, Undo2 } from "lucide-react";
 import { usePreferences } from "@/context/PreferencesContext";
 import { CONTENT_FORMAT_LABELS, CONTENT_STATUS_LABELS, intranetFetch } from "@/lib/intranet";
-import { pedirPieza } from "./abrirPieza";
+import { irALugar, pedirPieza } from "./abrirPieza";
 import p from "../paginas/paginas.module.css";
 import s from "./historial.module.css";
 
@@ -13,7 +13,7 @@ interface Cambio { campo: string; antes?: string; despues?: string; puso?: Archi
 interface Foto { titulo: string; texto: string; fecha: string; redes: string; formato: string; responsable: string; archivos: Archivo[] }
 interface Movimiento {
   id: string; piece_id: string; piece_title: string; kind: string; actor_name: string; target_name: string; detail: string; created_at: string;
-  changes: Cambio[]; snapshot: Foto | null; recovered: boolean; exists: boolean; hidden?: boolean;
+  changes: Cambio[]; snapshot: Foto | null; recovered: boolean; exists: boolean; hidden?: boolean; /** Foto o video de la notita. */ archivo?: string | null;
 }
 interface Respuesta { items: Movimiento[]; next: string | null; people?: { id: string; name: string }[] }
 
@@ -25,6 +25,14 @@ const HECHOS: Record<string, [string, typeof Plus]> = {
 const CAMPOS: Record<string, string> = { titulo: "Título", texto: "Texto", fecha: "Fecha", redes: "Redes", formato: "Formato", enlace: "Enlace", estado: "Estado", responsable: "Responsable", archivos: "Archivos", solicitud: "Cambio pedido", dibujo: "Dibujo", corregida: "Corregida por" };
 const REDES: Record<string, string> = { instagram: "Instagram", tiktok: "TikTok", facebook: "Facebook", whatsapp: "WhatsApp", airbnb: "Airbnb", booking: "Booking" };
 const FILTROS: [string, string][] = [["", "Todos los movimientos"], ["solicitudes", "Cambios pedidos"], ["aprobaciones", "Aprobaciones"], ["estados", "Cambios de estado"], ["ediciones", "Ediciones"], ["piezas", "Creadas y eliminadas"]];
+
+/** En qué parte de la pieza se ve lo que pasó. */
+const SOLICITUDES = ["pidio", "cambio_solicitud", "corrigio", "reabrio", "quito_solicitud"];
+function lugarDe(m: Movimiento) {
+  if (m.kind === "creo") return "titulo";
+  if (SOLICITUDES.includes(m.kind)) return m.archivo || m.hidden ? "archivos" : "solicitud";
+  return ["estado", "aprobo"].includes(m.kind) ? "estado" : m.changes.find((c) => c.campo !== "estado")?.campo || "estado";
+}
 
 /** Lista de movimientos, de a 50. `ruta` ya trae los filtros; al cambiar, o al cambiar `version`, se vuelve a pedir. */
 function useMovimientos(ruta: string, version: string) {
@@ -74,12 +82,13 @@ function Linea({ items, conPieza }: { items: Movimiento[]; conPieza: boolean }) 
     <ol className={s.linea}>
       {items.map((m) => {
         const [hecho, Icono] = HECHOS[m.kind] || ["Cambio", Pencil];
+        const ir = () => { if (conPieza) pedirPieza(m.piece_id); irALugar(lugarDe(m), m.archivo); };
         return (
           <li key={m.id} data-tipo={m.kind}>
             <i><Icono aria-hidden="true" /></i>
             <div>
-              {conPieza && (m.exists ? <button type="button" className={s.cual} translate="no" onClick={() => pedirPieza(m.piece_id)}>{m.piece_title}</button> : <span className={s.cual}><span translate="no">{m.piece_title}</span> <small>Eliminada</small></span>)}
-              <p>{m.actor_name ? <b translate="no">{m.actor_name}</b> : <b>Alguien que ya no está</b>} · <span>{hecho}</span></p>
+              {conPieza && (m.exists ? <button type="button" className={`${s.cual} ${s.ir}`} translate="no" onClick={ir}>{m.piece_title}</button> : <span className={s.cual}><span translate="no">{m.piece_title}</span> <small>Eliminada</small></span>)}
+              <p>{m.actor_name ? <b translate="no">{m.actor_name}</b> : <b>Alguien que ya no está</b>} · {conPieza ? <span>{hecho}</span> : <button type="button" className={s.ir} onClick={ir}>{hecho}</button>}</p>
               <p className={s.cuando}><time dateTime={m.created_at} translate="no">{momento(m.created_at)}</time>{m.target_name && <span>{m.kind === "pidio" || m.kind === "cambio_solicitud" ? <span>Para</span> : <span>Lo pidió</span>} <span translate="no">{m.target_name}</span></span>}{m.recovered && <span>Anterior al historial</span>}</p>
               {m.hidden ? <p className={s.nota}>Es sobre un archivo de una carpeta con contraseña.</p> : m.detail ? <p className={s.nota} translate="no">{m.detail}</p> : ["pidio", "corrigio", "reabrio", "quito_solicitud"].includes(m.kind) && <p className={s.nota}>Un dibujo sobre la foto o el video</p>}
               {m.changes.length > 0 && <dl>{m.changes.map((c) => <div key={c.campo}><dt>{CAMPOS[c.campo] || c.campo}</dt>{cambio(c, m.kind === "creo")}</div>)}</dl>}

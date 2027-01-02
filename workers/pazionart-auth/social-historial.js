@@ -52,13 +52,14 @@ export function historial(db, makeId, user) {
 async function visible(env, user, contentAccess, filas) {
   const leidas = filas.map(({ changes_json, snapshot_json, actor_id, recovered, ...f }) => ({ ...f, recovered: Boolean(recovered), changes: JSON.parse(changes_json || "[]"), snapshot: snapshot_json ? JSON.parse(snapshot_json) : null }));
   const ids = [...new Set(leidas.flatMap((f) => [f.asset_id, ...(f.snapshot?.archivos || []).map((a) => a.id), ...f.changes.flatMap((c) => [...(c.puso || []), ...(c.quito || [])].map((a) => a.id))]).filter(Boolean))];
-  if (!ids.length || !contentAccess) return leidas.map(({ asset_id, ...f }) => f);
+  if (!ids.length || !contentAccess) return leidas.map(({ asset_id, ...f }) => ({ ...f, archivo: asset_id }));
   const acceso = await contentAccess(env, user);
   const { results } = await env.DB.prepare("SELECT id, folder_id FROM content_assets WHERE id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ids)).all();
   const cerrados = new Set(results.filter((a) => acceso.blocked(a.folder_id)).map((a) => a.id));
   const tapar = (l) => l?.map((a) => (cerrados.has(a.id) ? { id: a.id, titulo: "", cerrado: true } : a));
   return leidas.map(({ asset_id, ...f }) => ({
     ...f,
+    archivo: cerrados.has(asset_id) ? null : asset_id,
     ...(cerrados.has(asset_id) ? { detail: "", changes: [], hidden: true } : { changes: f.changes.map((c) => (c.campo === "archivos" ? { ...c, puso: tapar(c.puso), quito: tapar(c.quito) } : c)) }),
     snapshot: f.snapshot && { ...f.snapshot, archivos: tapar(f.snapshot.archivos) }
   }));

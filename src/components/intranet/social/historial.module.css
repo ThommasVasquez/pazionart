@@ -21,6 +21,13 @@
 .linea > li > div { display: grid; gap: 0.3rem; min-width: 0; padding-top: 0.3rem; overflow-wrap: anywhere; }
 .cual { justify-self: start; text-align: start; font-weight: 700; }
 button.cual { text-decoration: underline; text-underline-offset: 3px; }
+/* Todo el movimiento se toca, no solo el título. */
+.ir { text-align: start; }
+.ir::after { content: ""; position: absolute; inset: -0.35rem -0.5rem 0.75rem; border-radius: 12px; }
+.ir:hover::after { background: color-mix(in srgb, var(--p-tinta) 6%, transparent); }
+.ir:focus-visible { outline: none; }
+.ir:focus-visible::after { outline: 2px solid var(--p-tinta); outline-offset: -2px; }
+.linea details { position: relative; z-index: 1; justify-self: start; }
 .cual small { font-weight: 400; color: var(--p-suave); }
 .cuando { display: flex; flex-wrap: wrap; gap: 0.1rem 0.9rem; font-size: 0.875rem; color: var(--p-suave); }
 .nota { white-space: pre-line; padding: 0.5rem 0.75rem; border-radius: 10px; background: var(--p-toque); }

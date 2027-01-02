@@ -314,10 +314,10 @@ function Pieza({ x, user, team, isLight, aprueba, devuelve, ocupada, error, avis
   useEffect(() => { const a = alto.current; if (a) { a.style.height = "0"; a.style.height = a.scrollHeight + "px"; } }, [titulo]);
 
   const puestas = redesDe(x), paso = PASO[x.status], va = ESTADOS.indexOf(x.status), falta = x.assignee_id && !team.some((m) => m.id === x.assignee_id);
-  const dato = (nombre: string, valor: ReactNode) => <label className={p.propiedad}><span>{nombre}</span>{valor}</label>;
+  const dato = (nombre: string, valor: ReactNode) => <label className={p.propiedad} data-lugar={nombre.toLowerCase()}><span>{nombre}</span>{valor}</label>;
   const dia = diaDe(x), hora = horaDe(x);
   return createPortal(
-    <div ref={caja} tabIndex={-1} role="dialog" aria-label="Pieza del calendario" className={`${p.raiz} ${p.detalle}`} data-paginas data-modo={isLight ? "claro" : "oscuro"}>
+    <div ref={caja} tabIndex={-1} role="dialog" aria-label="Pieza del calendario" data-pieza className={`${p.raiz} ${p.detalle}`} data-paginas data-modo={isLight ? "claro" : "oscuro"}>
       <div className={p.fila}>
         <button type="button" className={p.borde} aria-label="Cerrar" onClick={() => cerrar.current()}><X /></button>
         {ocupada && <span className={p.estado} role="status">Guardando…</span>}
@@ -328,8 +328,8 @@ function Pieza({ x, user, team, isLight, aprueba, devuelve, ocupada, error, avis
       </div>
       {error && <p className={p.error} role="alert">{error}</p>}
       {aviso && <p className={p.hecho} role="status">{aviso}</p>}
-      <textarea ref={alto} rows={1} className={p.tituloTarea} value={titulo} maxLength={140} aria-label="Título de la pieza" onChange={(e) => setTitulo(e.target.value.replace(/\n/g, " "))} onBlur={() => void guardar()} onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.blur(); } }} />
-      <div className={s.redes} role="group" aria-label="Dónde se publica">
+      <textarea ref={alto} data-lugar="titulo" rows={1} className={p.tituloTarea} value={titulo} maxLength={140} aria-label="Título de la pieza" onChange={(e) => setTitulo(e.target.value.replace(/\n/g, " "))} onBlur={() => void guardar()} onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.blur(); } }} />
+      <div className={s.redes} data-lugar="redes" role="group" aria-label="Dónde se publica">
         {REDES.map(([k, l]) => <button key={k} type="button" aria-pressed={puestas.includes(k)} onClick={() => void onCambiar({ platforms: puestas.includes(k) ? puestas.filter((r) => r !== k) : [...puestas, k] })}><IconoRed red={k} /> {l}</button>)}
       </div>
       {!puestas.length && <p className={p.aviso}>Sin red es una actividad: una sesión de fotos, una campaña, una fecha especial.</p>}
@@ -341,12 +341,12 @@ function Pieza({ x, user, team, isLight, aprueba, devuelve, ocupada, error, avis
         {puestas.length > 0 && dato("Formato", <select value={x.format} onChange={(e) => void onCambiar({ format: e.target.value })}>{Object.entries(CONTENT_FORMAT_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>)}
       </div>
       {archivos}
-      <div className={s.campo}>
+      <div className={s.campo} data-lugar="texto">
         <div><label htmlFor="pieza-texto">{puestas.length ? "Texto de la publicación" : "Detalles"}</label>{texto.trim() && <button type="button" onClick={() => void navigator.clipboard.writeText(texto).then(() => { setCopiado(true); setTimeout(() => setCopiado(false), 2000); }, () => {})}>{copiado ? <><Check /> Copiado</> : <><Copy /> Copiar texto</>}</button>}</div>
         <textarea id="pieza-texto" rows={7} className={p.detalles} value={texto} maxLength={2000} placeholder="Texto, guion y hashtags" onChange={(e) => setTexto(e.target.value)} onBlur={() => void guardar()} />
       </div>
-      {(dirige || x.review_notes) && <div className={s.campo}><div><label htmlFor="pieza-notas">Notas de revisión</label></div>{dirige ? <TextoConMenciones id="pieza-notas" campo={cajaNotas} team={team} claro={isLight} onPersona={(id) => setNombradas((l) => [...l, id])} rows={2} className={p.detalles} style={{ minHeight: "4rem" }} value={notas} maxLength={500} placeholder="Qué falta o qué cambiar. Con @ etiquetas a alguien." onValor={setNotas} onBlur={() => void guardar()} /> : <p className={p.leeDetalles} translate="no"><TextWithMentions text={x.review_notes || ""} team={team} isLight={isLight} /></p>}</div>}
-      {(x.status === "aprobado" || x.status === "publicado") && puestas.length > 0 && <div className={s.campo}><div><label htmlFor="pieza-enlace">Enlace de la publicación</label>{x.published_url && <a href={x.published_url} target="_blank" rel="noopener noreferrer"><ExternalLink /> Ver</a>}</div><input id="pieza-enlace" type="url" value={enlace} placeholder="https://" onChange={(e) => setEnlace(e.target.value)} onBlur={() => void guardar()} /></div>}
+      {(dirige || x.review_notes) && <div className={s.campo} data-lugar="solicitud"><div><label htmlFor="pieza-notas">Notas de revisión</label></div>{dirige ? <TextoConMenciones id="pieza-notas" campo={cajaNotas} team={team} claro={isLight} onPersona={(id) => setNombradas((l) => [...l, id])} rows={2} className={p.detalles} style={{ minHeight: "4rem" }} value={notas} maxLength={500} placeholder="Qué falta o qué cambiar. Con @ etiquetas a alguien." onValor={setNotas} onBlur={() => void guardar()} /> : <p className={p.leeDetalles} translate="no"><TextWithMentions text={x.review_notes || ""} team={team} isLight={isLight} /></p>}</div>}
+      {(x.status === "aprobado" || x.status === "publicado") && puestas.length > 0 && <div className={s.campo} data-lugar="enlace"><div><label htmlFor="pieza-enlace">Enlace de la publicación</label>{x.published_url && <a href={x.published_url} target="_blank" rel="noopener noreferrer"><ExternalLink /> Ver</a>}</div><input id="pieza-enlace" type="url" value={enlace} placeholder="https://" onChange={(e) => setEnlace(e.target.value)} onBlur={() => void guardar()} /></div>}
       <HistorialPieza id={x.id} version={`${x.updated_at}|${(x.assets || []).map((a) => a.notes || 0).join()}|${revisadas}`} />
     </div>,
     document.body,
