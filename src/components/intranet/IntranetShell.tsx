@@ -124,6 +124,7 @@ import BackupsSection from "./BackupsSection";
 import PermissionsSection from "./PermissionsSection";
 import UsersSection from "./UsersSection";
 import GuestBanner from "./GuestBanner";
+import RescueNotice from "./RescueNotice";
 import SignageSection from "./SignageSection";
 import PhonesSection from "./PhonesSection";
 
@@ -920,6 +921,7 @@ export default function IntranetShell() {
                   Cancelar y volver al inicio de sesión
                 </button>
               </div>
+              <Link href="/rescate" className={`block text-xs underline ${muted}`}>¿Seguridad informática perdió sus equipos?</Link>
             </div>
           ) : (
           <form
@@ -1000,6 +1002,7 @@ export default function IntranetShell() {
               {loginLoading && <Loader2 className="w-4 h-4 animate-spin" />}
               {loginLoading ? "Ingresando..." : "Entrar a la Intranet"}
             </button>
+            {loginError && <Link href="/rescate" className={`block text-center text-xs underline ${muted}`}>¿Seguridad informática perdió el acceso?</Link>}
 
             {!installedApp && (
               <div className="pt-2 text-center">
@@ -1438,6 +1441,7 @@ export default function IntranetShell() {
             />
           </div>
           {isGuestMode() && <GuestBanner isLight={isLight} onRefresh={() => void handlePullRefresh()} />}
+          {!isGuestMode() && user.isTop && <RescueNotice isLight={isLight} seccion={activeSection} />}
           {activeSection === "overview" && !isGuestMode() && <AppInstallCard isLight={isLight} />}
           {activeSection === "overview" && (
             <OverviewSection

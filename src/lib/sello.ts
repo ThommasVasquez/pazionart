@@ -18,6 +18,18 @@ export interface Cerradura {
   passIter: number;
   /** Llave de la contraseña, envuelta con la contraseña. */
   passPriv: string;
+  /** Rescate con Intranet®: las dos llaves, cerradas para ENERGYSOFTmedia®. */
+  rescate?: Rescate;
+}
+
+export interface Rescate {
+  /** Partes públicas de la llave de Intranet®: para cerrar y para comprobar su firma. */
+  pub: string;
+  firma: string;
+  /** Las partes privadas, envueltas con la clave maestra que solo tiene ENERGYSOFTmedia®. */
+  caja: string;
+  equipo: string;
+  clave: string;
 }
 
 export interface Entrada {
@@ -106,7 +118,9 @@ function nuevoCodigo() {
   return [...azar(32)].map((n) => ABC[n & 31]).join("").replace(/(.{4})(?=.)/g, "$1-");
 }
 
-export async function cerraduraDeClave(clave: string, iter = ITERACIONES): Promise<Pick<Cerradura, "passPub" | "passSalt" | "passIter" | "passPriv">> {
+type ParteClave = Pick<Cerradura, "passPub" | "passSalt" | "passIter" | "passPriv">;
+/** Con `rescatePub`, la llave nueva queda también al alcance del rescate de Intranet®. */
+export async function cerraduraDeClave(clave: string, iter = ITERACIONES, rescatePub?: string): Promise<ParteClave & { rescateClave?: string }> {
   const par = await crypto.subtle.generateKey(EC, true, ["deriveBits"]);
   const salt = azar(16);
   const priv = new Uint8Array(await crypto.subtle.exportKey("pkcs8", par.privateKey));
@@ -115,6 +129,7 @@ export async function cerraduraDeClave(clave: string, iter = ITERACIONES): Promi
     passSalt: aB64(salt),
     passIter: iter,
     passPriv: await cerrar(await llaveDeClave(clave, salt, iter), priv, "pz-clave"),
+    ...(rescatePub ? { rescateClave: await cerrarPara(rescatePub, priv, "pz-rescate-clave") } : {}),
   };
 }
 
@@ -142,12 +157,114 @@ export async function recuperarEquipo(cerradura: Cerradura, codigo: string): Pro
   }
 }
 
-async function abrirClave(cerradura: Cerradura, clave: string): Promise<CryptoKey> {
+async function clavePrivada(cerradura: Cerradura, clave: string): Promise<Bytes> {
   try {
-    return await privada(await abrir(await llaveDeClave(clave, deB64(cerradura.passSalt), cerradura.passIter), cerradura.passPriv, "pz-clave"));
+    return await abrir(await llaveDeClave(clave, deB64(cerradura.passSalt), cerradura.passIter), cerradura.passPriv, "pz-clave");
   } catch {
     throw new ErrorCopia("clave", "La contraseña de las copias no es correcta.");
   }
+}
+const abrirClave = async (cerradura: Cerradura, clave: string) => privada(await clavePrivada(cerradura, clave));
+
+// ---------- Rescate con Intranet® ----------
+// ENERGYSOFTmedia® guarda una clave maestra. Con ella, y solo con ella, se abren las dos llaves de Pazionart y se firma
+// la aprobación. El servidor comprueba la firma, pero no puede aprobar ni abrir nada.
+
+const FIRMA = { name: "ECDSA", namedCurve: "P-256" } as const;
+const SHA_FIRMA = { name: "ECDSA", hash: "SHA-256" } as const;
+const llaveMaestra = (codigo: string) => hkdf(enc.encode(limpiarCodigo(codigo)), new Uint8Array(32), "pz-intranet");
+const cruda = async (k: CryptoKey) => aB64(new Uint8Array((await crypto.subtle.exportKey("raw", k)) as ArrayBuffer));
+
+/** Cierra algo para quien tenga la llave privada de `pub`. */
+export async function cerrarPara(pub: string, data: Bytes, uso: string): Promise<string> {
+  const par = (await crypto.subtle.generateKey(EC, true, ["deriveBits"])) as CryptoKeyPair;
+  const eph = await cruda(par.publicKey);
+  const key = await hkdf(await comun(par.privateKey, await publica(pub)), new Uint8Array(32), [uso, eph, pub].join("|"));
+  return `${eph}.${await cerrar(key, data, uso)}`;
+}
+export async function abrirPara(priv: CryptoKey, pub: string, caja: string, uso: string): Promise<Bytes> {
+  const [eph, dato] = caja.split(".");
+  return abrir(await hkdf(await comun(priv, await publica(eph)), new Uint8Array(32), [uso, eph, pub].join("|")), dato, uso);
+}
+
+/** La llave de Intranet®. El código es la clave maestra: se muestra una sola vez y no se guarda en ninguna parte. */
+export async function crearLlaveIntranet() {
+  const dh = await crypto.subtle.generateKey(EC, true, ["deriveBits"]);
+  const fi = await crypto.subtle.generateKey(FIRMA, true, ["sign", "verify"]);
+  const maestra = nuevoCodigo();
+  const priv = async (k: CryptoKey) => aB64(new Uint8Array(await crypto.subtle.exportKey("pkcs8", k)));
+  const caja = await cerrar(await llaveMaestra(maestra), enc.encode(JSON.stringify({ dh: await priv(dh.privateKey), fi: await priv(fi.privateKey) })), "pz-intranet");
+  return { maestra, pub: await cruda(dh.publicKey), firma: await cruda(fi.publicKey), caja };
+}
+
+/** Deja las dos llaves al alcance de Intranet®. Pide el código de recuperación porque la del equipo no se puede exportar. */
+export async function prepararRescate(c: Cerradura, codigo: string, clave: string, k: { pub: string; firma: string; caja: string }): Promise<Rescate> {
+  let equipo: Bytes;
+  try {
+    equipo = await abrir(await llaveDeCodigo(codigo), c.recovery, "pz-recuperacion");
+  } catch {
+    throw new ErrorCopia("codigo", "El código de recuperación no es correcto.");
+  }
+  const rescate = {
+    pub: k.pub,
+    firma: k.firma,
+    caja: k.caja,
+    equipo: await cerrarPara(k.pub, equipo, "pz-rescate-equipo"),
+    clave: await cerrarPara(k.pub, await clavePrivada(c, clave), "pz-rescate-clave"),
+  };
+  equipo.fill(0);
+  return rescate;
+}
+
+export interface LlaveIntranet {
+  dh: CryptoKey;
+  fi: CryptoKey;
+}
+export async function abrirLlaveIntranet(caja: string, maestra: string): Promise<LlaveIntranet> {
+  try {
+    const j = JSON.parse(dec.decode(await abrir(await llaveMaestra(maestra), caja, "pz-intranet"))) as { dh: string; fi: string };
+    return { dh: await privada(deB64(j.dh)), fi: await crypto.subtle.importKey("pkcs8", deB64(j.fi), FIRMA, false, ["sign"]) };
+  } catch {
+    throw new ErrorCopia("codigo", "La clave maestra no es correcta.");
+  }
+}
+export const firmar = async (k: LlaveIntranet, texto: string) => aB64(new Uint8Array(await crypto.subtle.sign(SHA_FIRMA, k.fi, enc.encode(texto))));
+export async function firmaValida(pub: string, texto: string, firma: string): Promise<boolean> {
+  try {
+    return await crypto.subtle.verify(SHA_FIRMA, await crypto.subtle.importKey("raw", deB64(pub), FIRMA, false, ["verify"]), deB64(firma), enc.encode(texto));
+  } catch {
+    return false;
+  }
+}
+/** Número de la solicitud: sale de la llave de quien pide. Si alguien la cambiara en el camino, el número no coincidiría. */
+export async function numeroDe(pub: string): Promise<string> {
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", deB64(pub)));
+  return [...h.slice(0, 10)].map((n) => ABC[n & 31]).join("").replace(/^(.{5})/, "$1-");
+}
+/** Intranet® abre las dos llaves y las vuelve a cerrar solo para el equipo que pidió el rescate. */
+export async function entregar(k: LlaveIntranet, r: Rescate, para: string): Promise<string> {
+  const [equipo, clave] = [await abrirPara(k.dh, r.pub, r.equipo, "pz-rescate-equipo"), await abrirPara(k.dh, r.pub, r.clave, "pz-rescate-clave")];
+  return cerrarPara(para, enc.encode(JSON.stringify({ equipo: aB64(equipo), clave: aB64(clave) })), "pz-entrega");
+}
+export const nuevoPar = async () => {
+  const par = await crypto.subtle.generateKey(EC, false, ["deriveBits"]);
+  return { priv: par.privateKey, pub: await cruda(par.publicKey) };
+};
+/** El equipo nuevo recibe las llaves, les pone contraseña y código nuevos y responde el reto del servidor. */
+export async function recibir(c: Cerradura, entrega: string, priv: CryptoKey, pub: string, reto: Envoltura, clave: string, iter = ITERACIONES) {
+  const j = JSON.parse(dec.decode(await abrirPara(priv, pub, entrega, "pz-entrega"))) as { equipo: string; clave: string };
+  const equipo = await privada(deB64(j.equipo));
+  const respuesta = dec.decode(await desenvolver(c, reto, equipo, await privada(deB64(j.clave))));
+  const salt = azar(16);
+  const codigo = nuevoCodigo();
+  const cerradura: Cerradura = {
+    ...c,
+    recovery: await cerrar(await llaveDeCodigo(codigo), deB64(j.equipo), "pz-recuperacion"),
+    passSalt: aB64(salt),
+    passIter: iter,
+    passPriv: await cerrar(await llaveDeClave(clave, salt, iter), deB64(j.clave), "pz-clave"),
+  };
+  return { cerradura, equipo, codigo, respuesta };
 }
 
 // ---------- Envolver con los dos secretos ----------
@@ -308,10 +425,17 @@ export class Copia {
     this.info = info;
   }
 
-  /** Necesita la llave del equipo y la contraseña con la que se hizo esa copia. */
-  static async abrir(f: Blob, equipo: CryptoKey, clave: string): Promise<Copia> {
+  /**
+   * Necesita la llave del equipo y la contraseña con la que se hizo esa copia. Después de un rescate la contraseña es
+   * otra pero la llave de fondo es la misma: con `hoy` (la cerradura actual) también abre con la nueva.
+   */
+  static async abrir(f: Blob, equipo: CryptoKey, clave: string, hoy?: Cerradura): Promise<Copia> {
     const { todo, cab } = await leerInicio(f);
-    const dek = await desenvolver(cab.cerradura, cab.sobre, equipo, await abrirClave(cab.cerradura, clave));
+    const kClave = await abrirClave(cab.cerradura, clave).catch((e) => {
+      if (hoy && hoy.passPub === cab.cerradura.passPub && hoy.passPriv !== cab.cerradura.passPriv) return abrirClave(hoy, clave);
+      throw e;
+    });
+    const dek = await desenvolver(cab.cerradura, cab.sobre, equipo, kClave);
     const c = new Copia(f, await aes(dek), new Uint8Array(await crypto.subtle.digest("SHA-256", todo)), cab.info);
     dek.fill(0);
     const cola = await leer(f, f.size - COLA, f.size);

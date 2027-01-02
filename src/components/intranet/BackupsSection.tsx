@@ -1,10 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { AlertTriangle, Check, Copy, DatabaseBackup, Download, FileLock2, KeyRound, Laptop, Loader2, LockKeyhole, Printer, RotateCcw, ShieldCheck } from "lucide-react";
+import { AlertTriangle, Check, Copy, DatabaseBackup, Download, FileLock2, KeyRound, Laptop, Loader2, LifeBuoy, LockKeyhole, Printer, RotateCcw, ShieldCheck } from "lucide-react";
 import { formatDateTimeBogota, getTodayBogota, intranetFetch } from "@/lib/intranet";
-import { CLAVE_MINIMA, Copia, ErrorCopia, cerraduraDeClave, crearCerradura, leerCabecera, recuperarEquipo, type Cerradura } from "@/lib/sello";
-import { bajar, borrarLlave, elegirDestino, guardarLlave, leerLlave, pedir, responder, restaurar, resumir, type Alcance, type Resultado } from "@/lib/copias";
+import { CLAVE_MINIMA, Copia, ErrorCopia, cerraduraDeClave, crearCerradura, crearLlaveIntranet, leerCabecera, prepararRescate, recuperarEquipo, type Cerradura, type Rescate } from "@/lib/sello";
+import { bajar, borrarLlave, elegirDestino, guardarLlave, leerLlave, imprimirCodigo, pedir, responder, restaurar, resumir, type Alcance, type Resultado } from "@/lib/copias";
 
 interface Item {
   name: string;
@@ -131,7 +131,8 @@ export default function BackupsSection({ isLight }: { isLight: boolean }) {
           </div>
           <div className={card}>
             <p className="text-base font-semibold">¿Perdiste también el código?</p>
-            <p className={`text-sm mt-2 ${muted}`}>Puedes reconocer este equipo con una llave nueva. Las copias que ya existen no se podrán volver a abrir; las nuevas, sí.</p>
+            <p className={`text-sm mt-2 ${muted}`}>{dev.lock.rescate ? "Pide el rescate: Intranet® comprueba que la solicitud sea legítima y, 24 horas después, este equipo recibe la llave. Las copias que ya existen se siguen abriendo." : "Puedes reconocer este equipo con una llave nueva. Las copias que ya existen no se podrán volver a abrir; las nuevas, sí."}</p>
+            {dev.lock.rescate && <a href="/rescate" className={`${FUERTE} mt-4 mr-2`}><LifeBuoy className="w-4 h-4" /> Pedir el rescate a Intranet®</a>}
             {vista === "reset" ? (
               <div className="mt-4"><Reconocer {...{ card: "", muted, field, estado, ocupado }} reset onListo={(t) => { setVista(null); setAviso(t); void cargar(); }} /></div>
             ) : (
@@ -161,7 +162,7 @@ export default function BackupsSection({ isLight }: { isLight: boolean }) {
                     const permiso = await responder(dev.lock, llave, clave);
                     const total = estado.bytes + 3e6;
                     const archivo = await bajar("completa", permiso, nombre, destino, (n) => setAvance({ paso: "Guardando la copia", pct: Math.min(99, Math.round((n / total) * 100)) }));
-                    const c = await Copia.abrir(archivo, llave, clave);
+                    const c = await Copia.abrir(archivo, llave, clave, dev.lock);
                     await c.comprobar((h, t) => setAvance({ paso: "Comprobando la copia", pct: Math.round((h / t) * 100) }));
                     const r = resumir(c);
                     await pedir("completa/lista", permiso, "POST", { rows: r.filas, files: r.archivos });
@@ -177,6 +178,8 @@ export default function BackupsSection({ isLight }: { isLight: boolean }) {
             <Restaurar {...{ card, muted, field, dev, llave, ocupado, setAvance, setError }} onListo={() => void cargar()} />
           </div>
 
+          <RescateIntranet {...{ card, muted, field, ocupado }} lock={dev.lock} permisoCon={(clave) => responder(dev.lock, llave, clave)} correr={correr} />
+
           <div className="grid gap-4 xl:grid-cols-[1fr_380px] items-start">
             <Guardadas {...{ card, muted, field, estado, sinCifrar, ocupado }} permisoCon={(clave) => responder(dev.lock, llave, clave)} correr={correr} avanzar={setAvance} />
             <div className={card}>
@@ -188,7 +191,7 @@ export default function BackupsSection({ isLight }: { isLight: boolean }) {
                 <CambiarClave {...{ field, muted, ocupado }} onCancelar={() => setVista(null)} onCambiar={async (actual, nueva) => {
                   const ok = await correr("Cambiando la contraseña", async () => {
                     const permiso = await responder(dev.lock, llave, actual);
-                    await pedir("clave", permiso, "PUT", await cerraduraDeClave(nueva));
+                    await pedir("clave", permiso, "PUT", await cerraduraDeClave(nueva, undefined, dev.lock.rescate?.pub));
                     return "Contraseña cambiada. Las copias anteriores siguen abriendo con la de antes.";
                   });
                   if (ok) setVista(null);
@@ -290,21 +293,7 @@ function Reconocer({ card, muted, field, estado, ocupado, reset = false, onListo
     }
   };
   const imprimir = () => {
-    const w = window.open("", "_blank", "width=720,height=520");
-    if (!w || !nueva) return;
-    w.document.title = "Código de recuperación";
-    w.document.body.style.cssText = "font:16px/1.5 system-ui;padding:48px;color:#1A2219";
-    for (const [tag, t, css] of [
-      ["h1", "Código de recuperación de las copias", "font-size:22px"],
-      ["p", nueva.codigo, "font:600 22px ui-monospace,monospace;letter-spacing:.04em"],
-      ["p", "Intranet de Pazionart. Sirve para pasar la llave de las copias a otro equipo, junto con la contraseña. Guárdalo en un lugar seguro, aparte de la contraseña.", ""],
-    ]) {
-      const el = w.document.createElement(tag);
-      el.textContent = t;
-      el.style.cssText = css;
-      w.document.body.append(el);
-    }
-    w.print();
+    if (nueva) imprimirCodigo("Código de recuperación de las copias", nueva.codigo, "Intranet de Pazionart. Sirve para pasar la llave de las copias a otro equipo, junto con la contraseña. Guárdalo en un lugar seguro, aparte de la contraseña.");
   };
 
   const puntos: [ReactNode, string, string][] = [
@@ -351,6 +340,78 @@ function Reconocer({ card, muted, field, estado, ocupado, reset = false, onListo
           <Campo label="Tu contraseña de la intranet" type="password" autoComplete="current-password" value={cuenta} onChange={(e) => setCuenta(e.target.value)} className={field} />
           {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
           <button disabled={espera || final !== nueva.codigo.slice(-4) || !cuenta} className={FUERTE}>{espera && <Loader2 className="w-4 h-4 animate-spin" />} Reconocer este equipo</button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+/** Si se pierden los equipos: Intranet® (ENERGYSOFTmedia®) guarda una clave maestra con la que aprueba el rescate. */
+function RescateIntranet({ card, muted, field, ocupado, lock, permisoCon, correr }: {
+  card: string; muted: string; field: string; ocupado: boolean; lock: Cerradura;
+  permisoCon: (clave: string) => Promise<string>;
+  correr: (paso: string, f: () => Promise<string | void>) => Promise<boolean>;
+}) {
+  const [abierto, setAbierto] = useState(false);
+  const [codigo, setCodigo] = useState("");
+  const [clave, setClave] = useState("");
+  const [lista, setLista] = useState<{ maestra: string; rescate: Rescate; permiso: string } | null>(null);
+  const [final, setFinal] = useState("");
+  const activo = Boolean(lock.rescate);
+  const cerrar = () => {
+    setAbierto(false);
+    setLista(null);
+    setCodigo("");
+    setClave("");
+    setFinal("");
+  };
+  return (
+    <div className={`${card} ${activo ? "" : "border-amber-500/50"}`}>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 max-w-3xl">
+          <p className="text-base font-semibold flex items-center gap-2"><LifeBuoy className="w-4 h-4 text-[#8D996E]" /> Rescate con Intranet®</p>
+          <p className={`text-sm mt-2 ${muted}`}>
+            {activo
+              ? "Activo. Si te roban o pierdes los equipos, pide el rescate en pazionart.com/rescate desde cualquier otro. Intranet® comprueba que la solicitud sea legítima y, 24 horas después, recuperas la intranet y las copias."
+              : "Sin activar: si te roban los equipos, no podrías entrar a la intranet ni abrir las copias. Actívalo para que Intranet® pueda devolverte el acceso después de comprobar que la solicitud es legítima."}
+          </p>
+        </div>
+        {!abierto && <button type="button" disabled={ocupado} onClick={() => setAbierto(true)} className={activo ? SUAVE : FUERTE}>{activo ? "Cambiar la clave maestra" : "Activar el rescate"}</button>}
+      </div>
+      {abierto && !lista && (
+        <form className="mt-4 space-y-3 max-w-md" onSubmit={(e) => {
+          e.preventDefault();
+          void correr("Preparando el rescate", async () => {
+            const permiso = await permisoCon(clave);
+            const k = await crearLlaveIntranet();
+            setLista({ maestra: k.maestra, permiso, rescate: await prepararRescate(lock, codigo, clave, k) });
+          });
+        }}>
+          <Campo label="Código de recuperación" autoComplete="off" spellCheck={false} value={codigo} onChange={(e) => setCodigo(e.target.value)} className={`${field} font-mono`} />
+          <Campo label="Contraseña de las copias" type="password" autoComplete="off" value={clave} onChange={(e) => setClave(e.target.value)} className={field} />
+          <div className="flex flex-wrap gap-2">
+            <button disabled={ocupado || !codigo || !clave} className={FUERTE}>Continuar</button>
+            <button type="button" disabled={ocupado} onClick={cerrar} className={SUAVE}>Cancelar</button>
+          </div>
+        </form>
+      )}
+      {lista && (
+        <form className="mt-4 space-y-3 max-w-xl" onSubmit={(e) => {
+          e.preventDefault();
+          void correr("Activando el rescate", async () => {
+            await pedir("rescate", lista.permiso, "POST", { rescate: lista.rescate });
+            return "Rescate con Intranet® activado.";
+          }).then((ok) => ok && cerrar());
+        }}>
+          <p className="text-sm font-semibold">Clave maestra de Intranet®</p>
+          <p className={`text-sm ${muted}`}>La guarda ENERGYSOFTmedia®, nunca en tu laptop ni en tu celular: si se va con el robo, no hay rescate. Se muestra una sola vez. Quien la tenga puede aprobar solicitudes.</p>
+          <p className="font-mono text-base sm:text-lg font-semibold tracking-wide p-4 rounded-xl border border-[#A45D41]/40 bg-[#A45D41]/8 break-words" data-no-i18n>{lista.maestra}</p>
+          <button type="button" onClick={() => imprimirCodigo("Clave maestra de Intranet®", lista.maestra, "Solo para ENERGYSOFTmedia®. Aprueba el rescate de Seguridad informática de Pazionart en pazionart.com/rescate/intranet. Guárdala bajo llave, lejos de los equipos de Pazionart.")} className={SUAVE}><Printer className="w-4 h-4" /> Imprimir</button>
+          <Campo label="Escribe los últimos cuatro caracteres de la clave" autoComplete="off" spellCheck={false} maxLength={4} value={final} onChange={(e) => setFinal(e.target.value.toUpperCase())} className={`${field} font-mono`} />
+          <div className="flex flex-wrap gap-2">
+            <button disabled={ocupado || final !== lista.maestra.slice(-4)} className={FUERTE}>Activar</button>
+            <button type="button" disabled={ocupado} onClick={cerrar} className={SUAVE}>Cancelar</button>
+          </div>
         </form>
       )}
     </div>
@@ -452,7 +513,7 @@ function Restaurar({ card, muted, field, dev, llave, ocupado, setAvance, setErro
   };
   const abrir = () => tarea("Abriendo la copia", async () => {
     const k = otroEquipo && codigo ? await recuperarEquipo((await leerCabecera(archivo!)).cerradura, codigo) : llave;
-    const c = await Copia.abrir(archivo!, k, clave);
+    const c = await Copia.abrir(archivo!, k, clave, dev.lock);
     await c.comprobar((h, t) => setAvance({ paso: "Comprobando la copia", pct: t ? Math.round((h / t) * 100) : 100 }));
     setAlcance(c.info.tipo === "completa" ? "todo" : "datos");
     setCopia(c);
