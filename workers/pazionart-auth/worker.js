@@ -7030,6 +7030,45 @@ var worker_default = {
           return json({ ok: true, meeting: { ...out(m, people, guests), acta: safeJsonParse(m.acta_json, null), transcript: lines.slice(0, 5e3) } }, 200, cors);
         }
 
+        // Cambiar una reunión programada, mientras no se haya iniciado.
+        if (!sub && request.method === "PATCH") {
+          if (m.created_by !== authUser.id && !oversight) return json({ ok: false, error: "Solo quien programó la reunión o Dirección pueden cambiarla." }, 403, cors);
+          if (m.status !== "scheduled") return json({ ok: false, error: "Esta reunión ya se inició; no se puede cambiar." }, 409, cors);
+          if (!termsOk) return termsError();
+          const body = await request.json().catch(() => null) || {};
+          const title = "title" in body ? String(body.title || "").replace(/\s+/g, " ").trim().slice(0, 100) || m.title : m.title;
+          const kind = body.kind === "audio" || body.kind === "video" ? body.kind : m.kind;
+          let scheduledAt = m.scheduled_at;
+          if ("scheduledAt" in body && Date.parse(String(body.scheduledAt || "")) !== Date.parse(m.scheduled_at || "")) {
+            const ms = Date.parse(String(body.scheduledAt || ""));
+            if (!(ms > Date.now())) return json({ ok: false, error: "Elige una fecha y hora futura para programar la reunión." }, 400, cors);
+            scheduledAt = new Date(ms).toISOString();
+          }
+          const before = invitedOf(m);
+          const invited = "invite" in body ? Array.isArray(body.invite) ? [...new Set(body.invite.map(String))].filter((id) => id !== m.created_by).slice(0, 60) : null : before;
+          if (invited && !invited.length && !m.guest_key) return json({ ok: false, error: "Invita al menos a una persona." }, 400, cors);
+          const plannedMinutes = "plannedMinutes" in body ? +body.plannedMinutes > 0 ? Math.min(600, Math.round(+body.plannedMinutes)) : null : m.planned_minutes;
+          const agenda = normalizeAgenda("agenda" in body ? body.agenda : safeJsonParse(m.agenda_json, []));
+          const moved = scheduledAt !== m.scheduled_at;
+          // Con otra hora, el recordatorio vuelve a salir.
+          const done = await env.DB.prepare("UPDATE meetings SET title = ?, kind = ?, invited = ?, scheduled_at = ?, planned_minutes = ?, agenda_json = ?, reminded_at = CASE WHEN ? THEN NULL ELSE reminded_at END, updated_at = ? WHERE id = ? AND status = 'scheduled'").bind(title, kind, invited ? JSON.stringify(invited) : null, scheduledAt, plannedMinutes, agenda.length ? JSON.stringify(agenda) : null, moved ? 1 : 0, nowIso, m.id).run();
+          if (!done.meta?.changes) return json({ ok: false, error: "Esta reunión ya se inició; no se puede cambiar." }, 409, cors);
+          const all = !before || !invited ? ((await env.DB.prepare("SELECT id FROM users WHERE disabled = 0").all()).results || []).map((u) => u.id) : [];
+          const had = new Set([m.created_by, ...before || all]), has = new Set([m.created_by, ...invited || all]);
+          const who = authUser.name || "Alguien";
+          const when = (iso) => iso ? new Date(Date.parse(iso) - 5 * 36e5).toISOString().slice(0, 16).replace("T", " ") : "sin fecha";
+          const line = "«" + title + "» · " + when(scheduledAt) + " (hora Colombia)";
+          const notices = [notifyUsers(env, authUser, [...has].filter((id) => !had.has(id)), { kind: "meeting", title: who + " te invitó a una reunión", body: line, section: "meetings", refId: m.id })];
+          // A quien ya estaba solo se le avisa de lo que le cambia los planes: hora, tema o tipo.
+          if (moved || title !== m.title || kind !== m.kind) notices.push(notifyUsers(env, authUser, [...has].filter((id) => had.has(id)), { kind: "meeting", title: who + (moved ? " cambió la hora de una reunión" : " cambió una reunión programada"), body: moved ? line + " · Antes: " + when(m.scheduled_at) : line, section: "meetings", refId: m.id }));
+          notices.push(notifyUsers(env, authUser, [...had].filter((id) => !has.has(id)), { kind: "meeting", title: "Ya no estás en una reunión programada", body: "«" + m.title + "» · " + when(m.scheduled_at) + " (hora Colombia)", section: "meetings" }));
+          const job = Promise.all(notices.map((n) => n.catch(() => 0)));
+          if (env.__ctx?.waitUntil) env.__ctx.waitUntil(job);
+          else await job;
+          await logAudit(env, authUser, { action: "meeting_edit", category: "messages", targetLabel: title, details: "Cambió una reunión programada" + (moved ? ": de " + when(m.scheduled_at) + " a " + when(scheduledAt) : "") });
+          return json({ ok: true }, 200, cors);
+        }
+
         // Enlace para personas sin cuenta: lo crea (o lo vuelve a mostrar) y lo desactiva quien abri\xF3 la reuni\xF3n o Direcci\xF3n.
         if (sub === "/guest-link" && (request.method === "POST" || request.method === "DELETE")) {
           if (m.created_by !== authUser.id && !oversight) return json({ ok: false, error: "Solo quien abri\xF3 la reuni\xF3n o Direcci\xF3n pueden invitar visitantes." }, 403, cors);

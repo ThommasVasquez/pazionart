@@ -16,6 +16,7 @@ import {
   Gavel,
   Link2,
   Loader2,
+  Pencil,
   PhoneCall,
   Play,
   Plus,
@@ -38,6 +39,7 @@ import GuestInvite from "./GuestInvite";
 const OPEN_KEY = "pz_meeting_open";
 
 const STATUS: Record<string, string> = {
+  scheduled: "Programada",
   waiting: "Abierta",
   live: "En curso",
   processing: "Preparando el acta…",
@@ -48,6 +50,8 @@ const STATUS: Record<string, string> = {
 };
 
 const when = (iso: string) => new Date(iso).toLocaleString("es-CO", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "America/Bogota" });
+/** Para el campo de fecha y hora, en la hora de este equipo. */
+const localInput = (iso: string) => new Date(Date.parse(iso) - new Date(iso).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 const minutes = (a: string | null, b: string | null) => (a && b ? Math.max(1, Math.round((Date.parse(b) - Date.parse(a)) / 60000)) : null);
 
 /** A quién se invitó, en una línea. */
@@ -60,6 +64,7 @@ export default function MeetingsSection({ user, isLight }: { user: PazionartUser
   const [data, setData] = useState<MeetingsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<Meeting | null>(null);
   // Enlace para visitantes: de qué reunión y si después se entra (recién abierta).
   const [share, setShare] = useState<{ id: string; enter: boolean } | null>(null);
   // Al llegar desde un aviso, se abre esa reunión y, si sigue abierta, se pide entrar.
@@ -109,7 +114,7 @@ export default function MeetingsSection({ user, isLight }: { user: PazionartUser
   const byId = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
   const nameOf = (id: string) => (id === user.id ? "Tú" : byId.get(id)?.name || "Alguien");
   const live = (data?.meetings || []).filter((m) => m.open);
-  const scheduled = (data?.meetings || []).filter((m) => m.status === "scheduled");
+  const scheduled = (data?.meetings || []).filter((m) => m.status === "scheduled").sort((a, b) => (a.scheduledAt || "").localeCompare(b.scheduledAt || ""));
   const past = (data?.meetings || []).filter((m) => !m.open && m.status !== "scheduled");
 
   const startScheduled = async (id: string) => {
@@ -221,7 +226,7 @@ export default function MeetingsSection({ user, isLight }: { user: PazionartUser
                 <span className="w-10 h-10 rounded-xl flex items-center justify-center bg-[#8D996E]/20 text-[#8D996E]">
                   <CalendarClock className="w-5 h-5" />
                 </span>
-                <div className="flex-1 min-w-0">
+                <div className="flex-1 min-w-[160px]">
                   <p className="truncate text-sm font-semibold"><Bold text={m.title} /></p>
                   <p className={`text-[11px] ${t.muted}`}>
                     {m.scheduledAt ? when(m.scheduledAt) : "Sin fecha"}
@@ -230,6 +235,11 @@ export default function MeetingsSection({ user, isLight }: { user: PazionartUser
                     {` · ${audience(m)}`}
                   </p>
                 </div>
+                {m.canManage && (
+                  <button type="button" onClick={() => setEditing(m)} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer ${t.chip}`}>
+                    <Pencil className="w-4 h-4" /> Editar
+                  </button>
+                )}
                 {m.canManage && <InviteButton t={t} onClick={() => setShare({ id: m.id, enter: false })} />}
                 {m.canManage ? (
                   <button type="button" onClick={() => void startScheduled(m.id)} className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold cursor-pointer ${t.primary}`}>
@@ -291,6 +301,19 @@ export default function MeetingsSection({ user, isLight }: { user: PazionartUser
           }}
         />
       )}
+      {editing && data && (
+        <NewMeetingDialog
+          key={editing.id}
+          meeting={editing}
+          people={people.filter((p) => p.id !== editing.createdBy)}
+          isLight={isLight}
+          onClose={() => setEditing(null)}
+          onCreated={() => {
+            setEditing(null);
+            void refresh();
+          }}
+        />
+      )}
       {share && (
         <GuestInvite
           key={share.id}
@@ -337,31 +360,35 @@ function StatusChip({ m, isLight }: { m: Meeting; isLight: boolean }) {
   return <span className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-semibold ${cls}`}>{STATUS[m.status] || m.status}</span>;
 }
 
+/** Abrir o programar una reunión; con `meeting`, cambiar una ya programada. */
 function NewMeetingDialog({
+  meeting,
   people,
   isLight,
   onClose,
   onCreated,
 }: {
+  meeting?: Meeting;
   people: MeetingsResponse["people"];
   isLight: boolean;
   onClose: () => void;
   onCreated: (id: string, scheduled: boolean, withGuests: boolean) => void;
 }) {
   const t = chatTheme(isLight);
-  const [title, setTitle] = useState("");
-  const [kind, setKind] = useState<MeetingKind>("video");
-  const [everyone, setEveryone] = useState(false);
-  const [picked, setPicked] = useState<string[]>([]);
-  const [guests, setGuests] = useState(false);
+  const [title, setTitle] = useState(meeting?.title || "");
+  const [kind, setKind] = useState<MeetingKind>(meeting?.kind || "video");
+  const [everyone, setEveryone] = useState(Boolean(meeting && !meeting.invited));
+  const [picked, setPicked] = useState<string[]>(() => (meeting?.invited || []).filter((id) => people.some((p) => p.id === id)));
+  const [guests, setGuests] = useState(Boolean(meeting?.guestLink));
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [scheduleLater, setScheduleLater] = useState(false);
-  const [scheduledAt, setScheduledAt] = useState("");
-  const [freeTime, setFreeTime] = useState(false);
-  const [plannedMin, setPlannedMin] = useState("30");
-  const [agenda, setAgenda] = useState<AgendaItem[]>([]);
+  const [scheduleLater, setScheduleLater] = useState(Boolean(meeting));
+  const initialAt = meeting?.scheduledAt ? localInput(meeting.scheduledAt) : "";
+  const [scheduledAt, setScheduledAt] = useState(initialAt);
+  const [freeTime, setFreeTime] = useState(Boolean(meeting && !meeting.plannedMinutes));
+  const [plannedMin, setPlannedMin] = useState(String(meeting?.plannedMinutes || 30));
+  const [agenda, setAgenda] = useState<AgendaItem[]>(meeting?.agenda || []);
   const [aiBusy, setAiBusy] = useState(false);
   const shown = people.filter((p) => !q.trim() || `${p.name} ${p.jobTitle}`.toLowerCase().includes(q.trim().toLowerCase()));
   const toggle = (id: string) => setPicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
@@ -383,31 +410,37 @@ function NewMeetingDialog({
     setBusy(true);
     setError(null);
     try {
-      const schedIso = scheduleLater && scheduledAt ? new Date(scheduledAt).toISOString() : null;
-      if (scheduleLater && (!schedIso || Date.parse(schedIso) <= Date.now() + 3e4)) {
+      const same = Boolean(meeting) && scheduledAt === initialAt;
+      const schedIso = same ? meeting!.scheduledAt : scheduleLater && scheduledAt ? new Date(scheduledAt).toISOString() : null;
+      if (scheduleLater && !same && (!schedIso || Date.parse(schedIso) <= Date.now() + 3e4)) {
         setError("Elige una fecha y hora futura para programar la reunión.");
         setBusy(false);
+        return;
+      }
+      if (meeting) {
+        await meetingsApi.update(meeting.id, { title: title.trim(), kind, invite: everyone ? null : picked, scheduledAt: schedIso, plannedMinutes, agenda: cleanAgenda });
+        onCreated(meeting.id, true, false);
         return;
       }
       const r = await meetingsApi.create({ title: title.trim(), kind, invite: everyone ? null : picked, scheduledAt: schedIso, plannedMinutes, agenda: cleanAgenda, guests });
       onCreated(r.id, Boolean(r.scheduled), guests);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo abrir la reunión.");
+      setError(err instanceof Error ? err.message : meeting ? "No se pudo guardar la reunión." : "No se pudo abrir la reunión.");
       setBusy(false);
     }
   };
   const can = (everyone || picked.length > 0 || guests) && (!scheduleLater || Boolean(scheduledAt));
   return (
     <ChatModal
-      title="Nueva reunión"
+      title={meeting ? "Editar reunión" : "Nueva reunión"}
       isLight={isLight}
       onClose={onClose}
       wide
       footer={
         <div className="flex items-center gap-2">
-          <p className={`flex-1 text-xs ${t.muted}`}>{everyone ? "Se avisará a todo el equipo" : picked.length ? `${picked.length} invitados` : guests ? "Solo tú y tus visitantes" : "Elige a quién invitar"}{guests && (everyone || picked.length > 0) ? " + visitantes" : ""}</p>
+          <p className={`flex-1 text-xs ${t.muted}`}>{meeting ? "Se avisará a los invitados si cambia la hora, el tema o el tipo" : everyone ? "Se avisará a todo el equipo" : picked.length ? `${picked.length} invitados` : guests ? "Solo tú y tus visitantes" : "Elige a quién invitar"}{!meeting && guests && (everyone || picked.length > 0) ? " + visitantes" : ""}</p>
           <button type="button" disabled={!can || busy} onClick={() => void create()} className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold cursor-pointer disabled:opacity-50 ${t.primary}`}>
-            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : scheduleLater ? <CalendarClock className="w-4 h-4" /> : <Video className="w-4 h-4" />} {scheduleLater ? "Programar" : guests ? "Abrir" : "Abrir y entrar"}
+            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : meeting ? <Check className="w-4 h-4" /> : scheduleLater ? <CalendarClock className="w-4 h-4" /> : <Video className="w-4 h-4" />} {meeting ? "Guardar cambios" : scheduleLater ? "Programar" : guests ? "Abrir" : "Abrir y entrar"}
           </button>
         </div>
       }
@@ -444,7 +477,7 @@ function NewMeetingDialog({
       </div>
 
       <p className="mt-4 mb-1.5 text-xs font-semibold">¿Cuándo?</p>
-      <div className="grid grid-cols-2 gap-2">
+      {!meeting && <div className="grid grid-cols-2 gap-2">
         {(
           [
             [false, "Ahora"],
@@ -460,10 +493,11 @@ function NewMeetingDialog({
             {label}
           </button>
         ))}
-      </div>
+      </div>}
       {scheduleLater && (
         <input
           type="datetime-local"
+          aria-label="Fecha y hora"
           value={scheduledAt}
           onChange={(e) => setScheduledAt(e.target.value)}
           className={`mt-2 w-full px-3 py-2 rounded-xl border text-sm outline-none ${t.input}`}
@@ -527,8 +561,8 @@ function NewMeetingDialog({
         </button>
       </div>
 
-      <p className="mt-4 mb-1.5 text-xs font-semibold">Invitar</p>
-      <button
+      <p className="mt-4 mb-1.5 text-xs font-semibold">{meeting ? "Invitados" : "Invitar"}</p>
+      {!meeting && <button
         type="button"
         onClick={() => setGuests((v) => !v)}
         aria-pressed={guests}
@@ -540,7 +574,7 @@ function NewMeetingDialog({
           <span className={`block text-[11px] ${t.muted}`}>Te damos un enlace para enviarle; deja de servir al terminar la reunión.</span>
         </span>
         <span className={`w-5 h-5 shrink-0 rounded-md border flex items-center justify-center ${guests ? "bg-[#8D996E] border-[#8D996E] text-white" : t.line}`}>{guests && <Check className="w-3.5 h-3.5" />}</span>
-      </button>
+      </button>}
       <button
         type="button"
         onClick={() => setEveryone((v) => !v)}
@@ -678,8 +712,8 @@ function MeetingDetailView({
                   <Bold text={m.title} />
                 </p>
                 <p className={`text-xs ${t.muted}`}>
-                  {when(m.liveAt || m.startedAt)}
-                  {minutes(m.liveAt, m.endedAt) && ` · ${minutes(m.liveAt, m.endedAt)} min`} · abrió {nameOf(m.createdBy)}
+                  {when((m.status === "scheduled" && m.scheduledAt) || m.liveAt || m.startedAt)}
+                  {minutes(m.liveAt, m.endedAt) && ` · ${minutes(m.liveAt, m.endedAt)} min`} · {m.status === "scheduled" ? "programó" : "abrió"} {nameOf(m.createdBy)}
                 </p>
               </div>
               <StatusChip m={m} isLight={isLight} />
@@ -700,6 +734,15 @@ function MeetingDetailView({
                   </span>
                 ))}
               </div>
+            )}
+            {m.status === "scheduled" && m.agenda.length > 0 && (
+              <ol className="mt-4 list-decimal pl-5 space-y-1 text-sm">
+                {m.agenda.map((a, i) => (
+                  <li key={i}>
+                    {a.title} {a.minutes > 0 && <span className={t.muted}>{a.minutes} min</span>}
+                  </li>
+                ))}
+              </ol>
             )}
             {m.open && (
               <button type="button" onClick={() => joinMeeting(m.id)} className={`mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold cursor-pointer ${t.primary}`}>
@@ -788,7 +831,7 @@ function MeetingDetailView({
               <p className={`mt-5 text-[11px] ${t.faint}`}>Redactada con la IA de ENERGYSOFTmedia® a partir de la transcripción. Revísala antes de compartirla fuera del equipo.</p>
             </div>
           ) : (
-            !m.open && (
+            !m.open && m.status !== "scheduled" && (
               <div className={`${block} text-sm`}>
                 {m.status === "empty" ? (
                   <p className={t.muted}>No hubo conversación que transcribir, así que no hay acta.</p>
