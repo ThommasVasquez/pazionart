@@ -3,6 +3,7 @@ import { handlePayrollNe } from "./payroll_ne.js";
 import { handleDataProtection, runAutoBackup } from "./datos.js";
 import { handleSst, sstAttachmentLabel } from "./sst.js";
 import { handleEscnna, escnnaAttachmentLabel } from "./escnna.js";
+import { handleVault, remindVault } from "./documentos-empresa.js";
 import { handleFinance } from "./finance.js";
 import { handlePublicBilling, isBillingReference, applyBillingPayment, remindReceivables } from "./cotizaciones.js";
 import { remindRecurring } from "./proyeccion.js";
@@ -6344,6 +6345,7 @@ var worker_default = {
       ctx.waitUntil(remindTurnovers(env).catch((err) => console.error(JSON.stringify({ event: "turnovers_cron_error", message: String(err) }))));
       ctx.waitUntil(talentDaily(env, { todayBogotaIso, notifyUsers, managerIds: async (e) => ((await e.DB.prepare("SELECT * FROM users WHERE disabled = 0").all()).results || []).map((r) => formatUser(r)).filter((u) => u.canManagePayroll).map((u) => u.id) }).then((r) => console.log(JSON.stringify({ event: "talent_daily", ...r }))).catch((err) => console.error(JSON.stringify({ event: "talent_cron_error", message: String(err) }))));
       ctx.waitUntil(fichaDaily(env, { todayBogotaIso, notifyUsers, managerIds: async (e) => ((await e.DB.prepare("SELECT * FROM users WHERE disabled = 0").all()).results || []).map((r) => formatUser(r)).filter((u) => u.canManagePayroll).map((u) => u.id) }).then((r) => console.log(JSON.stringify({ event: "ficha_daily", ...r }))).catch((err) => console.error(JSON.stringify({ event: "ficha_cron_error", message: String(err) }))));
+      ctx.waitUntil(remindVault(env, { todayBogotaIso, notifyUsers, daysBetween: isoDaysBetween, stageOf: complianceStage, ownerId: guestDeps().approverId }).catch((err) => console.error(JSON.stringify({ event: "vault_cron_error", message: String(err) }))));
       ctx.waitUntil(remindCompliance(env).catch((err) => console.error(JSON.stringify({ event: "compliance_cron_error", message: String(err) }))));
       ctx.waitUntil(remindMaintenance(env).catch((err) => console.error(JSON.stringify({ event: "maintenance_cron_error", message: String(err) }))));
       ctx.waitUntil(remindLowStock(env).catch((err) => console.error(JSON.stringify({ event: "low_stock_cron_error", message: String(err) }))));
@@ -9511,6 +9513,16 @@ var worker_default = {
       } catch (err) {
         console.error(JSON.stringify({ event: "escnna_error", message: String(err), stack: String(err?.stack || "").slice(0, 600) }));
         return json({ ok: false, error: "Error en prevenci\xF3n de ESCNNA." }, 500, cors);
+      }
+    }
+    if (url.pathname === "/api/vault" || url.pathname.startsWith("/api/vault/")) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        return await handleVault(request, env, url, cors, authUser, { json, logAudit, makeId, todayBogotaIso, isIsoDate, b64decode, daysBetween: isoDaysBetween });
+      } catch (err) {
+        console.error(JSON.stringify({ event: "vault_error", message: String(err), stack: String(err?.stack || "").slice(0, 600) }));
+        return json({ ok: false, error: "Error en los documentos de la empresa." }, 500, cors);
       }
     }
     if (url.pathname === "/api/data-protection" || url.pathname.startsWith("/api/data-protection/")) {

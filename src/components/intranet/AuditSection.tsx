@@ -28,6 +28,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   accounting: "Contabilidad",
   sst: "SG-SST",
   compliance: "Vencimientos legales",
+  vault: "Documentos de la empresa",
   reports: "Reportes",
   library: "Manual corporativo",
   cena: "Cena",

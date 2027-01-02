@@ -22,6 +22,7 @@ import {
   LayoutDashboard,
   Loader2,
   Lock,
+  LockKeyhole,
   LogOut,
   Mail,
   Megaphone,
@@ -94,6 +95,7 @@ import TurnoversSection from "./TurnoversSection";
 import ShiftsSection from "./ShiftsSection";
 import OvertimeSection from "./OvertimeSection";
 import ComplianceSection from "./ComplianceSection";
+import CompanyDocsSection from "./CompanyDocsSection";
 import MaintenanceSection from "./MaintenanceSection";
 import MailSection from "./MailSection";
 import AnnouncementsSection from "./AnnouncementsSection";
@@ -137,6 +139,7 @@ const DEEP_LINK_SECTIONS: IntranetSectionId[] = [
   "shifts",
   "maintenance",
   "compliance",
+  "vault",
   "accounting",
   "sst",
   "escnna",
@@ -170,7 +173,7 @@ const NAV_GROUPS: Array<{ id: string; label: string; items: IntranetSectionId[] 
   { id: "operacion", label: "Operación", items: ["operations", "pages", "shifts", "overtime", "reservations", "turnovers", "maintenance", "sst", "escnna"] },
   { id: "restaurante", label: "Restaurante y tienda", items: ["restaurant", "shop", "cash"] },
   { id: "recursos", label: "Recursos y comunidad", items: ["library", "cena"] },
-  { id: "admin", label: "Administración", items: ["reports", "accounting", "payroll", "myrecord", "talent", "payables", "compliance", "audit", "users", "permissions"] },
+  { id: "admin", label: "Administración", items: ["reports", "accounting", "payroll", "myrecord", "talent", "payables", "compliance", "vault", "audit", "users", "permissions"] },
 ];
 
 export default function IntranetShell() {
@@ -315,6 +318,19 @@ export default function IntranetShell() {
 
   // Quien administra nómina y además tiene ficha propia ve «Mi ficha laboral» aparte de «Nómina».
   const canManagePayroll = Boolean(user?.canManagePayroll);
+  // Documentos de la empresa: el acceso es por persona y lo decide el servidor.
+  const [vaultAccess, setVaultAccess] = useState(false);
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    intranetFetch<{ access: boolean }>("/api/vault/me")
+      .then((d) => active && setVaultAccess(d.access))
+      .catch(() => {});
+    return () => {
+      active = false;
+      setVaultAccess(false);
+    };
+  }, [userId]);
   const [hasOwnRecord, setHasOwnRecord] = useState(false);
   useEffect(() => {
     if (!userId || !canManagePayroll) return;
@@ -1054,6 +1070,7 @@ export default function IntranetShell() {
     ...(user.canManageOperations
       ? [{ id: "compliance" as const, label: "Vencimientos legales", icon: ShieldCheck }]
       : []),
+    ...(vaultAccess ? [{ id: "vault" as const, label: "Documentos de la empresa", icon: LockKeyhole }] : []),
     ...(user.canManageUsers || user.canManageTeam
       ? [{ id: "users" as const, label: "Equipo y cuentas", icon: Users }]
       : []),
@@ -1488,6 +1505,8 @@ export default function IntranetShell() {
           {activeSection === "mail" && <MailSection isLight={isLight} />}
 
           {activeSection === "compliance" && user.canManageOperations && <ComplianceSection team={team} isLight={isLight} isOwner={Boolean(user.canManagePermissions)} />}
+
+          {activeSection === "vault" && vaultAccess && <CompanyDocsSection isLight={isLight} />}
 
           {/* Lo de cada persona (capacitaciones, documentos, evaluaciones) vive en su ficha laboral. */}
           {(activeSection === "payroll" || (!user.canManagePayroll && (activeSection === "myrecord" || activeSection === "talent"))) && (
