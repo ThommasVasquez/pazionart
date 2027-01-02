@@ -574,7 +574,7 @@ async function pushNotificationRows(env, rows) {
       title: withoutStars(r.title),
       body: withoutStars(r.body),
       section: r.section || "",
-      url: r.kind === "guest_call" ? "/reunion#" + r.ref_id : "/intranet" + (r.section ? "?section=" + encodeURIComponent(r.section) + (r.kind === "chalet_order" ? "&tab=pedido" : "") + ((r.section === "announcements" || r.section === "platforms") && r.ref_id ? "&ann=" + encodeURIComponent(r.ref_id) : "") + (r.kind === "meeting" && r.ref_id ? "&meeting=" + encodeURIComponent(r.ref_id) : "") : ""),
+      url: r.kind === "guest_call" ? "/reunion#" + r.ref_id : "/intranet" + (r.section ? "?section=" + encodeURIComponent(r.section) + (r.kind === "chalet_order" ? "&tab=pedido" : r.kind === "guest_entered" ? "&tab=invitados" : "") + ((r.section === "announcements" || r.section === "platforms") && r.ref_id ? "&ann=" + encodeURIComponent(r.ref_id) : "") + (r.kind === "meeting" && r.ref_id ? "&meeting=" + encodeURIComponent(r.ref_id) : "") : ""),
       urgent: Boolean(r.urgent),
       unread: unreadByUser.get(r.user_id) || 1
     };
@@ -3344,7 +3344,8 @@ var ASSISTANT_GUIDE = {
 - "Nuevo trámite" (o "Trámites sugeridos"): nombre (ej. Concepto sanitario), categoría, entidad (ej. Secretaría de Salud), fecha de vencimiento, cada cuántos meses se renueva, avisar X días antes, responsable y el documento.
 - Estados: Vencido, Por vencer, Al día, Falta la fecha. Al renovar: "Renovado" → "Nueva fecha de vencimiento" y el documento nuevo; el anterior queda en "Historial".`,
   audit: `BITÁCORA [[audit]]
-- Historial de cambios: quién hizo qué y cuándo (reservas, pagos, inventario, cuentas, accesos a plataformas…). "Actualizar".`,
+- Historial de cambios: quién hizo qué y cuándo (reservas, pagos, inventario, cuentas, accesos a plataformas…). "Actualizar".
+- Invitados: en "Eventos" → "Invitados" se ve, con el nombre de cada enlace, cuándo entró, qué secciones abrió y qué intentó crear, cambiar o borrar. Cuando un invitado entra, llega un aviso a quien creó el enlace y a Sergio.`,
   users: `EQUIPO Y CUENTAS [[users]]
 - "Crear cuenta de equipo": nombre completo, correo, contraseña inicial (mínimo 6) y rol ("Equipo Pazionart" o "Administración Operativa") → guardar.
 - En cada persona: "Editar", "Clave" (nueva contraseña → "Guardar clave") y "Borrar" (pide confirmar). Las cuentas de Dirección solo las gestiona su titular.`
@@ -6315,7 +6316,12 @@ function safeDownload(response) {
   return out;
 }
 __name(safeDownload, "safeDownload");
-var guestDeps = /* @__PURE__ */ __name(() => ({ json, corsHeaders, sha256Hex, makeId, authenticate, logAudit, todayBogotaIso, handle: worker_default.handleFetch, moduleBlock, notifyUsers, capLabels: PERMISSION_CAPS,
+// Nombre de cada sección, para anotar en la Bitácora cuáles abre un invitado.
+var GUEST_SECTIONS = {
+  ...Object.fromEntries(Object.entries(PERMISSION_MODULES).map(([id, m]) => [id, m.label])), ...ASSISTANT_SECTIONS,
+  messages: "Mensajes", meetings: "Reuniones", accounting: "Contabilidad", sst: "SG-SST", talent: "Talento humano", turnovers: "Alistamiento de chalets", payroll: "Nómina", myrecord: "Mi ficha laboral", overtime: "Horas extra", permissions: "Permisos"
+};
+var guestDeps = /* @__PURE__ */ __name(() => ({ json, corsHeaders, sha256Hex, makeId, authenticate, logAudit, todayBogotaIso, handle: worker_default.handleFetch, moduleBlock, notifyUsers, capLabels: PERMISSION_CAPS, sectionNames: GUEST_SECTIONS,
   // Quien aprueba los cambios de los invitados: el mismo que autoriza dispositivos.
   approverId: async (env) => (await env.DB.prepare("SELECT id FROM users WHERE email = ? AND role = 'admin' AND disabled = 0 LIMIT 1").bind(DEVICE_APPROVER_EMAIL).first())?.id || null,
   videoSetup: async (env, origin) => rtkVisitorPreset(env, await rtkSetup(env, origin))
@@ -12895,7 +12901,7 @@ var worker_default = {
         const category = url.searchParams.get("category");
         const res = category && category !== "all"
           ? await env.DB.prepare("SELECT * FROM audit_logs WHERE category = ? ORDER BY created_at DESC LIMIT 150").bind(category).all()
-          : await env.DB.prepare("SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 150").all();
+          : await env.DB.prepare("SELECT * FROM audit_logs WHERE action != 'guest_section' ORDER BY created_at DESC LIMIT 150").all();
         return json({ ok: true, logs: res.results || [] }, 200, cors);
       } catch (err) {
         console.error(JSON.stringify({ event: "pazionart_audit_error", message: String(err) }));

@@ -8,7 +8,7 @@
 // La base de muestra se rehace cada noche, salvo que haya cambios por aprobar o recién aprobados.
 import shop from "../pazionart-shop/index.js";
 import signage from "../pazionart-signage/src/index.js";
-import { decideChanges, holdChange, listChanges, needsApproval, ownChanges, rebuildRequest } from "./invitado-cambios.js";
+import { decideChanges, guestLog, holdChange, listChanges, needsApproval, ownChanges, quickTitle, rebuildRequest } from "./invitado-cambios.js";
 import { DEMO_EXTRA_SCHEMA, demoMail, demoRows } from "./invitado-datos.js";
 
 export const GUEST_EMAIL = "invitado@muestra.pazionart.com";
@@ -101,12 +101,23 @@ function callNotice(env, D, access) {
     if (!key) return;
     const when = scheduledAt && new Date(Date.parse(scheduledAt)).toLocaleString("es-CO", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit", timeZone: "America/Bogota" });
     const what = kind === "audio" ? "llamada" : "videollamada";
+    await guestLog(env, D, access, "guest_call_opened", title, (scheduledAt ? "Programó una " : "Abrió una ") + what);
     await D.notifyUsers(env, { id: null, name: access.name }, [access.created_by, await D.approverId(env)], {
       kind: "guest_call", urgent: !scheduledAt, section: "guest_call", refId: key,
       title: access.name + (scheduledAt ? " programó una " : " abrió una ") + what,
       body: "«" + title + "», desde el modo invitado. " + (when ? "Es el " + when + "." : "Toca para entrar.")
     });
   };
+}
+
+/** Alguien abrió el enlace de un invitado: queda en la Bitácora y se avisa a quien lo creó y a Sergio. */
+async function tellEntry(env, D, access) {
+  await guestLog(env, D, access, "guest_entered", "", access.last_used_at ? "" : "Primera vez que abre el enlace");
+  await D.notifyUsers(env, { id: null, name: access.name }, [access.created_by, await D.approverId(env)], {
+    kind: "guest_entered", section: "audit", refId: "invitados",
+    title: access.name + " entró como invitado",
+    body: (access.last_used_at ? "" : "Es la primera vez. ") + "Toca para ver qué secciones abre y qué intenta cambiar."
+  });
 }
 
 /** La misma petición sin IP, navegador ni dispositivo: un invitado no ve los datos de otro. */
@@ -196,16 +207,24 @@ export async function guestGate(request, env, ctx, D) {
 
   if (access && Date.now() - Date.parse(access.last_used_at || 0) > 5 * 6e4) {
     const newVisit = !access.last_used_at || Date.now() - Date.parse(access.last_used_at) > 30 * 6e4;
-    await env.DB.prepare("UPDATE guest_access SET last_used_at = ?, visits = visits + ? WHERE id = ?").bind(new Date().toISOString(), newVisit ? 1 : 0, access.id).run();
     await openSession(env, D, bearer, access.expires_at);
-    if (newVisit) ctx.waitUntil(freshen(env.DEMO_DB).catch(() => {}));
+    // Al entrar llegan varias peticiones a la vez: solo la primera cuenta la visita y avisa.
+    const mark = await env.DB.prepare("UPDATE guest_access SET last_used_at = ?, visits = visits + ? WHERE id = ? AND last_used_at IS ?").bind(new Date().toISOString(), newVisit ? 1 : 0, access.id, access.last_used_at).run();
+    if (newVisit && mark.meta.changes) {
+      ctx.waitUntil(freshen(env.DEMO_DB).catch(() => {}));
+      ctx.waitUntil(tellEntry(env, D, access).catch((err) => console.error(JSON.stringify({ event: "guest_entry_notice_error", message: String(err) }))));
+    }
   }
 
   const denv = demoEnv(env, access && { id: access.id, name: access.name, permissions: access.permissions_json, onCall: callNotice(env, D, access) });
   const clean = anonymous(request);
   const full = url.pathname + url.search;
   const off = guestOptions(access?.permissions_json);
-  const refuse = (error) => ({ response: D.json({ ok: false, code: "guest_blocked", error }, 403, cors) });
+  const log = (action, label, details) => ctx.waitUntil(guestLog(env, D, access, action, label, details));
+  const refuse = (error) => {
+    log("guest_blocked", quickTitle(request.method, url.pathname), error);
+    return { response: D.json({ ok: false, code: "guest_blocked", error }, 403, cors) };
+  };
   const LOOK_ONLY = "Este acceso es solo para mirar.";
   if (tv) {
     const path = url.pathname.slice("/demo-tv".length);
@@ -224,9 +243,16 @@ export async function guestGate(request, env, ctx, D) {
   if (url.pathname === "/api/logout") return { response: D.json({ ok: true }, 200, cors) };
   const hidden = access && await D.moduleBlock(clean, denv);
   if (hidden) return { response: await withoutNames(hidden) };
+  if (access && request.method === "POST" && url.pathname === "/api/activity/view") {
+    const id = String((await clean.clone().json().catch(() => null))?.section || "");
+    if (Object.hasOwn(D.sectionNames, id)) log("guest_section", D.sectionNames[id]);
+  }
+  if (/^\/api\/mail\/./.test(url.pathname) && !["GET", "HEAD", "OPTIONS"].includes(request.method) && !/^\/api\/mail\/messages\/[^/]+$/.test(url.pathname)) log("guest_blocked", quickTitle(request.method, url.pathname), "En modo invitado no se envían correos ni se conectan buzones.");
   if (url.pathname === "/api/mail" || url.pathname.startsWith("/api/mail/")) return { response: mail(url, clean, D, cors) };
   const why = await blockedAction(clean, url.pathname);
-  if (why) return { response: D.json({ ok: false, code: "guest_blocked", error: why }, 403, cors) };
+  // La app registra sola el dispositivo y los avisos del celular: eso no lo hizo la persona.
+  if (why && /^\/api\/(push|device|devices)(\/|$)/.test(url.pathname)) return { response: D.json({ ok: false, code: "guest_blocked", error: why }, 403, cors) };
+  if (why) return refuse(why);
   if (access && url.pathname === "/api/guest-mode/changes" && request.method === "GET") return { response: D.json({ ok: true, changes: await ownChanges(env, access) }, 200, cors) };
   if (off.guestCalls === false && clean.method === "POST" && /^\/api\/meetings(\/[^/]+\/(start|join|guest-link))?$/.test(url.pathname)) return refuse("Este acceso no incluye videollamadas.");
   if (await needsApproval(clean, url.pathname)) return off.guestChanges === false ? refuse(LOOK_ONLY) : { response: await holdChange(clean, full, env, ctx, D, access) };
@@ -361,6 +387,7 @@ export async function handleGuestAccess(request, env, ctx, D) {
 export async function nightlyDemo(env, ctx, D) {
   const ago = (days) => new Date(Date.now() - days * 864e5).toISOString();
   await env.DB.prepare("DELETE FROM guest_changes WHERE status NOT IN ('pendiente', 'aplicando') AND created_at < ?").bind(ago(30)).run();
+  await env.DB.prepare("DELETE FROM audit_logs WHERE category = 'guests' AND created_at < ?").bind(ago(365)).run();
   const keep = await env.DB.prepare("SELECT 1 FROM guest_changes WHERE (status IN ('pendiente', 'aplicando') AND created_at > ?) OR (status = 'aprobado' AND decided_at > ?) LIMIT 1").bind(ago(7), ago(7)).first();
   return keep ? { skipped: true } : resetDemo(env, ctx, D);
 }

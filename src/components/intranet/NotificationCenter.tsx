@@ -22,6 +22,7 @@ const KIND_ICON: Record<string, typeof Bell> = {
   chalet_order: House,
   device_request: Smartphone,
   guest_change: Eye,
+  guest_entered: Eye,
   guest_call: Video,
 };
 

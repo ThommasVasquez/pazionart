@@ -12,6 +12,8 @@ const FREE = [
   /^\/api\/talent\/trainings\/[^/]+\/(viewed|start|checkpoint|quiz|quiz\/start)$/
 ];
 const MAX_PENDING = 100;
+/** Movimientos por enlace que se anotan en 24 horas. */
+const MAX_LOGS = 600;
 const MAX_BODY = 3e5;
 const PENDING_TEXT = "Tu cambio quedó por aprobar. Lo verás aquí cuando lo aprueben.";
 
@@ -74,7 +76,7 @@ const ACTIONS = {
   apply: "Aplicar", "copy-week": "Copiar la semana", issue: "Emitir", "delete-note": "Anular", renew: "Renovar", expense: "Registrar el gasto", rotate: "Cambiar el código",
   "seed-starter": "Cargar la lista inicial", prepare: "Preparar", decide: "Decidir", restock: "Reabastecer", sales: "Registrar una venta", purchases: "Registrar una compra", waste: "Registrar una merma",
   counts: "Registrar un conteo", batch: "Enviar a cocina", tickets: "Abrir una mesa", swap: "Cambiar un plato", settings: "Cambiar los ajustes", requests: "Atender una solicitud",
-  submit: "Responder", "password-reset": "Cambiar la contraseña", permissions: "Cambiar los permisos", run: "Hacer una copia", auto: "Conciliar", budget: "Cambiar el presupuesto", reported: "Marcar como reportado",
+  submit: "Responder", "password-reset": "Cambiar la contraseña", "change-password": "Cambiar la contraseña", permissions: "Cambiar los permisos", run: "Hacer una copia", auto: "Conciliar", budget: "Cambiar el presupuesto", reported: "Marcar como reportado",
   "follow-up": "Marcar seguimiento", progress: "Registrar avance", enroll: "Inscribirse", sent: "Marcar como enviado", icon: "Cambiar el ícono", attendees: "Cambiar los asistentes", reset: "Reiniciar"
 };
 const FIELDS = {
@@ -105,6 +107,32 @@ export async function needsApproval(request, path) {
   if (["GET", "HEAD", "OPTIONS"].includes(request.method) || FREE.some((re) => re.test(path))) return false;
   if (/^\/api\/assistant\/actions\//.test(path)) return (await request.clone().json().catch(() => ({})))?.decision !== "cancelar";
   return true;
+}
+
+/**
+ * Lo que hace un invitado queda en la Bitácora REAL (Eventos → Invitados), con el nombre de su enlace.
+ * Lo mismo repetido en menos de 2 minutos se anota una vez, y cada enlace tiene un tope por día.
+ * Si no se puede anotar, el invitado sigue como si nada.
+ */
+export async function guestLog(env, D, access, action, label = "", details = "") {
+  if (!access?.id) return;
+  try {
+    const ago = (ms) => new Date(Date.now() - ms).toISOString(), target = short(label, 180);
+    await env.DB.prepare(
+      "INSERT INTO audit_logs (id, actor_id, actor_name, actor_email, action, category, target_label, details, created_at) SELECT ?, ?, ?, '', ?, 'guests', ?, ?, ? " +
+      "WHERE NOT EXISTS (SELECT 1 FROM audit_logs WHERE actor_id = ? AND category = 'guests' AND action = ? AND target_label = ? AND created_at > ?) " +
+      "AND (SELECT COUNT(*) FROM audit_logs WHERE actor_id = ? AND category = 'guests' AND created_at > ?) < ?"
+    ).bind(D.makeId("aud"), access.id, access.name, action, target, short(details, 400), new Date().toISOString(), access.id, action, target, ago(12e4), access.id, ago(864e5), MAX_LOGS).run();
+  } catch (err) {
+    console.error(JSON.stringify({ event: "guest_log_error", message: String(err?.message || err) }));
+  }
+}
+
+/** «Reservas: crear», para lo que se rechaza sin llegar a describirlo. */
+export function quickTitle(method, path) {
+  const area = path.startsWith("/api/mail") ? "Correo" : path.startsWith("/api/meetings") ? "Reuniones" : AREAS.find(([p]) => path === p || path.startsWith(p + "/"))?.[1] || "Intranet";
+  const verb = method === "DELETE" ? "Borrar" : ACTIONS[path.split("/").pop()] || (method === "POST" ? "Crear o enviar" : "Cambiar");
+  return area + ": " + verb.toLowerCase();
 }
 
 /** El contenido en texto; los formularios se guardan como pares para poder rehacerlos igual. */
@@ -202,6 +230,7 @@ export async function holdChange(request, path, env, ctx, D, access) {
   const change = { id: D.makeId("gch"), title };
   await env.DB.prepare("INSERT INTO guest_changes (id, access_id, guest_name, method, path, content_type, body, title, details_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
     .bind(change.id, accessId, name, request.method, path, type, body, title, JSON.stringify(details), new Date().toISOString()).run();
+  ctx.waitUntil(guestLog(env, D, access, "guest_change_asked", title, "Quedó por aprobar"));
   ctx.waitUntil(tellOwner(env, D, name, title).catch((err) => console.error(JSON.stringify({ event: "guest_change_notify_error", message: String(err) }))));
   return reply(409, "guest_pending", PENDING_TEXT, change);
 }
