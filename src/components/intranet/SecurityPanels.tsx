@@ -255,7 +255,7 @@ const AREA_LABELS: Record<string, string> = {
   tasks: "Tareas", shifts: "Turnos", reservations: "Reservas", ical: "Calendarios", "price-seasons": "Temporadas y precios",
   turnovers: "Alistamiento de chalets", maintenance: "Mantenimiento", restaurant: "Restaurante", shop: "Tienda y ventas",
   cash: "Caja", tips: "Propinas", library: "Manual corporativo", payroll: "Nómina", reports: "Reportes",
-  payables: "Cuentas por pagar", compliance: "Vencimientos legales", audit: "Bitácora", admin: "Equipo y cuentas",
+  payables: "Cuentas por pagar", compliance: "Vencimientos legales", vault: "Documentos de la empresa", audit: "Bitácora", admin: "Equipo y cuentas",
   team: "Equipo", cena: "Cena", guests: "Huéspedes", "guest-messages": "Mensajes de huéspedes", assistant: "Asistente Apaziona",
   notifications: "Notificaciones", push: "Notificaciones", dashboard: "Resumen", me: "Sesión", avatars: "Foto de perfil",
   "change-password": "Contraseña", logout: "Cierre de sesión", devices: "Dispositivos", activity: "Bitácora",

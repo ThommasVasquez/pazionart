@@ -100,6 +100,7 @@ export type IntranetSectionId =
   | "shifts"
   | "maintenance"
   | "compliance"
+  | "vault"
   | "announcements"
   | "messages"
   | "meetings"
