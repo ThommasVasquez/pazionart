@@ -347,7 +347,8 @@ export const chatApi = {
       method: "POST",
       body: form,
     }),
-  linkPreview: (url: string) => intranetFetch<{ preview: ChatLink | null }>(`/api/chat/link?url=${enc(url)}`),
+  /** `desde`: cada módulo pregunta por su propia puerta, para no exigir el permiso del otro. */
+  linkPreview: (url: string, desde: "chat" | "social" = "chat") => intranetFetch<{ preview: ChatLink | null }>(`/api/${desde}/link?url=${enc(url)}`),
   createRoom: (body: { title: string; topic?: string; icon?: string; visibility: "public" | "private"; members?: string[]; parentId?: string | null }) =>
     intranetFetch<{ id: string }>("/api/chat/rooms", { method: "POST", body: JSON.stringify(body) }),
   updateRoom: (roomId: string, body: Record<string, unknown>) =>

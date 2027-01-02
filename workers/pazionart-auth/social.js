@@ -4,6 +4,7 @@
 // asset_ids es la lista ordenada de fotos, videos y enlaces de la biblioteca; asset_id guarda siempre el primero.
 // scheduled_date es "AAAA-MM-DD" o "AAAA-MM-DDTHH:MM" en hora de Colombia; null = idea sin fecha.
 
+import { linkPreview } from "./links.js";
 import { historial, verHistorial } from "./social-historial.js";
 
 const REDES = ["instagram", "tiktok", "facebook", "whatsapp", "airbnb", "booking"];
@@ -122,6 +123,9 @@ export async function handleSocial(request, env, url, cors, user, { json, makeId
 
   const movimientos = await verHistorial(request, env, url, cors, user, { json, contentAccess });
   if (movimientos) return movimientos;
+
+  // La tarjeta de un enlace (foto, título y texto): la misma del chat, pero sin pedir el permiso de Chat.
+  if (url.pathname === "/api/social/link" && request.method === "GET") return json({ ok: true, preview: await linkPreview(env, url.searchParams.get("url"), url.origin) }, 200, cors);
 
   if (url.pathname === "/api/social" && request.method === "GET") {
     const from = url.searchParams.get("from") || "", to = url.searchParams.get("to") || "";

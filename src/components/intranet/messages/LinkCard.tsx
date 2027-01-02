@@ -8,11 +8,11 @@ import { chatApi, type ChatLink } from "@/lib/chat";
 const known = new Map<string, ChatLink | null>();
 const asking = new Map<string, Promise<ChatLink | null>>();
 
-function ask(url: string) {
+function ask(url: string, from: "chat" | "social") {
   let job = asking.get(url);
   if (!job) {
     job = chatApi
-      .linkPreview(url)
+      .linkPreview(url, from)
       .then((r) => {
         known.set(url, r.preview);
         return r.preview;
@@ -25,18 +25,18 @@ function ask(url: string) {
 }
 
 /** La tarjeta de un link: la que vino con el mensaje, la ya consultada o, si no, se pide (tras `delay` ms). */
-export function useLinkPreview(url: string | null, given?: ChatLink | null, delay = 0): ChatLink | null {
+export function useLinkPreview(url: string | null, given?: ChatLink | null, delay = 0, from: "chat" | "social" = "chat"): ChatLink | null {
   const [got, setGot] = useState<{ url: string; link: ChatLink | null } | null>(null);
   const has = given !== undefined;
   useEffect(() => {
     if (!url || has || known.has(url)) return;
     let alive = true;
-    const timer = window.setTimeout(() => void ask(url).then((link) => alive && setGot({ url, link })), delay);
+    const timer = window.setTimeout(() => void ask(url, from).then((link) => alive && setGot({ url, link })), delay);
     return () => {
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [url, has, delay]);
+  }, [url, has, delay, from]);
   if (!url) return null;
   if (has) return given;
   return known.get(url) ?? (got?.url === url ? got.link : null);

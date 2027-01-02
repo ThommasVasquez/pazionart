@@ -25,6 +25,14 @@
 .cuadro { position: relative; aspect-ratio: 1; border-radius: 12px; overflow: hidden; background: var(--p-toque); }
 .abre, .cuadro > a { display: block; width: 100%; height: 100%; cursor: pointer; }
 .abre:focus-visible, .cuadro > a:focus-visible { outline: 3px solid var(--p-tinta); outline-offset: -3px; }
+/* Enlace con vista previa: foto a un lado y lo que dice la página al otro. */
+.tarjeta { grid-column: 1 / -1; aspect-ratio: auto; }
+.tarjeta > a { display: grid; grid-template-columns: minmax(112px, 36%) minmax(0, 1fr); min-height: 148px; height: auto; }
+.datos { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; padding: 0.75rem 3rem 0.75rem 0.85rem; line-height: 1.35; overflow-wrap: anywhere; }
+.datos b, .datos > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.datos > span { -webkit-line-clamp: 3; font-size: 0.875rem; color: var(--p-suave); }
+.datos small { display: flex; align-items: center; gap: 0.3rem; margin-top: auto; font-size: 0.8125rem; color: var(--p-suave); }
+.datos svg { width: 0.9rem; height: 0.9rem; flex: none; }
 .boton { position: absolute; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: rgb(0 0 0 / 0.68); color: #fff !important; cursor: pointer; }
 .boton:hover { background: #000; }
 .boton svg { width: 1.1rem; height: 1.1rem; }
