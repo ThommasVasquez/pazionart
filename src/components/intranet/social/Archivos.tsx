@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, FileText, ImagePlus, Images, Link2, Loader2, Play, Plus, RotateCcw, Search, StickyNote, Volume2, X } from "lucide-react";
 import { contentPreviewType, downloadContentAsset, intranetFetch, type ContentAssetItem, type TeamMember, type SocialAsset } from "@/lib/intranet";
 import { loadThumb } from "@/lib/contentThumbs";
+import { useLinkPreview } from "../messages/LinkCard";
 import p from "../paginas/paginas.module.css";
 import Revision from "./Revision";
 import s from "./archivos.module.css";
@@ -16,32 +17,49 @@ const sitio = (u: string) => { try { return new URL(u).hostname.replace(/^www\./
 const esFotoDirecta = (u: string) => /^https:\/\/[^?#]+\.(jpe?g|png|webp|gif|avif)([?#]|$)/i.test(u);
 const esVisual = (a: SocialAsset) => ["image", "video"].includes(tipo(a));
 
-/** Miniatura que llena su cuadro. Un enlace a una foto muestra la foto; los demás, el nombre del sitio. */
+/** Miniatura que llena su cuadro. Un enlace muestra la foto de su vista previa; si no tiene, el título o el nombre del sitio. */
 function Mini({ a, sinTexto }: { a: SocialAsset; sinTexto?: boolean }) {
   const caja = useRef<HTMLSpanElement>(null);
   const k = tipo(a), directa = k === "link" && esFotoDirecta(a.external_url || "") ? a.external_url! : "";
   const [url, setUrl] = useState<string | null>(null);
   const [lista, setLista] = useState(k === "link");
+  const [cerca, setCerca] = useState(false);
+  const tarjeta = useLinkPreview(cerca && k === "link" && !directa ? a.external_url : null, undefined, 0, "social");
   const ultimo = useRef(a);
   useEffect(() => { ultimo.current = a; });
   useEffect(() => {
-    if (k === "link" || !caja.current) return;
+    if (!caja.current) return;
     let vivo = true;
     const o = new IntersectionObserver((e) => {
       if (!e.some((x) => x.isIntersecting)) return;
       o.disconnect();
+      if (k === "link") { setCerca(true); return; }
       void loadThumb(ultimo.current).then((u) => { if (vivo) { setUrl(u); setLista(true); } });
     }, { rootMargin: "300px" });
     o.observe(caja.current);
     return () => { vivo = false; o.disconnect(); };
   }, [a.id, k]);
-  const ver = url ?? directa, Icono = k === "link" ? Link2 : k === "video" ? Play : k === "audio" ? Volume2 : FileText;
+  const ver = url ?? (directa || tarjeta?.image || ""), Icono = k === "link" ? Link2 : k === "video" ? Play : k === "audio" ? Volume2 : FileText;
   return (
     <span ref={caja} className={s.mini} data-cargando={!lista || undefined}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       {ver && <img src={ver} alt={a.title} draggable={false} referrerPolicy="no-referrer" onError={() => setUrl("")} />}
-      {ver ? k === "video" && <i className={s.play}><Play /></i> : lista && <span className={s.sin}><Icono />{!sinTexto && <span>{k === "link" ? sitio(a.external_url || "") : nombreDe(a)}</span>}</span>}
+      {ver ? (k === "video" || tarjeta?.video) && <i className={s.play}><Play /></i> : lista && <span className={s.sin}><Icono />{!sinTexto && <span>{k === "link" ? tarjeta?.title || sitio(a.external_url || "") : nombreDe(a)}</span>}</span>}
     </span>
+  );
+}
+
+/** Un enlace de la pieza: con vista previa ocupa todo el ancho (foto, título, texto y sitio); sin ella, un cuadro. */
+function Enlace({ a, children }: { a: SocialAsset; children: ReactNode }) {
+  const url = a.external_url || "", tarjeta = useLinkPreview(esFotoDirecta(url) ? null : url, undefined, 0, "social");
+  return (
+    <div className={`${s.cuadro} ${tarjeta ? s.tarjeta : ""}`}>
+      <a href={url || "#"} target="_blank" rel="noopener noreferrer" aria-label={`Abrir enlace: ${sitio(url)}`}>
+        <Mini a={a} sinTexto={Boolean(tarjeta)} />
+        {tarjeta && <span className={s.datos} translate="no"><b>{tarjeta.title}</b>{tarjeta.description && <span>{tarjeta.description}</span>}<small><Link2 /> {sitio(url)}</small></span>}
+      </a>
+      {children}
+    </div>
   );
 }
 
@@ -77,16 +95,23 @@ export default function Archivos({ pieza, team, dirige, assets, subidas, sube, o
       <h3>Fotos y videos</h3>
       {(assets.length > 0 || subidas.length > 0) && (
         <div className={s.cuadros}>
-          {assets.map((a, i) => (
-            <div key={a.id} className={s.cuadro}>
-              {tipo(a) === "link" ? <a href={a.external_url || "#"} target="_blank" rel="noopener noreferrer" aria-label={`Abrir enlace: ${sitio(a.external_url || "")}`}><Mini a={a} /></a>
-                : <button type="button" className={s.abre} data-archivo={esVisual(a) ? a.id : undefined} aria-label={`Ver ${nombreDe(a)}`} onClick={() => { if (esVisual(a)) setAbierta(a.id); else void downloadContentAsset({ id: a.id, title: a.title, file_name: a.file_name } as ContentAssetItem).catch(() => {}); }}><Mini a={a} /></button>}
-              {Boolean(a.notes) && <span className={s.notas} title="Notitas por corregir"><StickyNote /><b translate="no">{a.notes}</b></span>}
-              <button type="button" className={`${s.boton} ${s.quitar}`} aria-label={`Quitar ${nombreDe(a)}`} title="Quitar de la pieza (sigue en la biblioteca)" onClick={() => void onCambiar({ removeAsset: a.id })}><X /></button>
-              {i > 0 && <button type="button" className={`${s.boton} ${s.antes}`} aria-label={`Poner antes: ${nombreDe(a)}`} title="Poner antes" onClick={() => mover(i, -1)}><ChevronLeft /></button>}
-              {i < assets.length - 1 && <button type="button" className={`${s.boton} ${s.luego}`} aria-label={`Poner después: ${nombreDe(a)}`} title="Poner después" onClick={() => mover(i, 1)}><ChevronRight /></button>}
-            </div>
-          ))}
+          {assets.map((a, i) => {
+            const botones = (
+              <>
+                {Boolean(a.notes) && <span className={s.notas} title="Notitas por corregir"><StickyNote /><b translate="no">{a.notes}</b></span>}
+                <button type="button" className={`${s.boton} ${s.quitar}`} aria-label={`Quitar ${nombreDe(a)}`} title="Quitar de la pieza (sigue en la biblioteca)" onClick={() => void onCambiar({ removeAsset: a.id })}><X /></button>
+                {i > 0 && <button type="button" className={`${s.boton} ${s.antes}`} aria-label={`Poner antes: ${nombreDe(a)}`} title="Poner antes" onClick={() => mover(i, -1)}><ChevronLeft /></button>}
+                {i < assets.length - 1 && <button type="button" className={`${s.boton} ${s.luego}`} aria-label={`Poner después: ${nombreDe(a)}`} title="Poner después" onClick={() => mover(i, 1)}><ChevronRight /></button>}
+              </>
+            );
+            if (tipo(a) === "link") return <Enlace key={a.id} a={a}>{botones}</Enlace>;
+            return (
+              <div key={a.id} className={s.cuadro}>
+                <button type="button" className={s.abre} data-archivo={esVisual(a) ? a.id : undefined} aria-label={`Ver ${nombreDe(a)}`} onClick={() => { if (esVisual(a)) setAbierta(a.id); else void downloadContentAsset({ id: a.id, title: a.title, file_name: a.file_name } as ContentAssetItem).catch(() => {}); }}><Mini a={a} /></button>
+                {botones}
+              </div>
+            );
+          })}
           {subidas.map((x) => (
             <div key={x.clave} className={`${s.cuadro} ${s.subida}`}>
               {x.error ? <div role="alert"><span>{x.error}</span><button type="button" onClick={() => onReintentar(x)}><RotateCcw /> Reintentar</button></div>
