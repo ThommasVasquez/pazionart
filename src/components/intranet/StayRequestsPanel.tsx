@@ -25,14 +25,14 @@ export interface StayRequests { requests: StayRequest[]; previous: OldAnswer[]; 
 export const loadStayRequests = () => intranetFetch<StayRequests>("/api/reservations/requests");
 
 /** Lo que llenaron los huéspedes en pazionart.com/registro-chalets y todavía no es una reserva. */
-export default function StayRequestsPanel({ tone, surface, refreshKey, onRegister, onLinked }: { tone: Tone; surface: string; refreshKey: number; onRegister: (q: StayRequest) => void; onLinked: () => void }) {
+export default function StayRequestsPanel({ tone, surface, refreshKey, onRegister, onLinked, onList }: { tone: Tone; surface: string; refreshKey: number; onRegister: (q: StayRequest) => void; onLinked: () => void; onList: (names: string[]) => void }) {
   const [list, setList] = useState<StayRequest[]>([]);
   const [sources, setSources] = useState<[string, number][]>([]);
   const [showOld, setShowOld] = useState(false);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const load = useCallback(() => loadStayRequests().then((d) => { setList(d.requests || []); setSources(d.sources || []); }).catch((e) => setError((e as Error).message)), []);
+  const load = useCallback(() => loadStayRequests().then((d) => { const all = d.requests || []; setList(all); setSources(d.sources || []); onList(all.filter((q) => q.status === "nueva").map((q) => `${q.guests[0]?.firstName || ""} ${q.guests[0]?.lastName || ""}`.trim())); }).catch((e) => setError((e as Error).message)), [onList]);
   useEffect(() => { void load(); }, [load, refreshKey]);
   // El huésped puede enviar su registro con esta sección ya abierta.
   useEffect(() => {
@@ -85,15 +85,15 @@ export default function StayRequestsPanel({ tone, surface, refreshKey, onRegiste
         <div className="flex items-start gap-2 min-w-0">
           <ClipboardList className="w-4 h-4 mt-0.5 text-[#8D996E] shrink-0" />
           <div>
-            <p role="heading" aria-level={2} className="text-sm font-semibold">Registros por confirmar{fresh.length > 0 && <span className="ml-2 px-1.5 py-0.5 rounded-full bg-[#A45D41] text-[#F5F2ED] text-[10px]">{fresh.length}</span>}</p>
-            <p className={`text-xs ${tone.muted}`}>El huésped llena sus datos con el link y aquí solo pones el valor y el abono.</p>
+            <p role="heading" aria-level={2} className="text-sm font-semibold">Formularios por confirmar{fresh.length > 0 && <span className="ml-2 px-1.5 py-0.5 rounded-full bg-[#A45D41] text-[#F5F2ED] text-[10px]">{fresh.length}</span>}</p>
+            <ol className={`text-sm mt-1 space-y-0.5 list-decimal pl-5 ${tone.muted}`}><li>Copia el link y envíaselo al huésped.</li><li>El huésped llena sus datos y aparece aquí.</li><li>Toca «Registrar reserva», pon el valor y lo que pagó, y guarda.</li></ol>
             {sources.length > 0 && <p className={`text-xs mt-1 ${tone.muted}`}><span>Por dónde llegan:</span> <span data-no-i18n>{sources.map(([s, n]) => `${s} ${n}`).join(" · ")}</span></p>}
           </div>
         </div>
-        <button type="button" onClick={() => void copy()} className={outline}>{copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />} {copied ? "Copiado" : "Copiar link"}</button>
+        <button type="button" onClick={() => void copy()} className={outline}>{copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />} {copied ? "Copiado" : "Copiar link del formulario"}</button>
       </div>
       {error && <p role="alert" className="text-sm text-red-400 mt-2">{error}</p>}
-      {fresh.length > 0 && <ul className="mt-3">{fresh.map(row)}</ul>}
+      {fresh.length > 0 ? <ul className="mt-3">{fresh.map(row)}</ul> : <p className={`text-sm mt-3 pt-3 border-t border-[#8D996E]/15 ${tone.muted}`}>No hay formularios esperando.</p>}
       {old.length > 0 && <button type="button" onClick={() => setShowOld((v) => !v)} className={`mt-2 text-xs underline cursor-pointer ${tone.muted}`}>{showOld ? "Ocultar descartados" : `Ver descartados (${old.length})`}</button>}
       {showOld && old.length > 0 && <ul className="mt-2 opacity-75">{old.map(row)}</ul>}
     </section>

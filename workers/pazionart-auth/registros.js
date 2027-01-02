@@ -193,7 +193,7 @@ export async function handleStayRequests(request, env, url, cors, user, D) {
   const notes = [r.notes, requestNotes(q)].filter(Boolean).join(" · ").slice(0, MAX_NOTES);
   try { await env.DB.batch([
     checkinStmts(env, q, r.id, nowIso), doneStmt(env, q, r.id, user, nowIso),
-    env.DB.prepare("UPDATE reservations SET guest_name = ?, guest_contact = ?, guests_count = ?, notes = ?, updated_at = ? WHERE id = ?").bind(generic ? g.firstName + " " + g.lastName : r.guest_name, r.guest_contact || q.phone, JSON.parse(q.guests_json).length, notes, nowIso, r.id)
+    env.DB.prepare("UPDATE reservations SET guest_name = ?, guest_contact = ?, guests_count = ?, notes = ?, updated_at = ? WHERE id = ?").bind(generic ? g.firstName + " " + g.lastName : r.guest_name, r.guest_contact || q.phone, r.created_by === "ical" ? JSON.parse(q.guests_json).length : r.guests_count, notes, nowIso, r.id)
   ]); } catch (err) {
     const taken = await requestTaken(env, q.id);
     if (taken) return fail(taken, 409);

@@ -14,7 +14,7 @@ interface Guest {
   residenceCity: string;
   residenceCountry: string;
 }
-interface Checkin {
+export interface GuestCheckin {
   guests: Guest[];
   email: string;
   phone: string;
@@ -50,7 +50,7 @@ interface Item {
   source: string;
   stage: "antes" | "durante" | "despues";
   link: string | null;
-  checkin: Checkin | null;
+  checkin: GuestCheckin | null;
   survey: Survey | null;
 }
 interface Settings {
@@ -148,9 +148,9 @@ function SettingsModal({ isLight, settings, onClose, onSaved }: { isLight: boole
   );
 }
 
-export default function GuestRegistryPanel({ isLight, refreshKey }: { isLight: boolean; refreshKey: number }) {
+export default function GuestRegistryPanel({ isLight, refreshKey, onCount }: { isLight: boolean; refreshKey: number; onCount: (n: number) => void }) {
   const [data, setData] = useState<Data | null>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
   const [tick, setTick] = useState(0);
   const [detail, setDetail] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -226,11 +226,14 @@ export default function GuestRegistryPanel({ isLight, refreshKey }: { isLight: b
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   };
 
+  const toReport = (data?.items || []).filter((i) => i.checkin && i.stage !== "antes" && (!i.checkin.reportedTraAt || (i.checkin.guests.some((g) => g.nationality !== "CO") && !i.checkin.reportedSireAt))).length;
+  const count = toReport + (data?.summary.pendingFollowUp || 0);
+  useEffect(() => onCount(count), [count, onCount]);
+
   if (!data) return null;
   const done = data.items.filter((i) => i.checkin).length;
   const upcoming = data.items.filter((i) => i.stage !== "despues");
   const past = data.items.filter((i) => i.stage === "despues").reverse();
-  const toReport = data.items.filter((i) => i.checkin && i.stage !== "antes" && (!i.checkin.reportedTraAt || (i.checkin.guests.some((g) => g.nationality !== "CO") && !i.checkin.reportedSireAt))).length;
   const sel = data.items.find((i) => i.reservationId === detail) || null;
 
   const row = (it: Item) => {
@@ -285,7 +288,7 @@ export default function GuestRegistryPanel({ isLight, refreshKey }: { isLight: b
           </span>
         </button>
         <span className="flex items-center gap-2 shrink-0">
-          <button type="button" onClick={() => setEditing(true)} className={`${btn} border border-[#8D996E]/25 ${muted}`}><Settings2 className="w-3.5 h-3.5" /> Ajustes</button>
+          <button type="button" onClick={() => setEditing(true)} className={`${btn} border border-[#8D996E]/25 ${muted}`}><Settings2 className="w-3.5 h-3.5" /> Lo que ve el huésped</button>
           <ChevronDown className={`w-4 h-4 transition-transform ${open ? "rotate-180" : ""}`} />
         </span>
       </div>
@@ -293,7 +296,7 @@ export default function GuestRegistryPanel({ isLight, refreshKey }: { isLight: b
       {open && (
         <div className="px-4 pb-4 space-y-4">
           {!data.settings.review_google && (
-            <p className="text-xs p-3 rounded-xl bg-amber-500/10 border border-amber-500/25">Falta el enlace de reseñas del mapa: ponlo en <b>Ajustes</b> para que la encuesta invite a dejar reseña.</p>
+            <p className="text-xs p-3 rounded-xl bg-amber-500/10 border border-amber-500/25">Falta el enlace de reseñas del mapa: ponlo en <b>Lo que ve el huésped</b> para que la encuesta invite a dejar reseña.</p>
           )}
           {error && <p className="text-xs text-red-400">{error}</p>}
           <div>

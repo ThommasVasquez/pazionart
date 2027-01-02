@@ -32,15 +32,15 @@ function useEscape(onClose: () => void) {
 const fullName = (q: OldAnswer | StayRequest) => `${q.guests[0].firstName} ${q.guests[0].lastName}`.trim();
 
 /** Registrar una reserva (con su abono) o editar una que ya existe. Con `request`, lo que llenó el huésped ya viene puesto; si no, se puede elegir aquí. */
-export function ReservationFormModal({ reservation: r, request, tone, onClose, onSaved }: { reservation: ReservationItem | null; request?: StayRequest; tone: Tone; onClose: () => void; onSaved: () => void }) {
+export function ReservationFormModal({ reservation: r, request, startAt, tone, onClose, onSaved }: { reservation: ReservationItem | null; request?: StayRequest; startAt?: { spaceName: string; checkIn: string }; tone: Tone; onClose: () => void; onSaved: () => void }) {
   const today = getTodayBogota();
   const [picked, setPicked] = useState<StayRequest | OldAnswer | null>(request || null);
   const q = picked && "chalet" in picked ? picked : null;
   const [filled, setFilled] = useState<StayRequests | null>(null);
   const start = (p: StayRequest | OldAnswer | null) => { const q = p && "chalet" in p ? p : null, from = q ? q.heard_from : (p as OldAnswer | null)?.source || ""; return {
-    type: r?.type || "chalet", spaceName: r?.space_name || q?.chalet || (PAZIONART_SPACES.chalet[0].name as string),
+    type: r?.type || "chalet", spaceName: r?.space_name || q?.chalet || startAt?.spaceName || (PAZIONART_SPACES.chalet[0].name as string),
     guestName: r?.guest_name || (p ? fullName(p) : ""), guestContact: r?.guest_contact || p?.phone || "", guestsCount: String(r?.guests_count || p?.guests.length || 2),
-    checkIn: r?.check_in || q?.check_in || today, checkOut: r ? r.check_out || "" : q?.check_out || plusDay(today), timeSlot: r?.time_slot || "", source: r?.source || (/instagram/i.test(from) ? "instagram" : /\bweb\b/i.test(from) ? "directo" : "whatsapp"), status: r?.status || "confirmada",
+    checkIn: r?.check_in || q?.check_in || startAt?.checkIn || today, checkOut: r ? r.check_out || "" : q?.check_out || plusDay(startAt?.checkIn || today), timeSlot: r?.time_slot || "", source: r?.source || (/instagram/i.test(from) ? "instagram" : /\bweb\b/i.test(from) ? "directo" : "whatsapp"), status: r?.status || "confirmada",
     total: r?.total_cop ? dots(String(r.total_cop)) : "", notes: r?.notes || p?.notes || "", deposit: "", method: "transferencia", paidOn: today, reference: "",
   }; };
   const [f, setF] = useState(() => start(picked));

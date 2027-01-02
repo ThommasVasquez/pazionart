@@ -370,7 +370,7 @@ function PortalContent() {
                       </select>
                     </label>
                     <label><span className={label}>{t.birthDate}</span><input required type="date" max={new Date().toISOString().slice(0, 10)} value={g.birthDate} onChange={(e) => setG(i, "birthDate", e.target.value)} className={field} /></label>
-                    <label><span className={label}>{t.residenceCity}</span><input value={g.residenceCity} onChange={(e) => setG(i, "residenceCity", e.target.value)} className={field} /></label>
+                    <label><span className={label}>{t.residenceCity}</span><input required={i === 0} value={g.residenceCity} onChange={(e) => setG(i, "residenceCity", e.target.value)} className={field} /></label>
                     <label>
                       <span className={label}>{t.residenceCountry}</span>
                       <select value={g.residenceCountry} onChange={(e) => setG(i, "residenceCountry", e.target.value)} className={field}>
