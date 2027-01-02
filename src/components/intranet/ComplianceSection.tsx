@@ -357,7 +357,7 @@ function Suggestions({ data, isLight, onClose, onSaved }: { data: Data; isLight:
   );
 }
 
-export default function ComplianceSection({ team, isLight, isOwner = false }: { team: TeamMember[]; isLight: boolean; isOwner?: boolean }) {
+export default function ComplianceSection({ team, isLight }: { team: TeamMember[]; isLight: boolean }) {
   const [data, setData] = useState<Data | null>(null);
   const [archived, setArchived] = useState(false);
   const [tick, setTick] = useState(0);
@@ -509,7 +509,7 @@ export default function ComplianceSection({ team, isLight, isOwner = false }: { 
         </>
       )}
 
-      <DataProtectionPanel isLight={isLight} isOwner={isOwner} />
+      <DataProtectionPanel isLight={isLight} />
 
       {editing && data && <ItemForm item={editing === "new" ? null : editing} data={data} team={team} isLight={isLight} onClose={() => setEditing(null)} onSaved={refresh} />}
       {renewing && data && <RenewForm item={renewing} data={data} isLight={isLight} onClose={() => setRenewing(null)} onSaved={refresh} />}
