@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type RealtimeKitClient from "@cloudflare/realtimekit";
 import { RealtimeKitProvider, useRealtimeKitClient } from "@cloudflare/realtimekit-react";
 import { RtkMeeting, defaultLanguage, useLanguage as rtkLanguage } from "@cloudflare/realtimekit-react-ui";
 import { CircleAlert, Loader2 } from "lucide-react";
@@ -10,13 +11,15 @@ import { RTK_ES } from "./rtkSpanish";
 const RTK_T = { es: rtkLanguage({ ...defaultLanguage, ...RTK_ES }), en: rtkLanguage(defaultLanguage) };
 
 /** La sala de video de Cloudflare a pantalla completa. Se carga solo al entrar a una llamada. */
-export default function MeetingRoom({ token, kind, onLeft, backTo = "Reuniones" }: { token: string; kind: "video" | "audio"; onLeft: () => void; backTo?: string }) {
+export default function MeetingRoom({ token, kind, onLeft, onJoined, backTo = "Reuniones" }: { token: string; kind: "video" | "audio"; onLeft: () => void; onJoined?: (meeting: RealtimeKitClient) => void; backTo?: string }) {
   const { lang } = usePreferences();
   const [meeting, initMeeting] = useRealtimeKitClient();
   const [failed, setFailed] = useState<string | null>(null);
   const left = useRef(onLeft);
+  const joined = useRef(onJoined);
   useEffect(() => {
     left.current = onLeft;
+    joined.current = onJoined;
   });
 
   useEffect(() => {
@@ -36,8 +39,11 @@ export default function MeetingRoom({ token, kind, onLeft, backTo = "Reuniones" 
   useEffect(() => {
     if (!meeting) return;
     const onRoomLeft = () => window.setTimeout(() => left.current(), 1200);
+    const onRoomJoined = () => joined.current?.(meeting);
     meeting.self.on("roomLeft", onRoomLeft);
+    meeting.self.on("roomJoined", onRoomJoined);
     return () => {
+      meeting.self.off("roomJoined", onRoomJoined);
       meeting.self.off("roomLeft", onRoomLeft);
     };
   }, [meeting]);

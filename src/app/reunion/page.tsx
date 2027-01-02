@@ -1,12 +1,14 @@
 "use client";
 
 import { Suspense, lazy, useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import type RealtimeKitClient from "@cloudflare/realtimekit";
 import Link from "next/link";
 import { CalendarClock, Loader2, Phone, Sparkles, Video, X } from "lucide-react";
 import LogoTexto from "@/components/LogoTexto";
 import EnergySoftSignature from "@/components/EnergySoftSignature";
 import { usePreferences } from "@/context/PreferencesContext";
 import { AUTH_API_BASE } from "@/lib/intranet";
+import MeetingFloat, { PipButton } from "@/components/intranet/meetings/MeetingFloat";
 
 const MeetingRoom = lazy(() => import("@/components/intranet/meetings/MeetingRoom"));
 
@@ -61,6 +63,7 @@ function Visit({ k }: { k: string }) {
   const [error, setError] = useState<string | null>(null);
   const [room, setRoom] = useState<{ token: string; kind: "video" | "audio"; title: string } | null>(null);
   const [left, setLeft] = useState(false);
+  const [live, setLive] = useState<RealtimeKitClient | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -114,6 +117,7 @@ function Visit({ k }: { k: string }) {
     }
   };
   const leave = () => {
+    setLive(null);
     setRoom(null);
     setLeft(true);
   };
@@ -127,6 +131,7 @@ function Visit({ k }: { k: string }) {
           <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-[#F5F2ED]/60">
             <Sparkles className="w-3.5 h-3.5" /> Se transcribe para el acta
           </span>
+          {live && <PipButton className="p-2 rounded-lg cursor-pointer hover:bg-[#F5F2ED]/10" />}
           <button type="button" onClick={leave} className="p-2 rounded-lg cursor-pointer hover:bg-[#F5F2ED]/10" aria-label="Salir de la reunión" title="Salir">
             <X className="w-5 h-5" />
           </button>
@@ -139,9 +144,10 @@ function Visit({ k }: { k: string }) {
               </p>
             }
           >
-            <MeetingRoom token={room.token} kind={room.kind} onLeft={leave} backTo="tu enlace" />
+            <MeetingRoom token={room.token} kind={room.kind} onLeft={leave} onJoined={setLive} backTo="tu enlace" />
           </Suspense>
         </div>
+        {live && <MeetingFloat meeting={live} title={room.title} minimized={false} onExpand={() => null} />}
       </div>
     );
   }
