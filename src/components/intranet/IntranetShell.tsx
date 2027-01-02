@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
+  DatabaseBackup,
   ArrowLeft,
   CalendarDays,
   NotebookPen,
@@ -119,6 +120,7 @@ import ReservationsSection from "./ReservationsSection";
 import LibrarySection from "./LibrarySection";
 import CenaSection from "./CenaSection";
 import AuditSection from "./AuditSection";
+import BackupsSection from "./BackupsSection";
 import PermissionsSection from "./PermissionsSection";
 import UsersSection from "./UsersSection";
 import GuestBanner from "./GuestBanner";
@@ -157,6 +159,8 @@ const DEEP_LINK_SECTIONS: IntranetSectionId[] = [
   "mail",
   "users",
   "audit",
+  "permissions",
+  "backups",
 ];
 
 /** Grupos del menú lateral. Lo que no esté en un grupo (Resumen) va arriba, suelto. */
@@ -173,7 +177,8 @@ const NAV_GROUPS: Array<{ id: string; label: string; items: IntranetSectionId[] 
   { id: "operacion", label: "Operación", items: ["operations", "pages", "shifts", "overtime", "reservations", "turnovers", "maintenance", "sst", "escnna"] },
   { id: "restaurante", label: "Restaurante y tienda", items: ["restaurant", "shop", "cash"] },
   { id: "recursos", label: "Recursos y comunidad", items: ["library", "cena"] },
-  { id: "admin", label: "Administración", items: ["reports", "accounting", "payroll", "myrecord", "talent", "payables", "compliance", "vault", "audit", "users", "permissions"] },
+  { id: "admin", label: "Administración", items: ["reports", "accounting", "payroll", "myrecord", "talent", "payables", "compliance", "vault", "users"] },
+  { id: "seguridad", label: "Seguridad informática", items: ["permissions", "audit", "backups"] },
 ];
 
 export default function IntranetShell() {
@@ -685,7 +690,7 @@ export default function IntranetShell() {
   };
 
   // Un aviso o enlace no abre un módulo que Sergio le ocultó a esta persona.
-  const hiddenKey = (user?.hiddenModules || []).join(",");
+  const hiddenKey = [...(user?.hiddenModules || []), ...(user && !user.canManagePermissions ? ["audit", "permissions", "backups"] : [])].join(",");
   useEffect(() => {
     const blocked = new Set(hiddenKey ? hiddenKey.split(",") : []);
     if (blocked.has(activeSection === "meetings" ? "messages" : activeSection)) {
@@ -1018,7 +1023,7 @@ export default function IntranetShell() {
     );
   }
 
-  // Módulos que Sergio le ocultó a esta persona (Administración → Permisos).
+  // Módulos que Sergio le ocultó a esta persona (Seguridad informática → Permisos).
   const hidden = new Set(user.hiddenModules || []);
   const allNavItems: Array<{
     id: IntranetSectionId;
@@ -1074,9 +1079,9 @@ export default function IntranetShell() {
     ...(user.canManageUsers || user.canManageTeam
       ? [{ id: "users" as const, label: "Equipo y cuentas", icon: Users }]
       : []),
-    // Bitácora y Permisos: solo Sergio.
+    // Seguridad informática: solo Sergio.
     ...(user.canManagePermissions
-      ? [{ id: "audit" as const, label: "Bitácora", icon: History }, { id: "permissions" as const, label: "Permisos", icon: KeyRound }]
+      ? [{ id: "audit" as const, label: "Bitácora", icon: History }, { id: "permissions" as const, label: "Permisos", icon: KeyRound }, { id: "backups" as const, label: "Copias de seguridad", icon: DatabaseBackup }]
       : []),
   ];
   const navItems = allNavItems.filter((item) => !hidden.has(item.id === "meetings" ? "messages" : item.id));
@@ -1504,7 +1509,7 @@ export default function IntranetShell() {
           {activeSection === "maintenance" && <MaintenanceSection team={team} isLight={isLight} />}
           {activeSection === "mail" && <MailSection isLight={isLight} />}
 
-          {activeSection === "compliance" && user.canManageOperations && <ComplianceSection team={team} isLight={isLight} isOwner={Boolean(user.canManagePermissions)} />}
+          {activeSection === "compliance" && user.canManageOperations && <ComplianceSection team={team} isLight={isLight} />}
 
           {activeSection === "vault" && vaultAccess && <CompanyDocsSection isLight={isLight} />}
 
@@ -1535,6 +1540,8 @@ export default function IntranetShell() {
           )}
 
           {activeSection === "audit" && user.canManagePermissions && <AuditSection isLight={isLight} />}
+
+          {activeSection === "backups" && user.canManagePermissions && <BackupsSection isLight={isLight} />}
 
           {activeSection === "permissions" && user.canManagePermissions && <PermissionsSection isLight={isLight} />}
 

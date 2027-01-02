@@ -1,6 +1,7 @@
 import { handleAccounting, nightlyAccounting, ticketByMethod, CASH_OUT_KINDS, SPLIT_METHODS } from "./accounting.js";
 import { handlePayrollNe } from "./payroll_ne.js";
 import { handleDataProtection, runAutoBackup } from "./datos.js";
+import { handleSecurity } from "./copias.js";
 import { handleSst, sstAttachmentLabel } from "./sst.js";
 import { handleEscnna, escnnaAttachmentLabel } from "./escnna.js";
 import { handleVault, remindVault } from "./documentos-empresa.js";
@@ -62,7 +63,7 @@ function corsHeaders(request) {
   return {
     "Access-Control-Allow-Origin": allowed ? origin : "https://pazionart.com",
     "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Device-Id",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Device-Id, X-Seguridad",
     "Access-Control-Expose-Headers": "Content-Disposition, Content-Type",
     "Vary": "Origin"
   };
@@ -928,7 +929,7 @@ async function logActivity(env, request, response, extra = {}) {
     const url = new URL(request.url);
     if (request.method === "OPTIONS" || url.pathname === "/health") return;
     // Estas rutas escriben su propio registro (con más detalle).
-    if (!extra.kind && (url.pathname === "/api/login" || url.pathname === "/api/activity/view" || url.pathname === "/api/device/hint")) return;
+    if (!extra.kind && (url.pathname === "/api/login" || url.pathname === "/api/activity/view" || url.pathname === "/api/device/hint" || url.pathname.startsWith("/api/seguridad/restaurar/"))) return;
     let actor = REQUEST_AUTH.get(request) || null;
     if (!actor && !extra.user) {
       const token = extractBearer(request);
@@ -5724,9 +5725,9 @@ async function remindBackupDownload(env) {
   const owner = ((await env.DB.prepare("SELECT id, email, role FROM users WHERE disabled = 0").all()).results || []).find((u) => isPermissionsOwner(u));
   if (!owner) return;
   await notifyUsers(env, { id: "backup", name: "Copias de seguridad" }, [owner.id], {
-    kind: "system", title: "Baja la copia de seguridad de la semana",
-    body: last?.value ? "La última que descargaste fue el " + String(last.value).slice(0, 10) + ". Guárdala en un disco o una nube distinta." : "Aún no has descargado ninguna. Guárdala en un disco o una nube distinta.",
-    section: "compliance"
+    kind: "system", title: "Haz la copia completa de la semana",
+    body: last?.value ? "La última fue el " + String(last.value).slice(0, 10) + ". Guárdala en un disco o una nube distinta." : "Aún no has hecho ninguna. Guárdala en un disco o una nube distinta.",
+    section: "backups"
   });
 }
 __name(remindBackupDownload, "remindBackupDownload");
@@ -6357,7 +6358,11 @@ var worker_default = {
     if (sched.getUTCHours() === 7 && sched.getUTCMinutes() < 5) {
       ctx.waitUntil(cleanAnnUploads(env).catch((err) => console.error(JSON.stringify({ event: "ann_uploads_cron_error", message: String(err) }))));
       ctx.waitUntil(pagesDaily(env).catch((err) => console.error(JSON.stringify({ event: "pages_cron_error", message: String(err) }))));
-      ctx.waitUntil(runAutoBackup(env, { todayBogotaIso, zipStore }).then((r) => console.log(JSON.stringify({ event: "auto_backup", ...r }))).catch((err) => console.error(JSON.stringify({ event: "auto_backup_error", message: String(err) }))));
+      ctx.waitUntil(runAutoBackup(env, { todayBogotaIso, zipStore }).then((r) => console.log(JSON.stringify({ event: "auto_backup", ...r }))).catch(async (err) => {
+        console.error(JSON.stringify({ event: "auto_backup_error", message: String(err) }));
+        const owner = await guestDeps().approverId(env);
+        if (owner) await notifyUsers(env, { id: "backup", name: "Copias de seguridad" }, [owner], { kind: "system", title: "Falló la copia de seguridad de anoche", body: "Entra a Copias de seguridad y toca «Guardar copia de datos ahora».", section: "backups" });
+      }));
     }
     // 2:10 a. m. en Colombia: contabilizar solo lo del d\xEDa que termin\xF3 (aparte de la copia, para no compartir sus l\xEDmites).
     if (sched.getUTCHours() === 7 && sched.getUTCMinutes() >= 10 && sched.getUTCMinutes() < 15) {
@@ -9562,6 +9567,16 @@ var worker_default = {
       } catch (err) {
         console.error(JSON.stringify({ event: "vault_error", message: String(err), stack: String(err?.stack || "").slice(0, 600) }));
         return json({ ok: false, error: "Error en los documentos de la empresa." }, 500, cors);
+      }
+    }
+    if (url.pathname.startsWith("/api/seguridad/")) {
+      try {
+        const authUser = await authenticate(request, env);
+        if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
+        return await handleSecurity(request, env, url, cors, authUser, { json, logAudit, verifyPassword, sha256Hex, todayBogotaIso, b64: b64encode });
+      } catch (err) {
+        console.error(JSON.stringify({ event: "security_error", path: url.pathname, message: String(err), stack: String(err?.stack || "").slice(0, 600) }));
+        return json({ ok: false, error: "Error en Seguridad informática: " + String(err?.message || err).slice(0, 200) }, 500, cors);
       }
     }
     if (url.pathname === "/api/data-protection" || url.pathname.startsWith("/api/data-protection/")) {

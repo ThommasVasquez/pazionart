@@ -9,6 +9,8 @@
   "account_id": "d5f357cfa26db7a7345bdfbd63e1eafc",
   "workers_dev": true,
   "keep_vars": true,
+  // La copia completa cifra todos los archivos en una sola petición.
+  "limits": { "cpu_ms": 300000 },
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1,
@@ -18,11 +20,17 @@
   // Envía al celular (push) las notificaciones de anuncios programados cuando llega su hora.
   "triggers": { "crons": ["*/5 * * * *"] },
   "services": [{ "binding": "SHOP", "service": "pazionart-shop", "environment": "production" }],
-  "r2_buckets": [{ "binding": "FILES", "bucket_name": "pazionart-intranet-files" }],
+  "r2_buckets": [
+    { "binding": "FILES", "bucket_name": "pazionart-intranet-files" },
+    // Archivos de Pantallas TV: aquí solo se usan para las copias de seguridad.
+    { "binding": "SIGNAGE_MEDIA", "bucket_name": "pazionart-signage-media" }
+  ],
   "d1_databases": [
     { "binding": "DB", "database_name": "pazionart-accounts", "database_id": "789aadc7-fdcd-4a31-8a71-0ad1529bc6cd" },
     // Solo lectura desde la intranet: inscritos de la Cena bajo las estrellas.
     { "binding": "REGISTROS_DB", "database_name": "cena-estrellas-registros", "database_id": "349e39ee-d77d-4b74-b57b-69fc58ac8e5f" },
+    // Base de Pantallas TV: aquí solo se usa para las copias de seguridad.
+    { "binding": "SIGNAGE_DB", "database_name": "pazionart-signage", "database_id": "cb6098eb-172e-489b-a93a-e781faefd2fb" },
     // Modo invitado: datos inventados. Se borra y se rehace cada noche; nunca guardar aquí nada real.
     { "binding": "DEMO_DB", "database_name": "pazionart-muestra", "database_id": "6cdd32e2-3ca5-48d9-a45e-cc80f1ddd976" }
   ]

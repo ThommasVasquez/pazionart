@@ -1,5 +1,6 @@
-// Datos personales (Ley 1581 de 2012): consultas y reclamos de titulares con plazos, registro de autorizaciones
-// y copia de seguridad descargable de la base de datos (solo Sergio).
+// Datos personales (Ley 1581 de 2012): consultas y reclamos de titulares con plazos, y registro de autorizaciones.
+// También la copia de cada noche: cifrada si ya hay equipo de Seguridad informática (copias.js); si no, la de antes.
+import { sealedNightly } from "./copias.js";
 
 const KINDS = {
   consulta: { label: "Consulta", days: 10, ext: 5 },
@@ -48,8 +49,10 @@ async function buildBackup(env, D, byName) {
   return { zip: D.zipStore(files), tables: tables.length, rows, files: inventory.length };
 }
 
-/** Copia nocturna: diaria (se guardan 14) y, el día 1, mensual (se guardan 24). */
+/** Copia nocturna sin cifrar, solo mientras no haya equipo de Seguridad informática: diaria (se guardan 14) y, el día 1, mensual (se guardan 24). */
 export async function runAutoBackup(env, D, byName = "Copia automática") {
+  const sealed = await sealedNightly(env, D, byName);
+  if (sealed) return sealed;
   const today = D.todayBogotaIso();
   const b = await buildBackup(env, D, byName);
   const meta = { httpMetadata: { contentType: "application/zip" }, customMetadata: { tables: String(b.tables), rows: String(b.rows) } };
@@ -73,38 +76,6 @@ export async function handleDataProtection(request, env, url, cors, authUser, D)
   const nowIso = new Date().toISOString();
   const today = D.todayBogotaIso();
   const p = url.pathname;
-
-  if (p === "/api/data-protection/backup" && request.method === "GET") {
-    if (!authUser.canManagePermissions) return json({ ok: false, error: "Solo Sergio descarga la copia de seguridad." }, 403, cors);
-    const b = await buildBackup(env, D, authUser.name);
-    await D.logAudit(env, authUser, { action: "database_backup", category: "security", targetLabel: "Copia de seguridad", details: b.tables + " tablas, " + b.rows + " filas" }).catch(() => {});
-    await env.DB.prepare("INSERT INTO app_settings (key, value, updated_at) VALUES ('backup_last_download', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").bind(nowIso, nowIso).run().catch(() => {});
-    return new Response(b.zip, { status: 200, headers: { ...cors, "Content-Type": "application/zip", "Content-Disposition": 'attachment; filename="pazionart-respaldo-' + today + '.zip"', "Cache-Control": "no-store" } });
-  }
-  // Copias automáticas guardadas cada noche en el almacenamiento de archivos.
-  if (p === "/api/data-protection/backups" || p.startsWith("/api/data-protection/backups/")) {
-    if (!authUser.canManagePermissions) return json({ ok: false, error: "Solo Sergio ve las copias de seguridad." }, 403, cors);
-    if (p === "/api/data-protection/backups" && request.method === "GET") {
-      const list = await env.FILES.list({ prefix: BACKUP_PREFIX, limit: 200 });
-      const items = list.objects.map((o) => ({ name: o.key.slice(BACKUP_PREFIX.length), size: o.size, uploaded: o.uploaded, kind: o.key.includes("/mensual/") ? "mensual" : "diaria" })).sort((a, b) => (a.name < b.name ? 1 : -1));
-      const last = await env.DB.prepare("SELECT value FROM app_settings WHERE key = 'backup_last_download'").first().catch(() => null);
-      return json({ ok: true, items, lastDownload: last?.value || null, keepDaily: KEEP_DAILY, keepMonthly: KEEP_MONTHLY }, 200, cors);
-    }
-    if (p === "/api/data-protection/backups/run" && request.method === "POST") {
-      const r = await runAutoBackup(env, D, authUser.name);
-      await D.logAudit(env, authUser, { action: "database_backup", category: "security", targetLabel: "Copia automática hecha a mano", details: r.tables + " tablas, " + r.rows + " filas" }).catch(() => {});
-      return json({ ok: true, ...r }, 200, cors);
-    }
-    const name = decodeURIComponent(p.slice("/api/data-protection/backups/".length));
-    if (request.method === "GET" && /^(diaria|mensual)\/[\d-]+\.zip$/.test(name)) {
-      const obj = await env.FILES.get(BACKUP_PREFIX + name);
-      if (!obj) return json({ ok: false, error: "No existe esa copia." }, 404, cors);
-      await D.logAudit(env, authUser, { action: "database_backup", category: "security", targetLabel: "Copia descargada", details: name }).catch(() => {});
-      await env.DB.prepare("INSERT INTO app_settings (key, value, updated_at) VALUES ('backup_last_download', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").bind(nowIso, nowIso).run().catch(() => {});
-      return new Response(obj.body, { status: 200, headers: { ...cors, "Content-Type": "application/zip", "Content-Disposition": 'attachment; filename="pazionart-respaldo-' + name.replace("/", "-") + '"', "Cache-Control": "no-store" } });
-    }
-    return json({ ok: false, error: "Ruta no encontrada." }, 404, cors);
-  }
 
   if (!authUser.canManageOperations) return json({ ok: false, error: "No autorizado." }, 403, cors);
   const fmt = (r) => ({

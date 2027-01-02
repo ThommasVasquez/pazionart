@@ -19,6 +19,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   all: "Todo",
   guests: "Invitados",
   auth: "Sesiones",
+  security: "Seguridad informática",
   channels: "Plataformas",
   users: "Usuarios",
   operations: "Operación",
