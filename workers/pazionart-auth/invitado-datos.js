@@ -121,14 +121,14 @@ export function demoRows(today, nowIso) {
   CHALETS.forEach((chalet, c) => {
     for (let i = -88 + c; i < 34;) {
       const nights = 1 + Math.floor(rnd() * 3), from = i, to = i + nights, who = pick(people), source = pick(["directo", "airbnb", "booking", "whatsapp", "instagram", "directo"]);
-      const r = { id: id("rsv"), type: "chalet", space_name: chalet, guest_name: who, guest_contact: "300000" + String(1000 + n), guests_count: 2 + Math.floor(rnd() * 3), check_in: d(from), check_out: d(to), source, status: to <= 0 ? "check_out" : from <= 0 ? "check_in" : "confirmada", total_cop: rate[chalet] * nights, notes: "", created_by: L, created_at: t(Math.min(from, 0) - 6, "10:00"), updated_at: t(Math.min(from, 0) - 6, "10:00") };
+      const r = { id: id("rsv"), type: "chalet", space_name: chalet, guest_name: who, guest_contact: "300000" + String(1000 + n), guests_count: 2 + Math.floor(rnd() * 3), check_in: d(from), check_out: d(to), source, status: to <= 0 ? "check_out" : from <= 0 ? "check_in" : source === "booking" ? "pendiente" : "confirmada", total_cop: rate[chalet] * nights, notes: "", created_by: L, created_at: t(Math.min(from, 0) - 6, "10:00"), updated_at: t(Math.min(from, 0) - 6, "10:00") };
       add("reservations", r);
       stays.push({ ...r, from, to });
       i = to + (rnd() < 0.55 ? 0 : 1 + Math.floor(rnd() * 3));
     }
   });
   // Las reservas directas abonan la mitad al reservar y pagan el resto al llegar.
-  stays.filter((s) => !["airbnb", "booking"].includes(s.source)).forEach((s, i) => {
+  stays.filter((s) => s.source !== "airbnb" && s.status !== "pendiente").forEach((s, i) => {
     const pay = (day, amount, method, reference) => add("reservation_payments", { id: id("rpay"), reservation_id: s.id, kind: "abono", paid_on: d(day), amount_cop: amount, method, reference, created_by: L, created_by_name: NAME[L], created_at: t(day, "10:05") });
     const half = Math.round(s.total_cop / 2);
     pay(Math.min(s.from, 0) - 6, half, "transferencia", "Nequi");

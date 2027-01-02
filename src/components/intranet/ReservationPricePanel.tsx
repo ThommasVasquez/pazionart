@@ -111,7 +111,7 @@ export default function ReservationPricePanel({ reservations, isLight, onSaved }
             {pending.length} {pending.length === 1 ? "reserva de Airbnb o Booking necesita" : "reservas de Airbnb o Booking necesitan"} su valor
           </p>
           <p className={`text-xs ${isLight ? "text-[#5A6258]" : "text-[#B8B3A8]"}`}>
-            Las plataformas no envían el precio ni el nombre por el calendario. Cópialos de la reserva en Airbnb o Booking (lo que recibes, sin la comisión) para que cuenten en los reportes.
+            Las plataformas no envían el precio ni el nombre por el calendario. Cópialos de la reserva. En Airbnb pon lo que recibes, sin la comisión; en Booking, todo lo que paga el huésped.
           </p>
         </div>
       </div>

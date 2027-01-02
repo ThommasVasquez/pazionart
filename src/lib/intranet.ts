@@ -439,6 +439,11 @@ export interface ReservationItem {
   /** Lo abonado aquí que sigue sin devolver ni aplicar a una cuenta. */
   held_cop?: number;
   web_paid_cop?: number;
+  /** Booking: en qué va la conversación con el huésped. */
+  contact_status?: "" | "escrito" | "respondio" | "no_responde";
+  contact_at?: string | null;
+  contact_by_name?: string;
+  pay_on_arrival?: number;
 }
 
 export interface ReservationPayment {
@@ -584,7 +589,7 @@ export const LIBRARY_CATEGORIES: Record<string, string> = {
 };
 
 export const RESERVATION_STATUS_LABELS: Record<string, string> = {
-  pendiente: "Pendiente",
+  pendiente: "Por confirmar",
   confirmada: "Confirmada",
   check_in: "En casa (Check-in)",
   check_out: "Finalizada",

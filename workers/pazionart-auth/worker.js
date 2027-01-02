@@ -16,6 +16,7 @@ import { handleSocial } from "./social.js";
 import { chooseAnnFiles, cleanAnnUploads, commentFileKeys, deleteAnnFiles, publicFiles, serveAnnFile, uploadAnnFile } from "./anuncios-archivos.js";
 import { handlePages, pagesDaily } from "./paginas.js";
 import { GUEST_EMAIL, GUEST_OPTIONS, demoEnv, guestGate, guestOptions, handleGuestAccess, nightlyDemo, withoutNames } from "./invitado.js";
+import { bookingPeople, confirmByPayment, contactChange, remindUnconfirmed } from "./booking.js";
 import { cleanLinkPreviews, linkImage, linkPreview, renewFormCards, savedPreviews } from "./links.js";
 import { parseUbl, unzip, RETENTION_TABLE, suggestConcept } from "./einvoice.js";
 var __defProp = Object.defineProperty;
@@ -3279,13 +3280,14 @@ var ASSISTANT_GUIDE = {
 - Pestaña "Horas para nómina": por quincena calcula horas ordinarias, extras, nocturnas y dominicales/festivas de cada persona; desde ahí se pasan a Nómina como novedades.`,
   reservations: `RESERVAS [[reservations]] (registran y ven datos de huéspedes Sandra y Sergio)
 - Pestañas: Reservas, Por confirmar, Mensajes, Huéspedes y encuestas, Ajustes. En Reservas: los tres chalets con sus próximos 14 días (tocar un día libre abre una reserva con esa fecha) y la lista agrupada en En casa, Llegan hoy, Llegan mañana, Próximos 7 días y Más adelante. Filtros: Próximas, Les falta algo, Pasadas y Canceladas; buscador por nombre o celular.
-- Cada reserva dice "Lista para el check-in" o "Faltan N cosas". Al tocarlo se abren dos listas: "Lo que completa el equipo" (nombre, celular o correo, fechas sin cruces, reserva confirmada, valor total y pago completo; en Airbnb y Booking no se pide el pago) y "Lo que llena el huésped" (formulario enviado, todas las personas, nombres y apellidos, documento, nacimiento y nacionalidad, ciudad del titular y WhatsApp). Ahí mismo están "Enviar formulario por WhatsApp" y "Copiar su formulario".
+- Cada reserva dice "Lista para el check-in" o "Faltan N cosas". Al tocarlo se abren dos listas: "Lo que completa el equipo" (nombre, celular o correo, fechas sin cruces, reserva confirmada, valor total y pago completo; en Airbnb no se pide el pago) y "Lo que llena el huésped" (formulario enviado, todas las personas, nombres y apellidos, documento, nacimiento y nacionalidad, ciudad del titular y WhatsApp). Ahí mismo están "Enviar formulario por WhatsApp" y "Copiar su formulario".
+- Booking no le cobra al huésped: sus reservas entran como "Por confirmar", con las fechas ya apartadas. En la tarjeta se marca "Ya le escribí", "Respondió" o "No responde". Se confirma al registrar un abono o con "Paga al llegar". Si faltan 2 días y sigue sin confirmar, llega un aviso a Dirección y a quien habla con los huéspedes. El día de llegada se toca "Registrar llegada" o "No llegó".
 - "Registrar llegada" cuando entran y "Registrar salida" cuando se van.
 - "Registrar reserva" (arriba a la derecha) abre una ventana: Chalet o Restaurante; espacio (Chalet Susurros, Aroma o Bruma; o Mesa Restaurante, Cena Especial, Evento Privado); huésped; celular/WhatsApp o correo; llegada y salida (o la hora en restaurante); personas; canal; estado; "Valor total" de toda la estadía; notas. Si ya pagó algo: "¿Cuánto abonó?", con qué pagó, cuándo y una referencia (ej. Nequi) → "Guardar reserva". Si el chalet está ocupado esos días avisa y pregunta si guardar igual.
 - Pestaña "Por confirmar": lo que llenan los huéspedes en pazionart.com/registro-chalets ("Copiar link del formulario" para mandárselo). "Registrar reserva" abre la ventana con chalet, fechas, huésped, WhatsApp, personas y notas (decoración, desayuno, pedidos) ya puestos: solo falta el valor y el abono. Si ya habías anotado esa reserva, "Es esta reserva" le pasa los datos a la que existe. También puedes empezar por "Registrar reserva" y elegir en "¿Ya llenó el registro?" a la persona. En esa página el huésped también puede elegir platos de la carta para cada día de su estadía: llegan en las notas del registro y de la reserva ("Carta para el sáb 2 de ene: …"); no van a Comandas, así que hay que confirmarlos con el huésped. Las opciones de "¿Por dónde llegaste a nosotros?" de esa página se agregan, cambian o quitan en Formularios → Registro chalets. El check-in de todas las personas (TRA y SIRE) queda hecho. "Descartar" lo quita; se puede recuperar por 30 días.
 - Cada reserva muestra Abonado y Saldo. "Pagos" (dentro del detalle): Abono (o "Todo el saldo"), Devolución, y en restaurante "Aplicar a la cuenta" cuando la mesa se cobró completa y ya había abonado. Ahí mismo está la lista de pagos y "Anular" con motivo.
 - Los pagos entran solos al cierre de caja de ese día y a la contabilidad: no se registran también en Cartera ni en Cotizaciones. Con la caja de ese día ya cerrada, se usa la fecha de hoy o se reabre el cierre.
-- Dentro del detalle: "Editar" cambia fechas, valor, contacto o notas. También cambiar el estado (pendiente, confirmada, check-in, check-out, cancelada); eliminar (una reserva con pagos no se borra: se cancela).
+- Dentro del detalle: "Editar" cambia fechas, valor, contacto o notas. También cambiar el estado (por confirmar, confirmada, check-in, check-out, cancelada); eliminar (una reserva con pagos no se borra: se cancela).
 - Pestaña Ajustes, "Calendarios de Airbnb y Booking": copiar nuestro enlace y pegarlo en la plataforma, traer el enlace de la plataforma y pegarlo aquí; se sincroniza cada 15 minutos o con "Sincronizar ahora".
 - Pestaña Ajustes, "Temporadas y tarifas": "Nueva temporada" con nombre, primera y última noche, mínimo de noches y precio por noche de cada chalet ("Marcar todas" aplica a los tres). La web cobra con esas tarifas.
 - Pestaña Huéspedes y encuestas, "Check-in y encuestas": "Próximas y en curso" muestra si el huésped hizo el check-in en línea; "Detalle del huésped" con nombre, documento, nacionalidad, nacimiento y residencia (para SIRE/TRA). Copia el enlace del huésped para mandárselo. Encuestas de salida con "Marcar atendido". "Lo que ve el huésped": horas de check-in y check-out, lo que ve el huésped (cómo llegar, parqueadero, a quién llamar) y el enlace de reseñas del mapa.
@@ -3409,7 +3411,7 @@ var RES_SOURCES = ["directo", "airbnb", "booking", "whatsapp", "instagram"];
 var RES_STATUSES = ["pendiente", "confirmada", "check_in", "check_out", "cancelada"];
 var RES_SOURCE_LABELS = { directo: "Directo / Web", airbnb: "Airbnb", booking: "Booking", whatsapp: "WhatsApp", instagram: "Instagram" };
 var RES_PAY_METHODS = { efectivo: "Efectivo", transferencia: "Transferencia", tarjeta: "Tarjeta" };
-var RES_STATUS_LABELS = { pendiente: "Pendiente", confirmada: "Confirmada", check_in: "Check-in", check_out: "Check-out", cancelada: "Cancelada" };
+var RES_STATUS_LABELS = { pendiente: "Por confirmar", confirmada: "Confirmada", check_in: "Check-in", check_out: "Check-out", cancelada: "Cancelada" };
 var MAINT_STATUS_LABELS = { abierto: "Abierto", en_proceso: "En proceso", esperando: "Esperando", resuelto: "Resuelto", descartado: "Descartado" };
 var PAY_METHOD_LABELS = { transferencia: "Transferencia", efectivo: "Efectivo", tarjeta: "Tarjeta", pse: "PSE", debito_automatico: "Débito automático", otro: "Otro" };
 /** Primera letra en mayúscula y sin guiones bajos (para las tarjetas). */
@@ -3843,9 +3845,9 @@ async function runAssistantTool(env, u, name, args, ctx = { files: new Map(), ac
         desde: d, hasta: h,
         reservas: money.map((r) => {
           const bloqueo = r.created_by === "ical" && /^Bloqueo /.test(r.guest_name || "");
-          const base = { tipo: r.type, lugar: r.space_name, llegada: r.check_in, salida: r.check_out || null, hora: r.time_slot || null, personas: r.guests_count || null, estado: bloqueo ? "bloqueo de calendario" : r.status };
+          const base = { tipo: r.type, lugar: r.space_name, llegada: r.check_in, salida: r.check_out || null, hora: r.time_slot || null, personas: r.guests_count || null, estado: bloqueo ? "bloqueo de calendario" : r.status === "pendiente" ? "por confirmar" : r.status };
           if (!u.canManageReservations || bloqueo) return base;
-          return { id: r.id, ...base, huesped: r.guest_name, canal: r.created_by === "web" ? "web" : r.source || "directo", valor: R(r.total_cop), abonado: R(r.paid_cop), saldo: r.total_cop ? Math.max(0, R(r.total_cop) - R(r.paid_cop)) : null, check_in_hecho: Boolean(r.checkin_at) };
+          return { id: r.id, ...base, huesped: r.guest_name, ...(r.source === "booking" ? { contacto_con_huesped: r.contact_status || "sin escribirle", paga_al_llegar: Boolean(r.pay_on_arrival) } : {}), canal: r.created_by === "web" ? "web" : r.source || "directo", valor: R(r.total_cop), abonado: R(r.paid_cop), saldo: r.total_cop ? Math.max(0, R(r.total_cop) - R(r.paid_cop)) : null, check_in_hecho: Boolean(r.checkin_at) };
         })
       };
     }
@@ -6222,7 +6224,7 @@ async function syncIcalFeed(env, feed) {
       const prev = existing.get(ev.uid);
       if (prev) {
         if (prev.check_in !== ev.start || prev.check_out !== ev.end) {
-          stmts.push(env.DB.prepare("UPDATE reservations SET check_in = ?, check_out = ?, updated_at = ? WHERE id = ?").bind(ev.start, ev.end, nowIso, prev.id));
+          stmts.push(env.DB.prepare("UPDATE reservations SET check_in = ?, check_out = ?, updated_at = ?, unconfirmed_notice_at = NULL WHERE id = ?").bind(ev.start, ev.end, nowIso, prev.id));
           if (!/^Bloqueo /.test(prev.guest_name || "")) {
             const clashes = await findIcalClashes(env, feed.id, spaceName, ev.start, ev.end);
             if (clashes.length) crosses.push({ ev, clashes });
@@ -6237,8 +6239,8 @@ async function syncIcalFeed(env, feed) {
       if (!isAirbnbReservation && await isIcalEcho(env, feed.id, spaceName, ev.start, ev.end)) continue;
       const label = isBlock && feed.platform === "airbnb" ? "Bloqueo " + platformName : "Reserva " + platformName;
       stmts.push(env.DB.prepare(
-        "INSERT INTO reservations (id, type, space_name, guest_name, guest_contact, guests_count, check_in, check_out, time_slot, source, status, total_cop, notes, created_by, created_at, updated_at, ical_feed_id, external_uid) VALUES (?, 'chalet', ?, ?, '', 1, ?, ?, '', ?, 'confirmada', 0, ?, 'ical', ?, ?, ?, ?)"
-      ).bind(makeId("rsv"), spaceName, label, ev.start, ev.end, feed.platform, ("Importado del calendario de " + platformName + (ev.summary ? " \xB7 " + ev.summary : "")).slice(0, 600), nowIso, nowIso, feed.id, ev.uid.slice(0, 300)));
+        "INSERT INTO reservations (id, type, space_name, guest_name, guest_contact, guests_count, check_in, check_out, time_slot, source, status, total_cop, notes, created_by, created_at, updated_at, ical_feed_id, external_uid) VALUES (?, 'chalet', ?, ?, '', 1, ?, ?, '', ?, ?, 0, ?, 'ical', ?, ?, ?, ?)"
+      ).bind(makeId("rsv"), spaceName, label, ev.start, ev.end, feed.platform, feed.platform === "booking" ? "pendiente" : "confirmada", ("Importado del calendario de " + platformName + (ev.summary ? " \xB7 " + ev.summary : "")).slice(0, 600), nowIso, nowIso, feed.id, ev.uid.slice(0, 300)));
       if (!(isBlock && feed.platform === "airbnb")) {
         fresh.push(ev);
         const clashes = await findIcalClashes(env, feed.id, spaceName, ev.start, ev.end);
@@ -6270,10 +6272,11 @@ async function syncIcalFeed(env, feed) {
       if (crosses.length) await logAudit(env, { id: "ical", name: "Calendarios", email: "", role: "system" }, { action: "ical_cross_detected", category: "reservations", targetLabel: spaceName, details: crosses.length + " cruce(s) con " + platformName });
       if (!(fresh.length && feed.last_sync_at)) return { ok: true, events: events.length, added: fresh.length, crosses: crosses.length };
       for (const ev of fresh.slice(0, 5)) {
-        await notifyUsers(env, { id: "ical", name: platformName }, ids, {
+        const booking = feed.platform === "booking";
+        await notifyUsers(env, { id: "ical", name: platformName }, booking ? [...ids, ...await bookingPeople(env, { sergioEmail: EXCLUSIVE_AVATAR_EMAIL })] : ids, {
           kind: "reservation",
           title: "Nueva reserva de " + platformName + ": " + spaceName,
-          body: ev.start + " a " + ev.end + " \xB7 ponle el valor y el nombre del hu\xE9sped en Reservas",
+          body: ev.start + " a " + ev.end + (booking ? " \xB7 est\xE1 por confirmar: escr\xEDbele al hu\xE9sped para organizar el pago" : " \xB7 ponle el valor y el nombre del hu\xE9sped en Reservas"),
           section: "reservations"
         }).catch(() => {});
       }
@@ -6333,6 +6336,8 @@ var worker_default = {
     ctx.waitUntil(meetingSweep(env).catch((err) => console.error(JSON.stringify({ event: "meeting_cron_error", message: String(err) }))));
     if (env.DEMO_DB) ctx.waitUntil(meetingSweep({ ...demoEnv(env), __ctx: ctx }).catch((err) => console.error(JSON.stringify({ event: "guest_meeting_cron_error", message: String(err) }))));
     const sched = new Date(event.scheduledTime);
+    // Cada hora, de 7 a. m. a 8 p. m. en Colombia: también alcanza a las que entran a última hora.
+    if (sched.getUTCMinutes() < 5 && (sched.getUTCHours() >= 12 || sched.getUTCHours() < 2)) ctx.waitUntil(remindUnconfirmed(env, { todayBogotaIso, addDaysIso, notifyUsers, sergioEmail: EXCLUSIVE_AVATAR_EMAIL }).catch((err) => console.error(JSON.stringify({ event: "unconfirmed_cron_error", message: String(err) }))));
     if (sched.getUTCHours() === 13 && sched.getUTCMinutes() < 5) {
       ctx.waitUntil(remindPayables(env).catch((err) => console.error(JSON.stringify({ event: "payables_cron_error", message: String(err) }))));
       ctx.waitUntil(remindRecurring(env, billingDeps()).catch((err) => console.error(JSON.stringify({ event: "recurring_cron_error", message: String(err) }))).then(() => remindReceivables(env, billingDeps())).catch((err) => console.error(JSON.stringify({ event: "receivables_cron_error", message: String(err) }))));
@@ -12658,7 +12663,7 @@ var worker_default = {
         const id = makeId("rsv");
         const insert = env.DB.prepare(
           "INSERT INTO reservations (id, type, space_name, guest_name, guest_contact, guests_count, check_in, check_out, time_slot, source, status, total_cop, notes, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-        ).bind(id, type, spaceName, guestName, guestContact, guestsCount, checkIn, checkOut, timeSlot, source, status, totalCop, notes, authUser.id, nowIso, nowIso);
+        ).bind(id, type, spaceName, guestName, guestContact, guestsCount, checkIn, checkOut, timeSlot, source, deposit && source === "booking" && status === "pendiente" ? "confirmada" : status, totalCop, notes, authUser.id, nowIso, nowIso);
         const fromRequest = body?.requestId ? type === "chalet" ? await requestStmts(env, body.requestId, id, authUser, nowIso) : { error: "Ese registro es de un chalet." } : null;
         if (fromRequest?.error) return json({ ok: false, error: fromRequest.error }, 409, cors);
         try {
@@ -12696,7 +12701,7 @@ var worker_default = {
         const authUser = await authenticate(request, env);
         if (!authUser) return json({ ok: false, error: "No autenticado." }, 401, cors);
         if (!authUser.canManageReservations) return json({ ok: false, error: "No autorizado." }, 403, cors);
-        return await handleReservationPayments(request, env, url, cors, authUser, { json, makeId, isIsoDate, todayBogotaIso, logAudit });
+        return await handleReservationPayments(request, env, url, cors, authUser, { json, makeId, isIsoDate, todayBogotaIso, logAudit, confirmByPayment });
       } catch (err) {
         console.error(JSON.stringify({ event: "reservation_payment_error", message: String(err) }));
         return json({ ok: false, error: "No se pudo guardar el pago." }, 500, cors);
@@ -12712,7 +12717,10 @@ var worker_default = {
         const existing = await env.DB.prepare("SELECT * FROM reservations WHERE id = ? LIMIT 1").bind(id).first();
         if (!existing) return json({ ok: false, error: "Reserva no encontrada." }, 404, cors);
         const body = await request.json().catch(() => null);
-        const nextStatus = ["pendiente", "confirmada", "check_in", "check_out", "cancelada"].includes(body?.status) ? body.status : existing.status;
+        const nowIso = new Date().toISOString();
+        const contact = contactChange(env, existing, body, authUser, nowIso);
+        if (contact.error) return json({ ok: false, error: contact.error }, 400, cors);
+        const nextStatus = ["pendiente", "confirmada", "check_in", "check_out", "cancelada"].includes(body?.status) ? body.status : contact.status || existing.status;
         const nextSpace = body?.spaceName !== void 0 ? String(body.spaceName).trim().slice(0, 80) : existing.space_name;
         const nextGuest = body?.guestName !== void 0 ? String(body.guestName).trim().slice(0, 120) : existing.guest_name;
         const nextContact = body?.guestContact !== void 0 ? String(body.guestContact).trim().slice(0, 120) : existing.guest_contact;
@@ -12735,14 +12743,14 @@ var worker_default = {
           const clash = await chaletClash(env, { type: existing.type, status: nextStatus, space: nextSpace, checkIn: nextCheckIn, checkOut: nextCheckOut }, id);
           if (clash) return json({ ok: false, clash: true, error: clash }, 409, cors);
         }
-        await env.DB.prepare(
-          "UPDATE reservations SET space_name = ?, guest_name = ?, guest_contact = ?, guests_count = ?, check_in = ?, check_out = ?, time_slot = ?, source = ?, status = ?, total_cop = ?, notes = ?, updated_at = ? WHERE id = ?"
-        ).bind(nextSpace, nextGuest, nextContact, nextGuests, nextCheckIn, nextCheckOut, nextTimeSlot, nextSource, nextStatus, nextTotal, nextNotes, (/* @__PURE__ */ new Date()).toISOString(), id).run();
+        await env.DB.batch([env.DB.prepare(
+          "UPDATE reservations SET unconfirmed_notice_at = CASE WHEN check_in = ? THEN unconfirmed_notice_at END, space_name = ?, guest_name = ?, guest_contact = ?, guests_count = ?, check_in = ?, check_out = ?, time_slot = ?, source = ?, status = ?, total_cop = ?, notes = ?, updated_at = ? WHERE id = ?"
+        ).bind(nextCheckIn, nextSpace, nextGuest, nextContact, nextGuests, nextCheckIn, nextCheckOut, nextTimeSlot, nextSource, nextStatus, nextTotal, nextNotes, nowIso, id), ...contact.stmts]);
         await logAudit(env, authUser, {
           action: "reservation_updated",
           category: "reservations",
           targetLabel: nextSpace + " \xB7 " + nextGuest,
-          details: "Estado: " + nextStatus
+          details: "Estado: " + (RES_STATUS_LABELS[nextStatus] || nextStatus).toLowerCase() + contact.details
         });
         return json({ ok: true }, 200, cors);
       } catch (err) {
