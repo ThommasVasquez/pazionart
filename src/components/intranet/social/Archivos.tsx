@@ -71,7 +71,7 @@ export default function Archivos({ pieza, team, dirige, assets, subidas, sube, o
     setEnviando(false);
   };
   return (
-    <section className={s.archivos} aria-label="Fotos y videos" data-encima={encima || undefined}
+    <section className={s.archivos} data-lugar="archivos" aria-label="Fotos y videos" data-encima={encima || undefined}
       onDragOver={(e) => { if (sube && e.dataTransfer.types.includes("Files")) { e.preventDefault(); setEncima(true); } }} onDragLeave={() => setEncima(false)}
       onDrop={(e) => { setEncima(false); if (sube && e.dataTransfer.files.length) { e.preventDefault(); onSubir([...e.dataTransfer.files]); } }}>
       <h3>Fotos y videos</h3>
@@ -80,7 +80,7 @@ export default function Archivos({ pieza, team, dirige, assets, subidas, sube, o
           {assets.map((a, i) => (
             <div key={a.id} className={s.cuadro}>
               {tipo(a) === "link" ? <a href={a.external_url || "#"} target="_blank" rel="noopener noreferrer" aria-label={`Abrir enlace: ${sitio(a.external_url || "")}`}><Mini a={a} /></a>
-                : <button type="button" className={s.abre} aria-label={`Ver ${nombreDe(a)}`} onClick={() => { if (esVisual(a)) setAbierta(a.id); else void downloadContentAsset({ id: a.id, title: a.title, file_name: a.file_name } as ContentAssetItem).catch(() => {}); }}><Mini a={a} /></button>}
+                : <button type="button" className={s.abre} data-archivo={esVisual(a) ? a.id : undefined} aria-label={`Ver ${nombreDe(a)}`} onClick={() => { if (esVisual(a)) setAbierta(a.id); else void downloadContentAsset({ id: a.id, title: a.title, file_name: a.file_name } as ContentAssetItem).catch(() => {}); }}><Mini a={a} /></button>}
               {Boolean(a.notes) && <span className={s.notas} title="Notitas por corregir"><StickyNote /><b translate="no">{a.notes}</b></span>}
               <button type="button" className={`${s.boton} ${s.quitar}`} aria-label={`Quitar ${nombreDe(a)}`} title="Quitar de la pieza (sigue en la biblioteca)" onClick={() => void onCambiar({ removeAsset: a.id })}><X /></button>
               {i > 0 && <button type="button" className={`${s.boton} ${s.antes}`} aria-label={`Poner antes: ${nombreDe(a)}`} title="Poner antes" onClick={() => mover(i, -1)}><ChevronLeft /></button>}
