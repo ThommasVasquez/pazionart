@@ -110,7 +110,7 @@ function TemplatesModal({ data, isLight, onClose, onSaved }: { data: Data; isLig
   );
 }
 
-export default function GuestMessagesPanel({ isLight, refreshKey }: { isLight: boolean; refreshKey: number }) {
+export default function GuestMessagesPanel({ isLight, refreshKey, onCount }: { isLight: boolean; refreshKey: number; onCount: (n: number) => void }) {
   const [data, setData] = useState<Data | null>(null);
   const [open, setOpen] = useState(true);
   const [editing, setEditing] = useState(false);
@@ -145,6 +145,9 @@ export default function GuestMessagesPanel({ isLight, refreshKey }: { isLight: b
     setTimeout(() => setCopied(null), 2000);
     if (platform) void mark(q, "plataforma");
   };
+
+  const count = data?.queue.length || 0;
+  useEffect(() => onCount(count), [count, onCount]);
 
   if (!data) return null;
   const pendingTpl = data.templates.some((t) => /\[[^\]]+\]/.test(t.body));
