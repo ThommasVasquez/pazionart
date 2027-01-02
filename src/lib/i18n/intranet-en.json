@@ -6983,5 +6983,19 @@
 "Qué pasó": "What happened",
 "Quién": "Who",
 "Quitar filtros": "Clear filters",
-"Solo Dirección ve el historial de todas las piezas.": "Only Management sees the history of all pieces."
+"Solo Dirección ve el historial de todas las piezas.": "Only Management sees the history of all pieces.",
+"Programada": "Scheduled",
+"Editar reunión": "Edit meeting",
+"Fecha y hora": "Date and time",
+"Se avisará a los invitados si cambia la hora, el tema o el tipo": "Invitees will be notified if the time, topic or type changes",
+"No se pudo guardar la reunión.": "The meeting could not be saved.",
+"Esta reunión ya se inició; no se puede cambiar.": "This meeting has already started; it cannot be changed.",
+"Solo quien programó la reunión o Dirección pueden cambiarla.": "Only whoever scheduled the meeting or Management can change it.",
+"programó": "scheduled by",
+"{0} te invitó a una reunión": "{0} invited you to a meeting",
+"{0} cambió la hora de una reunión": "{0} changed the time of a meeting",
+"{0} cambió una reunión programada": "{0} changed a scheduled meeting",
+"Ya no estás en una reunión programada": "You are no longer in a scheduled meeting",
+"«{0}» · {1} (hora Colombia) · Antes: {2}": "«{0}» · {1} (Colombia time) · Before: {2}",
+"Cambió una reunión programada": "Changed a scheduled meeting"
 }

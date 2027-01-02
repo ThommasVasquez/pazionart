@@ -121,6 +121,9 @@ export const meetingsApi = {
     /** Con enlace para personas sin cuenta. */
     guests?: boolean;
   }) => intranetFetch<{ id: string; scheduled?: boolean }>("/api/meetings", { method: "POST", body: JSON.stringify(body) }),
+  /** Cambia una reunión programada que aún no se ha iniciado. */
+  update: (id: string, body: { title: string; kind: MeetingKind; invite: string[] | null; scheduledAt: string | null; plannedMinutes: number | null; agenda: AgendaItem[] }) =>
+    intranetFetch<{ ok: boolean }>(`/api/meetings/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
   /** Orden del día sugerido por la IA (Gemini). */
   agendaSuggest: (body: { title?: string; notes?: string; plannedMinutes?: number | null }) =>
     intranetFetch<{ agenda: AgendaItem[] }>("/api/meetings/agenda-suggest", { method: "POST", body: JSON.stringify(body) }),
