@@ -1,20 +1,23 @@
 "use client";
 
 import Bold from "../Bold";
-import { Suspense, lazy, useEffect, useState } from "react";
-import { Loader2, Phone, Sparkles, UserPlus, Video, X } from "lucide-react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import type RealtimeKitClient from "@cloudflare/realtimekit";
+import { Loader2, Minimize2, Phone, Sparkles, UserPlus, Video, X } from "lucide-react";
 import { meetingsApi, type AgendaItem, type JoinResponse, type MeetingKind } from "@/lib/meetings";
 import { ChatModal } from "../messages/ChatDialogs";
 import { chatTheme } from "../messages/theme";
 import MeetingCopilot from "./MeetingCopilot";
 import GuestInvite from "./GuestInvite";
+import MeetingFloat, { PipButton } from "./MeetingFloat";
 import MeetingKnocks from "./MeetingKnocks";
+import { useWakeLock } from "@/lib/restaurantService";
 
 const MeetingRoom = lazy(() => import("./MeetingRoom"));
 
 /**
  * Entrar a una reunión desde cualquier parte (Reuniones, un chat o un aviso): primero el aviso de que se transcribe
- * y luego la sala a pantalla completa.
+ * y luego la sala a pantalla completa. La sala se puede minimizar: sigue conectada mientras la persona usa la intranet.
  */
 export default function MeetingHost({ isLight, onOpenMeeting }: { isLight: boolean; onOpenMeeting: (id: string) => void }) {
   const t = chatTheme(isLight);
@@ -23,6 +26,15 @@ export default function MeetingHost({ isLight, onOpenMeeting }: { isLight: boole
   const [error, setError] = useState<{ text: string; ended: boolean } | null>(null);
   const [active, setActive] = useState<{ id: string; token: string; kind: MeetingKind; title: string; host: boolean; doorkeeper: boolean; agenda: AgendaItem[]; plannedMinutes: number | null } | null>(null);
   const [inviting, setInviting] = useState(false);
+  /** La sala ya conectada; antes de entrar no hay nada que minimizar. */
+  const [live, setLive] = useState<RealtimeKitClient | null>(null);
+  const [minimized, setMinimized] = useState(false);
+  const activeId = active?.id ?? null;
+  const now = useRef<{ id: string | null; live: boolean }>({ id: null, live: false });
+  useEffect(() => {
+    now.current = { id: activeId, live: Boolean(live) };
+  }, [activeId, live]);
+  useWakeLock(Boolean(active));
   /** Pidió entrar y espera respuesta, o no lo aceptaron. */
   const [wait, setWait] = useState<{ id: string; hostName: string; denied: boolean } | null>(null);
 
@@ -30,6 +42,10 @@ export default function MeetingHost({ isLight, onOpenMeeting }: { isLight: boole
     const onJoin = (e: Event) => {
       const id = (e as CustomEvent<string>).detail;
       if (!id) return;
+      if (now.current.id === id) {
+        setMinimized(false);
+        return;
+      }
       setError(null);
       setWait(null);
       setAsk(id);
@@ -38,21 +54,51 @@ export default function MeetingHost({ isLight, onOpenMeeting }: { isLight: boole
     return () => window.removeEventListener("pz-meeting-join", onJoin);
   }, []);
 
-  // Con la llamada abierta, la página de atrás no se mueve.
+  // Con la llamada a pantalla completa, la página de atrás no se mueve.
+  const full = Boolean(active) && !minimized;
   useEffect(() => {
-    if (!active) return;
+    if (!full) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = prev;
     };
-  }, [active]);
+  }, [full]);
+
+  // Mientras dure la llamada, ni «Atrás» ni deslizar para recargar la cortan: «Atrás» la minimiza.
+  const busyCall = Boolean(active);
+  useEffect(() => {
+    if (!busyCall) return;
+    const root = document.documentElement;
+    const prev = root.style.overscrollBehaviorY;
+    root.style.overscrollBehaviorY = "contain";
+    const guard = () => window.history.pushState({ ...window.history.state, pzMeeting: true }, "");
+    guard();
+    const onBack = () => {
+      if (now.current.live) setMinimized(true);
+      guard();
+    };
+    // Tocar un aviso del teléfono abre su sección: la llamada se hace a un lado.
+    const onNotice = (e: MessageEvent) => {
+      if (e.data?.type === "pz-navigate" && now.current.live) setMinimized(true);
+    };
+    window.addEventListener("popstate", onBack);
+    navigator.serviceWorker?.addEventListener("message", onNotice);
+    return () => {
+      root.style.overscrollBehaviorY = prev;
+      window.removeEventListener("popstate", onBack);
+      navigator.serviceWorker?.removeEventListener("message", onNotice);
+      if (window.history.state?.pzMeeting) window.history.back();
+    };
+  }, [busyCall]);
 
   const applyJoin = (id: string, r: JoinResponse) => {
     if (!r.token) {
       setWait({ id, hostName: r.hostName || "", denied: Boolean(r.denied) });
       return;
     }
+    setLive(null);
+    setMinimized(false);
     setActive({ id, token: r.token, kind: r.kind, title: r.title, host: r.host, doorkeeper: r.doorkeeper, agenda: r.agenda || [], plannedMinutes: r.plannedMinutes ?? null });
     setWait(null);
     setAsk(null);
@@ -112,6 +158,8 @@ export default function MeetingHost({ isLight, onOpenMeeting }: { isLight: boole
   const leave = () => {
     const id = active?.id;
     setActive(null);
+    setLive(null);
+    setMinimized(false);
     setInviting(false);
     if (id) window.dispatchEvent(new CustomEvent("pz-meetings-refresh", { detail: id }));
   };
@@ -127,6 +175,7 @@ export default function MeetingHost({ isLight, onOpenMeeting }: { isLight: boole
             </p>
           </div>
           <p className={`mt-3 text-xs ${t.muted}`}>Si vas a hablar de algo personal o confidencial que no deba quedar en el acta, mejor hazlo por otro medio.</p>
+          {active && <p className="mt-3 text-sm font-semibold">Al entrar sales de «{active.title}».</p>}
           {wait && (
             <div role="status" className={`mt-3 flex items-center gap-3 p-3 rounded-xl text-sm ${wait.denied ? "bg-red-500/12 text-red-400" : t.sub}`}>
               {!wait.denied && <Loader2 className={`w-5 h-5 shrink-0 animate-spin ${t.accent}`} />}
@@ -162,7 +211,13 @@ export default function MeetingHost({ isLight, onOpenMeeting }: { isLight: boole
         </ChatModal>
       )}
       {active && (
-        <div className="fixed inset-0 z-[300] flex flex-col bg-[#0F150E] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]" role="dialog" aria-modal="true" aria-label={active.title}>
+        <div
+          className={`fixed inset-0 z-[300] flex flex-col bg-[#0F150E] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] ${minimized ? "invisible -translate-x-[200vw]" : ""}`}
+          role="dialog"
+          aria-modal={!minimized}
+          aria-label={active.title}
+          inert={minimized}
+        >
           <div className="flex items-center gap-2 px-3 py-2 text-[#F5F2ED] border-b border-[#F5F2ED]/10">
             {active.kind === "audio" ? <Phone className="w-4 h-4 text-[#D48B6A]" /> : <Video className="w-4 h-4 text-[#D48B6A]" />}
             <p className="flex-1 min-w-0 truncate text-sm font-semibold"><Bold text={active.title} /></p>
@@ -173,6 +228,14 @@ export default function MeetingHost({ isLight, onOpenMeeting }: { isLight: boole
               <button type="button" onClick={() => setInviting(true)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer bg-[#F5F2ED]/10 hover:bg-[#F5F2ED]/18">
                 <UserPlus className="w-4 h-4" /> Invitar
               </button>
+            )}
+            {live && (
+              <>
+                <PipButton className="p-2 rounded-lg cursor-pointer hover:bg-[#F5F2ED]/10" />
+                <button type="button" onClick={() => setMinimized(true)} className="p-2 rounded-lg cursor-pointer hover:bg-[#F5F2ED]/10" aria-label="Minimizar la reunión" title="Minimizar: la reunión sigue mientras usas la intranet">
+                  <Minimize2 className="w-5 h-5" />
+                </button>
+              </>
             )}
             <button type="button" onClick={leave} className="p-2 rounded-lg cursor-pointer hover:bg-[#F5F2ED]/10" aria-label="Salir de la reunión" title="Salir">
               <X className="w-5 h-5" />
@@ -186,13 +249,14 @@ export default function MeetingHost({ isLight, onOpenMeeting }: { isLight: boole
                 </p>
               }
             >
-              <MeetingRoom token={active.token} kind={active.kind} onLeft={leave} />
+              <MeetingRoom key={active.token} token={active.token} kind={active.kind} onLeft={leave} onJoined={setLive} />
             </Suspense>
-            {active.doorkeeper && <MeetingKnocks id={active.id} sound className="absolute z-30 top-3 left-1/2 -translate-x-1/2 w-[min(94vw,420px)]" />}
             <MeetingCopilot agenda={active.agenda} plannedMinutes={active.plannedMinutes} />
           </div>
         </div>
       )}
+      {active && live && <MeetingFloat meeting={live} title={active.title} minimized={minimized} onExpand={() => setMinimized(false)} />}
+      {active?.doorkeeper && <MeetingKnocks id={active.id} sound className="fixed z-[305] top-[calc(env(safe-area-inset-top)+4.25rem)] left-1/2 -translate-x-1/2 w-[min(94vw,420px)]" />}
       {/* Encima de la sala de video. */}
       {active && inviting && (
         <div className="relative z-[310]">
