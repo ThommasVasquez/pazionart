@@ -592,6 +592,14 @@ export const RESERVATION_STATUS_LABELS: Record<string, string> = {
 };
 
 export const AUDIT_ACTION_LABELS: Record<string, string> = {
+  guest_entered: "Entró como invitado",
+  guest_section: "Abrió una sección",
+  guest_change_asked: "Quiso hacer un cambio",
+  guest_blocked: "Intentó algo que no está permitido",
+  guest_call_opened: "Videollamada de un invitado",
+  guest_access_created: "Acceso de invitado creado",
+  guest_access_revoked: "Acceso de invitado desactivado",
+  guest_changes_decided: "Cambios de invitados revisados",
   employee_created: "Ficha laboral creada",
   employee_updated: "Ficha laboral actualizada",
   employee_retired: "Persona retirada",

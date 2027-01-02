@@ -8,6 +8,7 @@ import {
   intranetFetch,
   type AuditLogItem,
 } from "@/lib/intranet";
+import { INVITADOS_PEDIDOS, hayInvitadosPedidos, olvidarInvitados } from "./abrirBitacora";
 import { ActivityPanel, DevicesPanel } from "./SecurityPanels";
 
 interface AuditSectionProps {
@@ -16,6 +17,7 @@ interface AuditSectionProps {
 
 const CATEGORY_LABELS: Record<string, string> = {
   all: "Todo",
+  guests: "Invitados",
   auth: "Sesiones",
   channels: "Plataformas",
   users: "Usuarios",
@@ -37,9 +39,9 @@ export default function AuditSection({ isLight }: AuditSectionProps) {
   const [logs, setLogs] = useState<AuditLogItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [category, setCategory] = useState("all");
+  const [category, setCategory] = useState(() => (hayInvitadosPedidos() ? "guests" : "all"));
   // Abre directo en Dispositivos (ahí llegan las solicitudes de acceso).
-  const [tab, setTab] = useState<"devices" | "activity" | "events">("devices");
+  const [tab, setTab] = useState<"devices" | "activity" | "events">(() => (hayInvitadosPedidos() ? "events" : "devices"));
 
   const surface = isLight
     ? "bg-white border-[#1A2219]/10 text-[#1A2219]"
@@ -64,12 +66,25 @@ export default function AuditSection({ isLight }: AuditSectionProps) {
     }
   };
 
+  // Con la Bitácora ya abierta, el aviso de un invitado cambia a esa vista.
+  useEffect(() => {
+    const onGuests = () => {
+      olvidarInvitados();
+      setTab("events");
+      setCategory("guests");
+      void loadLogs("guests");
+    };
+    window.addEventListener(INVITADOS_PEDIDOS, onGuests);
+    return () => window.removeEventListener(INVITADOS_PEDIDOS, onGuests);
+  }, []);
+
   useEffect(() => {
     let active = true;
+    const guests = hayInvitadosPedidos();
     (async () => {
       try {
         const data = await intranetFetch<{ ok: boolean; logs: AuditLogItem[] }>(
-          "/api/audit"
+          guests ? "/api/audit?category=guests" : "/api/audit"
         );
         if (active) setLogs(data.logs || []);
       } catch (err) {
@@ -79,7 +94,10 @@ export default function AuditSection({ isLight }: AuditSectionProps) {
           );
         }
       } finally {
-        if (active) setLoading(false);
+        if (active) {
+          olvidarInvitados();
+          setLoading(false);
+        }
       }
     })();
     return () => {
@@ -97,6 +115,8 @@ export default function AuditSection({ isLight }: AuditSectionProps) {
               ? "Quién entra, desde qué dispositivo y ciudad aproximada. Tú autorizas cada dispositivo nuevo."
               : tab === "activity"
               ? "Todo lo que hace cada persona en la app y la web, con dispositivo y ubicación aproximada."
+              : category === "guests"
+              ? "Cuándo entra cada invitado, qué secciones abre y qué intenta crear, cambiar o borrar. El nombre es el del enlace que le diste."
               : "Historial completo de inicios de sesión, plataformas y acciones de todo el equipo."}
             {" "}Solo la ves tú.
           </p>
@@ -173,7 +193,7 @@ export default function AuditSection({ isLight }: AuditSectionProps) {
         ) : logs.length === 0 ? (
           <div className={`py-12 text-center text-xs ${muted}`}>
             <History className="w-6 h-6 mx-auto mb-2 opacity-60" />
-            Todavía no hay eventos registrados en esta vista.
+            {category === "guests" ? "Ningún invitado ha entrado desde que se anota lo que hacen." : "Todavía no hay eventos registrados en esta vista."}
           </div>
         ) : (
           <div className="divide-y divide-[#8D996E]/12">
@@ -194,7 +214,7 @@ export default function AuditSection({ isLight }: AuditSectionProps) {
                     )}
                   </div>
                   <p className={`text-xs ${muted}`}>
-                    {log.actor_name} ({log.actor_email})
+                    {log.actor_name} ({log.category === "guests" ? "invitado" : log.actor_email})
                     {log.details ? ` · ${log.details}` : ""}
                   </p>
                 </div>

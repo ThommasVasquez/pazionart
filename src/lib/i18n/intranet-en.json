@@ -6864,5 +6864,22 @@
 "Copia el link y envíaselo al huésped.": "Copy the link and send it to the guest.",
 "El huésped llena sus datos y aparece aquí.": "The guest fills in their details and appears here.",
 "Toca «Registrar reserva», pon el valor y lo que pagó, y guarda.": "Tap “Record reservation”, enter the price and what they paid, and save.",
-"No hay formularios esperando.": "No forms waiting."
+"No hay formularios esperando.": "No forms waiting.",
+"Todo lo que ves es inventado. Lo que crees, cambies o borres se aplica cuando Pazionart lo apruebe. No escribas datos reales: otros invitados también los verían. Pazionart ve cuándo entras, qué secciones abres y qué intentas cambiar.": "Everything you see is made up. What you create, change or delete applies once Pazionart approves it. Do not enter real data: other guests would see it too. Pazionart sees when you come in, which sections you open and what you try to change.",
+"Entró como invitado": "Came in as a guest",
+"Abrió una sección": "Opened a section",
+"Quiso hacer un cambio": "Tried to make a change",
+"Intentó algo que no está permitido": "Tried something that is not allowed",
+"Videollamada de un invitado": "Video call from a guest",
+"Acceso de invitado creado": "Guest access created",
+"Acceso de invitado desactivado": "Guest access turned off",
+"Cambios de invitados revisados": "Guest changes reviewed",
+"Cuándo entra cada invitado, qué secciones abre y qué intenta crear, cambiar o borrar. El nombre es el del enlace que le diste.": "When each guest comes in, which sections they open and what they try to create, change or delete. The name is the one on the link you gave them.",
+"Ningún invitado ha entrado desde que se anota lo que hacen.": "No guest has come in since their activity started being recorded.",
+"Quedó por aprobar": "Waiting for approval",
+"Primera vez que abre el enlace": "First time opening the link",
+"invitado": "guest",
+"{0} entró como invitado": "{0} came in as a guest",
+"Toca para ver qué secciones abre y qué intenta cambiar.": "Tap to see which sections they open and what they try to change.",
+"Es la primera vez. Toca para ver qué secciones abre y qué intenta cambiar.": "It is their first time. Tap to see which sections they open and what they try to change."
 }

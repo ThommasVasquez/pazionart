@@ -69,7 +69,7 @@ export default function GuestBanner({ isLight, onRefresh }: { isLight: boolean; 
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Eye className="w-4 h-4 shrink-0 text-[#8D996E]" />
           <p className="flex-1 min-w-[220px]">
-            <strong>Modo invitado.</strong> Todo lo que ves es inventado. Lo que crees, cambies o borres se aplica cuando Pazionart lo apruebe. No escribas datos reales: otros invitados también los verían.
+            <strong>Modo invitado.</strong> Todo lo que ves es inventado. Lo que crees, cambies o borres se aplica cuando Pazionart lo apruebe. No escribas datos reales: otros invitados también los verían. Pazionart ve cuándo entras, qué secciones abres y qué intentas cambiar.
           </p>
           {changes.length > 0 && (
             <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold cursor-pointer bg-[#8D996E]/20 hover:bg-[#8D996E]/30">
