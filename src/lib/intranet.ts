@@ -1084,6 +1084,7 @@ export interface SocialPiece {
   review_notes: string;
   created_by: string;
   created_at: string;
+  updated_at: string;
 }
 
 export interface ContentCopyItem {

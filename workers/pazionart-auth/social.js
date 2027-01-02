@@ -4,6 +4,8 @@
 // asset_ids es la lista ordenada de fotos, videos y enlaces de la biblioteca; asset_id guarda siempre el primero.
 // scheduled_date es "AAAA-MM-DD" o "AAAA-MM-DDTHH:MM" en hora de Colombia; null = idea sin fecha.
 
+import { historial, verHistorial } from "./social-historial.js";
+
 const REDES = ["instagram", "tiktok", "facebook", "whatsapp", "airbnb", "booking"];
 const FORMATOS = ["reel_9_16", "post_4_5", "web_16_9", "audio", "diseno"];
 const ESTADOS = ["idea", "produccion", "revision", "aprobado", "publicado"];
@@ -52,6 +54,7 @@ function cuando(v) {
 export async function handleSocial(request, env, url, cors, user, { json, makeId, logAudit, notifyUsers, holidayName, isSafeHttpUrl, contentAccess, isOwner }) {
   const no = (error, status = 400) => json({ ok: false, error }, status, cors);
   const db = env.DB;
+  const h = historial(db, makeId, user);
   const aprueba = Boolean(user.canManageUsers);
   const cuerpo = async () => { const b = await request.json().catch(() => null); return b && typeof b === "object" ? b : {}; };
 
@@ -117,6 +120,9 @@ export async function handleSocial(request, env, url, cors, user, { json, makeId
   };
   const mencionar = (quienes, pieza, donde, texto) => notifyUsers(env, user, quienes, { kind: "mention", title: `${user.name} te mencionó en ${donde} de «${pieza.title}»`, body: texto, section: "platforms", refId: pieza.id });
 
+  const movimientos = await verHistorial(request, env, url, cors, user, { json, contentAccess });
+  if (movimientos) return movimientos;
+
   if (url.pathname === "/api/social" && request.method === "GET") {
     const from = url.searchParams.get("from") || "", to = url.searchParams.get("to") || "";
     const dias = real(from) && real(to) ? (Date.parse(to) - Date.parse(from)) / 864e5 : -1;
@@ -144,8 +150,13 @@ export async function handleSocial(request, env, url, cors, user, { json, makeId
     if (error) return no(error, status);
     if (c.status === "aprobado" && !aprueba) return no("Solo Dirección aprueba las piezas.", 403);
     const id = makeId("cal"), ahora = new Date().toISOString();
-    await db.prepare("INSERT INTO content_calendar (id, title, platform, format, scheduled_date, status, assignee_id, copy_text, asset_id, asset_ids, published_url, review_notes, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(id, c.title, c.platform, c.format, c.scheduled_date, c.status, c.assignee_id, c.copy_text || "", c.asset_id || null, c.asset_ids || null, c.published_url || "", c.review_notes || "", user.id, ahora, ahora).run();
+    const pieza = { ...c, id };
+    const alta = db.prepare("INSERT INTO content_calendar (id, title, platform, format, scheduled_date, status, assignee_id, copy_text, asset_id, asset_ids, published_url, review_notes, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(id, c.title, c.platform, c.format, c.scheduled_date, c.status, c.assignee_id, c.copy_text || "", c.asset_id || null, c.asset_ids || null, c.published_url || "", c.review_notes || "", user.id, ahora, ahora);
+    const lote = [alta, h.fila(pieza, "creo", { cambios: (await h.comparar({}, c)).filter((x) => x.campo !== "titulo" && (x.despues || x.puso?.length)) })];
+    if (c.status === "aprobado") lote.push(h.fila(pieza, "aprobo", { foto: await h.foto(pieza) }));
+    if (c.review_notes) lote.push(h.fila(pieza, "pidio", { detalle: c.review_notes, para: await h.nombre(c.assignee_id || user.id) }));
+    await db.batch(lote);
     if (c.assignee_id) await avisar(id, c.assignee_id, c.title, c.scheduled_date);
     await logAudit(env, user, { action: "content_planned", category: "operations", targetLabel: c.title, details: "Planeó una pieza en el calendario" });
     return json({ ok: true, id }, 201, cors);
@@ -188,11 +199,12 @@ export async function handleSocial(request, env, url, cors, user, { json, makeId
       const antes = await db.prepare("SELECT COUNT(*) AS n, MAX(created_at) AS ultima FROM content_notes WHERE piece_id = ?").bind(pieza.id).first();
       if (antes.n >= MAX_NOTAS) return no(`Son máximo ${MAX_NOTAS} notitas por pieza.`);
       const id = makeId("cno");
-      await db.prepare("INSERT INTO content_notes (id, piece_id, asset_id, x, y, t, dur, text, color, strokes_json, done, done_by, author_id, author_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?, ?)").bind(id, pieza.id, String(b.assetId), c.x, c.y, c.t, c.dur, c.text, c.color, c.strokes_json, user.id, user.name, ahora).run();
+      const quien = pieza.assignee_id || pieza.created_by;
+      const poner = db.prepare("INSERT INTO content_notes (id, piece_id, asset_id, x, y, t, dur, text, color, strokes_json, done, done_by, author_id, author_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?, ?)").bind(id, pieza.id, String(b.assetId), c.x, c.y, c.t, c.dur, c.text, c.color, c.strokes_json, user.id, user.name, ahora);
+      await db.batch([poner, h.fila(pieza, "pidio", { detalle: c.text, para: await h.nombre(quien), archivo: String(b.assetId) })]);
       const nombrados = await etiquetados(b.mentions, c.text);
       await mencionar(nombrados, pieza, "una notita", c.text);
       // Un solo aviso por tanda, no uno por notita.
-      const quien = pieza.assignee_id || pieza.created_by;
       if (!nombrados.includes(quien) && (!antes.ultima || Date.parse(ahora) - Date.parse(antes.ultima) > 30 * 6e4)) await notifyUsers(env, user, [quien], { kind: "content_assigned", title: "Hay notitas para corregir: " + pieza.title, body: c.text || "Un dibujo sobre la foto o el video", section: "platforms", refId: pieza.id });
       return json({ ok: true, id }, 201, cors);
     }
@@ -201,7 +213,7 @@ export async function handleSocial(request, env, url, cors, user, { json, makeId
     if (!n || !visibles.has(n.asset_id)) return no("Esa notita ya no existe.", 404);
     if (request.method === "DELETE") {
       if (!user.canManageOperations) return no("Solo Dirección quita las notas de revisión.", 403);
-      await db.prepare("DELETE FROM content_notes WHERE id = ?").bind(n.id).run();
+      await db.batch([db.prepare("DELETE FROM content_notes WHERE id = ?").bind(n.id), h.fila(pieza, "quito_solicitud", { detalle: n.text, archivo: n.asset_id })]);
       return json({ ok: true }, 200, cors);
     }
     const b = await cuerpo(), c = notita(b);
@@ -210,7 +222,14 @@ export async function handleSocial(request, env, url, cors, user, { json, makeId
     if (c.text === "" && n.strokes_json === "[]") return no("Escribe qué hay que corregir, o quita la notita.");
     if (b.done !== undefined) { c.done = b.done ? 1 : 0; c.done_by = b.done ? user.name : ""; }
     const claves = Object.keys(c);
-    if (claves.length) await db.prepare(`UPDATE content_notes SET ${claves.map((k) => k + " = ?").join(", ")} WHERE id = ?`).bind(...claves.map((k) => c[k]), n.id).run();
+    if (claves.length) {
+      const lote = [db.prepare(`UPDATE content_notes SET ${claves.map((k) => k + " = ?").join(", ")} WHERE id = ?`).bind(...claves.map((k) => c[k]), n.id)];
+      // Mover la notita o cambiarle el color no cambia lo que se pide: no se anota.
+      const texto = c.text !== undefined && c.text !== n.text, dibujo = c.strokes_json !== undefined && c.strokes_json !== n.strokes_json;
+      if (texto || dibujo) lote.push(h.fila(pieza, "cambio_solicitud", { archivo: n.asset_id, cambios: [...(texto ? [{ campo: "solicitud", antes: n.text, despues: c.text }] : []), ...(dibujo ? [{ campo: "dibujo" }] : [])] }));
+      if (c.done !== undefined && c.done !== n.done) lote.push(h.fila(pieza, c.done ? "corrigio" : "reabrio", { detalle: c.text ?? n.text, para: n.author_name, archivo: n.asset_id }));
+      await db.batch(lote);
+    }
     if (c.text) await mencionar(await etiquetados(b.mentions, c.text, n.text), pieza, "una notita", c.text);
     return json({ ok: true }, 200, cors);
   }
@@ -225,14 +244,14 @@ export async function handleSocial(request, env, url, cors, user, { json, makeId
 
   if (request.method === "DELETE") {
     if (antes.created_by !== user.id && !user.canManageOperations) return no("Solo la elimina quien la creó o Dirección.", 403);
-    await db.batch([db.prepare("DELETE FROM content_notes WHERE piece_id = ?").bind(antes.id), db.prepare("DELETE FROM content_calendar WHERE id = ?").bind(antes.id)]);
+    await db.batch([db.prepare("DELETE FROM content_notes WHERE piece_id = ?").bind(antes.id), db.prepare("DELETE FROM content_calendar WHERE id = ?").bind(antes.id), h.fila(antes, "elimino", { foto: await h.foto(antes) })]);
     await logAudit(env, user, { action: "content_deleted", category: "operations", targetLabel: antes.title, details: "Eliminó una pieza del calendario" });
     return json({ ok: true }, 200, cors);
   }
 
   const b = await cuerpo(), { c, error, status } = await leer(b, antes);
   if (error) return no(error, status);
-  for (const k of Object.keys(c)) if (c[k] === antes[k]) delete c[k];
+  for (const k of Object.keys(c)) if ((c[k] || "") === (antes[k] || "")) delete c[k];
   if (c.status === "aprobado" && !aprueba) return no("Solo Dirección aprueba las piezas.", 403);
   if (c.status && ESTADOS.indexOf(c.status) < ESTADOS.indexOf(antes.status) && !isOwner(user)) return no("Solo la cuenta principal puede devolver una pieza a un estado anterior.", 403);
   // Lo aprobado es lo que Dirección vio: si otra persona cambia el contenido, vuelve a revisión.
@@ -240,7 +259,21 @@ export async function handleSocial(request, env, url, cors, user, { json, makeId
   if (volvio) c.status = "revision";
   const claves = Object.keys(c);
   if (claves.length) {
-    await db.prepare(`UPDATE content_calendar SET ${claves.map((k) => k + " = ?").join(", ")}, updated_at = ? WHERE id = ?`).bind(...claves.map((k) => c[k]), new Date().toISOString(), antes.id).run();
+    const queda = { ...antes, ...c }, cambios = await h.comparar(antes, c), contenido = cambios.filter((x) => x.campo !== "estado"), estado = cambios.filter((x) => x.campo === "estado");
+    const lote = [db.prepare(`UPDATE content_calendar SET ${claves.map((k) => k + " = ?").join(", ")}, updated_at = ? WHERE id = ?`).bind(...claves.map((k) => c[k]), new Date().toISOString(), antes.id)];
+    // Si el cambio devolvió la pieza a revisión, va en un solo renglón: qué cambió y qué causó.
+    if (volvio) lote.push(h.fila(queda, "devuelta", { cambios }));
+    else {
+      if (contenido.length) lote.push(h.fila(queda, "edito", { cambios: contenido }));
+      if (estado.length) lote.push(h.fila(queda, c.status === "aprobado" ? "aprobo" : "estado", { cambios: estado, foto: c.status === "aprobado" ? await h.foto(queda) : null }));
+    }
+    if ("review_notes" in c) {
+      const previo = antes.review_notes || "";
+      if (!c.review_notes) lote.push(h.fila(queda, "quito_solicitud", { detalle: previo }));
+      else if (previo) lote.push(h.fila(queda, "cambio_solicitud", { cambios: [{ campo: "solicitud", antes: previo, despues: c.review_notes }], para: await h.nombre(queda.assignee_id || queda.created_by) }));
+      else lote.push(h.fila(queda, "pidio", { detalle: c.review_notes, para: await h.nombre(queda.assignee_id || queda.created_by) }));
+    }
+    await db.batch(lote);
     if (c.assignee_id) await avisar(antes.id, c.assignee_id, c.title || antes.title, "scheduled_date" in c ? c.scheduled_date : antes.scheduled_date);
     if (c.review_notes) await mencionar(await etiquetados(b.mentions, c.review_notes, antes.review_notes), { id: antes.id, title: c.title || antes.title }, "las notas", c.review_notes);
     if (c.status === "aprobado") await logAudit(env, user, { action: "content_approved", category: "operations", targetLabel: antes.title, details: "Aprobó una pieza del calendario" });

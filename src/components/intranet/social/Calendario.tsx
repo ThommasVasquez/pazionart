@@ -9,6 +9,7 @@ import { saveThumbFromFile } from "@/lib/contentThumbs";
 import Menu from "../paginas/Menu";
 import { PlatformIcon } from "../PlatformIcon";
 import { useLiveRefresh } from "../taskFinish";
+import { HistorialPieza } from "./Historial";
 import Archivos, { MAX_ARCHIVOS, Portada, type Subida } from "./Archivos";
 import { mentionedIdsIn, TextWithMentions } from "../MentionHoverCard";
 import TextoConMenciones from "../TextoConMenciones";
@@ -55,6 +56,7 @@ export default function Calendario({ user, team, isLight }: { user: PazionartUse
   const [escribe, setEscribe] = useState<string | null>(null);
   const [encima, setEncima] = useState<string | null>(null);
   const [ocupada, setOcupada] = useState(false);
+  const [revisadas, setRevisadas] = useState(0);
 
   const dias = useMemo(() => diasDelMes(mes), [mes]);
   const pedido = useRef(0);
@@ -252,9 +254,9 @@ export default function Calendario({ user, team, isLight }: { user: PazionartUse
       </div>
 
       {detalle && (
-        <Pieza key={detalle.id} x={detalle} user={user} team={team} isLight={isLight} aprueba={Boolean(datos?.canApprove)} devuelve={Boolean(datos?.canGoBack)} ocupada={ocupada} error={error} aviso={aviso}
+        <Pieza key={detalle.id} x={detalle} user={user} team={team} isLight={isLight} aprueba={Boolean(datos?.canApprove)} devuelve={Boolean(datos?.canGoBack)} ocupada={ocupada} error={error} aviso={aviso} revisadas={revisadas}
           onCerrar={() => { setAbierta(null); setError(""); }} onCambiar={(c) => cambiar(detalle, c)}
-          archivos={<Archivos pieza={detalle.id} team={team} dirige={Boolean(user.canManageOperations)} onRevisado={() => void traer.current().catch(() => {})} assets={detalle.assets || []} subidas={subidas.filter((u) => u.pieza === detalle.id)} sube={Boolean(user.canManageLibrary)} onSubir={(f) => subir(detalle, f)} onEnlace={(u) => enlazar(detalle, u)} onCambiar={(c) => cambiar(detalle, c)}
+          archivos={<Archivos pieza={detalle.id} team={team} dirige={Boolean(user.canManageOperations)} onRevisado={() => { setRevisadas((n) => n + 1); void traer.current().catch(() => {}); }} assets={detalle.assets || []} subidas={subidas.filter((u) => u.pieza === detalle.id)} sube={Boolean(user.canManageLibrary)} onSubir={(f) => subir(detalle, f)} onEnlace={(u) => enlazar(detalle, u)} onCambiar={(c) => cambiar(detalle, c)}
             onReintentar={(u) => { anotar(u.clave, { error: undefined, avance: 0 }); enviar(detalle, u); }} onDescartar={(k) => setSubidas((l) => l.filter((u) => u.clave !== k))} />}
           onBorrar={() => { setAbierta(null); void intentar(async () => { await intranetFetch("/api/social/" + detalle.id, { method: "DELETE" }); }); }} />
       )}
@@ -277,8 +279,8 @@ function Nueva({ ocupada, onCrear, onCerrar }: { ocupada: boolean; onCrear: (t: 
 }
 
 /** La pieza abierta a un lado. Se guarda sola. */
-function Pieza({ x, user, team, isLight, aprueba, devuelve, ocupada, error, aviso, archivos, onCerrar, onCambiar, onBorrar }: {
-  x: SocialPiece; user: PazionartUser; team: TeamMember[]; isLight: boolean; aprueba: boolean; /** Puede regresar la pieza a un estado anterior. */ devuelve: boolean; ocupada: boolean; error: string; aviso: string; archivos: ReactNode;
+function Pieza({ x, user, team, isLight, aprueba, devuelve, ocupada, error, aviso, archivos, revisadas, onCerrar, onCambiar, onBorrar }: {
+  x: SocialPiece; user: PazionartUser; team: TeamMember[]; isLight: boolean; aprueba: boolean; /** Puede regresar la pieza a un estado anterior. */ devuelve: boolean; ocupada: boolean; error: string; aviso: string; archivos: ReactNode; /** Sube cuando algo cambió en las notitas. */ revisadas: number;
   onCerrar: () => void; onCambiar: (c: Record<string, unknown>) => Promise<void>; onBorrar: () => void;
 }) {
   const [titulo, setTitulo] = useState(x.title);
@@ -345,6 +347,7 @@ function Pieza({ x, user, team, isLight, aprueba, devuelve, ocupada, error, avis
       </div>
       {(dirige || x.review_notes) && <div className={s.campo}><div><label htmlFor="pieza-notas">Notas de revisión</label></div>{dirige ? <TextoConMenciones id="pieza-notas" campo={cajaNotas} team={team} claro={isLight} onPersona={(id) => setNombradas((l) => [...l, id])} rows={2} className={p.detalles} style={{ minHeight: "4rem" }} value={notas} maxLength={500} placeholder="Qué falta o qué cambiar. Con @ etiquetas a alguien." onValor={setNotas} onBlur={() => void guardar()} /> : <p className={p.leeDetalles} translate="no"><TextWithMentions text={x.review_notes || ""} team={team} isLight={isLight} /></p>}</div>}
       {(x.status === "aprobado" || x.status === "publicado") && puestas.length > 0 && <div className={s.campo}><div><label htmlFor="pieza-enlace">Enlace de la publicación</label>{x.published_url && <a href={x.published_url} target="_blank" rel="noopener noreferrer"><ExternalLink /> Ver</a>}</div><input id="pieza-enlace" type="url" value={enlace} placeholder="https://" onChange={(e) => setEnlace(e.target.value)} onBlur={() => void guardar()} /></div>}
+      <HistorialPieza id={x.id} version={`${x.updated_at}|${(x.assets || []).map((a) => a.notes || 0).join()}|${revisadas}`} />
     </div>,
     document.body,
   );
